@@ -1,0 +1,95 @@
+# AGENTS.md
+
+Working rules for agents (and humans) editing this repo. The design basis
+for the UI is `notes/kquest-design-basis-20261127.md` in the
+`20261127-pretty-website` space — read it before touching any page: it
+derives every screen's job from the operator's actual quest-tending
+workflow.
+
+## Verification gates
+
+Run all of these before calling work done — backend and frontend both gate:
+
+```
+bundle exec rake test      # Ruby suite (actions, slices, lib, integration)
+npm run check              # tsc over both tsconfigs
+npm test                   # vitest (frontend component tests)
+npm run build              # production vite build sanity
+```
+
+## kquest is mission control, not CRUD
+
+The UI's unit of value is **derived signals from live streams + safe
+interventions** — never rows on a page. The operator tends long-running
+quests: they need pathology banners (same-span evidence streaks,
+transcript-silence vs. decode, budget burn rate), not raw transcript dumps;
+interventions (pause/resume/stop/restart/recalibrate) that record their
+reason; and audit surfaces (corpus quality, terminal anchoring), not
+listings. If a screen renders data without deriving its operational meaning,
+it is wrong regardless of how clean the code is.
+
+- **Every screen designs four states**: loading, empty, error, success —
+  each rendered, not implied. Live feeds additionally show connection
+  status.
+- **The app is permanently dark.** `<html class="dark">` is static in
+  `config/providers/inertia.rb`'s layout callable. Never assume light mode;
+  never hardcode colors — semantic tokens only (`bg-primary`,
+  `text-muted-foreground`, `border-border`; chart series `--chart-1..5`).
+
+## The frontend is composed, not accumulated
+
+- Every page renders inside `AppLayout` — never build your own nav or
+  header. The sidebar's groups are workflow stages: **Fleet** (dashboard),
+  **Quests** (dynamic, from the `sidebar_quests` shared prop), **Knowledge**
+  and **Ops** surfaces hang off quests.
+- Page shape: a **page header** (eyebrow / serif `h1` / lede / actions slot
+  right — see the template's `Home/Index.tsx` pattern) followed by content
+  sections with consistent rhythm. A page that is a `<Card>` floating
+  top-left is a wireframe, not a page.
+- Hierarchy comes from **scale contrast**, never from more color. The `h1`
+  is the page's one serif element (`font-heading`); UI text stays sans.
+  `primary` appears sparingly.
+- Repeated content is **data, not markup**: grids render arrays.
+- **Never hand-style form controls.** No raw `<input className="rounded
+  border px-2 ...">` — use `components/ui/input`, `checkbox`, `textarea`,
+  etc. (This shipped 69 times before this rule existed; the
+  `html.dark` form-control patch in `application.css` exists because of it.)
+- Missing primitive? `npx shadcn@latest add <name> --overwrite`. It must
+  land in `app/frontend/components/ui/` — the `@/*` alias lives in the ROOT
+  `tsconfig.json`; a literal `@/` directory at the repo root means alias
+  resolution broke.
+- Flash surfaces as **toasts** (sonner, wired in `AppLayout`); pages never
+  render `flash` themselves.
+- Interaction affordances tell the truth: click-only controls get
+  `cursor-pointer`, not resize cursors.
+
+## The shadcn model
+
+- `components/ui/*` is **vendored, owned code** — edit freely; there is no
+  upgrade path by design. Registry drift check:
+  `npx shadcn@latest add <name> --diff`.
+- Blocks (`npx shadcn@latest add sidebar-07` etc.) vendor composed examples
+  with demo content — **adapt after adding**: strip sample data, wire real
+  props and Inertia links, delete what you don't use.
+- Theming is tokens in `application.css`, changed wholesale via the shadcn
+  generator + `npx shadcn@latest apply <code> --only theme,font` — never
+  per-component.
+
+## Inertia + backend discipline
+
+- Pages live at `app/frontend/pages/<Name>/Index.tsx`, mapped 1:1 to the
+  component name an action passes to `render_inertia`. Props come only from
+  the server; fetch nothing client-side the action can pass.
+- **Test the page route, not just the pipe** — every page needs an action
+  test asserting the page object (component name, url, props). The ticker
+  lesson (a page shipped unroutable with the whole suite green because only
+  the transport was tested) is why.
+- A live feed is **two routes**: page (Inertia) + stream (EventSource) —
+  see the watch slice (`/quests/:id` pages, `/quests/:id/stream`,
+  `/alerts/stream`).
+- Backend: slices own their routes (`slices/{quest,graph,reports,watch}`);
+  actions stay thin; DB access is Sequel datasets over the gateway
+  connection; listings use `Kquest::Ui::CappedListing` and render
+  "showing N of M" — never silent truncation; state transitions go through
+  the audited lifecycle events; LLM work happens in the worker, never in
+  the web process.
