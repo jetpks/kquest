@@ -51,6 +51,25 @@ class QuestBriefingAgendaSourceTest < Minitest::Test
     {id: result.fetch(:source_id), urn: result.fetch(:urn)}
   end
 
+  # The 2026-11-27 shakedown 500: the web wire's JSON sometimes lacks a
+  # charset, so staged pages carry VALID UTF-8 BYTES tagged ASCII-8BIT (a
+  # wiki page's middot \xC2\xB7). JSON.generate refused the transcode and
+  # the door 500'd. The door retags + scrubs: it serves text, never a 500.
+  def test_a_binary_tagged_snapshot_serves_as_utf8_never_a_500
+    binary_body = String.new("FAQ \xC2\xB7 stackless wiki", encoding: Encoding::ASCII_8BIT)
+    result = Kquest::Pipeline::FetchBody.call(
+      user_id: @tenancy[:user_id], url: "https://fixture.example/binary-tagged-page",
+      title: "Binary-tagged page", role: "agenda",
+      snapshot_text: binary_body, raw_body: "raw-b",
+      quest_id: @tenancy[:quest_id], conn: conn
+    )
+    status, _headers, body = get_source(result.fetch(:source_id))
+    assert_equal 200, status, "binary-tagged bytes with valid UTF-8 content never 500"
+    data = parse_json(body)
+    assert_equal String.new("FAQ \xC2\xB7 stackless wiki", encoding: Encoding::UTF_8),
+                 data["snapshot_text"]
+  end
+
   def get_source(source_id, quest_id = @tenancy[:quest_id])
     get("/quests/#{quest_id}/briefing/agenda/#{source_id}")
   end

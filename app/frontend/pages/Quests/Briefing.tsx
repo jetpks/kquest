@@ -58,7 +58,10 @@ function AgendaDoc({ questId, doc }: { questId: string; doc: AgendaRow }) {
 
   return (
     <Collapsible onOpenChange={(open) => open && load()}>
-      <CollapsibleTrigger className="group flex w-full gap-2 rounded-md py-1 text-left text-sm hover:bg-muted/50">
+      {/* Hover tint DIFFERS from the pane's (bg-muted/40 vs bg-muted/60):
+          right after clicking, the row highlight and the opening pane must
+          read as two surfaces, not one merged blob. */}
+      <CollapsibleTrigger className="group flex w-full gap-2 rounded-md py-1 text-left text-sm hover:bg-muted/40">
         <span className="shrink-0 font-mono text-xs leading-5 text-muted-foreground">
           {doc.urn}
         </span>
@@ -66,11 +69,15 @@ function AgendaDoc({ questId, doc }: { questId: string; doc: AgendaRow }) {
         <ChevronDownIcon className="mt-1 size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="max-h-[28rem] overflow-y-auto rounded-lg bg-muted/50 p-3 text-sm leading-relaxed">
+        {/* Staged pages are markdown (wikis, docs, READMEs) — rendered, same
+            as the agent's replies: prose through the typography plugin. */}
+        <div className="max-h-[28rem] overflow-y-auto rounded-lg border border-border/40 bg-muted/60 p-3 text-sm">
           {content === null && error === null && <p className="text-muted-foreground">reading the snapshot…</p>}
           {error && <p className="text-destructive">{error}</p>}
           {content !== null && (
-            <p className="whitespace-pre-wrap">{content}</p>
+            <div className="prose prose-sm dark:prose-invert max-w-none">
+              <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
+            </div>
           )}
         </div>
       </CollapsibleContent>

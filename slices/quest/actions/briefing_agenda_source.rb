@@ -42,12 +42,20 @@ module Quest
 
       def conn = gateway.connection
 
+      # The snapshot bytes as UTF-8 text. The web wire's JSON sometimes
+      # comes back without a charset, so staged pages can be tagged
+      # ASCII-8BIT while their BYTES are valid UTF-8 (the 2026-11-27 shakedown
+      # 500: '\xC2' from ASCII-8BIT to UTF-8 at JSON.generate — a wiki page's
+      # '·' middot). Retag, then scrub anything genuinely invalid — the door
+      # serves text, never a 500, and the blob keeps the verbatim bytes.
       def snapshot_text(source)
-        Kquest::BlobUploader.uploaded_file(
+        raw = Kquest::BlobUploader.uploaded_file(
           JSON.generate({"id" => Kquest::BlobUploader.location_for(
             :snapshot, user: source.fetch(:user_id), source_urn: source.fetch(:urn)
           ), "storage" => "store"})
         ).read
+        raw = raw.force_encoding("UTF-8") if raw.encoding == Encoding::ASCII_8BIT
+        raw.scrub("�")
       end
     end
   end
