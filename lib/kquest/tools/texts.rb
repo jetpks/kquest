@@ -174,7 +174,6 @@ module Kquest
                                                  [/offsets \d+\.\.\d+/, :offsets, false],
                                                  [/bracket \d+/, :bracket, false],
                                                  [/\bC13\b/, :src, true]],
-        ["node_add", "agenda-source"]        => [[/\bC5\b/, :src, true]],
         ["node_add", "unknown-field"]        => [[/UNKNOWN-FIELD: \w+ is not/, :named, false],
                                                  [/is not a field of \w+/, :of, false],
                                                  [/legal fields: [^;]+/, :legal, false]],

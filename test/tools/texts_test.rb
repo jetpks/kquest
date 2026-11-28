@@ -161,12 +161,15 @@ class TextsTest < Minitest::Test
 
   def test_loader_census_24_tools_50_refusal_sections
     assert_equal 24, Kquest::Tools::Texts.tool_names.size
-    # 52: the tool count is UNTOUCHED (24 — no new tool); the refusal count
-    # grew by ONE — node_add's span-offset-mismatch (the 2026-11-28 live
-    # catch: a span/offsets disagreement died on a raw ck_evidence_span_len
-    # violation; the tool teaches at the seam now). The I18 PH0-11
+    # 51: the tool count is UNTOUCHED (24 — no new tool). The refusal count
+    # nets ZERO across the 2026-11-28 fixes: node_add's span-offset-mismatch
+    # was added (the span/offsets disagreement that died on a raw CHECK
+    # violation now teaches at the seam) and the dead agenda-source section
+    # was REMOVED — its law died with the R-003 amendment (agenda sources
+    # ARE citable; citability is relational, not documental) but the frozen
+    # text survived, still teaching the overturned rule. The I18 PH0-11
     # law-beats-enumeration class: the landed census flips with the law.
-    assert_equal 52, Kquest::Tools::Texts.tool_names
+    assert_equal 51, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

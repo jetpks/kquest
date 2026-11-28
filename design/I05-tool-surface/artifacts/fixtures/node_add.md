@@ -53,15 +53,7 @@ EVIDENCE: schema-law (ck_evidence_span_bounded)
 REFUSAL: SPAN-OFFSET-MISMATCH: span is 264 chars but offsets 300..571 bracket 271 of C13 — the snapshot text AT the offsets is the anchor: bracket the span exactly (span_end − span_start = the span's character length, and snapshot[start...end] = the span byte-for-byte), or omit span_start/span_end and let the tool locate the span
 ```
 
-EVIDENCE: schema-law (ck_evidence_span_len); the 2026-11-28 live catch (raw PG::CheckViolation DETAIL row dumped into the transcript)
-
-### refusal: agenda-source
-
-```
-REFUSAL: AGENDA-SOURCE: C5 is role=agenda — agenda sources are readable and retrievable but never anchorable or citable; anchor evidence only in role=citable sources (source_list shows roles)
-```
-
-EVIDENCE: schema-law (ck_evidence_citable)
+EVIDENCE: schema-law (ck_evidence_span_len)
 
 ### refusal: unknown-field
 
