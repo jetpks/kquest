@@ -217,11 +217,44 @@ export default function Briefing() {
     // install a mock. ONE subscription, owned by the page (no new files).
     if (typeof window.EventSource === 'undefined') return
     const source = new window.EventSource(p.stream_url)
+    source.onopen = () => setStreamLive(true)
+    source.onerror = () => setStreamLive(false)
     source.onmessage = () => {
+      setLastEventAt(Date.now())
       router.reload()
     }
     return () => source.close()
   }, [p.stream_url])
+
+  // The activity status (2026-11-27: "is it hung or just working?" — the
+  // operator's tending question): the last transcript line carries the
+  // turn's shape, the SSE cadence carries the liveness.
+  //   operator-last   → the turn is queued, the worker hasn't picked it up
+  //   final-last      → the reply is in — awaiting the operator's steer
+  //   mid-turn lines  → working while events flow; quiet past two minutes
+  //                     is the check-the-console cue
+  const [streamLive, setStreamLive] = useState(false)
+  const [lastEventAt, setLastEventAt] = useState<number | null>(null)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5_000)
+    return () => clearInterval(t)
+  }, [])
+  const lastLine = p.transcript.lines[p.transcript.lines.length - 1]
+  const age = lastEventAt === null ? null : now - lastEventAt
+  const status: { label: string; detail: string; dot: string } = (() => {
+    if (!live) return { label: 'no session', detail: 'open a briefing session to steer the agent', dot: 'bg-muted-foreground/40' }
+    if (!lastLine || lastLine.kind === 'operator')
+      return { label: 'turn queued', detail: 'the worker picks it up on its next tick', dot: 'bg-chart-3' }
+    if (lastLine.kind === 'final')
+      return { label: 'reply in', detail: 'the agent is done — your move', dot: 'bg-chart-2' }
+    if (age === null)
+      return { label: 'working', detail: 'mid-turn — waiting for the first event', dot: 'bg-chart-3' }
+    if (age < 120_000)
+      return { label: 'working', detail: `mid-turn — last event ${Math.max(1, Math.round(age / 1000))}s ago`, dot: 'bg-chart-3' }
+    return { label: `quiet ${Math.round(age / 60_000)}m`,
+             detail: 'no events for a while — check the console if this persists', dot: 'bg-chart-5' }
+  })()
 
   return (
     <AppLayout>
@@ -342,6 +375,16 @@ export default function Briefing() {
             ))}
           </section>
         )}
+
+        {/* The activity status line — the tending answer, always visible. */}
+        <section data-testid="turn-status" className="flex items-center gap-2 text-sm">
+          <span className={`size-2 shrink-0 rounded-full ${status.dot}`} />
+          <span className="font-medium">{status.label}</span>
+          <span className="text-muted-foreground">{status.detail}</span>
+          {!streamLive && live && (
+            <span className="text-destructive">· stream reconnecting</span>
+          )}
+        </section>
 
         <section data-testid="send-turn" className="space-y-2">
           <form onSubmit={send} className="space-y-2">

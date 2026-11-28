@@ -158,6 +158,22 @@ describe('Quests/Briefing', () => {
     vi.unstubAllGlobals()
   })
 
+  it('renders the turn-status line: the tending answer, always visible', () => {
+    // reply-in: the transcript's last line is a final
+    const replied = renderPage()
+    const status = replied.container.querySelector('[data-testid="turn-status"]')!
+    expect(status.textContent).toContain('reply in')
+    expect(status.textContent).toContain('your move')
+
+    // turn queued: the last line is the operator's own message
+    const queuedPage = {
+      transcript: { lines: [{ kind: 'operator', body: 'steer once more' }], omitted: 0 },
+    }
+    const queued = renderPage(queuedPage)
+    const qs = queued.container.querySelector('[data-testid="turn-status"]')!
+    expect(qs.textContent).toContain('turn queued')
+  })
+
   it('renders a still-enqueued turn as queued', () => {
     const { container } = renderPage()
     const queued = container.querySelector('[data-testid="queued-turns"]')!
