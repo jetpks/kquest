@@ -30,7 +30,19 @@ class StreamTransportTest < Minitest::Test
 
   def redis_endpoint
     url = ENV["REDIS_URL"]
-    url ? Async::Redis::Endpoint.parse(url) : Async::Redis.local_endpoint
+    # The 2026-11-28 hardening: the silent fallback to Async::Redis's default
+    # (db 0) pointed this suite's `del(STREAM_KEY)` at DEV'S keyspace when
+    # REDIS_URL was unset (a bare single-file run under development env).
+    # The fixtures' own law applies here too: refuse loudly, never touch db 0.
+    raise "REDIS_URL must be set (an isolated, non-zero test database) — " \
+          "refusing the db-0 fallback (dev runs against db 0)" if url.to_s.empty?
+
+    endpoint = Async::Redis::Endpoint.parse(url)
+    if endpoint.database.to_i.zero?
+      raise "REDIS_URL must be a non-zero test database (got db 0 — dev's " \
+            "keyspace); the suite deletes its stream keys"
+    end
+    endpoint
   end
 
   # The action invoked DIRECTLY as the rack endpoint it is — never routed.

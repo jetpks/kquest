@@ -325,6 +325,19 @@ export default function Console() {
                       ? 'live feed unavailable in this environment'
                       : 'waiting for events…'}
                   </p>
+                ) : shownEvents.length === 0 ? (
+                  // The 2026-11-28 affordance: during a long decode the ONLY
+                  // events are cadence ticks — a filtered-blank feed is
+                  // indistinguishable from a dead one (the morning's "quiet
+                  // feed" while the transcript visibly worked). Never render
+                  // ambiguity: say the stream is alive and where the events
+                  // went.
+                  <p className="text-muted-foreground">
+                    stream is alive — {hiddenOps} ops-cadence event
+                    {hiddenOps === 1 ? '' : 's'} hidden by the filter (toggle
+                    above to show); a long decode ticks quietly, state changes
+                    and tool events still land here
+                  </p>
                 ) : (
                   shownEvents.map((e, i) => (
                     <div key={e.id || i} className="space-y-0.5">
