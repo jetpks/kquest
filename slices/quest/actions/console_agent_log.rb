@@ -18,7 +18,11 @@ module Quest
         quest = Kquest::Ui::OperatorWrite.owner_quest!(conn, user_id: user.id, quest_id: quest_id)
         return halt_not_found(res) unless quest
 
-        render_json(res, Kquest::Ui::ConsoleAgentLog.for_quest(conn, quest_id))
+        # The scroll-up cursor (the windowed pane): `before=<seq>` returns the
+        # window ending at that line — the pane pages upward through history.
+        before = req.params[:before]
+        before = before.to_s =~ /\A\d+\z/ ? before.to_i : nil
+        render_json(res, Kquest::Ui::ConsoleAgentLog.for_quest(conn, quest_id, before: before))
       end
 
       private

@@ -32,6 +32,10 @@ const BUDGET_WARN = 0.9
 
 // The live overlay: snapshot (server truth at load) + stream deltas.
 export type LiveConsoleState = {
+  // The reconciled quest state (the 2026-11-28 #6 fix): quest.state
+  // transitions arrive on the stream — a page loaded mid-flip renders the
+  // flip instead of lying with its load-time snapshot until refresh.
+  questState: string | null
   signals: Signal[]
   phase: ConsoleSnapshot['phase'] & { state?: string } | null
   knowledge: {
@@ -61,6 +65,12 @@ export function deriveConsoleState(
   // --- the live overlay: newest-first events, latest wins ------------------
   const last = (type: string): ConsoleEvent | undefined =>
     events.find((e) => e.type === type)
+
+  // The reconciled quest state (the 2026-11-28 #6 fix): quest.state
+  // transitions arrive on the stream — a page loaded mid-flip renders the
+  // flip instead of lying with its load-time snapshot until refresh.
+  const questEvent = last('quest.state')
+  const questState = questEvent ? str(questEvent.payload.to_state) : null
 
   const phaseEvent = last('phase.state')
   const phaseState =
@@ -211,7 +221,7 @@ export function deriveConsoleState(
     })
   }
 
-  return { signals, phase, knowledge, budgets }
+  return { questState, signals, phase, knowledge, budgets }
 }
 
 // ── formatting + per-event humanization (the terminal's line summaries) ───

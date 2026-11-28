@@ -106,6 +106,12 @@ conn.transaction do
 end
 
 # --- the D4 first model registration (delete+insert by id, self-healing) ----
+# The children first (the 2026-11-28 re-seed fix): a destructive re-seed
+# against a LIVE dev db violates fk_embed_jobs_model when embed_jobs rows
+# reference the model row being deleted — the quest's own embed jobs, the
+# first time a prepare ran with real embed traffic. Delete the referencing
+# jobs first; the model row then drops cleanly.
+conn[:embed_jobs].where(model_id: "92000000-0000-4000-8000-000000000001").delete
 conn[:embedding_models].where(id: "92000000-0000-4000-8000-000000000001").delete
 conn[:embedding_models].insert(
   id:              "92000000-0000-4000-8000-000000000001",
@@ -296,7 +302,7 @@ UI_LISTING_CAPS = {
   # The shell's Quests rail (2026-11-27 UI revamp): the sidebar's live quest
   # list caps like every listing surface — config is the only cap source.
   "ui.listing_cap.sidebar"   => [8, "2026-11-27 UI revamp (the shell's Quests rail; a screen's worth of live quests)"],
-  "ui.listing_cap.console_agent" => [40, "2026-11-27 UI revamp (the console's agent pane; the thinking tail a screen holds)"]
+  "ui.listing_cap.console_agent" => [64, "2026-11-27 UI revamp (the console's agent pane) — amended 2026-11-28: the windowed load (one visible area's worth, scroll-up pages, pinned mode GCs the top)"]
 }.freeze
 
 conn.transaction do

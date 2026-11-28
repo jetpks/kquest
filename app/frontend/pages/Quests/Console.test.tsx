@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { render, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import type { ConsoleProps, SharedProps } from '@/types'
@@ -16,6 +16,28 @@ vi.mock('@inertiajs/react', () => ({
 vi.mock('@/layouts/AppLayout', () => ({
   default: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
+
+// A minimal EventSource double (the suite's first stream mock — the
+// reconciliation family's tests need live events).
+class FakeEventSource {
+  static instances: FakeEventSource[] = []
+  onmessage: ((e: { data: string; lastEventId: string }) => void) | null = null
+  onopen: (() => void) | null = null
+  onerror: (() => void) | null = null
+  url: string
+  constructor(url: string) {
+    this.url = url
+    FakeEventSource.instances.push(this)
+    this.onopen?.()
+  }
+  emit(type: string, payload: Record<string, unknown>) {
+    this.onmessage?.({
+      data: JSON.stringify({ type, ...payload }),
+      lastEventId: `${Date.now()}-0`,
+    })
+  }
+  close() {}
+}
 
 import Console, { StopRuleRef } from './Console'
 
@@ -85,6 +107,30 @@ describe('Quests/Console', () => {
     // the transcript card is the main surface and names its stream
     const liveView = container.querySelector('[data-testid="live-view"]')!
     expect(liveView.textContent).toContain('/quests/q1/stream')
+  })
+
+  // The reconciliation law (2026-11-28 #6): a quest.state transition on the
+  // stream flips every state-bearing surface live — a page loaded mid-flip
+  // shows the flip, never lies until refresh.
+  it('flips the state pill live when a quest.state event arrives', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    try {
+      const { container } = renderPage({ quest: { ...base.quest, state: 'active' } }) // loaded while active
+      expect(container.querySelector('[data-testid="quest-state-pill"]')?.textContent)
+        .toBe('active')
+      const source = FakeEventSource.instances[0]
+      expect(source).toBeTruthy()
+      source.emit('quest.state', { from_state: 'active', to_state: 'paused' })
+      await waitFor(() => {
+        expect(container.querySelector('[data-testid="quest-state-pill"]')?.textContent)
+          .toBe('paused')
+      })
+      // the header's pause door disappears with the reconciled state
+      expect(container.querySelector('[data-testid="pause-door"]')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('renders the snapshot rail: budgets, knowledge counts, phase — the derived-signal load state', () => {

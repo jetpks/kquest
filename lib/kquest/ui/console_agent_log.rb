@@ -24,18 +24,22 @@ module Kquest
 
       module_function
 
-      # {lines:, omitted:, live:} — the quest's AGENT LOG across ALL its
-      # orchestrator sessions (oldest→newest; the 2026-11-28 rollover fix:
-      # reading only the LATEST session made a turn vanish mid-read the
-      # moment a new attempt session opened), plus the LIVE tail — the
-      # deltas since the last final, aggregated (thinking and text stream
-      # in on every poll instead of appearing only when a turn completes).
-      # Per-session caps through the seeded ui.listing_cap.console_agent
-      # row (the L15 law), omitted summed.
-      def for_quest(conn, quest_id)
+      # {lines:, total:, has_more:, oldest_seq:, live:} — the quest's AGENT
+      # LOG, WINDOWED (the operator's 2026-11-28 ask: "load maybe 64 lines
+      # tops, enough to fill the visible area; load more when the user
+      # scrolls up; while pinned to the bottom let the top expire off and
+      # reload on demand"). The default window is the seeded
+      # ui.listing_cap.console_agent row (the L15 law); a `before:` seq
+      # cursor returns the window ENDING there (the scroll-up page). Every
+      # line carries a stable global seq (assigned across sessions, oldest→
+      # newest) — the pane's identity, its cursor, and its GC boundary.
+      # Per-session caps are GONE (the window is global; the old
+      # per-session trim dated from the rollover fix and bloated the
+      # payload once sessions accumulated).
+      def for_quest(conn, quest_id, before: nil)
         cap = CappedListing.cap_for(conn, "console_agent")
         lines = []
-        omitted = 0
+        seq = 0
         last_session = nil
         latest_parsed = nil
         conn[:sessions].where(quest_id: quest_id, driver: "orchestrator")
@@ -51,15 +55,21 @@ module Kquest
           # the pane draws the line so "continuing" vs "starting fresh" is
           # readable at a glance. Never cap-consumed: the divider is the
           # pane's own furniture, not transcript content.
-          lines << session_boundary(conn, session)
-          mapped = parsed.flat_map { |line| page_lines(line) }
-          kept = mapped.last(cap)
-          lines.concat(kept)
-          omitted += mapped.size - kept.size
+          lines << session_boundary(conn, session).merge(seq: seq)
+          seq += 1
+          parsed.flat_map { |line| page_lines(line) }.each do |line|
+            lines << line.merge(seq: seq)
+            seq += 1
+          end
         end
+        window = before ? lines.select { |l| l[:seq] < before }.last(cap) : lines.last(cap)
+        window ||= []
+        oldest = window.first || lines.first
+        has_more = window.size < lines.size && !window.empty? && lines.first[:seq] < oldest[:seq]
         {session_id: last_session && last_session.fetch(:id),
          started_at: last_session && last_session.fetch(:started_at).iso8601,
-         lines: lines, omitted: omitted,
+         lines: window, total: lines.size,
+         has_more: has_more, oldest_seq: oldest && oldest[:seq],
          live: latest_parsed && live_tail(latest_parsed)}
       end
 

@@ -470,9 +470,8 @@ class PhaseRunnerTest < Minitest::Test
     assert_includes @stderr.string, "PROCESS_STOP: SR-02",
                     "the staged fetch counts at the boundary (the extended predicate)"
   end
-end
 
-  # The 2026-11-28 overnight law: phase_attempts is the attempt_no one-writer
+# The 2026-11-28 overnight law: phase_attempts is the attempt_no one-writer
   # ledger (honestly failed attempts), NEVER the session-mint count. The
   # overnight run paused a healthy quest at 14 mints / 0 honest failures —
   # rollovers, banks, and pre-resume history all mint sessions, and the churn
@@ -494,3 +493,21 @@ end
     assert_equal 1, values.value("phase_attempts"),
                  "14 churned sessions with 0 honest failures must not count as attempts"
   end
+
+  # The RUNNING mark (the 2026-11-28 reconciliation fix): phase state was only
+  # ever marked at attempt END — a re-launched attempt on a previously-failed
+  # row displayed "failed" in every console until the attempt finished. The
+  # launch mark flips it running and clears the stale ended_at; the ledger
+  # projector publishes phase.state(running) from the same write.
+  def test_launching_an_attempt_marks_the_phase_running_and_clears_a_stale_end
+    phase_id = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "decompose",
+                                    round_no: 2, attempt_no: 3, state: "failed",
+                                    started_at: Time.now - 600, ended_at: Time.now - 60)
+    @runner.send(:mark_phase_running!, conn[:phases].where(id: phase_id).first)
+
+    row = conn[:phases].where(id: phase_id).first
+    assert_equal "running", row.fetch(:state),
+                 "the launch mark flips the terminal 'failed' to 'running'"
+    assert_nil row.fetch(:ended_at), "a re-launched phase is not ended"
+  end
+end

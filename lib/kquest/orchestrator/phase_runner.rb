@@ -178,6 +178,7 @@ module Kquest
         # The attempt's start (ck_phases_times: ended_at requires started_at).
         @conn[:phases].where(id: phase.fetch(:id), started_at: nil)
                       .update(started_at: Time.now)
+        mark_phase_running!(phase)
         config = read_config(quest)
         provider_row = resolve_provider(quest, phase, config)
         session_id = @supervisor.launch(
@@ -789,6 +790,20 @@ module Kquest
                       .update(result: Sequel.lit("coalesce(result, '{}'::jsonb) || ?::jsonb",
                                                  JSON.generate({"verification" => result})))
         result
+      end
+
+      # The RUNNING mark (the 2026-11-28 reconciliation fix): phase state was
+      # only ever marked at attempt END (complete/failed) — so a re-launched
+      # attempt on a previously-failed row displayed "failed" in every
+      # console (the snapshot's stale terminal mark) until the attempt
+      # finished. Marked running at LAUNCH, the ledger projector publishes
+      # phase.state(running) and every surface — load-time snapshot or live
+      # SSE — heals from the same event. A re-launch also clears a stale
+      # ended_at (the row is running again).
+      def mark_phase_running!(phase)
+        @conn[:phases].where(id: phase.fetch(:id))
+                      .update(state: "running", ended_at: nil)
+        nil
       end
 
       def mark_phase!(phase, state:, note: nil)

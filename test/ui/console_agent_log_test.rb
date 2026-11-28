@@ -15,6 +15,18 @@ class ConsoleAgentLogTest < Minitest::Test
     @tenancy = OrchestratorFixtures.mint_tenancy(conn)
     @user_id = @tenancy[:user_id]
     @quest_id = @tenancy[:quest_id]
+    # The suite's own idiom: tests seed the cap row they need (the global
+    # seed run is destructive and teardowns wipe tool_config; the lib's
+    # DEFAULT_CAPS carry the law between).
+    seed_cap("console_agent", 8)
+  end
+
+  def seed_cap(surface, cap)
+    conn[:tool_config].where(key: "ui.listing_cap.#{surface}").delete
+    conn[:tool_config].insert(key: "ui.listing_cap.#{surface}", num_value: cap,
+                              text_value: nil,
+                              provenance: "test data (the seeds re-heal at the next prepare)")
+    nil
   end
 
   def teardown
@@ -83,4 +95,34 @@ class ConsoleAgentLogTest < Minitest::Test
                  "never a crash over furniture — the bare stamp when the phase row is gone"
     assert_match(/\d\d:\d\d:\d\d/, boundary.fetch(:started_at).to_s)
   end
+  # The windowed load (the operator's 2026-11-28 ask): the default window is
+  # the cap's worth of NEWEST lines; a before-cursor returns the window
+  # ending there (the scroll-up page); every line carries its stable seq.
+  def test_the_log_reads_as_windows_with_seq_cursors
+    phase = mint_phase("decompose", 1, 1)
+    body = (1..200).map { |i| %({"type":"final","message":{"content":[{"type":"text","text":"turn #{i}"}]}}) }.join("\n")
+    session = mint_session(phase)
+    result = with_sink_blobs(session => "#{body}\n") do
+      Kquest::Ui::ConsoleAgentLog.for_quest(conn, @quest_id)
+    end
+
+    assert_equal 8, result.fetch(:lines).size,
+                 "the default window is the cap's worth of NEWEST lines"
+    assert_equal 201, result.fetch(:total)
+    assert result.fetch(:has_more), "older history exists beyond the window"
+    seqs = result.fetch(:lines).map { |l| l[:seq] }
+    assert_equal seqs, seqs.sort, "seqs are stable and ordered"
+    assert_equal 200, result.fetch(:lines).last[:seq], "the newest line is the window's end"
+
+    # the scroll-up page: the window ending at the loaded window's oldest seq
+    oldest = result.fetch(:oldest_seq)
+    page = with_sink_blobs(session => "#{body}\n") do
+      Kquest::Ui::ConsoleAgentLog.for_quest(conn, @quest_id, before: oldest)
+    end
+    assert_equal 8, page.fetch(:lines).size, "a full page upward"
+    assert page.fetch(:lines).last[:seq] < oldest, "the page ends before the cursor"
+    assert page.fetch(:lines).first[:seq] > 0 || page.fetch(:lines).first[:kind] == "session",
+                 "the page reaches back toward the session boundary"
+  end
 end
+

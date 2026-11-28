@@ -51,44 +51,74 @@ import { ConsoleProps, MenuRow } from '@/types'
 // door while the quest runs. The UI never spawns workers and never runs LLM
 // turns.
 
-// The agent pane's line shape (lib/kquest/ui/console_agent_log.rb).
+// The agent pane's line shape (lib/kquest/ui/console_agent_log.rb): every
+// line carries a stable global seq — the pane's identity, its scroll-up
+// cursor, and its GC boundary.
 type AgentLine =
-  | { kind: 'session'; label: string; started_at: string }
-  | { kind: 'thinking'; body: string }
-  | { kind: 'assistant'; body: string }
-  | { kind: 'tool_call'; tool: string; excerpt: string }
-  | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean }
+  | { kind: 'session'; label: string; started_at: string; seq: number }
+  | { kind: 'thinking'; body: string; seq: number }
+  | { kind: 'assistant'; body: string; seq: number }
+  | { kind: 'tool_call'; tool: string; excerpt: string; seq: number }
+  | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; seq: number }
 
 // The in-flight turn's aggregated deltas — the streaming tail.
 type AgentLive = { kind: 'live'; body: string }
 
-// THE AGENT PANE — the console's primary reading surface (the 2026-11-27
-// ask: "the main thing I need is the thinking text & tool calls"). The
-// latest orchestrator session's ledger blob, mapped to thinking + tool
-// calls + results, tailed by polling (the blob is the truth; the SSE feed
-// carries the ops cadence, not the model's words). Bottom-anchored like
-// the briefing pane.
+type AgentPage = {
+  lines?: AgentLine[]
+  live?: AgentLive | null
+  total?: number
+  has_more?: boolean
+  oldest_seq?: number | null
+  session_id?: string | null
+}
+
+// The windowed pane's memory law (the operator's 2026-11-28 ask): load a
+// visible area's worth; page upward on scroll-to-top; while pinned to the
+// bottom (normal streaming) let the top expire off — it reloads on demand.
+const WINDOW_MAX = 128 // 2x the server window: pinned mode GCs past this
+
+// THE AGENT PANE — the console's primary reading surface. Windowed, not
+// wholesale: the default read is the newest window; the scroll-up cursor
+// (`before=<seq>`) pages history on demand; pinned mode GCs the oldest
+// lines past 2x the window (they reload on scroll). Bottom-anchored while
+// the operator reads the tail.
 function AgentPane({ questId }: { questId: string }) {
   const [lines, setLines] = useState<AgentLine[]>([])
   const [live, setLive] = useState<AgentLive | null>(null)
-  const [omitted, setOmitted] = useState(0)
-  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [total, setTotal] = useState(0)
+  const [hasMore, setHasMore] = useState(false)
+  const [expandedUp, setExpandedUp] = useState(false)
+  const [loadingUp, setLoadingUp] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [sessionId, setSessionId] = useState<string | null>(null)
   const paneRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
+  const anchorRef = useRef<{ top: number; height: number } | null>(null)
 
   useEffect(() => {
     let alive = true
     const load = () =>
       fetch(`/quests/${questId}/console/agent-log`)
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`fetch ${r.status}`))))
-        .then((d: { lines?: AgentLine[]; live?: AgentLive | null; omitted?: number; session_id?: string | null }) => {
+        .then((d: AgentPage) => {
           if (!alive) return
-          setLines(d.lines ?? [])
           setLive(d.live ?? null)
-          setOmitted(d.omitted ?? 0)
           setSessionId(d.session_id ?? null)
           setFailed(false)
+          setLines((prev) => {
+            // Pinned mode: replace with the newest window (the top expires
+            // off — history reloads on scroll). Expanded mode: the operator
+            // is reading history; merge-union by seq so new work appends
+            // without disturbing the scrolled position.
+            const fresh = d.lines ?? []
+            if (!expandedUp) return fresh
+            const bySeq = new Map<number, AgentLine>()
+            for (const l of [...prev, ...fresh]) bySeq.set(l.seq, l)
+            return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
+          })
+          setTotal(d.total ?? 0)
+          setHasMore(d.has_more ?? false)
         })
         .catch(() => {
           if (alive) setFailed(true)
@@ -99,14 +129,55 @@ function AgentPane({ questId }: { questId: string }) {
       alive = false
       clearInterval(t)
     }
-  }, [questId])
+  }, [questId, expandedUp])
 
+  // Pinned-mode GC: past 2x the window, the oldest lines expire off — the
+  // scroll-up cursor stays valid (the seq boundary is recorded in hasMore).
+  useEffect(() => {
+    if (!expandedUp && lines.length > WINDOW_MAX) {
+      const keep = lines.slice(lines.length - 64)
+      setLines(keep)
+      setHasMore(true)
+    }
+  }, [lines, expandedUp])
+
+  const loadUp = () => {
+    const el = paneRef.current
+    const oldest = lines[0]?.seq
+    if (!el || oldest === undefined || loadingUp || !hasMore) return
+    anchorRef.current = { top: el.scrollTop, height: el.scrollHeight }
+    setLoadingUp(true)
+    fetch(`/quests/${questId}/console/agent-log?before=${oldest}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`fetch ${r.status}`))))
+      .then((d: AgentPage) => {
+        const page = d.lines ?? []
+        setExpandedUp(true)
+        setLines((prev) => {
+          const bySeq = new Map<number, AgentLine>()
+          for (const l of [...page, ...prev]) bySeq.set(l.seq, l)
+          return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
+        })
+        setHasMore(d.has_more ?? false)
+        setTotal(d.total ?? 0)
+      })
+      .catch(() => undefined)
+      .finally(() => setLoadingUp(false))
+  }
+
+  // Scroll-anchor: after a prepend, keep the viewport where it was — the
+  // content grew above it.
   const lineCount = lines.length
   const liveLength = live ? live.body.length : 0
+  const wasLoadingUp = loadingUp
   useEffect(() => {
     const el = paneRef.current
+    const anchor = anchorRef.current
+    if (el && anchor && wasLoadingUp) {
+      el.scrollTop = el.scrollHeight - anchor.height + anchor.top
+      anchorRef.current = null
+    }
     if (el && stickRef.current) el.scrollTop = el.scrollHeight
-  }, [lineCount, liveLength])
+  }, [lineCount, liveLength, wasLoadingUp])
 
   return (
     <Card data-testid="agent-pane">
@@ -118,7 +189,8 @@ function AgentPane({ questId }: { questId: string }) {
           </span>
         </div>
         <CardDescription className="text-xs">
-          the model's thinking, tool calls, and replies — across every attempt session; the ops feed below carries the machine cadence
+          the model's thinking, tool calls, and replies — windowed: scroll to
+          the top for history, the tail streams live
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -128,10 +200,14 @@ function AgentPane({ questId }: { questId: string }) {
             const el = paneRef.current
             if (el) {
               stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+              if (el.scrollTop < 60) loadUp()
             }
           }}
           className="max-h-[36rem] space-y-2 overflow-y-auto rounded-lg p-1"
         >
+          {loadingUp && (
+            <p className="text-xs text-muted-foreground">loading earlier turns…</p>
+          )}
           {failed && lines.length === 0 && (
             <p className="text-sm text-destructive">the agent log could not be read</p>
           )}
@@ -140,10 +216,10 @@ function AgentPane({ questId }: { questId: string }) {
               no turns yet — the orchestrator has not run a session.
             </p>
           )}
-          {lines.map((line, i) => {
+          {lines.map((line) => {
             if (line.kind === 'session') {
               return (
-                <p key={i} data-testid="session-boundary"
+                <p key={line.seq} data-testid="session-boundary"
                    className="flex items-baseline gap-2 pt-2 font-mono text-[11px] text-primary/80">
                   <span className="h-px flex-1 bg-primary/20" />
                   {line.label} · {line.started_at} — fresh context window
@@ -153,25 +229,25 @@ function AgentPane({ questId }: { questId: string }) {
             }
             if (line.kind === 'thinking') {
               return (
-                <p key={i} className="rounded-lg border border-border/40 bg-muted/30 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
+                <p key={line.seq} className="rounded-lg border border-border/40 bg-muted/30 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
                   {line.body}
                 </p>
               )
             }
             if (line.kind === 'assistant') {
               return (
-                <p key={i} className="text-sm whitespace-pre-wrap">{line.body}</p>
+                <p key={line.seq} className="text-sm whitespace-pre-wrap">{line.body}</p>
               )
             }
             if (line.kind === 'tool_call') {
               return (
-                <p key={i} className="font-mono text-xs text-muted-foreground">
+                <p key={line.seq} className="font-mono text-xs text-muted-foreground">
                   → {line.tool}({line.excerpt})
                 </p>
               )
             }
             return (
-              <p key={i} className={`font-mono text-xs ${line.is_error ? 'text-destructive' : 'text-muted-foreground'}`}>
+              <p key={line.seq} className={`font-mono text-xs ${line.is_error ? 'text-destructive' : 'text-muted-foreground'}`}>
                 ← {line.tool}{line.is_error ? ' (error)' : ''}: {line.excerpt}
               </p>
             )
@@ -183,9 +259,12 @@ function AgentPane({ questId }: { questId: string }) {
             </p>
           )}
         </div>
-        {omitted > 0 && (
+        {total > 0 && (
           <p className="pt-2 text-xs text-muted-foreground">
-            showing the last {lines.length} of {lines.length + omitted} lines.
+            showing the last {lines.length} of {total} lines.
+            {hasMore
+              ? ' scroll to the top of the pane for earlier turns.'
+              : ' this is the whole log.'}
           </p>
         )}
       </CardContent>
@@ -226,11 +305,17 @@ const CONNECTION: Record<string, { label: string; dot: string }> = {
 
 export default function Console() {
   const p = usePage<ConsoleProps>().props
-  const active = p.quest.state === 'active'
   const questId = p.quest.id
 
   const stream = useQuestStream(p.stream_url)
-  const live = deriveConsoleState(stream, p.snapshot, active)
+  // The reconciliation law (the 2026-11-28 #6 fix): quest.state transitions
+  // arrive on the stream; every state-bearing surface — the pill, the lede,
+  // the doors, the signal gating — renders the RECONCILED state, so a page
+  // loaded mid-flip shows the flip instead of lying until refresh.
+  const live = deriveConsoleState(stream, p.snapshot, p.quest.state === 'active')
+  const questState = live.questState ?? p.quest.state
+  const active = questState === 'active'
+  const STATE_BADGE = STATE_VARIANT[questState] ?? 'outline'
 
   // The ops cadence filter (2026-11-27): spend.tick and watcher.bytes are
   // the heartbeat, not the story — every few seconds while a session runs,
@@ -261,8 +346,8 @@ export default function Console() {
               {p.quest.topic}
             </h1>
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              <Badge variant={STATE_VARIANT[p.quest.state] ?? 'outline'}>
-                {p.quest.state}
+              <Badge variant={STATE_BADGE} data-testid="quest-state-pill">
+                {questState}
               </Badge>
               {p.session && (
                 <span>
