@@ -313,24 +313,48 @@ export default function Briefing() {
             topic: <span className="font-medium">{p.topic}</span>
           </p>
           <div>
-            <p className="text-sm font-medium">Topic questions ({p.topic_questions.length})</p>
+            <p className="text-sm font-medium">
+              Topic questions ({p.topic_questions.length})
+            </p>
+            {/* The briefing's product: each question is its own scannable
+                row — a number chip, breathing room, readable leading —
+                never a wall of text. */}
             {p.topic_questions.length > 0 ? (
-              p.topic_questions.map((q) => (
-                <p key={q} className="text-sm text-muted-foreground">· {q}</p>
-              ))
+              <ol className="mt-2 space-y-3">
+                {p.topic_questions.map((q, i) => (
+                  <li key={`${i}-${q}`} className="flex gap-3">
+                    <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-xs text-muted-foreground">
+                      {i + 1}
+                    </span>
+                    <p className="text-sm leading-relaxed">{q}</p>
+                  </li>
+                ))}
+              </ol>
             ) : (
-              <p className="text-sm text-muted-foreground">none recorded yet — the agent writes them.</p>
+              <p className="text-sm text-muted-foreground">
+                none recorded yet — the agent writes them.
+              </p>
             )}
           </div>
           <div>
             <p className="text-sm font-medium">Agenda ({p.agenda.rows.length})</p>
-            {p.agenda.rows.map((doc) => (
-              <p key={doc.id} className="text-sm">
-                {doc.title} · <span className="font-mono text-muted-foreground">{doc.urn}</span>
+            {/* URN first: it is the fixed-width identity token — the titles
+                align into a scannable column against it. */}
+            {p.agenda.rows.length > 0 ? (
+              <ul className="mt-2 space-y-1.5">
+                {p.agenda.rows.map((doc) => (
+                  <li key={doc.id} className="flex gap-2 text-sm">
+                    <span className="shrink-0 font-mono text-xs leading-5 text-muted-foreground">
+                      {doc.urn}
+                    </span>
+                    <span className="min-w-0">{doc.title}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                nothing staged yet — the agent searches and stages.
               </p>
-            ))}
-            {p.agenda.rows.length === 0 && (
-              <p className="text-sm text-muted-foreground">nothing staged yet — the agent searches and stages.</p>
             )}
             <ShowingOf listing={p.agenda} />
           </div>
