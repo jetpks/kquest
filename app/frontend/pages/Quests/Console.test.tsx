@@ -146,6 +146,25 @@ describe('Quests/Console', () => {
       const emitAll = (type: string, payload: Record<string, unknown>) => {
         for (const s of FakeEventSource.instances) s.emit(type, payload)
       }
+      // tool results ride agent.turn AFTER the blocks (the 2026-11-28
+      // ordering fix): the same event carries the thinking, the calls, then
+      // their results — conversation order, never the mid-turn publish
+      // that landed results above the thinking that produced them.
+      emitAll('agent.turn', {
+        session_id: 's1',
+        lines: [
+          { kind: 'tool_call', tool: 'node_get', excerpt: '{"node":"E1"}' },
+          { kind: 'tool_result', tool: 'node_get', excerpt: 'REFUSAL: UNKNOWN-NODE: E1 does not exist', is_error: true },
+        ],
+      })
+      await waitFor(() => {
+        expect(container.querySelector('[data-testid="agent-pane"]')?.textContent)
+          .toContain('← node_get (error): REFUSAL: UNKNOWN-NODE: E1 does not exist')
+      })
+      const paneText = container.querySelector('[data-testid="agent-pane"]')!.textContent!
+      expect(paneText.indexOf('→ node_get(')).toBeLessThan(paneText.indexOf('← node_get (error):')),
+        'the call renders BEFORE its result — conversation order'
+
       // the canonical marker: phase.state(running) draws the divider
       emitAll('phase.state', {
         phase_id: 'p1', phase_kind: 'decompose', round_no: 2, attempt_no: 3,

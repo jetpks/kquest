@@ -81,8 +81,10 @@ const WINDOW_MAX = 128 // 2x the server window: pinned mode GCs past this
 // THE AGENT PANE — the console's primary reading surface. STREAMED, not
 // polled (the operator's 2026-11-28 ask): the pane holds its own
 // EventSource on the quest stream, consuming the agent cadence —
-// agent.turn (the persisted turn's blocks), agent.result (tool results),
-// agent.live (the in-flight turn's thinking, throttled server-side). The
+// agent.turn (the persisted turn's blocks AND its tool results, in the
+// conversation's own order — the results ride the same event as the
+// blocks that produced them), agent.live (the in-flight turn's thinking,
+// throttled server-side). The
 // windowed HTTP fetches remain for PAGE-LOAD state and scroll-up history
 // (paged reads are request/response questions, not streams); a slow 60s
 // reconciliation is the safety net for any missed event. Local seqs extend
@@ -157,18 +159,15 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
               newLines.push({ kind: l.kind, body: String(l.body ?? ''), seq: nextSeq() })
             } else if (l.kind === 'tool_call') {
               newLines.push({ kind: 'tool_call', tool: String(l.tool ?? ''), excerpt: String(l.excerpt ?? ''), seq: nextSeq() })
+            } else if (l.kind === 'tool_result') {
+              // results ride agent.turn AFTER the blocks (the 2026-11-28
+              // ordering fix): the same event carries the thinking, the
+              // calls, then their results — conversation order, never the
+              // mid-turn publish that inverted the pane.
+              newLines.push({ kind: 'tool_result', tool: String(l.tool ?? ''), excerpt: String(l.excerpt ?? ''), is_error: l.is_error === true, seq: nextSeq() })
             }
           }
           setLines((prev) => [...prev, ...newLines].slice(-WINDOW_MAX))
-        } else if (parsed.type === 'agent.result') {
-          const resultLine: AgentLine = {
-              kind: 'tool_result',
-              tool: String(parsed.tool ?? ''),
-              excerpt: String(parsed.excerpt ?? ''),
-              is_error: parsed.is_error === true,
-              seq: ++seqRef.current,
-            }
-          setLines((prev) => [...prev, resultLine].slice(-WINDOW_MAX))
         }
       } catch {
         // a malformed frame never breaks the pane
@@ -402,7 +401,7 @@ export default function Console() {
   // The SIGNALS still see every event (budgets sum the ticks regardless).
   const [showOps, setShowOps] = useState(false)
   const OPS_CADENCE = new Set(['spend.tick', 'watcher.bytes',
-    'agent.turn', 'agent.live', 'agent.result'])
+    'agent.turn', 'agent.live'])
   const shownEvents = showOps
     ? stream.events
     : stream.events.filter((e) => !OPS_CADENCE.has(e.type))

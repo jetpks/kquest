@@ -61,6 +61,13 @@ module Kquest
         # warn note (warn is pressure, not a stop — it never ends anything)
         @ceiling_signal_band = nil
         @warn_noted = false
+        # The pane's tool-result cursor: results ride agent.turn (the same
+        # event as the blocks, in the blob's own order — final, then its
+        # tool_result lines; ConsoleAgentLog renders the same shape). The
+        # separate mid-turn agent.result publish INVERTED the order (results
+        # landed above the thinking that produced them — publish order ≠
+        # conversation order, the 2026-11-28 live catch).
+        @published_tool_seq = 0
       end
 
       # Observability notes (budget routes, ceiling exits, shrink records) —
@@ -287,6 +294,34 @@ module Kquest
             {kind: "tool_call", tool: block[:name].to_s, excerpt: args[0, 600]}
           end
         end
+        # The turn's tool results ride the SAME event, after the blocks —
+        # the ledger blob's own order (final, then its tool_result lines),
+        # the same shape the windowed read serves. This is the canonical
+        # order fix: the old separate agent.result event published MID-TURN
+        # (as each tool completed) while the blocks published at persist —
+        # so a result always landed ABOVE the thinking and the call that
+        # produced it (observed live in the fiber quest's transcript).
+        result_rows = @conn[:tool_calls]
+                      .where(session_id: session.fetch(:id))
+                      .where(Sequel[:seq] > @published_tool_seq)
+                      .order(:seq).to_a
+        result_rows.each do |row|
+          # Duck-typed, never class-checked: Sequel's JSONBHash responds to
+          # fetch/key? without being a Hash subclass (5.110), a raw String is
+          # parsed, anything else degrades to the empty shape.
+          raw = row[:result]
+          rendered = if raw.respond_to?(:key?)
+                        raw
+                      elsif raw.is_a?(String)
+                        (JSON.parse(raw) rescue {})
+                      else
+                        {}
+                      end
+          lines << {kind: "tool_result", tool: row[:tool].to_s,
+                    excerpt: rendered["content"].to_s[0, 600],
+                    is_error: row[:ok] == false || rendered["is_error"] == true}
+        end
+        @published_tool_seq = result_rows.last[:seq] if result_rows.any?
         @publisher.publish_quest(session.fetch(:quest_id), "agent.turn",
                                  {"quest_id" => session.fetch(:quest_id).to_s,
                                   "session_id" => session.fetch(:id).to_s,

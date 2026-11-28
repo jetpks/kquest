@@ -709,19 +709,11 @@ module Kquest
         harness = Kquest::Engine::ToolHarness.new(conn: @conn, session: session, ledger: ledger,
                                                   config: config.fetch(:engine),
                                                   write_guard: @supervisor.write_guard_for(session),
-                                                  budgeter: budgeter,
-                                                  # The streaming pane's tool-result events: agent.result on the
-                                                  # quest stream (the pane's own line shape, excerpt-capped).
-                                                  on_result: ->(tool, content, is_error) do
-                                                    @publisher&.publish_quest(
-                                                      session.fetch(:quest_id), "agent.result",
-                                                      {"quest_id" => session.fetch(:quest_id).to_s,
-                                                       "session_id" => session.fetch(:id).to_s,
-                                                       "phase_id" => session.fetch(:phase_id).to_s,
-                                                       "tool" => tool.to_s,
-                                                       "excerpt" => content[0, 600],
-                                                       "is_error" => is_error})
-                                                  end)
+                                                  budgeter: budgeter)
+                                                  # No on_result wiring (the 2026-11-28 ordering fix): tool
+                                                  # results ride agent.turn IN ORDER — the blocks, then the
+                                                  # turn's results, the blob's own shape. A mid-turn
+                                                  # agent.result publish inverted the pane's order.
         driver = Kquest::Engine::LoopDriver.new(conn: @conn, desk: desk, harness: harness,
                                                 ledger: ledger, budgeter: budgeter, watch: watch,
                                                 governor: governor, supervisor: @supervisor,

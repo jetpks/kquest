@@ -158,7 +158,7 @@ module Kquest
         end
 
         snapshot = read_snapshot(source)
-        span_start, span_end = locate_span!(span, source, snapshot, flat, nested)
+        span_start, span_end, span_text = locate_span!(span, source, snapshot, flat, nested)
 
         # duplicate-span: the uq_evidence_quest_span law, located (the
         # existing evidence's E-id + its source).
@@ -172,7 +172,7 @@ module Kquest
         evidence_id = conn[:evidence].insert(
           user_id: user_id, quest_id: quest_id, source_id: source.fetch(:id),
           snapshot_char_count: source.fetch(:snapshot_char_count),
-          span_start: span_start, span_end: span_end, span_text: span, reading: reading,
+          span_start: span_start, span_end: span_end, span_text: span_text, reading: reading,
           created_session_id: session.fetch(:id)
         )
 
@@ -226,6 +226,14 @@ module Kquest
       # Byte-presence proof (L1 §3.8): the span is VERBATIM from the slice.
       # Explicit 0-based half-open offsets anchor directly (proven against
       # the snapshot); a text span is located by byte search.
+      # The span's location AND its authoritative text (the 2026-11-28 live
+      # catch: a model-supplied span with model-supplied offsets could
+      # disagree in length and the write died on ck_evidence_span_len with a
+      # raw PG DETAIL row dumped into the transcript). Offsets supplied
+      # ALONE derive the text FROM the snapshot — canonical, the length law
+      # can never fire. Offsets WITH a span must agree exactly: the snapshot
+      # slice at the offsets IS the anchor; a disagreement is refused with
+      # teaching, never a raw constraint violation at the write.
       def locate_span!(span, source, snapshot, flat, nested)
         start = flat[:span_start] || nested[:span_start]
         finish = flat[:span_end] || nested[:span_end]
@@ -236,11 +244,21 @@ module Kquest
                    length: "length #{snapshot.length}",
                    src: source.fetch(:urn))
           end
-          return [start, finish]
+          bracketed = snapshot[start...finish]
+          return [start, finish, bracketed] if span.nil?
+
+          unless bracketed == span
+            refuse("node_add", "span-offset-mismatch",
+                   span_length: "span is #{span.length} chars",
+                   offsets: "offsets #{start}..#{finish}",
+                   bracket: "bracket #{finish - start}",
+                   src: source.fetch(:urn))
+          end
+          return [start, finish, span]
         end
 
         index = snapshot.index(span)
-        return [index, index + span.length] if index
+        return [index, index + span.length, span] if index
 
         refuse_unanchored(span, snapshot, source)
       end

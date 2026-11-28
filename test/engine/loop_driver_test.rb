@@ -128,10 +128,14 @@ class LoopDriverTest < Minitest::Test
     assert_match(/1\/3/, assurance.first[1]["detail"])
   end
 
-  # The streaming pane (2026-11-28 SSE ask): the driver publishes the pane's
-  # cadence on the quest stream — agent.live (the in-flight turn's deltas,
-  # throttled), agent.turn (the persisted turn's blocks, the pane's own line
-  # mapping), and agent.result (tool results through the harness seam).
+  # The streaming pane (2026-11-28 SSE ask): the driver publishes the
+  # pane's cadence on the quest stream — agent.live (the in-flight turn's
+  # deltas, throttled), agent.turn (the persisted turn's blocks AND its
+  # tool results, in the conversation's own order). The separate mid-turn
+  # agent.result publish died with the ordering fix: results published as
+  # each tool completed landed ABOVE the thinking that produced them
+  # (publish order ≠ conversation order, the live catch in the fiber
+  # quest's transcript).
   def test_the_driver_publishes_the_streaming_pane_events
     events = []
     publisher = Object.new
@@ -159,8 +163,24 @@ class LoopDriverTest < Minitest::Test
     assert_match(/the streamed turn|tool/i, live.fetch("body").to_s,
                  "the in-flight deltas streamed (throttled, the pane's live tail)")
 
-    assert_includes @tool_results.map(&:first), "calc",
-                 "tool results ride the harness on_result seam (the phase runner publishes them)"
+    # THE ORDERING PIN (the 2026-11-28 live catch): the turn's tool result
+    # rides the SAME agent.turn as the blocks, AFTER them — the blob's own
+    # order (final, then its tool_result lines), the shape the windowed
+    # read serves. Never a mid-turn publish that lands results above the
+    # thinking that produced them.
+    tool_turn = events.find { |t, d| t == "agent.turn" &&
+                                    Array(d["lines"]).any? { |l| l[:kind] == "tool_call" } }
+    assert tool_turn, "the tool-call turn published"
+    kinds = tool_turn[1].fetch("lines").map { |l| l[:kind] }
+    assert_includes kinds, "tool_result", "the turn's result rides the same event"
+    assert_operator kinds.index("tool_result"), :>, kinds.index("tool_call"),
+                    "the result comes AFTER its call — conversation order"
+    result_line = tool_turn[1].fetch("lines").find { |l| l[:kind] == "tool_result" }
+    assert_equal "calc", result_line.fetch(:tool)
+    assert result_line.fetch(:is_error), "the unknown-tool refusal is an error result"
+
+    assert_empty events.select { |t, _| t == "agent.result" },
+                 "the separate mid-turn agent.result event is GONE (it inverted the pane's order)"
   end
 
   # The drain window (the 2026-11-28 overnight concurrency finding): after

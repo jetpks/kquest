@@ -196,6 +196,17 @@ module Kquest
             raise # a cancel is never a tool result (FM-19; the batch re-raises)
           rescue ArgumentError
             raise # re-raises OUT of the batch — a dispatch-boundary defect is terminal
+          rescue PG::CheckViolation, Sequel::CheckConstraintViolation => e
+            # A database CHECK refused the write: TEACH, never dump raw PG
+            # internals (uuids, row bytes) at the model — the 2026-11-28
+            # live catch showed a PG::CheckViolation DETAIL row landing
+            # verbatim in the transcript. The tools pre-validate their own
+            # known constraints (node_add's span law teaches at the tool);
+            # this arm is the backstop for everything else — the constraint
+            # NAME is the rule.
+            refused = true
+            error_class = "CONSTRAINT"
+            {error: constraint_teaching(e)}
           rescue StandardError => e
             error_class = e.class.name
             {error: e.message.to_s} # failure isolation to THIS call
@@ -291,6 +302,25 @@ module Kquest
                                     content: rendered[:content], is_error: rendered[:is_error])
         @on_result&.call(tool, rendered[:content].to_s, rendered[:is_error] == true)
         nil
+      end
+
+      # Known CHECK constraints → their teaching; anything else gets the
+      # generic shape (the constraint name IS the rule; the first line of
+      # the server message, never the DETAIL row dump).
+      CHECK_TEACHING = {
+        "ck_evidence_span_len" =>
+          "span_end − span_start must equal the span's character length — " \
+          "quote the span and its offsets from the same read, or omit " \
+          "span_start/span_end and let the tool locate the span"
+      }.freeze
+
+      def constraint_teaching(e)
+        name = (e.respond_to?(:constraint) && e.constraint) ||
+               e.message.to_s[/violates check constraint "([^"]+)"/, 1]
+        rule = CHECK_TEACHING[name] ||
+               "the constraint name is the rule — adjust the call to satisfy it"
+        "REFUSAL: CONSTRAINT: the database refused this write " \
+        "(#{name}: #{e.message.to_s.split("\n").first}) — #{rule}"
       end
 
       # The model-visible result, verbatim: the gem renders Hash outcomes as

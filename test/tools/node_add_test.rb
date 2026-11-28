@@ -168,6 +168,48 @@ class NodeAddTest < Minitest::Test
     end
   end
 
+  # The 2026-11-28 live catch: a model-supplied span with model-supplied
+  # offsets could disagree in length and the write died on ck_evidence_
+  # span_len with a raw PG DETAIL row dumped into the transcript. The tool
+  # now verifies-or-derives: a disagreement refuses with teaching; offsets
+  # ALONE derive the span text from the snapshot (canonical — the length
+  # law can never fire).
+  def test_span_offset_mismatch_refuses_with_teaching_never_a_raw_check_violation
+    source = source_with_span("line three of the fixture snapshot mentions Brinson")
+    tool = build_tool("node_add")
+    span = "line three of the fixture snapshot mentions Brinson"
+    start = snapshot_text.index(span)
+    wrong_end = start + 60 # brackets 60, the span is 49 chars
+
+    assert_refusal("node_add", "span-offset-mismatch",
+                   slots: {span_length: "span is #{span.length} chars",
+                           offsets: "offsets #{start}..#{wrong_end}",
+                           bracket: "bracket 60",
+                           src: source[:urn]},
+                   planted: ["bracket the span exactly"]) do
+      execute_tool(tool, label: "evidence", src: "C1", span: span,
+                   span_start: start, span_end: wrong_end, reading: "r")
+    end
+  end
+
+  def test_offsets_only_derive_the_span_text_from_the_snapshot
+    source = source_with_span("line three of the fixture snapshot mentions Brinson")
+    tool = build_tool("node_add")
+    span = "line three of the fixture snapshot mentions Brinson"
+    start = snapshot_text.index(span)
+    finish = start + span.length
+
+    answer = execute_tool(tool, label: "evidence", src: "C1",
+                          span_start: start, span_end: finish, reading: "r")
+
+    assert_match(/E1 created on/, answer.to_s, "offsets alone anchor canonically")
+    row = conn[:evidence].where(quest_id: @quest_id).first
+    assert_equal span, row[:span_text],
+                 "the span text is DERIVED from the snapshot slice — never NULL, never retyped"
+    assert_equal start, row[:span_start]
+    assert_equal finish, row[:span_end]
+  end
+
   # The R-003 amendment (2026-11-28): agenda sources are citable corpus
   # members — anchoring to a role-agenda source WORKS. The old law made a
   # briefing-staged document un-anchorable forever (role never updates, the
