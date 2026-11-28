@@ -168,14 +168,20 @@ class NodeAddTest < Minitest::Test
     end
   end
 
-  def test_agenda_source_refusal
-    source = mint_source(snapshot: snapshot_text, role: "agenda")
+  # The R-003 amendment (2026-11-28): agenda sources are citable corpus
+  # members — anchoring to a role-agenda source WORKS. The old law made a
+  # briefing-staged document un-anchorable forever (role never updates, the
+  # (user_id, urn) dedup is user-scoped) while web_fetch's answer text said
+  # "anchorable now" — a trap and a lie. The breadth encouragement is owned
+  # by the frontier-build phase, not by a citation-permission rule.
+  def test_an_agenda_source_is_anchorable
+    mint_source(snapshot: snapshot_text, role: "agenda")
     tool = build_tool("node_add")
-    assert_refusal("node_add", "agenda-source", slots: {src: "C1"}, planted: ["C1"]) do
-      execute_tool(tool, label: "evidence", src: "C1",
-                   span: "line three of the fixture snapshot mentions Brinson", reading: "r")
-    end
-    _ = source
+    answer = execute_tool(tool, label: "evidence", src: "C1",
+                          span: "line three of the fixture snapshot mentions Brinson", reading: "r")
+    assert_match(/E\d+ created on C\d+/, answer)
+    evidence = conn[:evidence].order(:created_at).last
+    refute_nil evidence, "the evidence row landed (role is provenance, never a permission)"
   end
 
   def test_fused_direction_refusal_on_claim_side_supports_new

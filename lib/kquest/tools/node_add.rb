@@ -146,8 +146,6 @@ module Kquest
             error_class: "UNKNOWN-SOURCE"
           )
         end
-        refuse("node_add", "agenda-source", src: src_ref.to_s) unless source.fetch(:anchorable)
-
         # Fused claims are validated BEFORE any write (a refusal creates
         # nothing); claim-side supports_new is the refused inverse direction.
         # supports_new/supports are STRUCTURAL keys (the fusion trigger) —
@@ -173,7 +171,6 @@ module Kquest
         # ── the write: evidence + fused claims + edges, one call ──────────
         evidence_id = conn[:evidence].insert(
           user_id: user_id, quest_id: quest_id, source_id: source.fetch(:id),
-          source_anchorable: source.fetch(:anchorable),
           snapshot_char_count: source.fetch(:snapshot_char_count),
           span_start: span_start, span_end: span_end, span_text: span, reading: reading,
           created_session_id: session.fetch(:id)

@@ -43,7 +43,7 @@ class GraphEvidenceSpanTest < Minitest::Test
 
   def mint_evidence(span_start: 4, span_end: 20)
     conn[:evidence].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
-                           source_id: @source[:id], source_anchorable: true,
+                           source_id: @source[:id],
                            snapshot_char_count: SNAPSHOT.length,
                            span_start: span_start, span_end: span_end,
                            span_text: SNAPSHOT[span_start...span_end],

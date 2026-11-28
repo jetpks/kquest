@@ -7,10 +7,10 @@ module Graph
     # operator's own cross-examination): params claim_id, divergence
     # (non-empty), hypothesis (optional), source_urns (optional list). ONE
     # transaction: the claim must be THIS quest's (the teaching refusal
-    # otherwise); the sources must resolve to the operator's own citable
-    # sources (the conditional-FK law, taught); the `conflicts` row + the
-    # `conflict_sources` exhibit rows (source_anchorable: true — the CHECK
-    # law) + the OperatorWrite.record! audit (tool `conflict_ledger`). The
+    # otherwise); the sources must resolve to the operator's own sources
+    # (the R-003 amendment: role is provenance, never a permission); the
+    # `conflicts` row + the `conflict_sources` exhibit rows + the
+    # OperatorWrite.record! audit (tool `conflict_ledger`). The
     # hub is never touched (it holds no state — adjudication is in the
     # SOURCE quest). Session-bearing: opens/reuses the operator session on
     # demand; every refusal a teaching 422 with no partial write.
@@ -58,7 +58,7 @@ module Graph
           sources.each do |source|
             conn[:conflict_sources].insert(
               conflict_id: conflict_id, source_id: source.fetch(:id),
-              user_id: user.id, source_anchorable: true
+              user_id: user.id
             )
           end
           Kquest::Ui::OperatorWrite.record!(
@@ -80,14 +80,15 @@ module Graph
       def conn = gateway.connection
 
       # The exhibit rows' sources: urns resolved to the operator's OWN
-      # citable sources (role citable — the anchorable generated column's
-      # own definition). An unresolvable urn refuses the WHOLE write (no
-      # partial docket entry). nil return = teaching refusal.
+      # sources (the R-003 amendment: every source is exhibitable — role
+      # is provenance, never a permission). An unresolvable urn refuses
+      # the WHOLE write (no partial docket entry). nil return = teaching
+      # refusal.
       def resolve_sources(user_id, urns)
         urn_list = Array(urns).map { |u| u.to_s.strip }.reject(&:empty?)
         return [] if urn_list.empty?
 
-        rows = conn[:sources].where(user_id: user_id, role: "citable", urn: urn_list).to_a
+        rows = conn[:sources].where(user_id: user_id, urn: urn_list).to_a
         rows.length == urn_list.length ? rows : nil
       end
     end

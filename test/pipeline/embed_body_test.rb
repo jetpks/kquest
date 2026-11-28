@@ -411,19 +411,18 @@ class EmbedBodyTest < Minitest::Test
 
     # Chunks for both sources (offsets coherent with the snapshots: the
     # I01 verbatim-substring CHECKs bite otherwise).
-    anchor = conn[:sources].where(id: shared[:source_id]).first[:anchorable]
     shared_texts = ["first shared paragraph.", "second shared paragraph."]
     shared_starts = [0, 24]
     shared_texts.each_with_index do |text, i|
       conn[:chunks].insert(source_id: shared[:source_id], user_id: @user_id,
         strategy_id: strategy_id, ordinal: i + 1, text: text,
         char_start: shared_starts[i], char_end: shared_starts[i] + text.length,
-        snapshot_char_count: shared_snapshot.length, source_anchorable: anchor)
+        snapshot_char_count: shared_snapshot.length)
     end
     conn[:chunks].insert(source_id: only_b[:source_id], user_id: @user_id,
       strategy_id: strategy_id, ordinal: 1, text: "quest B only paragraph.",
       char_start: 0, char_end: "quest B only paragraph.".length,
-      snapshot_char_count: "quest B only paragraph.".length, source_anchorable: anchor)
+      snapshot_char_count: "quest B only paragraph.".length)
 
     # Quest A's job: the shared source's chunks ONCE; quest B's own source
     # never leaks in; spend attributed to quest A (DR-06 ruling A).

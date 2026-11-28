@@ -109,7 +109,6 @@ CREATE TABLE public.chunks (
     char_start integer NOT NULL,
     char_end integer NOT NULL,
     snapshot_char_count integer NOT NULL,
-    source_anchorable boolean NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     search_tsv tsvector GENERATED ALWAYS AS (to_tsvector('english'::regconfig, text)) STORED,
     CONSTRAINT ck_chunks_len_coherent CHECK ((char_length(text) = (char_end - char_start))),
@@ -172,9 +171,7 @@ CREATE TABLE public.claims (
 CREATE TABLE public.conflict_sources (
     conflict_id uuid NOT NULL,
     source_id uuid NOT NULL,
-    user_id uuid NOT NULL,
-    source_anchorable boolean NOT NULL,
-    CONSTRAINT ck_conflict_sources_citable CHECK (source_anchorable)
+    user_id uuid NOT NULL
 );
 
 
@@ -389,7 +386,6 @@ CREATE TABLE public.evidence (
     user_id uuid NOT NULL,
     quest_id uuid NOT NULL,
     source_id uuid NOT NULL,
-    source_anchorable boolean NOT NULL,
     snapshot_char_count integer NOT NULL,
     span_start integer NOT NULL,
     span_end integer NOT NULL,
@@ -397,7 +393,6 @@ CREATE TABLE public.evidence (
     reading text NOT NULL,
     created_session_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_evidence_citable CHECK (source_anchorable),
     CONSTRAINT ck_evidence_reading_nonempty CHECK ((char_length(btrim(reading)) > 0)),
     CONSTRAINT ck_evidence_snapshot_chars CHECK ((snapshot_char_count > 0)),
     CONSTRAINT ck_evidence_span_bounded CHECK ((span_end <= snapshot_char_count)),
@@ -647,14 +642,10 @@ CREATE TABLE public.report_citations (
     report_version_id uuid NOT NULL,
     ordinal integer NOT NULL,
     source_id uuid,
-    source_anchorable boolean DEFAULT true NOT NULL,
     imported_source_id uuid,
-    imported_source_anchorable boolean DEFAULT true NOT NULL,
     imported boolean DEFAULT false NOT NULL,
     import_source_quest_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_report_citations_citable CHECK (source_anchorable),
-    CONSTRAINT ck_report_citations_import_citable CHECK (imported_source_anchorable),
     CONSTRAINT ck_report_citations_import_pair CHECK (((imported = (imported_source_id IS NOT NULL)) AND (imported = (import_source_quest_id IS NOT NULL)))),
     CONSTRAINT ck_report_citations_ordinal CHECK ((ordinal >= 1)),
     CONSTRAINT ck_report_citations_resource_exactly_one CHECK (((source_id IS NULL) <> (imported_source_id IS NULL)))
@@ -761,7 +752,6 @@ CREATE TABLE public.sources (
     snapshot_blob_key text GENERATED ALWAYS AS (((('blobs/sha256/'::text || substr((snapshot_sha256)::text, 1, 2)) || '/'::text) || (snapshot_sha256)::text)) STORED,
     raw_blob_key text GENERATED ALWAYS AS (((('blobs/sha256/'::text || substr((raw_sha256)::text, 1, 2)) || '/'::text) || (raw_sha256)::text)) STORED,
     snapshot_char_count integer NOT NULL,
-    anchorable boolean GENERATED ALWAYS AS ((role = 'citable'::text)) STORED,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_sources_canonical_url CHECK ((canonical_url ~ '^https?://'::text)),
     CONSTRAINT ck_sources_raw_sha CHECK (((raw_sha256)::text ~ '^[0-9a-f]{64}$'::text)),
@@ -2056,14 +2046,6 @@ ALTER TABLE ONLY public.sessions
 
 
 --
--- Name: sources uq_sources_id_anchorable; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.sources
-    ADD CONSTRAINT uq_sources_id_anchorable UNIQUE (id, anchorable);
-
-
---
 -- Name: sources uq_sources_id_user; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2072,19 +2054,11 @@ ALTER TABLE ONLY public.sources
 
 
 --
--- Name: sources uq_sources_id_user_anchorable; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: sources uq_sources_id_user_chars; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.sources
-    ADD CONSTRAINT uq_sources_id_user_anchorable UNIQUE (id, user_id, anchorable);
-
-
---
--- Name: sources uq_sources_id_user_anchorable_chars; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.sources
-    ADD CONSTRAINT uq_sources_id_user_anchorable_chars UNIQUE (id, user_id, anchorable, snapshot_char_count);
+    ADD CONSTRAINT uq_sources_id_user_chars UNIQUE (id, user_id, snapshot_char_count);
 
 
 --
@@ -2508,7 +2482,7 @@ ALTER TABLE ONLY public.cap_records
 --
 
 ALTER TABLE ONLY public.chunks
-    ADD CONSTRAINT fk_chunks_source FOREIGN KEY (source_id, user_id, source_anchorable, snapshot_char_count) REFERENCES public.sources(id, user_id, anchorable, snapshot_char_count);
+    ADD CONSTRAINT fk_chunks_source FOREIGN KEY (source_id, user_id, snapshot_char_count) REFERENCES public.sources(id, user_id, snapshot_char_count);
 
 
 --
@@ -2580,7 +2554,7 @@ ALTER TABLE ONLY public.conflict_sources
 --
 
 ALTER TABLE ONLY public.conflict_sources
-    ADD CONSTRAINT fk_conflict_sources_source FOREIGN KEY (source_id, user_id, source_anchorable) REFERENCES public.sources(id, user_id, anchorable);
+    ADD CONSTRAINT fk_conflict_sources_source FOREIGN KEY (source_id, user_id) REFERENCES public.sources(id, user_id);
 
 
 --
@@ -2788,7 +2762,7 @@ ALTER TABLE ONLY public.evidence
 --
 
 ALTER TABLE ONLY public.evidence
-    ADD CONSTRAINT fk_evidence_source FOREIGN KEY (source_id, user_id, source_anchorable, snapshot_char_count) REFERENCES public.sources(id, user_id, anchorable, snapshot_char_count);
+    ADD CONSTRAINT fk_evidence_source FOREIGN KEY (source_id, user_id, snapshot_char_count) REFERENCES public.sources(id, user_id, snapshot_char_count);
 
 
 --
@@ -2884,7 +2858,7 @@ ALTER TABLE ONLY public.report_citations
 --
 
 ALTER TABLE ONLY public.report_citations
-    ADD CONSTRAINT fk_report_citations_imported_source FOREIGN KEY (imported_source_id, imported_source_anchorable) REFERENCES public.sources(id, anchorable);
+    ADD CONSTRAINT fk_report_citations_imported_source FOREIGN KEY (imported_source_id) REFERENCES public.sources(id);
 
 
 --
@@ -2908,7 +2882,7 @@ ALTER TABLE ONLY public.report_citations
 --
 
 ALTER TABLE ONLY public.report_citations
-    ADD CONSTRAINT fk_report_citations_source FOREIGN KEY (source_id, user_id, source_anchorable) REFERENCES public.sources(id, user_id, anchorable);
+    ADD CONSTRAINT fk_report_citations_source FOREIGN KEY (source_id, user_id) REFERENCES public.sources(id, user_id);
 
 
 --
@@ -3084,4 +3058,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261124000009_add_tool_config_i05.rb'),
 ('20261124000010_add_tripwire_views_i07.rb'),
 ('20261124000011_add_cap_records.rb'),
-('20261125000001_add_briefing_turns.rb');
+('20261125000001_add_briefing_turns.rb'),
+('20261128000002_agenda_sources_are_citable.rb');

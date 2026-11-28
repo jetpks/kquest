@@ -102,7 +102,7 @@ class VerificationPhaseTest < Minitest::Test
                                               snapshot: snapshot)
     # Evidence 1 (span exact) + its claim; a TERMINAL claim the chain reaches.
     evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
-                                         source_id: source[:id], source_anchorable: true,
+                                         source_id: source[:id],
                                          snapshot_char_count: snapshot.length,
                                          span_start: 4, span_end: 22,
                                          span_text: snapshot[4, 18],
@@ -145,12 +145,10 @@ class VerificationPhaseTest < Minitest::Test
     source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                               snapshot: snapshot)
     # One exact span, one MISMATCHED span (quote-mining's measurable half).
-    good = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id],
-                                  source_anchorable: true, snapshot_char_count: snapshot.length,
+    good = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], snapshot_char_count: snapshot.length,
                                   span_start: 14, span_end: 22, span_text: snapshot[14, 8],
                                   reading: "faithful")
-    bad = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id],
-                                 source_anchorable: true, snapshot_char_count: snapshot.length,
+    bad = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], snapshot_char_count: snapshot.length,
                                  span_start: 0, span_end: 4, span_text: "LIES",
                                  reading: "unfaithful")
     result = machinery.spot_check
@@ -167,8 +165,7 @@ class VerificationPhaseTest < Minitest::Test
     snapshot = "clean fixture text for the run"
     source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                               snapshot: snapshot)
-    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id],
-                           source_anchorable: true, snapshot_char_count: snapshot.length,
+    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], snapshot_char_count: snapshot.length,
                            span_start: 0, span_end: 10, span_text: snapshot[0, 10],
                            reading: "faithful")
     result = machinery.run

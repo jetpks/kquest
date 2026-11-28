@@ -50,7 +50,8 @@ class AgendaStageTest < Minitest::Test
     assert_includes text, "agenda_stage: staged kb:src:"
     assert_includes text, "\"The fixture primer\""
     assert_includes text, "chars"
-    assert_includes text, "never anchorable or citable", "the answer text says the I06 §8 law"
+    assert_includes text, "citable corpus members",
+                   "the answer text says the R-003 amendment (agenda is citable)"
     assert_includes text, "web_calls=", "the budget echo rides the answer"
     source = conn[:sources].where(role: "agenda").first
     refute_nil source, "a role-agenda source exists (content-addressed)"

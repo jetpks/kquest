@@ -99,8 +99,7 @@ module Kquest
               text: chunk.text,
               char_start: chunk.char_start,
               char_end: chunk.char_end,
-              snapshot_char_count: snapshot_text.length,
-              source_anchorable: source[:anchorable]
+              snapshot_char_count: snapshot_text.length
             )
           end
           conn[:embed_jobs].where(id: row[:id]).update(done_items: range_end)

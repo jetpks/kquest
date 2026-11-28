@@ -188,16 +188,18 @@ PHASE_TASK_TEXTS = {
   "phase_task_text.decompose" =>
     [nil,
      "The citable corpus starts EMPTY: you build it. Mine the staged agenda " \
-     "sources and topic questions for direction (agenda is readable but NEVER " \
-     "anchorable). For each direction worth chasing: web_search for the primary " \
-     "sources (name authors/year/venue), web_fetch the best ones (fetches stage " \
-     "as citable corpus), then extract verbatim-anchored evidence and claim " \
-     "nodes from the FETCHED sources and seed the frontier. Never anchor " \
-     "evidence to agenda direction.",
+     "sources and topic questions for direction. For each direction worth " \
+     "chasing: web_search for the primary sources (name authors/year/venue), " \
+     "web_fetch the best ones, then extract verbatim-anchored evidence and " \
+     "claim nodes from the FETCHED sources and seed the frontier. Agenda " \
+     "documents are citable corpus members — anchor to them wherever they " \
+     "are the primary.",
      "I06 §9.1 (the decompose Task line; mode-conditioned per I06 §10.1) — " \
      "amended 2026-11-28 shakedown: the frozen line commanded anchoring to a " \
      "corpus that is empty by design with no instruction to build it — every " \
-     "model refused or degenerated (correctly)"],
+     "model refused or degenerated (correctly); amended again 2026-11-28 " \
+     "(R-003): agenda sources are citable — the frontier-build phase owns " \
+     "the breadth encouragement, not a citation-permission rule"],
   "phase_task_text.frontier-build" =>
     [nil,
      "Enumerate the topic's clusters against the listing surface. Any cluster " \
@@ -205,11 +207,12 @@ PHASE_TASK_TEXTS = {
      "authors/year/venue — then web_fetch; fetches stage as citable corpus). " \
      "From the FETCHED sources create evidence-anchored queued claims + " \
      "frontier entries with needs naming primaries (authors/year/venue) until " \
-     "the MASS floor is met. Agenda sources are direction only — never anchor " \
-     "to them.",
+     "the MASS floor is met. Agenda documents are citable corpus members — " \
+     "anchor to the primaries wherever they entered the corpus.",
      "I06 §9.2 (the frontier-build Task line; mass-based, not count-based) — " \
      "amended 2026-11-28 shakedown: same corpus-building instruction as " \
-     "decompose (the frozen line assumed a populated corpus)"],
+     "decompose (the frozen line assumed a populated corpus); amended again " \
+     "2026-11-28 (R-003): agenda sources are citable"],
   "phase_task_text.descent" =>
     [nil,
      "Take the top open frontier item: resolve its descent need (from the " \
@@ -239,13 +242,14 @@ PHASE_TASK_TEXTS = {
     [nil,
      "Converse with the operator to decompose the quest's top-level question: " \
      "search the web with web_search and stage what you find as agenda " \
-     "documents with agenda_stage (agenda sources are readable direction — " \
-     "never anchorable, never citable); write the topic questions with " \
+     "documents with agenda_stage (agenda sources are readable direction and " \
+     "citable corpus members); write the topic questions with " \
      "topic_questions (and freeze the topic when it settles); address the " \
      "operator's messages as they arrive and let the agenda, the questions, " \
      "and the topic EMERGE from the conversation; the session ends at the " \
      "operator's sign-off.",
-     "I18 (the briefing chat) — the task text transcribed from I06 §8 + the " \
+     "I18 (the briefing chat) — the task text transcribed from I06 §8, " \
+     "amended 2026-11-28 (R-003: agenda sources are citable) + the " \
      "§8 amendment (one chat surface; the agent searches through the " \
      "budgeted web tools; agenda content and topic questions EMERGE from the " \
      "conversation; operator turns ENQUEUE, the WORKER executes the agent " \

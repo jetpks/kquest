@@ -59,7 +59,6 @@ class GraphConflictsCreateTest < Minitest::Test
     assert_equal "the divergence is a generation artifact", conflict[:resolution_hypothesis]
     exhibits = conn[:conflict_sources].where(conflict_id: conflict[:id]).to_a
     assert_equal 1, exhibits.size
-    assert_equal true, exhibits.first[:source_anchorable], "the CHECK law"
     assert_equal @source[:id], exhibits.first[:source_id]
     session = Kquest::Ui::OperatorWrite.current_session(conn, quest_id: @tenancy[:quest_id])
     audit = conn[:tool_calls].where(session_id: session[:id], tool: "conflict_ledger").first

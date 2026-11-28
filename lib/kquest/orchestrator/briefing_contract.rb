@@ -134,7 +134,8 @@ module Kquest
         parts.join("\n")
       end
 
-      # The staged agenda list (readable, NEVER anchorable/citable — I06 §8),
+      # The staged agenda list (readable direction and citable corpus — the
+      # R-003 amendment, 2026-11-28),
       # capped at the ui.listing_cap.briefing row (L15).
       def agenda_rows
         @conn[:quest_sources]

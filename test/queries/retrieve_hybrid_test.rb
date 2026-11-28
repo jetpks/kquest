@@ -34,7 +34,7 @@ class RetrieveHybridQueryTest < Minitest::Test
     conn[:chunks].insert(
       source_id: @source[:id], user_id: @user_id, strategy_id: @strategy, ordinal: conn[:chunks].where(source_id: @source[:id]).count + 1,
       text: text, char_start: 0, char_end: text.length,
-      snapshot_char_count: @source[:text].length, source_anchorable: true
+      snapshot_char_count: @source[:text].length
     )
   end
 

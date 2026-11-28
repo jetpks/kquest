@@ -26,7 +26,7 @@ class WebFetchTest < Minitest::Test
     @mock&.stop
   end
 
-  def test_fetch_save_registers_source_anchorable_in_the_same_session
+  def test_fetch_save_registers_the_source_in_the_same_session
     @mock.script([{type: :results, results: [{url: "https://example.test/page",
                                               title: "A fetched page",
                                               text: "the fetched snapshot body"}]}])
@@ -35,7 +35,6 @@ class WebFetchTest < Minitest::Test
     source = conn[:sources].where(user_id: @user_id).first
     refute_nil source, "the sources row landed"
     assert_equal "citable", source[:role]
-    assert source[:anchorable], "anchorable in the SAME session"
     membership = conn[:quest_sources].where(quest_id: @quest_id, source_id: source[:id]).first
     refute_nil membership, "the quest membership row landed in the SAME transaction"
 

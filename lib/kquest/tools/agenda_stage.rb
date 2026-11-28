@@ -8,8 +8,9 @@ module Kquest
     # (`WebWire.fetch`), staged through the ONE ingestion door
     # (`Kquest::Pipeline::FetchBody`, role `agenda` — content-addressed;
     # re-staging registers membership only). The source is role-`agenda`:
-    # readable direction, NEVER anchorable or citable (I06 §8's law,
-    # R-003 — schema-native exclusion from the decompose gate). The web-call
+    # readable direction AND a citable corpus member like any fetched
+    # source (the R-003 amendment, 2026-11-28: role is provenance,
+    # never a citation permission). The web-call
     # budget is the tools' extended predicate (three names — a wire fetch is
     # a web call, SR-02/D10); hard+exhausted refuses BEFORE the wire; the
     # budget echo rides every answer.
@@ -27,9 +28,11 @@ module Kquest
       DESCRIPTION = <<~DESC.freeze
         ```#{CANONICAL_CALL}``` — fetch a web page and STAGE it as an agenda
         document for this quest's briefing. Agenda sources are readable
-        direction: mine them for needs, questions, and structure — NEVER
-        anchor evidence to them, NEVER cite them (they are excluded from the
-        decompose gate by schema). The web-call budget counts this staging
+        direction AND citable corpus members — mine them for needs,
+        questions, and structure, and anchor evidence to them wherever they
+        are the primary source (the frontier-build phase owns the breadth
+        building; a document's entry path is provenance, never a citation
+        permission). The web-call budget counts this staging
         fetch (the echo below each answer). `title` is optional (the page's
         own title is used when absent).
       DESC
@@ -66,8 +69,8 @@ module Kquest
         )
         idem = result.fetch(:created) ? "" : " (already staged — membership registered)"
         "agenda_stage: staged #{result.fetch(:urn)} \"#{title}\" #{page['text'].length} chars" \
-          "#{idem} — agenda sources are readable direction, never anchorable or citable " \
-          "(mine them for needs; never anchor, never cite)\n" \
+          "#{idem} — agenda sources are readable direction and citable corpus members " \
+          "(mine them for needs; anchor to the primaries wherever they live)\n" \
           "preview: #{page['text'][0, 200]}\n" \
           "#{budget_echo}"
       end

@@ -19,8 +19,7 @@ class StatusTest < Minitest::Test
                                          text: "a claim")
     conn[:claims].where(id: minted).update(terminal_type: "primary-empirical", terminal_basis: "b")
     source = mint_source(snapshot: "some snapshot text\n")
-    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id],
-                           source_anchorable: true, snapshot_char_count: source[:text].length,
+    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], snapshot_char_count: source[:text].length,
                            span_start: 0, span_end: 13, span_text: "some snapshot",
                            reading: "a reading")
     evidence_id = conn[:evidence].where(quest_id: @quest_id).first[:id]

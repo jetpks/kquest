@@ -52,7 +52,7 @@ class QuestArchiveTest < Minitest::Test
                                               quest_id: @tenancy[:quest_id], snapshot: "x" * 10)
     evidence.times do
       conn[:evidence].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
-                             source_id: source[:id], source_anchorable: true,
+                             source_id: source[:id],
                              snapshot_char_count: 10, span_start: 0, span_end: 3,
                              span_text: "xxx", reading: "read")
     end

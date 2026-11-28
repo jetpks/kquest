@@ -55,8 +55,7 @@ class NeighborhoodQueryTest < Minitest::Test
     text = "the span text"
     source = mint_source(snapshot: text)
     evidence_id = conn[:evidence].insert(
-      user_id: @user_id, quest_id: @quest_id, source_id: source[:id],
-      source_anchorable: true, snapshot_char_count: text.length,
+      user_id: @user_id, quest_id: @quest_id, source_id: source[:id], snapshot_char_count: text.length,
       span_start: 0, span_end: text.length, span_text: text, reading: "the reading"
     )
     conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id,

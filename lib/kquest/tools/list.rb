@@ -31,8 +31,8 @@ module Kquest
           return "no #{label} nodes yet — " +
                  (label == "claim" ?
                     "claims come from the decompose/frontier phases mining FETCHED citable " \
-                    "sources (web_search the primaries, then web_fetch; agenda alone is never " \
-                    "anchorable)" :
+                    "sources — agenda documents count (web_search the primaries, then " \
+                    "web_fetch or anchor the agenda docs directly)" :
                     "evidence nodes are created by anchoring verbatim spans against FETCHED " \
                     "citable sources")
         end

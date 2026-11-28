@@ -46,12 +46,12 @@ class ChunkBodyTest < Minitest::Test
 
     rows = conn[:chunks].where(strategy_id: strategy_id).order(:source_id, :ordinal).all
     expected_snapshot_chars = conn[:sources].where(id: s1[:source_id]).first[:snapshot_char_count]
-    # Every chunk: verbatim offsets coherent, snapshot_char_count mirrors the
-    # source, anchorable mirrors the source's role (citable → true).
+    # Every chunk: verbatim offsets coherent, snapshot_char_count mirrors
+    # the source (the R-003 amendment, 2026-11-28: anchorable is gone —
+    # role is provenance, never a citation permission).
     rows.each do |c|
       assert_equal c[:text].length, c[:char_end] - c[:char_start]
       assert_equal expected_snapshot_chars, c[:snapshot_char_count] if c[:source_id] == s1[:source_id]
-      assert_equal c[:source_id] == s1[:source_id], c[:source_anchorable] # s2 is agenda → false
     end
     assert_operator rows.count, :>=, 3, "multi-paragraph source yields several chunks"
     assert_equal "complete", conn[:embed_jobs].where(id: job_id).first[:state]

@@ -80,7 +80,7 @@ class MetricsTest < Minitest::Test
     source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                               snapshot: snapshot)
     conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
-                           source_id: source[:id], source_anchorable: true,
+                           source_id: source[:id],
                            snapshot_char_count: snapshot.length,
                            span_start: 0, span_end: 3, span_text: "the",
                            reading: "the fixture reading")

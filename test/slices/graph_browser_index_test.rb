@@ -59,8 +59,7 @@ class GraphBrowserIndexTest < Minitest::Test
     source = OrchestratorFixtures.mint_source(conn, user_id: @tenancy[:user_id],
                                               quest_id: @tenancy[:quest_id], snapshot: "x" * 10)
     evidence_id = conn[:evidence].insert(
-      user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], source_id: source[:id],
-      source_anchorable: true, snapshot_char_count: 10, span_start: 0, span_end: 3,
+      user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], source_id: source[:id], snapshot_char_count: 10, span_start: 0, span_end: 3,
       span_text: "xxx", reading: "the reading"
     )
     conn[:evidence_edges].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
@@ -148,7 +147,7 @@ class GraphBrowserIndexTest < Minitest::Test
     source = OrchestratorFixtures.mint_source(conn, user_id: @tenancy[:user_id],
                                               quest_id: @tenancy[:quest_id], snapshot: "y" * 10)
     conn[:conflict_sources].insert(conflict_id: conflict_id, source_id: source[:id],
-                                   user_id: @tenancy[:user_id], source_anchorable: true)
+                                   user_id: @tenancy[:user_id])
     _, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/graph")
     conflicts = parse_json(body)["props"]["conflicts"]
     assert_equal 1, conflicts["conflicts"]["rows"].size

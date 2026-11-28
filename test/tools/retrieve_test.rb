@@ -36,7 +36,7 @@ class RetrieveTest < Minitest::Test
     chunk_id = conn[:chunks].insert(
       source_id: source[:id], user_id: @user_id, strategy_id: strategy, ordinal: 1,
       text: "the momentum passage about transaction costs", char_start: 0,
-      char_end: 44, snapshot_char_count: source[:text].length, source_anchorable: true
+      char_end: 44, snapshot_char_count: source[:text].length
     )
     vec = Array.new(384, 0.5)
     @mock.script([{type: :embeddings, vectors: [vec]}])
