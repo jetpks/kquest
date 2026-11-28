@@ -63,6 +63,25 @@ it is wrong regardless of how clean the code is.
 - Interaction affordances tell the truth: click-only controls get
   `cursor-pointer`, not resize cursors.
 
+## Prefer streaming over periodic
+
+- When a surface can be updated by **server-pushed events, it must be**:
+  SSE first, polling never. A poller samples; a stream delivers the moment
+  a thing happens (the agent pane: `agent.live`/`agent.turn`/
+  `agent.result` on the quest stream — the 4s poll is gone).
+- Periodic processes that MUST exist (a safety reconciliation, a watchdog)
+  **reconcile into streamed state — they never reset it**. Clearing
+  session refs or replacing accumulated buffers from a timer regresses
+  the stream's own invariants (the boundary-marker bug: a 60s fetch
+  reset the session ref, drawing a bogus fresh-context divider per
+  minute while streaming).
+- Streamed chunks that are **increments must accumulate** (the live
+  tail); a chunk that is a **snapshot may replace** — know which the
+  server sends before choosing.
+- The truth layer (durable state, read back through a windowed fetch on
+  demand) always wins in the end; the stream is the live view, not the
+  record.
+
 ## The shadcn model
 
 - `components/ui/*` is **vendored, owned code** — edit freely; there is no
