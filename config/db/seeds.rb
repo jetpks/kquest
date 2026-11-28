@@ -187,14 +187,18 @@ end
 PHASE_TASK_TEXTS = {
   "phase_task_text.decompose" =>
     [nil,
-     "The citable corpus starts EMPTY: you build it. Mine the staged agenda " \
-     "sources and topic questions for direction. For each direction worth " \
-     "chasing: web_search for the primary sources (name authors/year/venue), " \
-     "web_fetch the best ones, then extract verbatim-anchored evidence and " \
-     "claim nodes from the FETCHED sources and seed the frontier. Already-" \
-     "staged sources (ANY role) are citable NOW — anchor to them directly " \
-     "with no re-fetch; web_search/web_fetch only what is NOT yet staged. " \
-     "The agenda documents are likely your best primaries.",
+     "The citable corpus starts EMPTY: you build it — in SMALL bounded " \
+     "phases (each phase is ONE context window: complete the goal, the " \
+     "next phase continues fresh). THIS phase: pick ONE OR TWO directions " \
+     "from the staged agenda sources and topic questions. For each: " \
+     "web_search the primary sources (name authors/year/venue), web_fetch " \
+     "the best ones, then extract verbatim-anchored evidence and claim " \
+     "nodes from the FETCHED sources and seed the frontier for those " \
+     "directions ONLY. Already-staged sources (ANY role) are citable NOW — " \
+     "anchor to them directly with no re-fetch; web_search/web_fetch only " \
+     "what is NOT yet staged. The agenda documents are likely your best " \
+     "primaries. When your directions are mined, END the phase with a " \
+     "short text summary (a text answer completes the phase).",
      "I06 §9.1 (the decompose Task line; mode-conditioned per I06 §10.1) — " \
      "amended 2026-11-28 shakedown: the frozen line commanded anchoring to a " \
      "corpus that is empty by design with no instruction to build it — every " \
@@ -203,14 +207,17 @@ PHASE_TASK_TEXTS = {
      "the breadth encouragement, not a citation-permission rule"],
   "phase_task_text.frontier-build" =>
     [nil,
-     "Enumerate the topic's clusters against the listing surface. Any cluster " \
-     "without citable sources: FETCH them first (web_search the primaries — " \
-     "authors/year/venue — then web_fetch; fetches stage as citable corpus). " \
-     "From the FETCHED sources create evidence-anchored queued claims + " \
-     "frontier entries with needs naming primaries (authors/year/venue) until " \
-     "the MASS floor is met. Already-staged sources (ANY role) are citable " \
+     "Enumerate the topic's clusters against the listing surface. Each " \
+     "phase is ONE context window: THIS phase, cover ONE OR TWO clusters " \
+     "with no open coverage. Any cluster without citable sources: FETCH " \
+     "them first (web_search the primaries — authors/year/venue — then " \
+     "web_fetch; fetches stage as citable corpus). From the FETCHED " \
+     "sources create evidence-anchored queued claims + frontier entries " \
+     "with needs naming primaries (authors/year/venue) until THOSE " \
+     "clusters are covered. Already-staged sources (ANY role) are citable " \
      "NOW — anchor directly with no re-fetch; fetch only what is NOT yet " \
-     "staged. The agenda documents are likely your best primaries.",
+     "staged. The agenda documents are likely your best primaries. When " \
+     "your clusters are covered, END the phase with a short text summary.",
      "I06 §9.2 (the frontier-build Task line; mass-based, not count-based) — " \
      "amended 2026-11-28 shakedown: same corpus-building instruction as " \
      "decompose (the frozen line assumed a populated corpus); amended again " \

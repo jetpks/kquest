@@ -145,7 +145,13 @@ module Kquest
                                              quest_id: @session.fetch(:quest_id),
                                              session_id: @session.fetch(:id))
         "STATUS: #{status.map { |k, v| "#{k}=#{v}" }.join(' ')}\n" \
-          "QUEST_STATUS: #{quest_status.map { |k, v| "#{k}=#{v}" }.join(' ')}"
+          "QUEST_STATUS: #{quest_status.map { |k, v| "#{k}=#{v}" }.join(' ')}\n" \
+          "BUDGETS: the quest's web_calls=/tokens=/spend_usd= lines are the QUEST's " \
+          "cumulative spend ledger — shared across every phase, generous by " \
+          "design, and NOT yours to ration. YOUR constraint is THIS session's " \
+          "context window: keep turns purposeful, complete the phase's bounded " \
+          "goal, and never skip a needed read to 'save tokens' (the " \
+          "2026-11-28 clarification — agents were conflating the two)."
       end
 
       # ── part 4: boundary state + carried stop markers ───────────────────

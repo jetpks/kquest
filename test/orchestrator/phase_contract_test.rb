@@ -57,6 +57,17 @@ class PhaseContractTest < Minitest::Test
     assert_includes instructions, "2. what is goroutine stack growth?"
   end
 
+  def test_the_prompt_distinguishes_the_quest_budget_from_the_context_window
+    conn[:quests].where(id: @quest_id).update(topic: "the budget probe")
+    instructions = contract.assemble_context(0).fetch(:instructions)
+    assert_includes instructions, "BUDGETS:",
+                   "the budgets line rides the status surface"
+    assert_includes instructions, "NOT yours to ration",
+                   "the quest's token ledger is not the agent's constraint"
+    assert_includes instructions, "THIS session's",
+                   "the context window is — never skip a needed read to save tokens"
+  end
+
   def test_the_topic_alone_when_no_questions_recorded
     conn[:quests].where(id: @quest_id).update(topic: "the bare topic")
     instructions = contract.assemble_context(0).fetch(:instructions)

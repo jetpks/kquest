@@ -49,6 +49,9 @@ class ConfigRowsTest < Minitest::Test
                     "the R-003 amendment's clause: already-staged sources need no " \
                     "re-fetch — the residual framing made agents hesitate to anchor " \
                     "what they hadn't fetched this phase"
+    assert_includes text, "THIS phase: pick ONE OR TWO directions",
+                    "the bounded-goal law (2026-11-28): each phase is ONE context " \
+                    "window — the genesis framing, lost in migration"
   end
 
   def test_descent_task_text_is_transcribed_from_i06_s9_3
