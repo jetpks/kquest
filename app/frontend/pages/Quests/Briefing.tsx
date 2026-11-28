@@ -307,15 +307,28 @@ export default function Briefing() {
           </form>
         </section>
 
-        <section data-testid="context-strip" className="space-y-1">
-          <h2 className="text-sm font-semibold">Context (emerging from the conversation)</h2>
-          <p className="text-sm">
-            topic: <span className="font-medium">{p.topic}</span>
-          </p>
-          <div>
-            <p className="text-sm font-medium">
-              Topic questions ({p.topic_questions.length})
+        {/* The lower area's own sections: Context heads it (an h2 peer
+            of Conversation), then Topic, Topic questions, and Agenda each
+            carry their own labeled block — three subsections, not one
+            strip. */}
+        <section data-testid="context-strip" className="space-y-5">
+          <header className="space-y-1">
+            <h2 className="text-lg font-semibold">Context</h2>
+            <p className="text-sm text-muted-foreground">
+              emerging from the conversation
             </p>
+          </header>
+
+          <div className="space-y-1">
+            <h3 className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
+              Topic
+            </h3>
+            <p className="text-base leading-relaxed">{p.topic}</p>
+          </div>
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">
+              Topic questions ({p.topic_questions.length})
+            </h3>
             {/* The briefing's product: each question is its own scannable
                 row — a number chip, breathing room, readable leading —
                 never a wall of text. */}
@@ -336,8 +349,8 @@ export default function Briefing() {
               </p>
             )}
           </div>
-          <div>
-            <p className="text-sm font-medium">Agenda ({p.agenda.rows.length})</p>
+          <div className="space-y-2">
+            <h3 className="text-sm font-semibold">Agenda ({p.agenda.rows.length})</h3>
             {/* URN first: it is the fixed-width identity token — the titles
                 align into a scannable column against it. */}
             {p.agenda.rows.length > 0 ? (
