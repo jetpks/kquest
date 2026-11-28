@@ -60,13 +60,33 @@ module Kquest
         # periodic passes after EVERY exchange turn (Grounds §4.4). Guarded so
         # injected double/stub runners stay compatible.
         @runner.after_turn = -> { periodic_passes } if @runner.respond_to?(:after_turn=)
-        loop do
-          @registry.heartbeat!(session_ids: live_session_ids)
-          verdict = @runner.run_next(@quest_id)
-          return finish(verdict) unless continue?(verdict)
+        #
+        # The heartbeat rides its OWN task (the 2026-11-28 duplicate-worker
+        # law): `run_next` blocks for an entire phase attempt — minutes of
+        # LLM streaming — and an inline heartbeat can only fire once per
+        # attempt, so the registry key's 30 s TTL expired MID-ATTEMPT, the
+        # launcher concluded the quest was worker-less, and booted a
+        # duplicate; every duplicate expired the same way, and one quest
+        # accumulated 52 concurrent workers (the connection-exhaustion
+        # report, and the true source of the overnight's concurrent model
+        # streams). The task beats every `heartbeat_s` regardless of what
+        # the run loop is doing; the reactor tears it down at exit.
+        heartbeat_task = Async do
+          loop do
+            @registry.heartbeat!(session_ids: live_session_ids)
+            @sleeper.call(@registry.heartbeat_s)
+          end
+        end
+        begin
+          loop do
+            verdict = @runner.run_next(@quest_id)
+            return finish(verdict) unless continue?(verdict)
 
-          periodic_passes
-          @sleeper.call(@tick_s)
+            periodic_passes
+            @sleeper.call(@tick_s)
+          end
+        ensure
+          heartbeat_task.stop
         end
       end
 

@@ -30,7 +30,7 @@ module Kquest
       HEARTBEAT_S = 10
       TTL_S = 30 # 3× the heartbeat
 
-      attr_reader :worker_uuid, :kind, :quest_id
+      attr_reader :worker_uuid, :kind, :quest_id, :heartbeat_s
 
       # redis: an async-redis client (the app's pooled `redis` dep or a
       # test-local client); prefix: the key namespace (tests use a

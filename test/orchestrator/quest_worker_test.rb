@@ -148,3 +148,37 @@ class QuestWorkerTest < Minitest::Test
     end
   end
 end
+
+  # The 2026-11-28 duplicate-worker law: the heartbeat rides its OWN task,
+  # independent of the blocking run loop. The inline heartbeat could only
+  # fire once per run_next iteration — and run_next blocks for an entire
+  # phase attempt (minutes of LLM streaming), so the registry key's 30 s TTL
+  # expired mid-attempt, the launcher saw a worker-less ACTIVE quest, and
+  # booted duplicates until one quest carried 52 concurrent workers (the
+  # connection-exhaustion report). The task must beat THROUGH a long,
+  # blocking run_next.
+  def test_the_heartbeat_beats_during_a_long_blocking_run_next
+    quest_id = mint_quest(state: "active")
+    beats = []
+    registry = Object.new
+    registry.define_singleton_method(:register!) { self }
+    registry.define_singleton_method(:heartbeat!) { beats << Time.now; self }
+    registry.define_singleton_method(:heartbeat_s) { 0.05 }
+    sleeps = []
+    sleeper = ->(s) { sleeps << s; sleep(s) }
+    runner = Object.new
+    # ONE run_next that blocks 0.25 s — long enough for ≥ 3 task beats at a
+    # 0.05 s cadence — then a verdict that ends the worker.
+    runner.define_singleton_method(:run_next) { |_qid| sleeper.call(0.25); :no_work }
+    supervisor = Kquest::Engine::SessionSupervisor.new(conn: conn)
+    worker = Kquest::Orchestrator::QuestWorker.new(conn: conn, quest_id: quest_id,
+                                                   registry: registry, supervisor: supervisor,
+                                                   runner: runner, sleeper: sleeper)
+
+    verdict = Sync { worker.run }
+
+    assert_equal :no_work, verdict
+    assert beats.size >= 3,
+           "the heartbeat task beat #{beats.size} times DURING one blocking run_next " \
+           "(the 30 s TTL must never expire mid-attempt — the duplicate-worker leak)"
+  end

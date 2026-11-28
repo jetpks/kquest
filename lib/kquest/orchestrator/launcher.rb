@@ -42,7 +42,9 @@ module Kquest
         }
         @sleeper = sleeper || ->(s) { sleep s }
         @tick_s = tick_s
-        @children = {} # quest_id => child pid
+        @children = {} # child pid => quest_id (EVERY child: a re-boot for the
+                       # same quest must not orphan the previous pid from
+                       # reaping — the 2026-11-28 duplicate-worker finding)
       end
 
       # One launcher tick: boot missing workers, reap exited children, run the
@@ -69,7 +71,7 @@ module Kquest
         quests = @conn[:quests].where(state: "active").select(:id, :state).to_a
         live = @registry.live_workers
         self.class.workers_to_boot(quests: quests, live: live).map do |quest|
-          @children[quest.fetch(:id)] = @spawner.call(quest.fetch(:id))
+          @children[@spawner.call(quest.fetch(:id))] = quest.fetch(:id)
           quest.fetch(:id)
         end
       end
@@ -79,14 +81,14 @@ module Kquest
       # next tick re-boots if the quest is still active without a live worker
       # (the registry is the truth: a crashed worker's key expires in ≤ 30 s).
       def reap_exited_children!
-        @children.each do |quest_id, pid|
+        @children.each do |pid, quest_id|
           reaped =
             begin
               pid == Process.wait(pid, Process::WNOHANG)
             rescue Errno::ECHILD
               true
             end
-          @children.delete(quest_id) if reaped
+          @children.delete(pid) if reaped
         end
         nil
       end
