@@ -34,7 +34,17 @@ module Kquest
 
       # The LoopDriver's contract half (a): the assembled context.
       def assemble_context(turn)
-        {instructions: instructions, messages: []}
+        # The portable prompt shape (the 2026-11-28 mlx-vlm finding: the
+        # 122b server REJECTED instructions-only requests with a 500 — "No
+        # user query found in messages" — while tensorfold tolerated them,
+        # and the briefing always carried the operator's user message,
+        # which is why it worked). The full assembly ALSO rides as the
+        # turn's user message: every OpenAI-compatible server accepts the
+        # shape. (The instructions stay in the system slot too — the
+        # single-copy tightening is a future prompt-budget decision, not
+        # tonight's correctness fix.)
+        {instructions: instructions,
+         messages: [Fast::Completions::Message.user(instructions)]}
       end
 
       # Terminal on the no-tool stop WITH content — the model's own text-only
