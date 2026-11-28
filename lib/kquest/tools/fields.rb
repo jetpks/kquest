@@ -13,12 +13,15 @@ module Kquest
     # bomb). Coerced successes carry the frozen coercion note.
     module Fields
       # The tools' reserved top-level keys (never field values) per tool. For
-      # node_add only the fusion trigger + label are structural: text/terminal
-      # (claim form) and src/span/reading (evidence form) ARE the flat field
-      # values (§3.3 — every key outside the reserved set is a field value).
+      # the write tools only the STRUCTURAL keys are reserved: evidence_add's
+      # fusion trigger rides the call's top level (claim_add declares no
+      # structural key — its text/terminal ARE the field values; the union's
+      # label discriminator is gone), and claim_set's node/fields pair. Every
+      # key outside the reserved set is a field value (§3.3).
       RESERVED = {
-        "node_add"       => %w[label supports_new].freeze,
-        "node_set"       => %w[node fields].freeze,
+        "claim_add"      => %w[].freeze,
+        "evidence_add"   => %w[supports_new].freeze,
+        "claim_set"      => %w[node fields].freeze,
         "node_get"       => %w[node].freeze,
         "edge_add"       => %w[from type to].freeze,
         "frontier_add"   => %w[claim need uncertainty relevance].freeze,
@@ -59,7 +62,6 @@ module Kquest
         "derives_from" => "derives_from is a CLAIM field / edge_add from,to — evidence carries " \
                           "src/span/reading",
         "text"         => "text is a CLAIM field; evidence carries src/span/reading instead",
-        "label"        => "label is a TOP-LEVEL key of the call, never a field value",
         "src"          => "src is an EVIDENCE field; claims carry text/terminal"
       }.freeze
 

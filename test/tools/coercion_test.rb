@@ -10,18 +10,19 @@ require_relative "texts_test"
 class CoercionTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/node_add.md", __dir__)
+  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/claim_add.md", __dir__)
 
   def setup
     mint
-    @add = build_tool("node_add")
-    @set = build_tool("node_set")
+    @claim_add = build_tool("claim_add")
+    @evidence_add = build_tool("evidence_add")
+    @claim_set = build_tool("claim_set")
   end
 
   # T1: stringified fused array → coerced + taught + stored parsed
   def test_T1_stringified_fused_array_coerced_taught_stored_parsed
     source = mint_source(snapshot: "a fixture snapshot line for T1\n")
-    answer = execute_tool(@add, label: "evidence", src: "C1",
+    answer = execute_tool(@evidence_add, src: "C1",
                           span: "a fixture snapshot line for T1",
                           reading: "the T1 reading",
                           supports_new: "[{\"text\":\"the T1 fused claim\"}]")
@@ -37,7 +38,7 @@ class CoercionTest < Minitest::Test
     claim = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id, seq: 1,
                                         text: "an existing claim")
     source = mint_source(snapshot: "a fixture snapshot line for T2\n")
-    execute_tool(@add, label: "evidence", src: "C1",
+    execute_tool(@evidence_add, src: "C1",
                  span: "a fixture snapshot line for T2", reading: "r",
                  supports: "[\"K1\"]")
     edge = conn[:evidence_edges].where(claim_id: claim).first
@@ -48,7 +49,7 @@ class CoercionTest < Minitest::Test
   def test_T3_stringified_object_field_coerced_and_stored_parsed
     claim = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id, seq: 1,
                                         text: "a claim to type")
-    execute_tool(@set, node: "K1",
+    execute_tool(@claim_set, node: "K1",
                  terminal: "{\"type\":\"residual-uncertainty\",\"basis\":\"the T3 basis\"}")
     row = conn[:claims].where(id: claim).first
     assert_equal "residual-uncertainty", row[:terminal_type], "the PARSED object stored"
@@ -58,7 +59,7 @@ class CoercionTest < Minitest::Test
   # T4: garbage refused with the refusal voice unchanged
   def test_T4_garbage_leaves_the_refusal_voice_unchanged
     assert_raises(Kquest::Engine::Error) do
-      execute_tool(@add, label: "claim", text: "t", terminal: "{broken json:: no parse")
+      execute_tool(@claim_add, text: "t", terminal: "{broken json:: no parse")
     end
   end
 
@@ -68,7 +69,7 @@ class CoercionTest < Minitest::Test
                                         text: "a claim")
     source = mint_source(snapshot: "a fixture snapshot line for T5\n")
     produced = assert_raises(Kquest::Engine::Error) do
-      execute_tool(@add, label: "evidence", src: "C1",
+      execute_tool(@evidence_add, src: "C1",
                    span: "a fixture snapshot line for T5", reading: "r",
                    supports: "K1")
     end
@@ -80,7 +81,7 @@ class CoercionTest < Minitest::Test
   def test_T6_json_looking_string_rule_value_stored_verbatim
     claim = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id, seq: 1,
                                         text: "a claim with a quoted field value")
-    execute_tool(@set, node: "K1", text: "{\"looks\":\"like json\"}")
+    execute_tool(@claim_set, node: "K1", text: "{\"looks\":\"like json\"}")
     row = conn[:claims].where(id: claim).first
     assert_equal "{\"looks\":\"like json\"}", row[:text], "the string value stored VERBATIM (T6)"
   end

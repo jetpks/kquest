@@ -1,6 +1,6 @@
-## node_set
+## claim_set
 
-Field updates on one node: values flat at the top level or nested under
+Field updates on one claim: values flat at the top level or nested under
 `fields:` (one container name); a nested null deletes an optional field;
 a claim TERMINATES or DERIVES, never both.
 
@@ -45,7 +45,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/hermit-k
 ### refusal: unknown-node
 
 ```
-REFUSAL: UNKNOWN-NODE: <id> does not exist in this quest — resolve by K-alias or urn (kb:claim:…); if you meant a claim not yet created: create it first (node_add label=claim), re-submit, or wire later with edge_add
+REFUSAL: UNKNOWN-NODE: <id> does not exist in this quest — resolve by K-alias or urn (kb:claim:…); if you meant a claim not yet created: create it first (claim_add), re-submit, or wire later with edge_add
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/2026-11-17-arc-decompose-review.md §Q6.1

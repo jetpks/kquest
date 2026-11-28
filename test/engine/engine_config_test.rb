@@ -30,7 +30,7 @@ class EngineConfigTest < Minitest::Test
 
   SURVEY = %w[status mass node_get neighbors search list paths
               source_read source_grep source_list retrieve].freeze
-  OPERATOR = %w[node_add node_set node_get edge_add frontier_add frontier_close
+  OPERATOR = %w[claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
                 status search list paths mass neighbors source_read source_grep
                 source_list web_search web_fetch retrieve report_draft report_bind
                 harness quest_status subagent_spawn subagent_status].freeze
@@ -86,7 +86,7 @@ class EngineConfigTest < Minitest::Test
   def test_the_two_day_one_profiles_are_seeded_verbatim
     assert_equal SURVEY, profile_tools("survey"), "I05 §8's survey list verbatim (read-only)"
     assert_equal OPERATOR, profile_tools("operator"), "I05 §8's operator = the FULL surface"
-    assert_equal 24, profile_tools("operator").size
+    assert_equal 25, profile_tools("operator").size
   end
 
   def test_no_llm_providers_row_is_seeded

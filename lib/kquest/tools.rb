@@ -3,7 +3,7 @@
 require "fast/completions"
 
 module Kquest
-  # The I05 tool surface (I14): 23 callable tools + the `harness` census
+  # The I05 tool surface (I14): 24 callable tools + the `harness` census
   # name, built on the landed ToolHarness contract. Every tool is a
   # `Fast::Completions::Tool` subclass whose description opens with its
   # canonical call (T-CALL — read from the frozen fixture at runtime); every
@@ -31,12 +31,13 @@ module Kquest
       "tools.dedup_near_floor"         => 0.8387
     }.freeze
 
-    # The ordered 24-name inventory (I05 §2's `tools` block verbatim — the
-    # census order). `harness` is a census name, not a callable tool: its
+    # The ordered 25-name inventory (I05 §2's `tools` block verbatim — the
+    # census order; the domain split opened the list with the three write
+    # names). `harness` is a census name, not a callable tool: its
     # three dispatch texts are the landed ToolHarness law (I13); the callable
-    # registered surface is the 23.
+    # registered surface is the 24.
     INVENTORY = %w[
-      node_add node_set node_get edge_add frontier_add frontier_close
+      claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
       status search list paths mass neighbors
       source_read source_grep source_list
       web_search web_fetch
@@ -45,10 +46,11 @@ module Kquest
       harness quest_status subagent_spawn subagent_status
     ].freeze
 
-    # The callable tool classes by name (the 23; Zeitwerk: Kquest::Tools::<Name>).
+    # The callable tool classes by name (the 24; Zeitwerk: Kquest::Tools::<Name>).
     TOOL_CLASSES = {
-      "node_add"        => "NodeAdd",
-      "node_set"        => "NodeSet",
+      "claim_add"       => "ClaimAdd",
+      "evidence_add"    => "EvidenceAdd",
+      "claim_set"       => "ClaimSet",
       "node_get"        => "NodeGet",
       "edge_add"        => "EdgeAdd",
       "frontier_add"    => "FrontierAdd",

@@ -2,17 +2,18 @@
 
 require_relative "texts_test"
 
-# node_set — field updates on one node (the fixture IS the acceptance test).
-class NodeSetTest < Minitest::Test
+# claim_set — field updates on one claim (the fixture IS the acceptance
+# test). The renamed field-update tool: same `node` argument, same classes.
+class ClaimSetTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/node_set.md", __dir__)
+  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/claim_set.md", __dir__)
 
   def setup
     mint
     @claim = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id, seq: 1,
                                          text: "the original claim text")
-    @tool = build_tool("node_set")
+    @tool = build_tool("claim_set")
   end
 
   def test_flat_text_update
@@ -34,7 +35,7 @@ class NodeSetTest < Minitest::Test
   end
 
   def test_unknown_field_refusal_byte_matched
-    assert_refusal("node_set", "unknown-field",
+    assert_refusal("claim_set", "unknown-field",
                    slots: {named: "UNKNOWN-FIELD: newText is not", of: "is not a field of claim",
                            legal: "legal fields: text, terminal"},
                    planted: ["newText"]) do
@@ -43,7 +44,7 @@ class NodeSetTest < Minitest::Test
   end
 
   def test_flat_nested_collision_refusal_byte_matched
-    assert_refusal("node_set", "flat-nested-collision",
+    assert_refusal("claim_set", "flat-nested-collision",
                    slots: {collision: "text given twice (flat \"flat-value\" and fields: \"nested-value\")"},
                    planted: ["flat-value", "nested-value"]) do
       execute_tool(@tool, node: "K1", text: "flat-value", fields: {text: "nested-value"})
@@ -56,20 +57,20 @@ class NodeSetTest < Minitest::Test
     conn[:claim_derivations].insert(user_id: @user_id, quest_id: @quest_id, claim_id: @claim,
                                     parent_claim_id: parent, position: 1)
 
-    assert_refusal("node_set", "dual-arm", slots: {alias: "K1"}, planted: ["K1"]) do
+    assert_refusal("claim_set", "dual-arm", slots: {alias: "K1"}, planted: ["K1"]) do
       execute_tool(@tool, node: "K1",
                    terminal: {"type" => "residual-uncertainty", "basis" => "b"})
     end
   end
 
   def test_stamped_field_refusal_byte_matched
-    assert_refusal("node_set", "stamped-field", slots: {}, planted: []) do
+    assert_refusal("claim_set", "stamped-field", slots: {}, planted: []) do
       execute_tool(@tool, node: "K1", urn: "kb:claim:AAAAAAAAA1")
     end
   end
 
   def test_unknown_node_refusal_byte_matched
-    assert_refusal("node_set", "unknown-node", slots: {id: "K99"}, planted: ["K99"]) do
+    assert_refusal("claim_set", "unknown-node", slots: {id: "K99"}, planted: ["K99"]) do
       execute_tool(@tool, node: "K99", text: "x")
     end
   end

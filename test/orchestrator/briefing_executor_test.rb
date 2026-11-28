@@ -227,8 +227,8 @@ class BriefingExecutorTest < Minitest::Test
     # refusal (the registration IS the restriction) and is audited ok=false.
     enqueue("use a tool you do not have", 1)
     @completions.script([
-      {type: :tool_use, tool_calls: [{id: "bx9", name: "node_add",
-                                      arguments: {label: "evidence", src: "C1", span: "s"}}]},
+      {type: :tool_use, tool_calls: [{id: "bx9", name: "claim_add",
+                                      arguments: {text: "s"}}]},
       {type: :text, content: "understood — working within the briefing surface"}
     ])
 
@@ -239,14 +239,14 @@ class BriefingExecutorTest < Minitest::Test
 
       rows = conn[:tool_calls].where(session_id: @session_id).to_a
       assert_equal 1, rows.size
-      assert_equal "node_add", rows.first[:tool], "audited under the name the MODEL called"
+      assert_equal "claim_add", rows.first[:tool], "audited under the name the MODEL called"
       result = rows.first[:result].is_a?(String) ? JSON.parse(rows.first[:result]) : rows.first[:result]
       assert_equal true, result["is_error"],
                    "the interception lands an is_error teaching result (the landed harness law: " \
                    "an unknown call is an in-band refusal, never an exception)"
       lines = blob_lines
       refusal = lines.find { |l| l["type"] == "tool_result" }
-      assert_includes refusal["content"], "no such tool: node_add"
+      assert_includes refusal["content"], "no such tool: claim_add"
       assert_includes refusal["content"], "web_search", "the refusal names the FOUR-tool surface"
       assert_includes refusal["content"], "topic_questions"
     end

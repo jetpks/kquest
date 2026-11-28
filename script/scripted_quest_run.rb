@@ -16,7 +16,7 @@
 # deterministically):
 #   1. briefing-init (no phases row) with the agenda source staged → row 10
 #      (agenda_staged → decompose, autonomy-handoff).
-#   2. decompose: scripted fused node_add calls mine both citable sources
+#   2. decompose: scripted fused evidence_add calls mine both citable sources
 #      (real tools, real write-time validation) with thin frontier seeding;
 #      the boundary: three zeros + v_decompose_remaining = 0 + fb_eligible →
 #      frontier-build (mass-floor-gate, the loud FRONTIER_BUILD line).
@@ -81,8 +81,8 @@ SCRIPT_PAGE = {"url" => "https://example.test/fixture-decay",
 # completion — the FM-01 retry consumes the NEXT spec, by design).
 ARC_SCRIPT = [
   {type: :slow_ttfb, delay: 1.0}, # decompose t1: the race window (→ FM-01 retry)
-  {type: :tool_use, tool_calls: [{id: "sq-1", name: "node_add",
-                                  arguments: {label: "evidence", src: "C1", span: SPAN1,
+  {type: :tool_use, tool_calls: [{id: "sq-1", name: "evidence_add",
+                                  arguments: {src: "C1", span: SPAN1,
                                               reading: "screening precedes weighting",
                                               supports_new: [{"text" => "screening precedes " \
                                                                         "the weighting step",
@@ -90,8 +90,8 @@ ARC_SCRIPT = [
                                                                              "basis" => "fixture " \
                                                                                         "corpus " \
                                                                                         "source one"}}]}}]},
-  {type: :tool_use, tool_calls: [{id: "sq-2", name: "node_add",
-                                  arguments: {label: "evidence", src: "C2", span: SPAN2,
+  {type: :tool_use, tool_calls: [{id: "sq-2", name: "evidence_add",
+                                  arguments: {src: "C2", span: SPAN2,
                                               reading: "momentum persists after beta control",
                                               supports_new: [{"text" => "momentum profits persist " \
                                                                         "after controlling for " \
@@ -115,7 +115,7 @@ ARC_SCRIPT = [
                                   arguments: {claim: "K1", closure_type: "internal"}}]},
   {type: :tool_use, tool_calls: [{id: "sq-6", name: "frontier_close",
                                   arguments: {claim: "K2", closure_type: "internal"}}]},
-  {type: :tool_use, tool_calls: [{id: "sq-6a", name: "node_set",
+  {type: :tool_use, tool_calls: [{id: "sq-6a", name: "claim_set",
                                   arguments: {node: "K2",
                                               fields: {"terminal" => nil}}}]},
   {type: :tool_use, tool_calls: [{id: "sq-7", name: "edge_add",

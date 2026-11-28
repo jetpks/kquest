@@ -339,7 +339,7 @@ class ToolHarnessTest < Minitest::Test
   # the harness backstop — the constraint NAME is the rule, the first
   # line of the server message, never the DETAIL dump. Known constraints
   # teach their own fix; the tools pre-validate their hot paths
-  # (node_add's span law) and this arm catches everything else.
+  # (evidence_add's span law) and this arm catches everything else.
   class CheckBreakingTool < Fast::Completions::Tool
     description "raises a raw PG check violation"
     tool_name "check_breaker"

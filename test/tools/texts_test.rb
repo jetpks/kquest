@@ -134,7 +134,7 @@ module ToolRig
       provenance: "I05 §8 verbatim (test-minted)")
     conn[:subagent_profiles].where(name: "operator").delete
     conn[:subagent_profiles].insert(name: "operator",
-      tools: JSON.generate(%w[node_add node_set node_get edge_add frontier_add frontier_close
+      tools: JSON.generate(%w[claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
         status search list paths mass neighbors source_read source_grep source_list
         web_search web_fetch retrieve report_draft report_bind harness quest_status
         subagent_spawn subagent_status]),
@@ -159,17 +159,18 @@ class TextsTest < Minitest::Test
 
   DESIGN = File.expand_path("../../design/I05-tool-surface/DESIGN.md", __dir__)
 
-  def test_loader_census_24_tools_50_refusal_sections
-    assert_equal 24, Kquest::Tools::Texts.tool_names.size
-    # 51: the tool count is UNTOUCHED (24 — no new tool). The refusal count
-    # nets ZERO across the 2026-11-28 fixes: node_add's span-offset-mismatch
-    # was added (the span/offsets disagreement that died on a raw CHECK
-    # violation now teaches at the seam) and the dead agenda-source section
-    # was REMOVED — its law died with the R-003 amendment (agenda sources
-    # ARE citable; citability is relational, not documental) but the frozen
-    # text survived, still teaching the overturned rule. The I18 PH0-11
-    # law-beats-enumeration class: the landed census flips with the law.
-    assert_equal 51, Kquest::Tools::Texts.tool_names
+  def test_loader_census_25_tools_49_refusal_sections
+    assert_equal 25, Kquest::Tools::Texts.tool_names.size
+    # 49: the tool count grew by ONE — the creation union split into
+    # claim_add + evidence_add (24 + 1). The refusal count nets −2: the
+    # union-only classes died with the discriminator (the per-form
+    # unknown-field and fused-direction — a claim-side supports_new is
+    # UNREPRESENTABLE on claim_add, which declares no such
+    # parameter), and the seven surviving creation classes carry over
+    # byte-matched (claim_add: duplicate-label + terminal-shape;
+    # evidence_add: duplicate-span, unanchored-span, span-beyond-snapshot,
+    # span-offset-mismatch, fused-shape). 51 − 9 + 7 = 49.
+    assert_equal 49, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 
@@ -180,7 +181,7 @@ class TextsTest < Minitest::Test
   end
 
   def test_unknown_refusal_class_raises_loudly
-    assert_raises(KeyError) { Kquest::Tools::Texts.refusal("node_add", "no-such-class") }
+    assert_raises(KeyError) { Kquest::Tools::Texts.refusal("claim_add", "no-such-class") }
     assert_raises(StandardError) { Kquest::Tools::Texts.refusal("no_such_tool", "unknown-node") }
   end
 
@@ -191,8 +192,8 @@ class TextsTest < Minitest::Test
   def test_byte_match_spot_checks
     assert_equal frozen_refusal("edge_add", "unknown-node").gsub("<id>", "K9"),
                  Kquest::Tools::Texts.refusal("edge_add", "unknown-node", id: "K9")
-    assert_equal frozen_refusal("node_add", "duplicate-label").gsub(/\bK12\b/, "K3"),
-                 Kquest::Tools::Texts.refusal("node_add", "duplicate-label", existing: "K3")
+    assert_equal frozen_refusal("claim_add", "duplicate-label").gsub(/\bK12\b/, "K3"),
+                 Kquest::Tools::Texts.refusal("claim_add", "duplicate-label", existing: "K3")
   end
 
   def test_harness_fixture_carries_the_three_landed_texts
@@ -222,7 +223,7 @@ class TextsTest < Minitest::Test
   end
 
   def test_error_class_is_the_census_token
-    assert_equal "DUPLICATE-LABEL", Kquest::Tools::Texts.error_class("node_add", "duplicate-label")
+    assert_equal "DUPLICATE-LABEL", Kquest::Tools::Texts.error_class("claim_add", "duplicate-label")
     assert_equal "NON-SLICED-READ", Kquest::Tools::Texts.error_class("source_read", "non-sliced-read")
     assert_equal "MODEL-NAME-REFUSED", Kquest::Tools::Texts.error_class("retrieve", "model-name-refused")
   end

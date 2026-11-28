@@ -2,12 +2,13 @@
 
 module Kquest
   module Tools
-    # Field updates on one node (I05 §2): values flat at the top level or
-    # nested under `fields:` (one container name — DR-03); a nested null
-    # deletes an optional field; a claim TERMINATES or DERIVES, never both
-    # (the dual-arm refusal); urns are stamped, never supplied.
-    class NodeSet < Base
-      tool_name "node_set"
+    # Field updates on one claim (I05 §2 — the renamed claim updater; same `node`
+    # argument, same classes): values flat at the top level or nested under
+    # `fields:` (one container name — DR-03); a nested null deletes an
+    # optional field; a claim TERMINATES or DERIVES, never both (the
+    # dual-arm refusal); urns are stamped, never supplied.
+    class ClaimSet < Base
+      tool_name "claim_set"
 
       parameters do
         {"type" => "object",
@@ -27,16 +28,16 @@ module Kquest
         # a String field value (text) is stored verbatim (T6).
         args[:fields] = Fields.coerce(args[:fields]) if args.key?(:fields)
         node = find_claim(args[:node].to_s)
-        refuse("node_set", "unknown-node", id: args[:node].to_s) unless node
+        refuse("claim_set", "unknown-node", id: args[:node].to_s) unless node
 
-        flat, nested, colliding = Fields.partition("node_set", args)
+        flat, nested, colliding = Fields.partition("claim_set", args)
         if args.key?(:urn)
-          refuse("node_set", "stamped-field")
+          refuse("claim_set", "stamped-field")
         end
 
         unless colliding.empty?
           key = colliding.first
-          refuse("node_set", "flat-nested-collision",
+          refuse("claim_set", "flat-nested-collision",
                  collision: "#{key} given twice (flat \"#{flat[key]}\" and fields: \"#{nested[key]}\")")
         end
 
@@ -44,7 +45,7 @@ module Kquest
         legal = Fields::LEGAL_FIELDS.fetch("claim")
         stray = fields.keys - legal.map(&:to_sym)
         if stray.any?
-          refuse("node_set", "unknown-field",
+          refuse("claim_set", "unknown-field",
                  named: "UNKNOWN-FIELD: #{stray.first} is not",
                  of: "is not a field of claim",
                  legal: "legal fields: #{legal.join(', ')}")
@@ -72,7 +73,7 @@ module Kquest
 
         # The dual-arm law: a claim TERMINATES or DERIVES, never both.
         if updates[:terminal_type] && deriving?(node)
-          refuse("node_set", "dual-arm", alias: claim_alias(node))
+          refuse("claim_set", "dual-arm", alias: claim_alias(node))
         end
 
         conn[:claims].where(id: node.fetch(:id)).update(updates) unless updates.empty?
@@ -89,9 +90,10 @@ module Kquest
         unless terminal.is_a?(Hash) &&
                %w[definitional-mathematical primary-empirical residual-uncertainty].include?(terminal["type"]) &&
                terminal["basis"].is_a?(String) && !terminal["basis"].strip.empty?
-          # The frozen terminal-shape teaching text (node_add's fixture is the
-          # contract for this exact shape — node_set freezes no second copy).
-          raise Kquest::Engine::Error.new(Texts.refusal("node_add", "terminal-shape"),
+          # The frozen terminal-shape teaching text (claim_add's fixture is
+          # the contract for this exact shape — claim_set freezes no second
+          # copy).
+          raise Kquest::Engine::Error.new(Texts.refusal("claim_add", "terminal-shape"),
                                           error_class: "TERMINAL-SHAPE")
         end
       end
