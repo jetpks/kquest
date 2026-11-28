@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "digest"
+require "gigatoken"
+require "json"
 
 module Kquest
   module Engine
@@ -26,7 +28,7 @@ module Kquest
 
       def initialize(conn:, desk:, harness:, ledger:, budgeter:, watch:, governor:,
                      supervisor:, contract:, config:, tools: [], chat: nil,
-                     publisher: nil, sleeper: ->(s) { sleep s })
+                     publisher: nil, sleeper: ->(s) { sleep s }, tokenizer: nil)
         @conn = conn
         @config = config
         @desk = desk
@@ -40,6 +42,11 @@ module Kquest
         @publisher = publisher
         @sleeper = sleeper
         @chat = chat || Fast::Completions::Chat.new(client: desk.client, model: desk.model)
+        # The FM-02 measure (2026-11-28 token ruling): the provider's OWN
+        # tokenizer via gigatoken (packaged encodings load offline; the
+        # row declares which). Tests inject a fixed-count double for
+        # precise band placement.
+        @tokenizer = tokenizer || Gigatoken::Tokenizer.load(desk.tokenizer_encoding)
         @harness.register!(@chat, tools: tools) # the registration IS the restriction (I05 §8)
         @turns = 0
         @result_notes = []
@@ -50,6 +57,10 @@ module Kquest
         # (throttled onto the quest stream as agent.live) + its clock.
         @live_buffer = +""
         @live_last_publish = 0.0
+        # FM-02 bookkeeping: the one-per-band ops signal + the one-per-session
+        # warn note (warn is pressure, not a stop — it never ends anything)
+        @ceiling_signal_band = nil
+        @warn_noted = false
       end
 
       # Observability notes (budget routes, ceiling exits, shrink records) —
@@ -163,11 +174,33 @@ module Kquest
         haystack = [context[:instructions].to_s,
                     *context[:messages].map { |m| m.to_h.to_s }].join("\n")
         leaked = identity_strings.compact.select { |s| !s.empty? && haystack.include?(s) }
-        return if leaked.empty?
-
         raise Error, "prompt-echo prohibition (E-NOECHO): the assembled context carries model/config " \
                      "identity string(s) #{leaked.inspect} — identity lives in sessions.model/" \
-                     "usage_events.model only; fix the phase contract's assembly"
+                     "usage_events.model only; fix the phase contract's assembly" if leaked.any?
+
+        # FM-02's honest measure (the 2026-11-28 token ruling): tokenize
+        # the ASSEMBLED CONTEXT — the actual payload the model is about to
+        # see — with the provider's own tokenizer. GB/s BPE makes the
+        # full-window count a per-turn non-event. The bands compare this
+        # count to the provider's window; the running peak lands on the
+        # sessions row (the tripwire view and the SR-15/SR-16 guard read
+        # it — token-accurate, never an estimate).
+        tokens = @tokenizer.encode(context_payload(context)).size
+        @budgeter.record_context_tokens!(tokens)
+        @conn[:sessions].where(id: @desk.session.fetch(:id))
+                        .update(context_tokens_peak: Sequel.lit(
+                          "GREATEST(COALESCE(context_tokens_peak, 0), #{Integer(tokens)})"
+                        ))
+        nil
+      end
+
+      # The assembled request as text for tokenization: the instructions
+      # plus every message rendered as its wire JSON (≈ the provider's
+      # chat-template rendering within a few percent — deterministic and
+      # slightly conservative, never a byte heuristic).
+      def context_payload(context)
+        [context[:instructions].to_s,
+         *context[:messages].map { |m| JSON.generate(m.to_h) }].join("\n")
       end
 
       def persist_turn(final:, turn:, stop_reason:)
@@ -177,7 +210,14 @@ module Kquest
           flush_spend!
         end
         @watch&.observe_transcript!(@ledger.bytes)
-        @watch&.observe_size_ceiling!(@ledger.bytes, warn_bytes: @desk.transcript_ceiling_warn_bytes)
+        # FM-02's ops signal, once per band escalation (warn → hard), from
+        # the REAL token count — never per turn, never from bytes.
+        band = @budgeter.ceiling_band
+        if band != :ok && @ceiling_signal_band != band
+          @ceiling_signal_band = band
+          @watch&.observe_context_ceiling!(@budgeter.context_tokens,
+                                           window_tokens: @desk.ceiling_hard_tokens)
+        end
         publish_agent_turn!(final: final)
         nil
       end
@@ -343,35 +383,45 @@ module Kquest
 
         case @budgeter.ceiling_band
         when :warn
-          # The warn band refuses NEW ingestion (the harness's budget-guard
-          # seam carries the refusal) and banks at the boundary.
-          # The PAUSE (the 2026-11-28 churn fix): the ceiling arms used to
-          # bank the session and return :ceiling_ended WITHOUT pausing the
-          # quest — the runner marked the phase failed with a
-          # pause-and-present note on a quest that stayed ACTIVE, the
-          # failed phase re-ran, and every fresh session burned another
-          # ceiling-full of transcript: an infinite session-churn loop
-          # (observed live: sessions dying every 4-9 minutes for two
-          # hours). The ceiling is pause-and-present FOR REAL — the
-          # operator sees the wall and the menu; resume rides a fresh
-          # context window. FM-17's own pause shape.
-          @result_notes << {ceiling: "warn",
-                            note: "FM-02 warn band: no new ingestion; the session banks at the boundary"}
-          @supervisor.pause_quest!(user_id: @desk.session.fetch(:user_id),
-                                   quest_id: @desk.session.fetch(:quest_id),
-                                   note: "FM-02: transcript ceiling (warn band) at the turn boundary — " \
-                                         "pause-and-present; resume rides a fresh context window")
-          @supervisor.bank_session!(session_id: @desk.session.fetch(:id))
-          return :ceiling_ended
+          # THE 2026-11-28 RULING: WARN IS NOT A STOP. The old warn arm
+          # banked + paused exactly like the hard arm — two stops, one
+          # wall. Warn is GRADUATED PRESSURE: ingestion is already refused
+          # mid-flight (the budget-guard seam), and at the boundary the
+          # session CONTINUES — the model wraps up with what it has and
+          # the phase completes on its own bounded goal. Only the hard
+          # band ends the session and pauses the quest (the churn fix's
+          # pause lives there). One advisory note, once per session.
+          unless @warn_noted
+            @warn_noted = true
+            pct = (100.0 * @budgeter.context_tokens / @desk.ceiling_hard_tokens).round
+            @result_notes << {ceiling: "warn",
+                              note: "FM-02 warn band: context window #{pct}% full " \
+                                    "(#{@budgeter.context_tokens} of " \
+                                    "#{@desk.ceiling_hard_tokens} usable tokens) — new ingestion " \
+                                    "is refused; wrap up (the session continues; the hard wall " \
+                                    "at 100% pauses for the operator)"}
+          end
         when :hard
+          # THE WALL — and pause-and-present FOR REAL (the 2026-11-28 churn
+          # fix): the hard arm ends the session with the DR-06 menu AND
+          # pauses the quest. Before the fix the ceiling arms returned
+          # :ceiling_ended without pausing — the runner wrote a
+          # pause-and-present note on an ACTIVE quest, the failed phase
+          # re-ran, and every fresh session burned another window-full:
+          # the infinite session-churn loop (observed live: sessions dying
+          # every 4-9 minutes for two hours).
+          tokens = @budgeter.context_tokens
+          window = @desk.ceiling_hard_tokens
           menu = @budgeter.ceiling_menu_record
           @supervisor.end_at_ceiling!(session_id: @desk.session.fetch(:id),
                                       phase_id: @desk.session.fetch(:phase_id), menu_record: menu)
           @supervisor.pause_quest!(user_id: @desk.session.fetch(:user_id),
                                    quest_id: @desk.session.fetch(:quest_id),
-                                   note: "FM-02: transcript ceiling (hard band) at the turn boundary — " \
-                                         "pause-and-present; the swap/compact routing rides the " \
-                                         "resume door's model_config merge")
+                                   note: "FM-02: context window exhausted (#{tokens} of " \
+                                         "#{window} usable tokens, " \
+                                         "#{(100.0 * tokens / window).round}%) at the turn " \
+                                         "boundary — pause-and-present; the swap/compact routing " \
+                                         "rides the resume door's model_config merge")
           @result_notes << {ceiling: "hard", menu: menu}
           return :ceiling_ended
         end

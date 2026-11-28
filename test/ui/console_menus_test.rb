@@ -39,7 +39,7 @@ class ConsoleMenusTest < Minitest::Test
   end
 
   def test_transcript_ceiling_menu_from_the_sr16_note_token
-    rule = stopped_rule("SR-16", "engine.transcript_ceiling_hard_bytes")
+    rule = stopped_rule("SR-16", "llm_providers.ceiling_hard_tokens")
     result = derive(quest: quest_row,
                     note: "PROCESS_STOP: SR-16 at phase 2 (descent) — hard bytes — route: pause-and-present",
                     stop_rules: [rule])
@@ -49,7 +49,9 @@ class ConsoleMenusTest < Minitest::Test
                  menu[:options].map { |o| o[:id] }
     # the evidence ECHOES the crossed config row — never a hardcoded literal
     assert_equal rule, menu[:evidence][:stop_rule]
-    assert_includes menu[:evidence][:config_keys], "engine.transcript_ceiling_hard_bytes"
+    assert_includes menu[:evidence][:config_keys], "llm_providers.context_window"
+    assert_includes menu[:evidence][:config_keys], "llm_providers.max_tokens",
+                    "the evidence names the provider facts the bands derive from"
     assert_equal 16, menu[:evidence][:budgets][:web_call_budget], "the budget columns echoed"
   end
 

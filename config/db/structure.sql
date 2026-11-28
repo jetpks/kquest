@@ -483,15 +483,14 @@ CREATE TABLE public.llm_providers (
     ttfb_timeout_s integer,
     inactivity_timeout_s integer,
     max_retries integer,
-    transcript_ceiling_warn_bytes integer DEFAULT 450000 NOT NULL,
-    transcript_ceiling_hard_bytes integer DEFAULT 496000 NOT NULL,
     cache_wall_tokens integer,
     cost_per_mtok_in numeric(12,6),
     cost_per_mtok_out numeric(12,6),
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    tokenizer_encoding text DEFAULT 'qwen38'::text NOT NULL,
     CONSTRAINT ck_llm_providers_api_key_ref CHECK (((api_key_ref IS NULL) OR (api_key_ref ~ '^env:[A-Za-z_][A-Za-z0-9_]*$'::text))),
     CONSTRAINT ck_llm_providers_base_url_nonempty CHECK ((char_length(btrim(base_url)) > 0)),
-    CONSTRAINT ck_llm_providers_ceilings_positive CHECK (((transcript_ceiling_warn_bytes > 0) AND (transcript_ceiling_hard_bytes > 0) AND ((cache_wall_tokens IS NULL) OR (cache_wall_tokens > 0)))),
+    CONSTRAINT ck_llm_providers_ceilings_positive CHECK (((cache_wall_tokens IS NULL) OR (cache_wall_tokens > 0))),
     CONSTRAINT ck_llm_providers_context_window CHECK ((context_window > 0)),
     CONSTRAINT ck_llm_providers_costs_nonneg CHECK ((((cost_per_mtok_in IS NULL) OR (cost_per_mtok_in >= (0)::numeric)) AND ((cost_per_mtok_out IS NULL) OR (cost_per_mtok_out >= (0)::numeric)))),
     CONSTRAINT ck_llm_providers_model_id_nonempty CHECK ((char_length(btrim(model_id)) > 0)),
@@ -725,6 +724,7 @@ CREATE TABLE public.sessions (
     started_at timestamp with time zone DEFAULT now() NOT NULL,
     ended_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    context_tokens_peak integer,
     CONSTRAINT ck_sessions_driver CHECK ((driver = ANY (ARRAY['orchestrator'::text, 'operator'::text]))),
     CONSTRAINT ck_sessions_mode CHECK ((mode = ANY (ARRAY['autonomous'::text, 'interactive'::text]))),
     CONSTRAINT ck_sessions_model_nonempty CHECK ((char_length(btrim(model)) > 0)),
@@ -1195,16 +1195,22 @@ CREATE VIEW public.tw_size_ceiling AS
     s.quest_id,
     s.phase_id,
     s.model,
-    b.audit_bytes,
+    s.context_tokens_peak,
+    p.window_tokens,
         CASE
-            WHEN (b.audit_bytes >= 496000) THEN 'hard'::text
+            WHEN (s.context_tokens_peak >= p.window_tokens) THEN 'hard'::text
             ELSE 'warn'::text
         END AS band
    FROM (public.sessions s
-     JOIN LATERAL ( SELECT COALESCE(sum((octet_length((tc.args)::text) + octet_length((tc.result)::text))), (0)::bigint) AS audit_bytes
-           FROM public.tool_calls tc
-          WHERE (tc.session_id = s.id)) b ON (true))
-  WHERE (b.audit_bytes >= 450000);
+     JOIN LATERAL ( SELECT (pp.context_window -
+                CASE
+                    WHEN ((pp.max_tokens IS NOT NULL) AND (pp.max_tokens < pp.context_window)) THEN pp.max_tokens
+                    ELSE 0
+                END) AS window_tokens
+           FROM public.llm_providers pp
+          WHERE (pp.model_id = s.model)
+         LIMIT 1) p ON (true))
+  WHERE ((s.context_tokens_peak IS NOT NULL) AND ((s.context_tokens_peak)::numeric >= (0.9 * (p.window_tokens)::numeric)));
 
 
 --
@@ -3059,4 +3065,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261124000010_add_tripwire_views_i07.rb'),
 ('20261124000011_add_cap_records.rb'),
 ('20261125000001_add_briefing_turns.rb'),
-('20261128000002_agenda_sources_are_citable.rb');
+('20261128000002_agenda_sources_are_citable.rb'),
+('20261128143000_ceiling_tokens_gigatoken.rb');

@@ -276,21 +276,63 @@ class PhaseRunnerTest < Minitest::Test
   end
 
   def test_pause_route_ledgers_the_transition
-    # SR-16's hard ceiling → transcript_ceiling → paused (pause-and-present):
+    # SR-16's hard wall → transcript_ceiling → paused (pause-and-present):
     # the route is a lifecycle target → the ledgered active→paused event.
-    phase_id = complete_phase("decompose", process_config:
-      {"modes" => {"engine.transcript_ceiling_hard_bytes" => "hard"}})
-    # Plant the transcript_bytes guard value over the hard line.
+    # The guard is the WINDOW FRACTION (the 2026-11-28 token ruling): the
+    # session's observed peak context tokens (the driver's real gigatoken
+    # count, persisted on the row) over the provider's usable window
+    # (context_window − max_tokens). 950 of (1000 − 100) = 1.058 ≥ 1.0.
+    phase_id = complete_phase("decompose")
+    conn[:llm_providers].insert(name: "fraction-provider", base_url: "http://localhost:9",
+                                api_key_ref: nil, model_id: "fraction-model",
+                                context_window: 1000, max_tokens: 100, reasoning: false)
+    session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
+                                        phase_id: phase_id, model: "fraction-model",
+                                        driver: "orchestrator", mode: "autonomous",
+                                        context_tokens_peak: 950)
     phase = conn[:phases].where(id: phase_id).first
     @runner.evaluate_boundary(quest: quest_row, phase: phase,
                               config: @runner.send(:read_config, quest_row),
-                              event: "transcript_ceiling")
+                              event: "transcript_ceiling", session_id: session_id)
 
     assert_equal "paused", conn[:quests].where(id: @quest_id).get(:state)
     lifecycle = conn[:quest_lifecycle_events].where(quest_id: @quest_id)
                                              .order(Sequel.desc(:occurred_at)).first
     assert_equal %w[active paused], [lifecycle[:from_state], lifecycle[:to_state]]
     assert_equal "orchestrator", lifecycle[:actor]
+  end
+
+  # The fraction's honesty (DR-07): an unmeasured session (no recorded
+  # peak, or no provider row for the model) has NO fraction — a nil value
+  # never crosses a stop rule and never holds a transition guard. Firing
+  # requires measurement; no ratio is guessed from bytes.
+  def test_unmeasured_context_never_fires_the_ceiling_route
+    phase_id = complete_phase("decompose")
+    session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
+                                        phase_id: phase_id, model: "no-such-model",
+                                        driver: "orchestrator", mode: "autonomous")
+    phase = conn[:phases].where(id: phase_id).first
+    fresh_values = lambda do
+      Kquest::Orchestrator::GuardValues.new(
+        conn: conn, quest: quest_row, phase: phase,
+        config: {engine: {}, tools: {}, process: {}, stop_rules: conn[:stop_rules].to_a},
+        session_id: session_id, watcher: nil
+      )
+    end
+
+    assert_nil fresh_values.call.value("context_window_fraction"),
+               "no provider row → no window → no fraction"
+
+    conn[:llm_providers].insert(name: "unmeasured-provider", base_url: "http://localhost:9",
+                                api_key_ref: nil, model_id: "unmeasured-model",
+                                context_window: 1000, max_tokens: 100, reasoning: false)
+    conn[:sessions].where(id: session_id).update(model: "unmeasured-model")
+    assert_nil fresh_values.call.value("context_window_fraction"),
+               "a provider row without a recorded peak still has no fraction"
+
+    conn[:sessions].where(id: session_id).update(context_tokens_peak: 950)
+    assert_in_delta 950 / 900r.to_f, fresh_values.call.value("context_window_fraction"), 0.001,
+                     "measured: peak 950 over window (1000 − 100) = the fraction"
   end
 
   # ── P-REREAD: the config is re-read at EVERY boundary ─────────────────
@@ -488,7 +530,7 @@ class PhaseRunnerTest < Minitest::Test
     values = Kquest::Orchestrator::GuardValues.new(
       conn: conn, quest: quest_row, phase: conn[:phases].where(id: phase_id).first,
       config: {engine: {}, tools: {}, process: {}, stop_rules: conn[:stop_rules].to_a},
-      session_id: nil, transcript_bytes: 0, watcher: nil
+      session_id: nil, watcher: nil
     )
     assert_equal 1, values.value("phase_attempts"),
                  "14 churned sessions with 0 honest failures must not count as attempts"

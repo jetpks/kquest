@@ -38,7 +38,9 @@ module Watch
         "tw_repetition"       => [Sequel.desc(:consecutive_identical), :session_id],
         "tw_rotation"         => [Sequel.desc(:round_no), Sequel.desc(:attempt_no), :phase_id],
         "tw_shape_storm"      => [Sequel.desc(:shape_errors), :session_id],
-        "tw_size_ceiling"     => [Sequel.desc(:audit_bytes), :session_id],
+        # the 2026-11-28 token ruling: the view carries the real observed
+        # peak (driver-measured via gigatoken), not audit bytes
+        "tw_size_ceiling"     => [Sequel.desc(:context_tokens_peak), :session_id],
         "tw_slowstall"        => [Sequel.desc(:window_bytes), :session_id]
       }.freeze
 

@@ -64,14 +64,24 @@ module Kquest
         nil
       end
 
-      # SIZE-CEILING early warning (FM-02's warn band — the budgeter owns the
-      # band logic; the watch carries the early-warning signal).
-      def observe_size_ceiling!(transcript_bytes, warn_bytes:)
-        return unless warn_bytes.positive? && transcript_bytes >= warn_bytes
+      # CONTEXT-CEILING early warning (FM-02's bands — the 2026-11-28 token
+      # ruling): the driver tokenizes the assembled context each turn and
+      # feeds the REAL token count; the bands are provider facts (warn =
+      # 90% of the usable window, hard = the window). WARN IS PRESSURE —
+      # the session continues; HARD is the wall — the session ends and the
+      # quest pauses (the driver's boundary arms).
+      def observe_context_ceiling!(context_tokens, window_tokens:)
+        return unless window_tokens.positive? &&
+                      context_tokens >= (window_tokens * 9) / 10
 
-        signal(:size_ceiling, "transcript at #{transcript_bytes}B crossed the provider's warn " \
-                              "ceiling (#{warn_bytes}B) — new ingestion is refused and the session " \
-                              "banks at the next boundary (FM-02)")
+        pct = (100.0 * context_tokens / window_tokens).round
+        band = context_tokens >= window_tokens ? "hard" : "warn"
+        signal(:size_ceiling, "context window #{pct}% full (#{context_tokens} of " \
+                              "#{window_tokens} usable tokens) — " \
+                              "#{band == "warn" ? "new ingestion is refused; the session wraps up " \
+                                                   "(warn is pressure, not a stop)" \
+                                                 : "the session ends at the boundary and the " \
+                                                   "operator decides (DR-06 menu)"} (FM-02)")
         nil
       end
 

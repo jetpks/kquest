@@ -168,7 +168,7 @@ module Kquest
 
         values = GuardValues.new(conn: @conn, quest: quest, phase: phase,
                                  config: read_config(quest), session_id: nil,
-                                 transcript_bytes: nil, watcher: @watcher)
+                                 watcher: @watcher)
         !values.value("agenda_staged")
       end
 
@@ -190,11 +190,11 @@ module Kquest
                    phase_id: phase.fetch(:id), model: provider_row.fetch(:model_id),
                    driver: "orchestrator"}
 
-        ledger = nil
+        _ledger = nil
         begin
           contract = @contract_factory.call(conn: @conn, quest: quest, phase: phase,
                                             session: session, config: config)
-          ledger, verdict = drive_session(session:, provider_row:, contract:, config:)
+          _ledger, verdict = drive_session(session:, provider_row:, contract:, config:)
         ensure
           @supervisor.bank_session!(session_id: session_id)
           @registry&.release_session!(session_id)
@@ -208,10 +208,10 @@ module Kquest
           end
           mark_phase!(phase, state: "complete")
           evaluate_boundary(quest: quest, phase: fresh_phase(phase), config: config,
-                            event: "phase_complete", session_id: session_id,
-                            transcript_bytes: ledger&.bytes)
+                            event: "phase_complete", session_id: session_id)
         when :budget_paused, :paused, :ceiling_ended
-          # The engine's own turn-boundary stop (FM-17/FM-19/FM-02) already
+          # The engine's own turn-boundary stop (FM-17/FM-19/FM-02 hard —
+          # warn is pressure and never returns here) already
           # performed the ledgered pause/bank — pause-and-present IS the
           # outcome; the operator disposes (ENTRY 5's menus). The attempt
           # ends loudly-but-unrouted; resume is a fresh attempt.
@@ -241,12 +241,10 @@ module Kquest
       # transition table. `event` is the boundary event ("phase_complete" or a
       # stop event); `rule`/`rule_key` carry the firing stop rule's identity
       # for the loud shape.
-      def evaluate_boundary(quest:, phase:, config:, event:, session_id: nil,
-                            transcript_bytes: nil)
+      def evaluate_boundary(quest:, phase:, config:, event:, session_id: nil)
         snapshot_parity!(phase)
         values = GuardValues.new(conn: @conn, quest: quest, phase: phase, config: config,
-                                 session_id: session_id, transcript_bytes: transcript_bytes,
-                                 watcher: @watcher)
+                                 session_id: session_id, watcher: @watcher)
 
         # (1) the three-zeros sweep — a violation anywhere refuses the
         # boundary (the asymmetric-validator kill; I06 §3): event graph_invalid,
@@ -281,7 +279,7 @@ module Kquest
       def evaluate_transition(quest:, phase:, event:, from_phase:, config: nil, values: nil)
         config ||= read_config(quest)
         values ||= GuardValues.new(conn: @conn, quest: quest, phase: phase, config: config,
-                                   session_id: nil, transcript_bytes: nil, watcher: @watcher)
+                                   session_id: nil, watcher: @watcher)
         @conn[:phase_transitions].order(:ordinal).each do |row|
           next unless row_applies?(row, from_phase, event)
 
@@ -433,7 +431,7 @@ module Kquest
                                          round_no: round, state: "pending")
         if row.fetch(:phase_kind_exit) == "mass-floor-gate"
           values = GuardValues.new(conn: @conn, quest: quest, phase: nil, config: config,
-                                   session_id: nil, transcript_bytes: nil, watcher: @watcher)
+                                   session_id: nil, watcher: @watcher)
           max = values.config_value("quest.frontier_build_max")
           floor = values.config_value("quest.frontier_floor_mass")
           @stderr.puts "FRONTIER_BUILD: round #{round}/#{fmt(max)} — the mass floor " \
@@ -482,9 +480,11 @@ module Kquest
 
           case rule_id
           when "SR-15"
-            # SR-15's adjust is the warn band: refuse new ingestion + bank at
-            # the boundary — the engine's budgeter owns that behavior; the
-            # sweep signals it (the loud boundary event, never a route).
+            # SR-15's adjust is the warn band (the 2026-11-28 ruling: warn is
+            # PRESSURE, not a stop): new ingestion is refused mid-flight and
+            # the session CONTINUES at the boundary — the engine's budgeter
+            # owns that behavior; the sweep signals it (the loud boundary
+            # event, never a route).
             signal_alert(quest, rule, value, threshold)
             next
           when "SR-09", "SR-10", "SR-11", "SR-12", "SR-13", "SR-14"
@@ -574,7 +574,7 @@ module Kquest
         when "SR-12" then values.value("plateau_window_size")
         when "SR-13" then values.value("v_frontier_mass")
         when "SR-14" then values.value("frontier_build_rounds_used")
-        when "SR-15", "SR-16" then values.value("transcript_bytes")
+        when "SR-15", "SR-16" then values.value("context_window_fraction")
         when "SR-17" then values.value("transcript_growth")
         when "SR-18" then values.value("stall_window_s")
         when "SR-19" then values.value("operator_absent")
@@ -853,13 +853,13 @@ module Kquest
         "quest.spend_budget_usd" => :spend_budget_usd
       }.freeze
 
-      def initialize(conn:, quest:, phase:, config:, session_id:, transcript_bytes:, watcher:)
+      def initialize(conn:, quest:, phase:, config:, session_id:, watcher:)
         @conn = conn
         @quest = quest
         @phase = phase
         @config = config
         @session_id = session_id
-        @transcript_bytes = transcript_bytes
+
         @watcher = watcher
         @snapshot = Kquest::Queries::StatusSnapshot.new(conn: conn)
         @cache = {}
@@ -912,7 +912,7 @@ module Kquest
         when "spend_used_usd" then spend_used_usd
         when "phases_launched" then phases_launched
         when "phase_attempts" then phase_attempts
-        when "transcript_bytes" then transcript_bytes
+        when "context_window_fraction" then context_window_fraction
         when "transcript_growth" then transcript_growth
         when "stall_window_s" then stall_window_s
         when "operator_absent" then operator_absent
@@ -1094,8 +1094,24 @@ module Kquest
         @phase.fetch(:attempt_no).to_i
       end
 
-      def transcript_bytes
-        @transcript_bytes || (@watcher&.bytes_for(@session_id) if @session_id)
+      # SR-15/SR-16 (the 2026-11-28 token ruling): the observed peak context
+      # tokens (sessions.context_tokens_peak — the driver's real gigatoken
+      # count of the assembled context) as a FRACTION of the provider's
+      # usable window (context_window − max_tokens). Unmeasured sessions
+      # (no recorded peak, or no provider row for the model) never fire:
+      # firing requires measurement — no ratio guessed back from bytes.
+      def context_window_fraction
+        return nil unless @session_id
+        session = @conn[:sessions].where(id: @session_id).first
+        return nil unless session && session[:context_tokens_peak]
+        provider = @conn[:llm_providers].where(model_id: session[:model]).first
+        return nil unless provider
+        cw = provider[:context_window]
+        mt = provider[:max_tokens]
+        window = cw - (mt && mt < cw ? mt : 0)
+        return nil unless window.positive?
+
+        session[:context_tokens_peak].to_f / window
       end
 
       def transcript_growth

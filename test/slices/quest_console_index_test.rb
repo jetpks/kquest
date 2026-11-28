@@ -99,7 +99,7 @@ class QuestConsoleIndexTest < Minitest::Test
     menu = menus.find { |m| m["id"] == "transcript-ceiling" }
     assert_equal "SR-16", menu["evidence"]["stop_rule"]["rule_id"],
                  "the evidence ECHOES the crossed stop_rules row"
-    assert_equal "engine.transcript_ceiling_hard_bytes", menu["evidence"]["stop_rule"]["config_key"]
+    assert_equal "llm_providers.ceiling_hard_tokens", menu["evidence"]["stop_rule"]["config_key"]
     assert_includes ids, "model-qualification", "ANY pause carries the routing editor"
     assert(menus.flat_map { |m| m["options"] }.all? { |o| o.keys == %w[id label] },
            "no option is pre-picked/defaulted/timed out anywhere in the shape")

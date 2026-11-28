@@ -118,35 +118,18 @@ class TranscriptWatcherTest < Minitest::Test
     conn[:sessions].where(id: session_id).delete if session_id
   end
 
-  def test_ceiling_bands_signal_warn_then_hard_under_the_i06_keys
-    warn_bytes = 450_000
-    hard_bytes = 496_000
-    session_id, ledger = mint_ledger("x" * (warn_bytes - 1))
-    cfg = config("engine.transcript_ceiling_warn_bytes" => warn_bytes,
-                 "engine.transcript_ceiling_hard_bytes" => hard_bytes)
-    w = watcher({session_id => ledger}, cfg)
+  # The 2026-11-28 token ruling: the context CEILING left this census
+  # entirely — byte-growth is rate semantics (SR-17 keeps bytes); window
+  # fit is TOKEN semantics, measured by the driver (gigatoken on the
+  # assembled context) and signalled via StreamWatch's
+  # observe_context_ceiling!. The census no longer evaluates ceiling
+  # bands under any key: no assurance_alert fires for ceiling here.
 
-    Sync { w.census(at: Time.now) }
-    assert_empty stream_records(@prefix).select { |e| e["type"] == "assurance_alert" },
-                 "below the warn band: quiet"
-
-    ledger.sink.append(ledger.location, "y" * 2) # 450001 → warn
-    Sync { w.census(at: Time.now + 1) }
-    ledger.sink.append(ledger.location, "z" * (hard_bytes - warn_bytes - 1)) # 496000 → hard
-    Sync { w.census(at: Time.now + 2) }
-
-    alerts = stream_records(@prefix).select { |e| e["type"] == "assurance_alert" }
-    bands = alerts.map { |e| JSON.parse(e["data"])["predicate"] }
-    assert_includes bands, "engine.transcript_ceiling_warn_bytes"
-    assert_includes bands, "engine.transcript_ceiling_hard_bytes"
-  ensure
-    conn[:sessions].where(id: session_id).delete if session_id
-  end
-
-  def test_the_watcher_never_kills_never_ends_never_transitions
-    session_id, ledger = mint_ledger("x" * (496_001)) # past the HARD ceiling
-    cfg = config("engine.transcript_ceiling_hard_bytes" => 496_000)
-    w = watcher({session_id => ledger}, cfg)
+    def test_the_watcher_never_kills_never_ends_never_transitions
+    session_id, ledger = mint_ledger("x" * 500_000) # any size — the watcher
+    # never ends anything whatever the census observes (2026-11-28: the
+    # ceiling keys left the census; the growth census remains)
+    w = watcher({session_id => ledger}, config)
 
     Sync { w.census(at: Time.now) }
     Sync { w.census(at: Time.now + 7200) } # far past every window

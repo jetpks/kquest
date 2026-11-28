@@ -76,22 +76,26 @@ class AssurancePollerTest < Minitest::Test
     conn[:sessions].where(id: [wedge_session, healthy]).delete if wedge_session
   end
 
-  def test_tw_size_ceiling_carries_band_and_bytes
-    session = mint_live_session(started_at: Time.now - 60)
-    # A ceiling-band audit payload (~455 KB, the PART A band fixture).
-    payload = JSON.generate({"big" => "x" * 470_000})
-    conn[:tool_calls].insert(user_id: @user_id, quest_id: @quest_id, session_id: session,
-                             seq: 1, tool: "source_read", args: Sequel.lit("'{}'::jsonb"),
-                             result: Sequel.lit("?::jsonb", payload), ok: true)
+  def test_tw_size_ceiling_carries_band_and_tokens
+    # The 2026-11-28 token ruling: the view reads the session's OBSERVED
+    # peak context tokens (the driver's real gigatoken count) against the
+    # provider's derived window — never audit bytes. A tiny provider row:
+    # window = 1000 − 100 = 900; a peak of 850 sits at 94% → warn band.
+    conn[:llm_providers].insert(name: "poller-provider", base_url: "http://localhost:9",
+                                api_key_ref: nil, model_id: "poller-model",
+                                context_window: 1000, max_tokens: 100, reasoning: false)
+    session = mint_live_session(started_at: Time.now - 60, model: "poller-model")
+    conn[:sessions].where(id: session).update(context_tokens_peak: 850)
 
     @poller.pass
 
     fire = fires.find { |f| f["predicate"] == "tw_size_ceiling" }
-    refute_nil fire, "the ceiling-band transcript fires"
+    refute_nil fire, "the measured context fires"
     assert_equal "warn", fire["band"], "the payload carries the band"
-    assert_operator fire["audit_bytes"].to_i, :>=, 450_000, "the payload carries the bytes"
+    assert_equal 900, fire["window_tokens"].to_i, "the payload carries the usable window"
+    assert_equal 850, fire["context_tokens_peak"].to_i, "the payload carries the real peak"
   ensure
-    conn[:tool_calls].where(session_id: session).delete if session
+    conn[:llm_providers].where(name: "poller-provider").delete
     conn[:sessions].where(id: session).delete if session
   end
 
@@ -180,9 +184,9 @@ class AssurancePollerTest < Minitest::Test
 
   # ── fixtures ──────────────────────────────────────────────────────────
 
-  def mint_live_session(started_at:)
+  def mint_live_session(started_at:, model: "test-model")
     conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id,
-                           mode: "autonomous", driver: "orchestrator", model: "test-model",
+                           mode: "autonomous", driver: "orchestrator", model: model,
                            started_at: started_at)
   end
 

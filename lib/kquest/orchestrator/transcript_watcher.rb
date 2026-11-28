@@ -14,8 +14,6 @@ module Kquest
     #
     # It evaluates the SAME I06 stop-rule keys the SQL projections read —
     # `engine.slow_stall_bytes` (100) over `engine.slow_stall_window_s`
-    # (1200), `engine.transcript_ceiling_warn_bytes` (450000),
-    # `engine.transcript_ceiling_hard_bytes` (496000),
     # `engine.unattended_pause_s` (3600) — hosting/feeding the landed
     # StreamWatch signal logic for the slow-stall rule (it fits) and
     # computing the unattended window from its OWN census timestamps (the
@@ -24,10 +22,13 @@ module Kquest
     #
     # FM-18 / eval-not-binding: the watcher NEVER kills anything, never ends
     # a session, never transitions a phase — it DETECTS and SIGNALS: the
-    # `watcher.bytes` census event, the `assurance_alert` signals under the
-    # same config keys, and the `transcript_bytes`/`transcript_growth` guard
-    # values the runner's `transcript_ceiling`/`slow_stall_unattended` rows
-    # consume at the boundary. FM-14's dropped-chunk count rides the same
+    # `watcher.bytes` census event and the `transcript_growth` guard value
+    # the runner's `slow_stall_unattended` row consumes at the boundary.
+    # The context CEILING left this census entirely (the 2026-11-28 token
+    # ruling): byte-growth is rate semantics — SR-17 keeps bytes — while
+    # window fit is TOKEN semantics, measured by the driver (gigatoken on
+    # the assembled context) and signalled via StreamWatch's
+    # observe_context_ceiling!. FM-14's dropped-chunk count rides the same
     # census (the gem's counter via StreamWatch).
     class TranscriptWatcher
       WATCH_EVENT = "watcher.bytes"
@@ -49,7 +50,6 @@ module Kquest
         @last_growth_at = {}                     # session_id → time of last byte growth
         @watches = {}                            # session_id → the hosted StreamWatch
         @seen_signals = Hash.new(0)              # session_id → signals already reported
-        @ceiling_signalled = {}                  # session_id → band already signalled
       end
 
       # The hosting runner registers/unregisters its live session ledgers.
@@ -115,7 +115,6 @@ module Kquest
       def check_signals(session_id, bytes, growth, window_s, at)
         signals = []
         signals.concat(drain_stream_watch(session_id, bytes, at))
-        signals.concat(ceiling_signals(session_id, bytes))
         if growth && growth < (config_value("engine.slow_stall_bytes") || 100) &&
            window_elapsed?(session_id, window_s, at)
           signals << {type: "slow_stall", key: "engine.slow_stall_bytes",
@@ -151,20 +150,6 @@ module Kquest
         fresh.map do |s|
           {type: s[:type].to_s, key: "engine.slow_stall_bytes", detail: s[:message]}
         end
-      end
-
-      def ceiling_signals(session_id, bytes)
-        warn_bytes = config_value("engine.transcript_ceiling_warn_bytes") || 450_000
-        hard_bytes = config_value("engine.transcript_ceiling_hard_bytes") || 496_000
-        band = bytes >= hard_bytes ? "hard" : (bytes >= warn_bytes ? "warn" : nil)
-        return [] unless band
-        return [] if @ceiling_signalled[session_id] == band
-
-        @ceiling_signalled[session_id] = band
-        [{type: "size_ceiling", key: "engine.transcript_ceiling_#{band}_bytes",
-          detail: "byte-accurate live transcript at #{bytes}B entered the #{band} ceiling " \
-                  "band (#{band == 'hard' ? hard_bytes : warn_bytes}B) — the I06 " \
-                  "transcript_ceiling row owns the consequence at the boundary"}]
       end
 
       def window_elapsed?(session_id, window_s, at)

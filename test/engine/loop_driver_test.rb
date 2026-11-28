@@ -27,17 +27,22 @@ class LoopDriverTest < Minitest::Test
     tenancy
   end
 
+  # A fixed-count tokenizer double (the 2026-11-28 token ruling): the real
+  # driver tokenizes the assembled context with gigatoken; tests place the
+  # session in a band precisely by declaring its token count.
+  FakeTokenizer = Struct.new(:tokens) do
+    def encode(_payload) = [0] * tokens
+  end
+
   def build_engine(contract:, tools: [], config_overrides: {}, max_retries: 0, tenancy: nil,
-                   publisher: nil, sleeper: nil, ceiling: nil)
+                   publisher: nil, sleeper: nil, context_tokens: nil)
     tenancy ||= mint_user!(PipelineFixtures.mint_tenancy(conn))
     @user_id = tenancy[:user_id]
     conn[:llm_providers].where(name: "driver-test-provider").delete
-    ceiling_cols = ceiling ? {transcript_ceiling_warn_bytes: ceiling,
-                              transcript_ceiling_hard_bytes: ceiling + 100} : {}
     conn[:llm_providers].insert(name: "driver-test-provider", base_url: @mock.url,
                                 api_key_ref: nil, model_id: "engine-test-model",
                                 context_window: 8192, max_tokens: 512, reasoning: false,
-                                max_retries: max_retries, **ceiling_cols)
+                                max_retries: max_retries)
     row = conn[:llm_providers].where(name: "driver-test-provider").first
     session = {id: tenancy[:session_id], user_id: tenancy[:user_id], quest_id: tenancy[:quest_id],
                phase_id: tenancy[:phase_id], model: row[:model_id]}
@@ -67,6 +72,11 @@ class LoopDriverTest < Minitest::Test
                                             budgeter: budgeter, watch: nil, governor: governor,
                                             supervisor: supervisor, contract: contract,
                                             config: @config.merge(config_overrides), tools: tools,
+                                            # the default loads the real packaged qwen38
+                                            # tokenizer (the honest path); a fixed count
+                                            # places bands precisely — provider row: hard
+                                            # = 8192−512 = 7680, warn = 6912
+                                            tokenizer: context_tokens ? FakeTokenizer.new(context_tokens) : nil,
                                             publisher: publisher,
                                             # the drain window's sleeper records like the
                                             # governor's — no test ever sleeps for real
@@ -171,29 +181,57 @@ class LoopDriverTest < Minitest::Test
                  "gets to finish and release the serving layer's pool)"
   end
 
-  # The 2026-11-28 churn fix: the ceiling arms (FM-02) banked the session
-  # and returned :ceiling_ended WITHOUT pausing the quest — the runner
-  # wrote a pause-and-present note on an ACTIVE quest, the failed phase
-  # re-ran, and every fresh session burned another ceiling of transcript:
-  # an infinite session-churn loop (observed live: sessions dying every
-  # 4-9 minutes for two hours). The ceiling now pauses the quest for real
-  # (FM-17's own shape); resume rides a fresh context window.
-  def test_FM02_the_ceiling_ends_with_a_real_pause_not_a_churn_loop
-    @mock.script([{type: :text, content: "one turn is enough to cross a tiny ceiling"}])
-    driver, rig = build_engine(contract: text_contract, ceiling: 10)
+  # The 2026-11-28 churn fix + token ruling, HARD band: the wall ends the
+  # session with the menu AND pauses the quest FOR REAL — before the fix
+  # the ceiling arms returned :ceiling_ended without pausing: the failed
+  # phase re-ran, and every fresh session burned another window-full —
+  # the infinite churn loop (observed live: sessions dying every 4-9
+  # minutes for two hours). The measure is the real gigatoken count of the
+  # assembled context; the message speaks tokens and the window (hard =
+  # 8192 − 512 = 7680 for the test provider).
+  def test_FM02_the_hard_wall_ends_with_a_real_pause_not_a_churn_loop
+    @mock.script([{type: :text, content: "one turn is enough to cross the hard wall"}])
+    driver, = build_engine(contract: text_contract, context_tokens: 8000)
 
-    quest_state = nil
     Sync { driver.run }
-    quest_state = conn[:quests].where(id: @quest_id).get(:state)
 
-    assert_equal "paused", quest_state,
-                 "the ceiling is pause-and-present FOR REAL — the quest leaves active"
+    assert_equal "paused", conn[:quests].where(id: @quest_id).get(:state),
+                 "the hard wall is pause-and-present FOR REAL — the quest leaves active"
     event = conn[:quest_lifecycle_events].where(quest_id: @quest_id)
                      .order(Sequel.desc(:occurred_at)).first
-    assert_match(/FM-02: transcript ceiling/, event.fetch(:note).to_s,
-                 "the lifecycle row names the ceiling (the operator sees the wall)")
+    assert_match(/FM-02: context window exhausted \(8000 of 7680 usable tokens, 104%\)/,
+                 event.fetch(:note).to_s,
+                 "the lifecycle row speaks tokens and the window (the operator sees the wall)")
     refute_nil conn[:sessions].where(id: @session_id).get(:ended_at),
                "the session is banked at the boundary"
+    assert_equal 8000, conn[:sessions].where(id: @session_id).get(:context_tokens_peak),
+                 "the real observed peak lands on the session row (the tripwire reads it)"
+  end
+
+  # The 2026-11-28 ruling: WARN IS NOT A STOP. The warn band (6912-7679
+  # tokens for the test provider) refuses NEW ingestion mid-flight, but at
+  # the turn boundary the session CONTINUES — one advisory note, no pause,
+  # no bank, no phase failure: the model wraps up with what it has and the
+  # session completes on its own bounded goal.
+  def test_FM02_the_warn_band_is_pressure_not_a_stop
+    @mock.script([{type: :text, content: "wrapping up with what I have"},
+                  {type: :text, content: "the phase summary"}])
+    driver, = build_engine(contract: text_contract, context_tokens: 7000)
+
+    verdict = nil
+    Sync { verdict = driver.run }
+
+    assert_equal :terminal, verdict, "the session runs to its natural terminal"
+    assert_equal "active", conn[:quests].where(id: @quest_id).get(:state),
+                 "warn NEVER pauses the quest — only the hard wall does"
+    assert_empty conn[:quest_lifecycle_events].where(quest_id: @quest_id),
+                 "no lifecycle transition fires for pressure"
+    warn_note = driver.result_notes.find { |n| n[:ceiling] == "warn" }
+    assert_match(/context window 91% full \(7000 of 7680 usable tokens\)/,
+                 warn_note.fetch(:note),
+                 "the advisory note speaks tokens and the window — once per session")
+    assert_equal 1, driver.result_notes.count { |n| n[:ceiling] == "warn" },
+                 "the note fires once, not per boundary"
   end
 
   # FM-01 escalation (the second line of defense): empties past the

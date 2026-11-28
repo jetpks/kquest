@@ -76,3 +76,5 @@ group :test do
   gem "rom-factory", "0.14.1"
   gem "faker"
 end
+
+gem "gigatoken", "~> 0.7.0"

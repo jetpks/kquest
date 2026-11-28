@@ -69,8 +69,8 @@ module Kquest
            {id: "refuse-and-report", label: "refuse-and-report — leave the quest paused for disposition"}
          ],
          evidence: evidence_for(quest, "SR-16", stop_rules, note,
-                                config_keys: %w[engine.transcript_ceiling_warn_bytes
-                                                engine.transcript_ceiling_hard_bytes])}
+                                config_keys: %w[llm_providers.context_window
+                                                llm_providers.max_tokens])}
       end
 
       # retry cap exhausted — SR-08 (the frozen catalogue's "resume as-is ·

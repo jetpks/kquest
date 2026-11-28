@@ -68,9 +68,22 @@ module Kquest
         @decorator
       end
 
-      # The FM-02 size-ceiling bands (per-provider config, DR-06).
-      def transcript_ceiling_warn_bytes = Integer(row.fetch(:transcript_ceiling_warn_bytes))
-      def transcript_ceiling_hard_bytes = Integer(row.fetch(:transcript_ceiling_hard_bytes))
+      # The FM-02 context-ceiling bands (the 2026-11-28 token ruling):
+      # DERIVED from provider facts, never stored thresholds — hard is the
+      # usable window (context_window − max_tokens: the answer needs room
+      # to land; a missing or over-large max_tokens reserves nothing, the
+      # request itself must fit), warn is 90% of hard (graduated pressure,
+      # not a stop). The engine tokenizes the assembled context each turn
+      # with the provider's own tokenizer (gigatoken) — no byte estimates.
+      def tokenizer_encoding = row.fetch(:tokenizer_encoding)
+
+      def ceiling_hard_tokens
+        cw = Integer(row.fetch(:context_window))
+        mt = row[:max_tokens]
+        cw - (mt && Integer(mt) < cw ? Integer(mt) : 0)
+      end
+
+      def ceiling_warn_tokens = (ceiling_hard_tokens * 9) / 10
 
       # The FM-24 prefix-cache wall (NULL = no wall configured).
       def cache_wall_tokens = row[:cache_wall_tokens]

@@ -17,7 +17,7 @@ module Kquest
     # (DR-09 as ruled) — hard lines enforce at TURN BOUNDARIES, advisory
     # lines teach, never silent truncation.
     class ContextBudgeter
-      attr_reader :ingested_bytes, :transcript_bytes
+      attr_reader :ingested_bytes, :transcript_bytes, :context_tokens
 
       def initialize(conn:, session:, desk:, config:)
         @conn = conn
@@ -26,6 +26,7 @@ module Kquest
         @config = config
         @ingested_bytes = 0
         @transcript_bytes = 0
+        @context_tokens = 0
         @quest_token_budget = nil
         @shrunk = false
         @alerts = []
@@ -45,9 +46,21 @@ module Kquest
       end
 
       # Transcript growth (the ledger reports; StreamWatch consumes).
+      # BYTES by design: this feeds the growth-rate census (SR-17 — rate
+      # semantics, not window fit). The ceiling does not read it.
       def record_transcript_bytes!(bytes)
         @transcript_bytes = bytes
         bytes
+      end
+
+      # The FM-02 ceiling's honest measure (the 2026-11-28 token ruling):
+      # the driver tokenizes the ASSEMBLED CONTEXT each turn (gigatoken,
+      # the provider's own tokenizer — milliseconds at GB/s) and records
+      # the real token count here. The bands compare tokens to the
+      # provider's window; nothing is estimated from bytes.
+      def record_context_tokens!(tokens)
+        @context_tokens = tokens
+        tokens
       end
 
       # Cumulative token accounting FROM THE LEDGER (L10 — a crash can never
@@ -59,35 +72,47 @@ module Kquest
           .to_i
       end
 
-      # ── FM-02: the size-ceiling bands (per-provider, DR-06) ────────────
+      # ── FM-02: the context-ceiling bands (the 2026-11-28 rulings) ─────
+      #
+      # WARN IS PRESSURE, NOT A STOP: the warn band refuses NEW ingestion
+      # mid-flight (the model wraps up with what it has; the session
+      # CONTINUES at the boundary) — only the hard band ends the session
+      # and pauses the quest (pause-and-present for real: the churn fix).
+      # Bands derive from provider facts — hard = context_window −
+      # max_tokens, warn = 90% of hard — and the measure is the REAL token
+      # count of the assembled context, never a byte estimate.
 
       def ceiling_band
-        hard = @desk.transcript_ceiling_hard_bytes
-        warn = @desk.transcript_ceiling_warn_bytes
-        return :hard if @transcript_bytes >= hard
-        return :warn if @transcript_bytes >= warn
+        return :hard if @context_tokens >= @desk.ceiling_hard_tokens
+        return :warn if @context_tokens >= @desk.ceiling_warn_tokens
 
         :ok
       end
 
-      # The warn band refuses NEW ingestion (never a mid-flight transcript
+      # The warn band refuses NEW ingestion (never a mid-flight context
       # truncation — L8 audit integrity); the harness's budget-guard seam
       # calls this before every tool execution.
       def tool_budget_check!(_tool_name)
         band = ceiling_band
         return if band == :ok
 
-        raise Error, "FM-02 #{band} ceiling band: new ingestion is refused — the session banks at " \
-                     "the boundary; narrow the request or wait for the operator (DR-06: never " \
-                     "truncate a live transcript mid-flight)"
+        pct = (100.0 * @context_tokens / @desk.ceiling_hard_tokens).round
+        raise Error, "FM-02 #{band} band: the context window is #{pct}% full " \
+                     "(#{@context_tokens} of #{@desk.ceiling_hard_tokens} usable tokens) — " \
+                     "new ingestion is refused; " \
+                     "#{band == :warn ? "wrap up with what you have — the session continues " \
+                                        "(warn is pressure, not a stop)" \
+                                      : "the session ends at the boundary and the operator " \
+                                        "decides (DR-06: never truncate a live context mid-flight)"}"
       end
 
       # The hard band ends the session at the boundary — SessionSupervisor
       # records the DR-06 menu (A swap-at-the-wall, B compact-and-continue).
       def ceiling_menu_record
-        {ceiling: "hard", transcript_bytes: @transcript_bytes,
+        {ceiling: "hard", context_tokens: @context_tokens,
+         window_tokens: @desk.ceiling_hard_tokens,
          options: ["A swap-at-the-wall", "B compact-and-continue"],
-         rule: "DR-06: the RUNTIME OPERATOR DECIDES — never truncate a live transcript mid-flight"}
+         rule: "DR-06: the RUNTIME OPERATOR DECIDES — never truncate a live context mid-flight"}
       end
 
       # ── FM-17: the budget ceiling (the turn-boundary rollup) ───────────

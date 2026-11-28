@@ -30,9 +30,7 @@ class ContextBudgeterTest < Minitest::Test
     conn[:llm_providers].where(name: "budgeter-provider").delete
     conn[:llm_providers].insert(name: "budgeter-provider", base_url: @mock.url, api_key_ref: nil,
                                 model_id: "engine-test-model", context_window: 8192,
-                                max_tokens: 512, reasoning: false,
-                                transcript_ceiling_warn_bytes: 450_000,
-                                transcript_ceiling_hard_bytes: 496_000, **provider_overrides)
+                                max_tokens: 512, reasoning: false, **provider_overrides)
     row = conn[:llm_providers].where(name: "budgeter-provider").first
     session = {id: @tenancy[:session_id], user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
                phase_id: @tenancy[:phase_id], model: row[:model_id]}
@@ -45,24 +43,45 @@ class ContextBudgeterTest < Minitest::Test
                                         desk: the_desk, config: config.merge(overrides))
   end
 
-  # FM-02 / E-CEIL — tiny ceilings: the warn band refuses NEW ingestion and
-  # banks at the boundary; the hard band ends the session with the menu
-  # record naming options A/B (the runtime operator decides — DR-06).
+  # FM-02 / E-CEIL (the 2026-11-28 token ruling) — tiny window: the bands
+  # DERIVE from provider facts (hard = context_window − max_tokens = 900;
+  # warn = 90% of hard = 810) and the measure is the REAL context token
+  # count. Warn is PRESSURE — ingestion refused, the session continues;
+  # hard is the wall — the menu record names options A/B (the runtime
+  # operator decides — DR-06).
   def test_FM02_ceiling_bands_change_behavior_at_the_boundary # E-CEIL
-    the_desk = desk_with(transcript_ceiling_warn_bytes: 1000, transcript_ceiling_hard_bytes: 2000)
+    the_desk = desk_with(context_window: 1000, max_tokens: 100)
     b = budgeter(the_desk)
 
+    assert_equal 900, the_desk.ceiling_hard_tokens, "hard = context_window − max_tokens"
+    assert_equal 810, the_desk.ceiling_warn_tokens, "warn = 90% of hard"
+
     assert_equal :ok, b.ceiling_band
-    b.record_transcript_bytes!(1500)
+    b.record_context_tokens!(850)
     assert_equal :warn, b.ceiling_band
     error = assert_raises(Kquest::Engine::Error) { b.tool_budget_check!("source_read") }
+    assert_match(/context window is 94% full \(850 of 900 usable tokens\)/, error.message)
     assert_match(/new ingestion is refused/, error.message)
-    assert_match(/never .*truncate a live transcript mid-flight/, error.message)
+    assert_match(/wrap up with what you have — the session continues/, error.message,
+                 "warn teaches wrap-up, not a stop")
 
-    b.record_transcript_bytes!(2500)
+    b.record_context_tokens!(950)
     assert_equal :hard, b.ceiling_band
+    error = assert_raises(Kquest::Engine::Error) { b.tool_budget_check!("source_read") }
+    assert_match(/the session ends at the boundary and the operator decides/, error.message)
+    assert_match(/never truncate a live context mid-flight/, error.message)
     menu = b.ceiling_menu_record
     assert_equal ["A swap-at-the-wall", "B compact-and-continue"], menu[:options]
+    assert_equal 950, menu[:context_tokens]
+    assert_equal 900, menu[:window_tokens]
+  end
+
+  # The 2026-11-28 ruling's honesty: a missing max_tokens reserves NOTHING —
+  # the request itself must fit the window (hard = context_window).
+  def test_FM02_no_declared_answer_reserve_means_the_whole_window
+    the_desk = desk_with(context_window: 1000, max_tokens: nil)
+    assert_equal 1000, the_desk.ceiling_hard_tokens
+    assert_equal 900, the_desk.ceiling_warn_tokens
   end
 
   # FM-09 — the 400 context-overflow pattern: shrink + re-issue ONCE (fresh
