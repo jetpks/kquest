@@ -143,11 +143,23 @@ module Kquest
       # The boundary delivery: the ledgered `active → paused` transition
       # (quests.state + a quest_lifecycle_events row — I02's ledgered
       # transition) + the session banked.
+      #
+      # Idempotent on paused (2026-11-28): pause sources CONVERGE — the
+      # engine's bank path and the boundary's unmatched-pause route both
+      # deliver the same verdict, and the second arrival must be a no-op,
+      # not a crash (the morning run died ugly on "not active (state
+      # paused)" after the quest had already paused correctly).
       def pause_quest!(user_id:, quest_id:, actor: "operator", note: nil)
         @conn.transaction do
           quest = @conn[:quests].where(id: quest_id).for_update.first
           raise Error, "quest #{quest_id} is not active (state #{quest[:state].inspect}) — " \
-                       "active → paused is a ledgered transition from active" if quest.nil? || quest[:state] != "active"
+                       "active → paused is a ledgered transition from active" if quest.nil? ||
+                       (quest[:state] != "active" && quest[:state] != "paused")
+
+          if quest[:state] == "paused"
+            @pause_requested.delete(quest_id)
+            next # already paused — the converging second pause is a no-op
+          end
 
           @conn[:quests].where(id: quest_id).update(state: "paused")
           @conn[:quest_lifecycle_events].insert(

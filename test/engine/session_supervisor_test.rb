@@ -82,6 +82,23 @@ class SessionSupervisorTest < Minitest::Test
   end
 
   # FM-19 / E-PAUSE — the boundary delivery banks the in-flight turn (the
+  # The 2026-11-28 idempotence law: pause sources CONVERGE — the engine's
+  # bank path and the boundary's unmatched-pause route both deliver the same
+  # verdict, and the second arrival is a no-op, never a crash (the morning
+  # run died on "not active (state paused)" after a correct first pause).
+  def test_a_second_pause_on_an_already_paused_quest_is_a_noop_not_a_crash
+    launch
+    @supervisor.pause_quest!(user_id: @user_id, quest_id: @quest_id, note: "first pause")
+    assert_equal "paused", conn[:quests].where(id: @quest_id).get(:state)
+
+    @supervisor.pause_quest!(user_id: @user_id, quest_id: @quest_id,
+                             actor: "boundary", note: "converging second pause")
+
+    assert_equal "paused", conn[:quests].where(id: @quest_id).get(:state)
+    assert_equal 1, conn[:quest_lifecycle_events].where(quest_id: @quest_id).count,
+                 "the ledger carries ONE pause event — the no-op writes nothing"
+  end
+
   # ledgered active → paused transition); the mid-turn delivery cancels:
   # CancelledError, NO phantom terminal, the half-streamed turn never
   # appended, committed mutations survive.
