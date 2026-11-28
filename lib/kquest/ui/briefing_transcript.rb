@@ -81,10 +81,16 @@ module Kquest
           # the gem puts the full call (id/name/arguments) on the END event
           # only. The start renders nothing.
           call = blob_line["tool_call"] || {}
-          {kind: "tool_call", tool: call["name"].to_s, excerpt: excerpt(call["arguments"])}
+          line = {kind: "tool_call", tool: call["name"].to_s,
+                  excerpt: excerpt(call["arguments"])}
+          (body = full_body(call["arguments"])) && line[:body] = body
+          line
         when "tool_result"
-          {kind: "tool_result", tool: blob_line["tool"].to_s,
-           excerpt: excerpt(blob_line["content"]), is_error: blob_line["is_error"] == true}
+          line = {kind: "tool_result", tool: blob_line["tool"].to_s,
+                  excerpt: excerpt(blob_line["content"]),
+                  is_error: blob_line["is_error"] == true}
+          (body = full_body(blob_line["content"])) && line[:body] = body
+          line
         when "salvage"
           {kind: "salvage", body: excerpt(blob_line["message"]), marked: true}
         end
@@ -106,6 +112,26 @@ module Kquest
         raw = value.is_a?(String) ? value : JSON.generate(value)
         raw = "" if raw.nil?
         raw.length > EXCERPT_CHARS ? "#{raw[0, EXCERPT_CHARS]}…" : raw
+      end
+
+      # The expandable payload (2026-11-27): the FULL text that the excerpt
+      # clamped — present on a line ONLY when the clamp bit (absent = the
+      # excerpt IS the whole payload; existing consumers stay shape-stable).
+      # The clamp notes itself honestly; the blob keeps the verbatim bytes
+      # either way. A generous byte guard bounds the props payload — a
+      # web_fetch result can be a whole page.
+      FULL_CHARS = 16_000
+
+      def full_body(value)
+        raw = value.is_a?(String) ? value : JSON.generate(value)
+        raw = "" if raw.nil?
+        return nil if raw.length <= EXCERPT_CHARS
+
+        if raw.length > FULL_CHARS
+          "#{raw[0, FULL_CHARS]}… [clamped at #{FULL_CHARS} chars — the blob keeps the verbatim bytes]"
+        else
+          raw
+        end
       end
     end
   end

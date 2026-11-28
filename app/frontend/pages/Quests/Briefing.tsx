@@ -1,5 +1,7 @@
 import { Head, usePage, router } from '@inertiajs/react'
-import { useEffect } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import {
   Card,
   CardContent,
@@ -7,6 +9,13 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible'
+import { Textarea } from '@/components/ui/textarea'
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
@@ -25,6 +34,42 @@ import { BriefingProps, SharedProps, TranscriptLine } from '@/types'
 // without staged agenda leaves the worker awaiting_briefing — presented,
 // never blocked. ONE EventSource on the frozen stream URL; EVERY event
 // reloads the page props (the transcript + queued + gate context refetch).
+// One tool line — collapsed to the excerpt by default; when the server
+// clamped the payload (`body` present), a Collapsible expands to the full
+// text (the blob keeps the verbatim bytes; the 16k clamp notes itself).
+function ToolLine({
+  arrow,
+  label,
+  line,
+  className,
+}: {
+  arrow: string
+  label: string
+  line: { excerpt: string; body?: string }
+  className: string
+}) {
+  const head = (
+    <span className="break-all">
+      {arrow} {label}
+    </span>
+  )
+  if (!line.body) {
+    return <p className={`font-mono text-xs ${className}`}>{head}</p>
+  }
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className={`w-full text-left font-mono text-xs ${className}`}>
+        {head} <span className="text-muted-foreground/60">[expand]</span>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <pre className="mt-1 overflow-x-auto rounded-lg bg-muted/60 p-2 font-mono text-xs break-words whitespace-pre-wrap">
+          {line.body}
+        </pre>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
 function ChatLine({ line }: { line: TranscriptLine }) {
   if (line.kind === 'operator') {
     return (
@@ -36,26 +81,36 @@ function ChatLine({ line }: { line: TranscriptLine }) {
     )
   }
   if (line.kind === 'final') {
+    // The agent's markdown, rendered (2026-11-27): prose through the
+    // typography plugin (dark-aware), GFM for tables/strikethrough.
     return (
       <div className="flex justify-start">
-        <p className="max-w-[80%] rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
-          {line.body}
-        </p>
+        <div className="max-w-[85%] rounded-lg bg-muted px-4 py-3">
+          <div className="prose prose-sm dark:prose-invert max-w-none">
+            <Markdown remarkPlugins={[remarkGfm]}>{line.body}</Markdown>
+          </div>
+        </div>
       </div>
     )
   }
   if (line.kind === 'tool_call') {
     return (
-      <p className="font-mono text-xs text-muted-foreground">
-        → {line.tool}({line.excerpt})
-      </p>
+      <ToolLine
+        arrow="→"
+        label={`${line.tool}(${line.excerpt})`}
+        line={line}
+        className="text-muted-foreground"
+      />
     )
   }
   if (line.kind === 'tool_result') {
     return (
-      <p className={`font-mono text-xs ${line.is_error ? 'text-destructive' : 'text-muted-foreground'}`}>
-        ← {line.tool}{line.is_error ? ' (error)' : ''}: {line.excerpt}
-      </p>
+      <ToolLine
+        arrow="←"
+        label={`${line.tool}${line.is_error ? ' (error)' : ''}: ${line.excerpt}`}
+        line={line}
+        className={line.is_error ? 'text-destructive' : 'text-muted-foreground'}
+      />
     )
   }
   return (
@@ -69,6 +124,42 @@ export default function Briefing() {
   const { current_user } = usePage<SharedProps>().props
   const p = usePage<BriefingProps>().props
   const live = !!p.session
+
+  // The chat pane: bottom-anchored. A new batch of lines (the SSE reload,
+  // the send) scrolls to the newest ONLY when the operator is already at
+  // (or near) the bottom — never yanks someone reading older turns. Mount
+  // always lands at the newest.
+  const paneRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef(true)
+  const lineCount = p.transcript.lines.length
+  useEffect(() => {
+    const el = paneRef.current
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight
+  }, [lineCount])
+
+  // The draft + the Inertia send: preserveScroll keeps the page where it
+  // was (the old native full-page POST landed at the top — the 2026-11-27
+  // complaint), the pane's own bottom-anchor handles the "show me the new
+  // messages" half. Inertia carries the XSRF cookie as the CSRF header.
+  const [draft, setDraft] = useState('')
+  const [sending, setSending] = useState(false)
+
+  function send(e: FormEvent) {
+    e.preventDefault()
+    if (!live || !draft.trim() || sending) return
+    setSending(true)
+    const data = new FormData()
+    data.append('_csrf_token', csrfToken())
+    data.append('body', draft)
+    router.post(`/quests/${p.quest.id}/briefing/turns`, data, {
+      preserveScroll: true,
+      onSuccess: () => {
+        setDraft('')
+        setSending(false)
+      },
+      onError: () => setSending(false),
+    })
+  }
 
   useEffect(() => {
     // jsdom has no EventSource — the EventFeed guard pattern; the tests
@@ -152,7 +243,18 @@ export default function Briefing() {
               nothing said yet — say what the quest should answer.
             </p>
           )}
-          <div className="space-y-2">
+          {/* The bounded chat pane — bottom-anchored (see paneRef). */}
+          <div
+            ref={paneRef}
+            onScroll={() => {
+              const el = paneRef.current
+              if (el) {
+                stickRef.current =
+                  el.scrollHeight - el.scrollTop - el.clientHeight < 80
+              }
+            }}
+            className="max-h-[32rem] space-y-2 overflow-y-auto rounded-lg p-1"
+          >
             {p.transcript.lines.map((line, i) => (
               <ChatLine key={i} line={line} />
             ))}
@@ -191,19 +293,17 @@ export default function Briefing() {
         )}
 
         <section data-testid="send-turn" className="space-y-2">
-          <form method="post" action={`/quests/${p.quest.id}/briefing/turns`} className="space-y-2">
-            <input type="hidden" name="_csrf_token" value={csrfToken()} />
-            <textarea
-              name="body"
+          <form onSubmit={send} className="space-y-2">
+            <Textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
               placeholder={live ? 'steer the agent — it searches, stages, and writes the questions' : 'open a briefing session first'}
               disabled={!live}
               rows={3}
-              className="w-full rounded border px-2 py-1 text-sm"
             />
-            <button type="submit" disabled={!live}
-                    className="rounded border px-2 py-1 text-sm disabled:opacity-40">
+            <Button type="submit" size="sm" disabled={!live || !draft.trim() || sending}>
               Send (enqueues the turn — the worker replies in the transcript)
-            </button>
+            </Button>
           </form>
         </section>
 

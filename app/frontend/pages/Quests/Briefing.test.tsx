@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react'
+import { act, fireEvent, render } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import type { ReactNode } from 'react'
 import type { BriefingProps, SharedProps } from '@/types'
@@ -11,13 +11,13 @@ const props: SharedProps = { current_user: null, flash: {} }
 const pageProps: Record<string, unknown> = {}
 // vi.mock factories are HOISTED above imports — the router mock must come
 // from vi.hoisted to exist when the factory runs.
-const { reload } = vi.hoisted(() => ({ reload: vi.fn() }))
+const { reload, posted } = vi.hoisted(() => ({ reload: vi.fn(), posted: [] as unknown[][] }))
 
 vi.mock('@inertiajs/react', () => ({
   Head: (_props: { title?: string }) => null,
   Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
   usePage: () => ({ props: { ...props, ...pageProps } }),
-  router: { reload },
+  router: { reload, post: (...args: unknown[]) => posted.push(args) },
 }))
 
 vi.mock('@/layouts/AppLayout', () => ({
@@ -110,15 +110,30 @@ describe('Quests/Briefing', () => {
     expect(chat.querySelectorAll('.justify-start')).not.toHaveLength(0)
   })
 
-  it('pins the send form: it posts the body to the turns door carrying _csrf_token', () => {
+  it('pins the send: Inertia-posts the body to the turns door, scroll preserved, csrf carried', async () => {
+    // The 2026-11-27 send rebuild: the native full-page POST (which landed
+    // the operator at the top of the page after every turn) became an
+    // Inertia visit with preserveScroll; the pane's bottom-anchor handles
+    // the show-me-the-newest half.
     const { container } = renderPage()
-    const form = Array.from(container.querySelectorAll('form')).find(
-      (f) => f.getAttribute('action') === '/quests/q1/briefing/turns'
-    )
-    expect(form, 'the send form is the affordance — never route + action alone').not.toBeNull()
-    expect(form!.getAttribute('method')).toBe('post')
-    expect(form!.querySelector('input[name="_csrf_token"]')).not.toBeNull()
-    expect(form!.querySelector('textarea[name="body"]')).not.toBeNull()
+    const send = container.querySelector('[data-testid="send-turn"]')!
+    const form = send.querySelector('form')!
+    const textarea = form.querySelector('textarea')!
+    await act(async () => {
+      fireEvent.input(textarea, { target: { value: 'and the second half?' } })
+    })
+    await act(async () => {
+      fireEvent.submit(form)
+    })
+    expect(posted.length).toBe(1)
+    const [url, data, options] = posted[0] as [string, FormData, Record<string, unknown>]
+    expect(url).toBe('/quests/q1/briefing/turns')
+    expect(data.get('body')).toBe('and the second half?')
+    // the csrf FIELD is carried; its value rides the cookie in a real
+    // browser (jsdom has none — Inertia's X-XSRF-TOKEN header is the
+    // transport that actually satisfies the door)
+    expect(data.has('_csrf_token')).toBe(true)
+    expect(options.preserveScroll).toBe(true)
   })
 
   it('renders a still-enqueued turn as queued', () => {

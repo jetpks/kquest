@@ -179,8 +179,12 @@ export type AgendaRow = { id: string; urn: string; title: string; added_at: stri
 export type TranscriptLine =
   | { kind: 'operator'; body: string }
   | { kind: 'final'; body: string }
-  | { kind: 'tool_call'; tool: string; excerpt: string }
-  | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean }
+  // `body` rides ONLY when the payload exceeded the excerpt clamp
+  // (server law: absent = excerpt IS the whole payload) — the chat renders
+  // a Collapsible expand for the clamped ones. The blob keeps verbatim
+  // bytes either way; the clamp notes itself when it fires.
+  | { kind: 'tool_call'; tool: string; excerpt: string; body?: string }
+  | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; body?: string }
   | { kind: 'salvage'; body: string; marked: boolean }
 
 // A still-`enqueued` operator turn (the open session's service order — the
