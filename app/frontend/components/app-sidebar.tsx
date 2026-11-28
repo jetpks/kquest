@@ -1,0 +1,154 @@
+"use client"
+
+import * as React from "react"
+
+import { Link, usePage } from "@inertiajs/react"
+import { ActivityIcon, LayoutDashboardIcon, MountainIcon } from "lucide-react"
+
+import { NavUser } from "@/components/nav-user"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarRail,
+} from "@/components/ui/sidebar"
+import type { SharedProps } from "@/types"
+
+// The mission-control shell's primary navigation, grouped by workflow stage:
+// FLEET (what's running) → QUESTS (the dynamic rail — sidebar_quests shared
+// prop, the operator's live quests, newest activity first) → OPS (what's
+// wrong). Knowledge surfaces (frontier/graph/report) are quest-scoped and
+// hang off each quest, not off the rail. When a project wants collapsible
+// groups, `npx shadcn add sidebar-07` re-vendors nav-main.tsx from the
+// registry.
+
+// State badge coloring: active = green dot, paused = amber, terminal states
+// (complete/stopped) = muted. The quest's state is operational information,
+// not decoration.
+const STATE_DOT: Record<string, string> = {
+  active: "bg-primary",
+  paused: "bg-chart-3",
+  complete: "bg-muted-foreground/40",
+  stopped: "bg-muted-foreground/40",
+  archived: "bg-muted-foreground/40",
+}
+
+export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+  const { current_user, sidebar_quests } = usePage<SharedProps>().props
+  const { url } = usePage()
+
+  return (
+    <Sidebar collapsible="icon" {...props}>
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="lg" asChild>
+              <Link href="/">
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                  <MountainIcon className="size-4" />
+                </div>
+                <div className="grid flex-1 text-left text-sm leading-tight">
+                  <span className="truncate font-semibold">Kquest</span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    claim-graph knowledge factory
+                  </span>
+                </div>
+              </Link>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  tooltip="Fleet"
+                  isActive={url === "/"}
+                >
+                  <Link href="/">
+                    <LayoutDashboardIcon />
+                    <span>Fleet</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Quests</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {(sidebar_quests?.quests ?? []).map((quest) => (
+                <SidebarMenuItem key={quest.id}>
+                  <SidebarMenuButton
+                    asChild
+                    tooltip={quest.topic}
+                    isActive={url.startsWith(`/quests/${quest.id}`)}
+                  >
+                    <Link href={`/quests/${quest.id}`}>
+                      <span
+                        className={`size-2 shrink-0 rounded-full ${
+                          STATE_DOT[quest.state] ?? "bg-muted-foreground/40"
+                        }`}
+                      />
+                      <span className="truncate">{quest.topic}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+              {(!sidebar_quests || sidebar_quests.quests.length === 0) && (
+                <span className="px-2 text-xs text-muted-foreground">
+                  No quests yet — create one from the fleet.
+                </span>
+              )}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+
+        <SidebarGroup>
+          <SidebarGroupLabel>Ops</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  tooltip="Alerts"
+                  isActive={url.startsWith("/alerts")}
+                >
+                  <Link href="/alerts">
+                    <ActivityIcon />
+                    <span>Alerts</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+
+      {current_user && (
+        <SidebarFooter>
+          <NavUser
+            user={{
+              username: current_user.username,
+              avatar_url: current_user.avatar_url,
+            }}
+          />
+        </SidebarFooter>
+      )}
+      <SidebarRail />
+    </Sidebar>
+  )
+}

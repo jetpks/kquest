@@ -11,12 +11,27 @@ export type User = {
   avatar_url: string | null
 }
 
+// The shell's dynamic Quests rail (lib/kquest/ui/sidebar_quests.rb): the
+// operator's non-archived quests, newest activity first, capped — the
+// sidebar's live quest list.
+export type SidebarQuest = {
+  id: string
+  topic: string
+  state: 'active' | 'paused' | 'complete' | 'stopped' | 'archived'
+}
+
+export type SidebarQuests = {
+  quests: SidebarQuest[]
+  total: number
+}
+
 export type SharedProps = {
   current_user: User | null
   flash: FlashData
-  // Enabled OAuth providers (settings.oauth_providers) — Nav renders one
-  // sign-in door per provider; absent = the github-only default.
+  // Enabled OAuth providers (settings.oauth_providers) — the header renders
+  // one sign-in door per provider; absent = the github-only default.
   oauth_providers?: string[]
+  sidebar_quests?: SidebarQuests | null
 }
 
 // ── the read surfaces' page-local prop vocabulary (I16 Parts 1–9) ──────────

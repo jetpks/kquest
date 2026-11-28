@@ -25,8 +25,15 @@ Hanami.app.register_provider(:inertia) do
           flash_data[:notice] = f["notice"] if f.key?("notice")
           flash_data[:alert]  = f["alert"]  if f.key?("alert")
         end
+        # sidebar_quests: the shell's dynamic Quests rail (2026-11-27 UI
+        # revamp) — the operator's non-archived quests, newest activity
+        # first, capped like every listing surface (CappedListing surface
+        # "sidebar"). Anonymous gets nil; the rail renders its empty state.
         { current_user: cu, flash: flash_data,
-          oauth_providers: Kquest::App["settings"].oauth_providers }
+          oauth_providers: Kquest::App["settings"].oauth_providers,
+          sidebar_quests: cu ? Kquest::Ui::SidebarQuests.call(
+            Kquest::App["db.gateway"].connection, user_id: uid
+          ) : nil }
       }
 
       # Request-blind layout callable: receives the inertia_body string (script element + div).

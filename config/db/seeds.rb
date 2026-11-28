@@ -264,7 +264,10 @@ UI_LISTING_CAPS = {
   # The I19 dashboard workspace-admin section's FOUR lists ride the ONE
   # surface (the console precedent; L15):
   "ui.listing_cap.workspace_admin" => [50, "I19 (the dashboard's workspace-admin section lists; " \
-                                            "one screen's worth per surface — the console precedent)"]
+                                            "one screen's worth per surface — the console precedent)"],
+  # The shell's Quests rail (2026-11-27 UI revamp): the sidebar's live quest
+  # list caps like every listing surface — config is the only cap source.
+  "ui.listing_cap.sidebar"   => [8, "2026-11-27 UI revamp (the shell's Quests rail; a screen's worth of live quests)"]
 }.freeze
 
 conn.transaction do

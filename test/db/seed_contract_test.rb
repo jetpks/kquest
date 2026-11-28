@@ -78,7 +78,8 @@ class SeedContractTest < Minitest::Test
   # capped read surface — config is the ONLY cap source
   # (Kquest::Ui::CappedListing raises without it). The F1 dead rows
   # (tools.web_search_cap / tools.report_section_chars_cap) are GONE. The
-  # I17 surfaces (console, briefing) ride the same discipline — the provenance
+  # I17 surfaces (console, briefing) and the shell's Quests rail (sidebar,
+  # 2026-11-27 UI revamp) ride the same discipline — the provenance
   # names the iteration that authored the cap (the F1-class law: the
   # provenance names its own spec part, never a false one). The I18 chat
   # transcript tail row rides the same law (the driver-ruled bounds
@@ -88,7 +89,7 @@ class SeedContractTest < Minitest::Test
     rows = conn[:tool_config].where(Sequel.like(:key, "ui.listing_cap.%"))
     surfaces = rows.select_map(:key).map { |k| k.delete_prefix("ui.listing_cap.") }
     assert_equal %w[alerts briefing briefing_transcript console costs dashboard frontier graph
-                    quest reports workspace_admin].sort,
+                    quest reports sidebar workspace_admin].sort,
                  surfaces.sort
     rows.each do |row|
       assert row[:num_value] && row[:num_value].positive?, "#{row[:key]} carries a numeric cap"
@@ -100,6 +101,8 @@ class SeedContractTest < Minitest::Test
                    "I17 Part 3"
                  elsif row[:key].end_with?(".workspace_admin")
                    "I19 (the dashboard's workspace-admin"
+                 elsif row[:key].end_with?(".sidebar")
+                   "2026-11-27 UI revamp"
                  else
                    "I16 Part 0.2"
                  end
