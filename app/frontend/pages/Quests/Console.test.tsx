@@ -164,6 +164,27 @@ describe('Quests/Console', () => {
       expect(pane.textContent).toContain('→ web_search(')
       expect(pane.textContent).toContain('fresh context window')
 
+      // the boundary law: a SECOND turn from the same session draws NO new
+      // divider — one per fresh context window, never per turn
+      emitAll('agent.turn', {
+        session_id: 's1',
+        phase_kind: 'decompose', phase_round: 2, phase_attempt: 3,
+        lines: [{ kind: 'assistant', body: 'the second turn' }],
+      })
+      await waitFor(() => {
+        expect(container.querySelectorAll('[data-testid="session-boundary"]').length)
+          .toBe(1)
+      })
+      // a NEW session draws the next divider
+      emitAll('agent.turn', {
+        session_id: 's2',
+        phase_kind: 'decompose', phase_round: 2, phase_attempt: 4,
+        lines: [{ kind: 'assistant', body: 'the fresh window' }],
+      })
+      await waitFor(() => {
+        expect(container.querySelectorAll('[data-testid="session-boundary"]').length)
+          .toBe(2)
+      })
       emitAll('agent.live', { session_id: 's1', body: 'mid-decode ' })
       emitAll('agent.live', { session_id: 's1', body: 'thinking…' })
       await waitFor(() => {

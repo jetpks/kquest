@@ -177,7 +177,12 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
           setFailed(false)
           const fresh = d.lines ?? []
           seqRef.current = Math.max(seqRef.current, ...fresh.map((l) => l.seq))
-          if (fresh[0]) sessionRef.current = null // the next agent.turn re-draws the boundary
+          // The boundary law: the fetch ESTABLISHES the current session from
+          // the payload (the latest session's id) — never resets to null. A
+          // null reset made every post-reconciliation turn draw a spurious
+          // fresh-context divider (the 60s safety net ran while streaming:
+          // one bogus marker per minute).
+          if (d.session_id) sessionRef.current = d.session_id
           setLines((prev) => {
             // Pinned mode: replace with the newest window (the top expires
             // off — history reloads on scroll). Expanded mode: merge-union
