@@ -26,7 +26,7 @@ module Kquest
 
       def initialize(conn:, desk:, harness:, ledger:, budgeter:, watch:, governor:,
                      supervisor:, contract:, config:, tools: [], chat: nil,
-                     publisher: nil)
+                     publisher: nil, sleeper: ->(s) { sleep s })
         @conn = conn
         @config = config
         @desk = desk
@@ -38,6 +38,7 @@ module Kquest
         @supervisor = supervisor
         @contract = contract
         @publisher = publisher
+        @sleeper = sleeper
         @chat = chat || Fast::Completions::Chat.new(client: desk.client, model: desk.model)
         @harness.register!(@chat, tools: tools) # the registration IS the restriction (I05 §8)
         @turns = 0
@@ -62,6 +63,18 @@ module Kquest
           outcome = run_turn(@turns)
           @turns += 1
           return outcome if %i[budget_paused paused ceiling_ended].include?(outcome)
+
+          # The drain window (2026-11-28 overnight law): an empty completion
+          # leaves the failed stream's generation possibly still draining at
+          # the serving layer — the gem client's pooled connection AND the
+          # gateway's per-model pool are one-stream-at-a-time (tart's shape;
+          # the overnight churn re-fired retries into that pool until every
+          # session died at the transport cap). WAIT before the retry turn
+          # so the mid-flight generation finishes and releases the pool.
+          if outcome == :empty_completion
+            drain = Engine.config_value(@config, "engine.transport_drain_s")
+            @sleeper.call(drain) if drain.positive?
+          end
 
           # :tools_ran/:final/:empty_completion/:retrying/:context_shrunk →
           # the loop continues (fresh seed, next turn).

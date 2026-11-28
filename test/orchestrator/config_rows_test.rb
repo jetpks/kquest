@@ -66,8 +66,9 @@ class ConfigRowsTest < Minitest::Test
   end
 
   def test_no_engine_config_change_and_no_seeded_provider_rows
-    assert_equal 15, conn[:engine_config].count,
-                 "the I13 engine config seeds are unchanged (Part 13: no engine_config change)"
+    assert_equal 16, conn[:engine_config].count,
+                 "the I13 engine config seeds + the 2026-11-28 transport_drain_s law " \
+                 "(Part 13 frozen at 15; the drain window is the one deliberate addition)"
     assert_empty conn[:llm_providers].to_a,
                  "no seeded provider rows (tests + scripts upsert their own — the standing law)"
     assert_empty conn[:web_providers].to_a,

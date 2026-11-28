@@ -27,7 +27,7 @@ class LoopDriverTest < Minitest::Test
   end
 
   def build_engine(contract:, tools: [], config_overrides: {}, max_retries: 0, tenancy: nil,
-                   publisher: nil)
+                   publisher: nil, sleeper: nil)
     tenancy ||= mint_user!(PipelineFixtures.mint_tenancy(conn))
     @user_id = tenancy[:user_id]
     conn[:llm_providers].where(name: "driver-test-provider").delete
@@ -57,7 +57,10 @@ class LoopDriverTest < Minitest::Test
                                             budgeter: budgeter, watch: nil, governor: governor,
                                             supervisor: supervisor, contract: contract,
                                             config: @config.merge(config_overrides), tools: tools,
-                                            publisher: publisher)
+                                            publisher: publisher,
+                                            # the drain window's sleeper records like the
+                                            # governor's — no test ever sleeps for real
+                                            sleeper: sleeper || ->(s) { @sleeps << s })
     [driver, {tenancy: tenancy, session: session, row: row, desk: desk, ledger: ledger,
               budgeter: budgeter, supervisor: supervisor, governor: governor, harness: harness}]
   end
@@ -102,6 +105,24 @@ class LoopDriverTest < Minitest::Test
     assert_equal "assurance_alert", alerts.first[0]
     assert_equal "provider_empty_generation", alerts.first[1]["predicate"]
     assert_match(/1\/3/, alerts.first[1]["detail"])
+  end
+
+  # The drain window (the 2026-11-28 overnight concurrency finding): after
+  # an empty completion, the retry turn WAITS engine.transport_drain_s — the
+  # gem client's pooled connection and the gateway's per-model upstream pool
+  # are one-stream-at-a-time (tart's shape; the overnight churn re-fired
+  # retries into a still-draining original until every session died at the
+  # transport cap). One empty → one drain → the recovery turn.
+  def test_FM01_the_retry_turn_waits_the_drain_window
+    @mock.script([{type: :empty}, {type: :text, content: "recovered"}])
+    driver, rig = build_engine(contract: text_contract)
+
+    Sync { driver.run }
+
+    drains = @sleeps.select { |s| s == 45 }
+    assert_equal 1, drains.size,
+                 "exactly one 45s drain before the retry turn (the mid-flight generation " \
+                 "gets to finish and release the serving layer's pool)"
   end
 
   # FM-01 escalation (the second line of defense): empties past the

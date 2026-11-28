@@ -11,12 +11,22 @@ module Kquest
   # this subsystem: `llm_providers` rows are the only provider path (G-REG).
   module Engine
     # The loop-wide caps/budget lines (I04 §2.5/§7 + DR-09). The FROZEN design
-    # defaults — the same 15 keys config/db/seeds.rb seeds into
+    # defaults — the same 16 keys config/db/seeds.rb seeds into
     # `engine_config`; the DB rows win over these when present, so a mutated
     # seed value heals at the next prepare and a component constructed
     # against an empty table still carries the design law.
     DEFAULT_CONFIG = {
       "engine.transport_retry_cap"           => 3,
+      # The 2026-11-28 overnight law (the concurrency finding): the serving
+      # stack — the gem client's pooled connections AND the gateway's
+      # per-model upstream pool — is built for ONE STREAM AT A TIME per
+      # model (tart's shape; kquest's fresh-seed retry violated it). A
+      # transport retry fired into that pool while the empty original still
+      # drains truncates or hangs behind it — one genuine empty cascaded
+      # into 3-strike session deaths all night. The drain window: after an
+      # empty completion, WAIT before the retry so the mid-flight
+      # generation finishes and releases the pool.
+      "engine.transport_drain_s"            => 45,
       "engine.rate_limit_retry_cap"          => 5,
       "engine.server_error_retry_cap"        => 3,
       "engine.stream_retry_cap"              => 2,

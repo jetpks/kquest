@@ -122,11 +122,12 @@ conn[:embedding_models].insert(
   table_name:      "emb_bge_m3_1024"
 )
 
-# --- engine_config (15 frozen design defaults, I04 §2.5/§7 + DR-09) ---------
+# --- engine_config (16 frozen design defaults, I04 §2.5/§7 + DR-09) ---------
 # {key => [value, provenance, mode]} — mode present ONLY for the read_slice
 # line (I05 DR-04 ruling A: the ONE hard line); every other line advisory.
 ENGINE_CONFIG_DEFAULTS = {
   "engine.transport_retry_cap"           => [3, "FM-05/06/15 (I04 §2.5 L1)"],
+  "engine.transport_drain_s"            => [45, "the 2026-11-28 overnight concurrency finding: the gem client and the gateway's per-model pool are one-stream-at-a-time (tart's shape); a fresh-seed retry fired into a still-draining original truncates/hangs behind it — the drain window lets the mid-flight generation finish and release the pool"],
   "engine.rate_limit_retry_cap"          => [5, "FM-07 (I04 §2.5 L1/L3)"],
   "engine.server_error_retry_cap"        => [3, "FM-08 (I04 §2.5 L1)"],
   "engine.stream_retry_cap"              => [2, "FM-13 (I04 §2.5 L1)"],

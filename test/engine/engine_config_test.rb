@@ -11,6 +11,7 @@ class EngineConfigTest < Minitest::Test
   # the frozen VALUES (config/db/seeds.rb is the landing site).
   FROZEN_KEYS = {
     "engine.transport_retry_cap" => 3,
+    "engine.transport_drain_s" => 45, # the 2026-11-28 overnight law (one-stream-at-a-time)
     "engine.rate_limit_retry_cap" => 5,
     "engine.server_error_retry_cap" => 3,
     "engine.stream_retry_cap" => 2,
@@ -48,13 +49,13 @@ class EngineConfigTest < Minitest::Test
     PipelineFixtures.cleanup(conn, user_id: @user_id) if @user_id
   end
 
-  def test_the_15_frozen_keys_are_seeded_with_the_frozen_values
+  def test_the_16_frozen_keys_are_seeded_with_the_frozen_values
     rows = conn[:engine_config].to_a.to_h { |r| [r[:key], Integer(r[:value])] }
     FROZEN_KEYS.each do |key, value|
       assert_equal value, rows[key], "engine_config[#{key}] carries the frozen design default"
     end
     assert_equal FROZEN_KEYS.keys.sort, conn[:engine_config].order(:key).select_map(:key),
-                 "no extra keys beyond the frozen 15 (by-name law)"
+                 "no extra keys beyond the frozen 16 (by-name law)"
   end
 
   def test_all_engine_config_lines_are_advisory_by_default
