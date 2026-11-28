@@ -39,15 +39,23 @@ module Quest
       def props(quest, user_id, alert_param)
         qid = quest.fetch(:id)
         stop_rules = conn[:stop_rules].order(:rule_id).to_a
+        phase = latest_phase(qid)
         {
           quest: quest_props(quest),
           parity_line: Kquest::Tools::QuestStatus.line(
             Kquest::Queries::StatusSnapshot.quest_fields_sessionless(conn, quest_id: qid)
           ),
+          # The snapshot rail (2026-11-27 UI revamp): the server-truth load
+          # state for the console's derived signals — budget lines (the L10
+          # derivations, composed from the SAME sessionless parity query —
+          # one law, no second SQL copy) + the status_fields knowledge counts
+          # + the latest phase. The live stream (spend.tick, phase.state,
+          # frontier.mass) updates these client-side from the load values.
+          snapshot: snapshot_props(quest, user_id, phase),
           menus: Kquest::Ui::ConsoleMenus.derive(
             quest: quest,
             latest_note: latest_orchestrator_note(qid),
-            latest_phase: latest_phase(qid),
+            latest_phase: phase,
             alert_param: alert_param,
             stop_rules: stop_rules
           )[:menus],
@@ -71,6 +79,26 @@ module Quest
           spend_budget_usd: quest.fetch(:spend_budget_usd).to_s("F"),
           process_config: quest.fetch(:process_config),
           model_config: quest.fetch(:model_config)
+        }
+      end
+
+      def snapshot_props(quest, user_id, phase)
+        budget = Kquest::Queries::StatusSnapshot.quest_fields_sessionless(
+          conn, quest_id: quest.fetch(:id)
+        )
+        fields = Kquest::Queries::StatusSnapshot.new(conn: conn)
+                                      .status_fields(user_id: user_id, quest_id: quest.fetch(:id))
+        {
+          web_calls_used: budget.fetch(:web_used), web_call_budget: budget.fetch(:web_cap),
+          tokens_used: budget.fetch(:tokens_used), token_budget: budget.fetch(:tokens_cap),
+          spend_used_usd: budget.fetch(:spend_used).to_s("F"),
+          spend_budget_usd: budget.fetch(:spend_cap).to_s("F"),
+          claims: fields.fetch(:claims), evidence: fields.fetch(:evidence),
+          bare_claims: fields.fetch(:bare_claims), unreferenced: fields.fetch(:unreferenced),
+          frontier_open: fields.fetch(:frontier_open), frontier_mass: fields.fetch(:frontier_mass),
+          decompose_remaining: fields.fetch(:decompose_remaining),
+          phase: phase && {kind: phase.fetch(:kind), round_no: phase.fetch(:round_no),
+                           attempt_no: phase.fetch(:attempt_no), state: phase.fetch(:state)}
         }
       end
 

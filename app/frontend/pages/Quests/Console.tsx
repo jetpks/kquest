@@ -1,4 +1,13 @@
 import { Head, usePage } from '@inertiajs/react'
+import { PauseIcon } from 'lucide-react'
+
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import {
   Card,
   CardContent,
@@ -6,183 +15,428 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Progress } from '@/components/ui/progress'
+import { Separator } from '@/components/ui/separator'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { csrfToken } from '@/lib/csrf'
+import {
+  deriveConsoleState,
+  eventSummary,
+  eventTypeClass,
+  fmtTokens,
+  fmtUsd,
+} from '@/lib/quest-signals'
+import { useQuestStream } from '@/lib/use-quest-stream'
 import AppLayout from '@/layouts/AppLayout'
-import EventFeed from '@/components/EventFeed'
 import ShowingOf from '@/components/ShowingOf'
-import { ConsoleProps, MenuRow, SharedProps } from '@/types'
+import { ConsoleProps, MenuRow } from '@/types'
 
-// THE STEERING CONSOLE (I08 §4 row 6 / I08 §5 / I17 Part 1): the state
-// banner, the parity line (composed through the shared formatter
-// server-side — the line arrives ready), the read-only live view (the
-// shared EventFeed on the I15 FROZEN stream URL), and the menus with their
-// evidence and the steering doors' option forms. ZERO auto-enforcement: no
-// pre-selects (every control renders blank — no defaultValue, no default
-// checked), no timeout picks, no default on operator silence; every choice
-// is an explicit operator-confirmed POST through the landed doors. While
-// `active` the console is the read-only live view + the landed pause button
-// ONLY — every steering control is DISABLED, rendered from state (the
-// disablement is structural, not a policy toggle). The UI never spawns
-// workers and never runs LLM turns (the launcher owns boot).
+// THE STEERING CONSOLE (I08 §4 row 6 / I08 §5 / I17 Part 1 / 2026-11-27 UI
+// revamp) — mission control, not a listing page. The operator's glance, top
+// to bottom: page header (topic + state + parity) → DERIVED SIGNAL BANNERS
+// (the genesis incidents — server assurance alerts, transcript silence, tool
+// streaks, budget pressure — surfacing as banners instead of requiring
+// transcript peeks + byte forensics) → the LIVE TRANSCRIPT (the main thing:
+// the I15 frozen stream rendered as a terminal, newest first) beside the
+// SNAPSHOT RAIL (state, budgets, knowledge — server truth at load, live
+// deltas from the stream) → the steering surfaces BELOW THE FOLD, tabbed.
+//
+// The frozen laws ride unchanged: ZERO auto-enforcement (no pre-selects, no
+// defaults — every choice is an explicit operator POST through the landed
+// doors); while `active` every steering control is DISABLED, rendered from
+// state (structural, I08 §5.2) — the console is the live view + the pause
+// door while the quest runs. The UI never spawns workers and never runs LLM
+// turns.
+
+const STATE_VARIANT: Record<string, 'default' | 'secondary' | 'outline'> = {
+  active: 'default',
+  paused: 'secondary',
+  complete: 'outline',
+  stopped: 'outline',
+  archived: 'outline',
+}
+
+const CONNECTION: Record<string, { label: string; dot: string }> = {
+  live: { label: 'live', dot: 'bg-chart-2' },
+  reconnecting: { label: 'reconnecting', dot: 'bg-chart-3' },
+  connecting: { label: 'connecting', dot: 'bg-muted-foreground/50' },
+  unavailable: { label: 'no stream', dot: 'bg-muted-foreground/50' },
+}
+
 export default function Console() {
-  const { current_user } = usePage<SharedProps>().props
   const p = usePage<ConsoleProps>().props
   const active = p.quest.state === 'active'
   const questId = p.quest.id
 
+  const stream = useQuestStream(p.stream_url)
+  const live = deriveConsoleState(stream, p.snapshot, active)
+
   return (
-    <AppLayout>
+    <AppLayout mainClassName="max-w-7xl">
       <Head title={`Console — ${p.quest.topic}`} />
-      <div className="mx-auto max-w-4xl space-y-4 p-6">
-        <section data-testid="console-header">
-          <h1 className="text-xl font-semibold">{p.quest.topic}</h1>
-          <p className="text-sm text-muted-foreground">
-            state {p.quest.state}
-            {active ? ' — the console is the live view + the pause button while the quest runs' : ''}
-            {p.session && ` · operator session ${p.session.id.slice(0, 8)} live (${p.session.model})`}
-          </p>
-        </section>
-
-        <Card data-testid="parity-block">
-          <CardHeader>
-            <CardTitle className="text-sm">Parity block</CardTitle>
-            <CardDescription className="text-xs">
-              the shared quest_status line (byte-faithful by composition)
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-xs">{p.parity_line}</pre>
-          </CardContent>
-        </Card>
-
-        {active && (
-          <section data-testid="pause-door" className="space-x-2">
-            <form method="post" action={`/quests/${questId}/pause`} className="inline">
-              <input type="hidden" name="_csrf_token" value={csrfToken()} />
-              <button type="submit" className="rounded border px-2 py-1 text-sm">
-                Pause
-              </button>
-            </form>
-            <span className="text-xs text-muted-foreground">
-              pause is the ONLY door while running — steering lands at the pause door
-            </span>
-          </section>
-        )}
-
-        <section data-testid="steering-doors" className="space-y-3">
-          <h2 className="text-lg font-semibold">Steering doors</h2>
-          <p className="text-xs text-muted-foreground">
-            every override is a ledgered transition — one lifecycle row recording every
-            changed key from→to with who/why. Budgets may only RAISE, and only on
-            resume/restart. A live operator session holds the write gate — end it first.
-          </p>
-          <DoorForms questId={questId} state={p.quest.state} sessionOpen={!!p.session} muted={p.mutes.rows} />
-        </section>
-
-        <section data-testid="menus" className="space-y-3">
-          <h2 className="text-lg font-semibold">Runtime-decision menus</h2>
-          {p.menus.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              {active
-                ? 'no menus while the quest runs — the live view + pause only.'
-                : 'no trigger-specific menu — the generic doors above are the whole set.'}
+      <div className="space-y-6 py-4">
+        {/* Page header: eyebrow / serif h1 / parity lede / immediate verb. */}
+        <header
+          data-testid="console-header"
+          className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between"
+        >
+          <div className="min-w-0 space-y-2">
+            <p className="text-xs font-semibold tracking-widest text-primary uppercase">
+              console
             </p>
+            <h1 className="font-heading text-3xl font-semibold tracking-tight">
+              {p.quest.topic}
+            </h1>
+            <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <Badge variant={STATE_VARIANT[p.quest.state] ?? 'outline'}>
+                {p.quest.state}
+              </Badge>
+              {p.session && (
+                <span>
+                  operator session {p.session.id.slice(0, 8)} live ({p.session.model})
+                </span>
+              )}
+              {active && (
+                <span>the console is the live view + the pause door while the quest runs</span>
+              )}
+            </div>
+            <p
+              data-testid="parity-block"
+              className="font-mono text-xs text-muted-foreground"
+            >
+              {p.parity_line}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2" data-testid="surface-links">
+            {active && (
+              <form data-testid="pause-door" method="post" action={`/quests/${questId}/pause`}>
+                <input type="hidden" name="_csrf_token" value={csrfToken()} />
+                <Button type="submit" size="sm" variant="outline">
+                  <PauseIcon /> Pause
+                </Button>
+              </form>
+            )}
+            <Button size="sm" variant="ghost" asChild>
+              <a href={p.view_url}>Quest view</a>
+            </Button>
+            <Button size="sm" variant="ghost" asChild>
+              <a href={p.briefing_url}>Briefing</a>
+            </Button>
+          </div>
+        </header>
+
+        {/* Signal banners — the derived pathology layer. */}
+        <section data-testid="signal-banners" className="space-y-2">
+          {live.signals.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              no signals — the quest is behaving.
+            </p>
+          ) : (
+            live.signals.map((s) => (
+              <Alert key={s.id} variant={s.severity === 'critical' ? 'destructive' : 'default'}>
+                <AlertTitle className="text-sm">{s.headline}</AlertTitle>
+                <AlertDescription className="text-xs">{s.detail}</AlertDescription>
+              </Alert>
+            ))
           )}
-          {p.menus.map((menu) => (
-            <MenuCard key={menu.id} menu={menu} questId={questId} disabled={active} />
-          ))}
         </section>
 
-        <section data-testid="routing-map" className="space-y-2">
-          <h2 className="text-lg font-semibold">Routing map</h2>
-          <p className="text-xs text-muted-foreground">
-            the routing edits ride the resume/restart doors (a recorded merge); the ladder
-            evidence below is cited per model — reviewable, never a blocker.
-          </p>
-          <Card>
+        {/* The main grid: transcript dominates; the snapshot rail sits beside. */}
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card data-testid="live-view" className="lg:col-span-2">
             <CardHeader>
-              <CardTitle className="text-sm">model_config (the merge target)</CardTitle>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base">Live transcript</CardTitle>
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span
+                    className={`size-2 rounded-full ${CONNECTION[stream.connection].dot}`}
+                  />
+                  {CONNECTION[stream.connection].label}
+                  <Separator orientation="vertical" className="h-3" />
+                  <span className="font-mono">{p.stream_url}</span>
+                </span>
+              </div>
               <CardDescription className="text-xs">
-                keys are the five phase kinds; values non-empty strings
+                newest first · the I15 frozen stream; PG is the audit, this is the tail
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <pre className="overflow-x-auto font-mono text-xs">{JSON.stringify(p.quest.model_config, null, 2)}</pre>
+              <div className="max-h-[32rem] space-y-1.5 overflow-y-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">
+                {stream.events.length === 0 ? (
+                  <p className="text-muted-foreground">
+                    {stream.connection === 'unavailable'
+                      ? 'live feed unavailable in this environment'
+                      : 'waiting for events…'}
+                  </p>
+                ) : (
+                  stream.events.map((e, i) => (
+                    <div key={e.id || i} className="flex items-start gap-2">
+                      <span className="shrink-0 text-muted-foreground/60">
+                        {new Date(e.at).toLocaleTimeString()}
+                      </span>
+                      <span className={`shrink-0 ${eventTypeClass(e.type)}`}>
+                        {e.type}
+                      </span>
+                      <span className="min-w-0 break-words text-foreground/80">
+                        {eventSummary(e)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
             </CardContent>
           </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-sm">Ladder evidence (ladder_passes)</CardTitle>
-              <CardDescription className="text-xs">
-                most recent pass first · overrides are recorded, never blocked
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-1 text-xs">
-              {p.ladder_passes.rows.length === 0 && (
-                <span className="text-muted-foreground">no ladder passes recorded</span>
+
+          <div className="space-y-4">
+            <Card data-testid="state-card">
+              <CardHeader>
+                <CardTitle className="text-sm">State</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-1.5 text-sm">
+                <p>
+                  phase{' '}
+                  <span className="font-medium text-foreground">
+                    {live.phase
+                      ? `${live.phase.kind} r${live.phase.round_no}/${live.phase.attempt_no} · ${live.phase.state}`
+                      : '—'}
+                  </span>
+                </p>
+                <p className="text-muted-foreground">
+                  writer model{' '}
+                  <span className="font-medium text-foreground">
+                    {live.budgets.lastModel ?? '—'}
+                  </span>
+                </p>
+                <p className="text-muted-foreground">
+                  operator session{' '}
+                  <span className="font-medium text-foreground">
+                    {p.session ? `${p.session.id.slice(0, 8)} (${p.session.model})` : 'none'}
+                  </span>
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card data-testid="budget-card">
+              <CardHeader>
+                <CardTitle className="text-sm">Budgets</CardTitle>
+                <CardDescription className="text-xs">
+                  server truth at load + live spend ticks
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3 text-xs">
+                <BudgetRow
+                  label="web calls"
+                  used={live.budgets.webCallsUsed}
+                  cap={p.snapshot.web_call_budget}
+                  fmt={(n) => String(n)}
+                />
+                <BudgetRow
+                  label="tokens"
+                  used={live.budgets.tokensUsed}
+                  cap={p.snapshot.token_budget}
+                  fmt={fmtTokens}
+                />
+                <BudgetRow
+                  label="spend"
+                  used={live.budgets.usdUsed}
+                  cap={Number(p.snapshot.spend_budget_usd)}
+                  fmt={fmtUsd}
+                />
+              </CardContent>
+            </Card>
+
+            <Card data-testid="knowledge-card">
+              <CardHeader>
+                <CardTitle className="text-sm">Knowledge</CardTitle>
+                <CardDescription className="text-xs">
+                  frontier + claim hygiene; live at phase boundaries
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+                <Stat label="frontier open" value={live.knowledge.frontierOpen} />
+                <Stat label="frontier mass" value={live.knowledge.frontierMass} />
+                <Stat label="claims" value={live.knowledge.claims} />
+                <Stat label="evidence" value={live.knowledge.evidence} />
+                <Stat label="bare" value={live.knowledge.bareClaims} />
+                <Stat label="unreferenced" value={live.knowledge.unreferenced} />
+                <Stat label="decompose left" value={live.knowledge.decomposeRemaining} />
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+
+        {/* The steering surfaces — below the fold, tabbed. forceMount keeps
+            every panel in the DOM: the operator's browser-find works across
+            tabs and the contracts (testids, the disabled law) stay
+            machine-checkable. */}
+        <Tabs defaultValue="doors" data-testid="steering">
+          <TabsList>
+            <TabsTrigger value="doors">Steering doors</TabsTrigger>
+            <TabsTrigger value="menus">Runtime menus</TabsTrigger>
+            <TabsTrigger value="routing">Routing & ladder</TabsTrigger>
+            <TabsTrigger value="audit">Audit trail</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="doors" forceMount className="space-y-4">
+            <section data-testid="steering-doors" className="space-y-3">
+              <p className="text-xs text-muted-foreground">
+                every override is a ledgered transition — one lifecycle row recording every
+                changed key from→to with who/why. Budgets may only RAISE, and only on
+                resume/restart. A live operator session holds the write gate — end it first.
+              </p>
+              <DoorForms questId={questId} state={p.quest.state} sessionOpen={!!p.session} muted={p.mutes.rows} />
+            </section>
+          </TabsContent>
+
+          <TabsContent value="menus" forceMount className="space-y-3">
+            <section data-testid="menus" className="space-y-3">
+              {p.menus.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {active
+                    ? 'no menus while the quest runs — the live view + pause only.'
+                    : 'no trigger-specific menu — the generic doors are the whole set.'}
+                </p>
               )}
-              {p.ladder_passes.rows.map((r) => (
-                <p key={r.id} className="font-mono">
-                  {r.model} · {r.rung} · {r.passed_at} · {r.passed_by} — {r.evidence_ref}
+              {p.menus.map((menu) => (
+                <MenuCard key={menu.id} menu={menu} questId={questId} disabled={active} />
+              ))}
+            </section>
+          </TabsContent>
+
+          <TabsContent value="routing" forceMount className="space-y-2">
+            <section data-testid="routing-map" className="space-y-2">
+              <p className="text-xs text-muted-foreground">
+                the routing edits ride the resume/restart doors (a recorded merge); the ladder
+                evidence below is cited per model — reviewable, never a blocker.
+              </p>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm">model_config (the merge target)</CardTitle>
+                    <CardDescription className="text-xs">
+                      keys are the five phase kinds; values non-empty strings
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-xs">
+                      {JSON.stringify(p.quest.model_config, null, 2)}
+                    </pre>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm">Ladder evidence (ladder_passes)</CardTitle>
+                    <CardDescription className="text-xs">
+                      most recent pass first · overrides are recorded, never blocked
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-1 text-xs">
+                    {p.ladder_passes.rows.length === 0 && (
+                      <span className="text-muted-foreground">no ladder passes recorded</span>
+                    )}
+                    {p.ladder_passes.rows.map((r) => (
+                      <p key={r.id} className="font-mono">
+                        {r.model} · {r.rung} · {r.passed_at} · {r.passed_by} — {r.evidence_ref}
+                      </p>
+                    ))}
+                    <ShowingOf listing={p.ladder_passes} />
+                  </CardContent>
+                </Card>
+              </div>
+            </section>
+          </TabsContent>
+
+          <TabsContent value="audit" forceMount className="space-y-4">
+            <section data-testid="stop-rules-echo" className="space-y-1">
+              <h2 className="text-sm font-semibold">Stop rules (the menus' evidence)</h2>
+              {p.stop_rules.map((r) => (
+                <p key={r.rule_id} className="font-mono text-xs text-muted-foreground">
+                  {r.rule_id} · {r.scope} · {r.metric} {r.operator} {r.default} · {r.action} · {r.config_key}
                 </p>
               ))}
-              <ShowingOf listing={p.ladder_passes} />
-            </CardContent>
-          </Card>
-        </section>
+            </section>
 
-        <section data-testid="stop-rules-echo" className="space-y-1">
-          <h2 className="text-lg font-semibold">Stop rules (the menus' evidence)</h2>
-          {p.stop_rules.map((r) => (
-            <p key={r.rule_id} className="font-mono text-xs">
-              {r.rule_id} · {r.scope} · {r.metric} {r.operator} {r.default} · {r.action} · {r.config_key}
-            </p>
-          ))}
-        </section>
+            <section data-testid="mute-rows" className="space-y-1">
+              <h2 className="text-sm font-semibold">Mutes for this quest</h2>
+              {p.mutes.rows.length === 0 && (
+                <p className="text-sm text-muted-foreground">none — every signal renders.</p>
+              )}
+              {p.mutes.rows.map((m) => (
+                <p key={m.key} className="text-xs text-muted-foreground">
+                  {m.key} — {m.text_value} — {m.provenance}
+                </p>
+              ))}
+              <ShowingOf listing={p.mutes} />
+            </section>
 
-        <section data-testid="mute-rows" className="space-y-1">
-          <h2 className="text-lg font-semibold">Mutes for this quest</h2>
-          {p.mutes.rows.length === 0 && (
-            <p className="text-sm text-muted-foreground">none — every signal renders.</p>
-          )}
-          {p.mutes.rows.map((m) => (
-            <p key={m.key} className="text-xs text-muted-foreground">
-              {m.key} — {m.text_value} — {m.provenance}
-            </p>
-          ))}
-          <ShowingOf listing={p.mutes} />
-        </section>
-
-        <section data-testid="steering-history" className="space-y-1">
-          <h2 className="text-lg font-semibold">Steering history</h2>
-          {p.lifecycle.rows.map((e) => (
-            <p key={e.id} className="text-sm">
-              {e.from_state} → {e.to_state} · {e.actor} · {e.note}
-            </p>
-          ))}
-          <ShowingOf listing={p.lifecycle} />
-        </section>
-
-        <section data-testid="live-view">
-          <h2 className="text-lg font-semibold">Live view (read-only)</h2>
-          <EventFeed url={p.stream_url} />
-        </section>
-
-        <section data-testid="surface-links" className="space-x-4 text-sm">
-          <a href={p.view_url} className="underline">Quest view</a>
-          <a href={p.briefing_url} className="underline">Briefing</a>
-          {current_user && <span className="text-muted-foreground">signed in as {current_user.username}</span>}
-        </section>
+            <section data-testid="steering-history" className="space-y-1">
+              <h2 className="text-sm font-semibold">Steering history</h2>
+              {p.lifecycle.rows.map((e) => (
+                <p key={e.id} className="text-sm">
+                  {e.from_state} → {e.to_state} · {e.actor} · {e.note}
+                </p>
+              ))}
+              <ShowingOf listing={p.lifecycle} />
+            </section>
+          </TabsContent>
+        </Tabs>
       </div>
     </AppLayout>
   )
 }
 
-// The steering doors (I17 Part 2): resume (with the recorded-merge fields),
-// stop, restart, session end, and the mute — native form POSTs with the
-// landed csrf.ts idiom. EVERY control is disabled while the quest is active
-// (structural, from state); no field carries a pre-set value (zero
-// auto-enforcement — the operator types the override, the door records it).
+// One budget row: the bar IS the number's context (economic steering — the
+// ratio matters more than the raw count). Amber past 90% (the same threshold
+// the signal banner fires at), destructive at the cap.
+function BudgetRow({
+  label,
+  used,
+  cap,
+  fmt,
+}: {
+  label: string
+  used: number
+  cap: number
+  fmt: (n: number) => string
+}) {
+  const ratio = cap > 0 ? Math.min(used / cap, 1) : 0
+  const pressure = cap > 0 && used >= cap ? 100 : ratio >= 0.9 ? 90 : 0
+  return (
+    <div className="space-y-1">
+      <div className="flex items-baseline justify-between">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="font-mono">
+          {fmt(used)} / {fmt(cap)}
+        </span>
+      </div>
+      <Progress
+        value={ratio * 100}
+        className={pressure === 100 ? '[&>div]:bg-destructive' : pressure ? '[&>div]:bg-chart-3' : ''}
+      />
+    </div>
+  )
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <p className="flex items-baseline justify-between gap-2">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-mono font-medium text-foreground">{value}</span>
+    </p>
+  )
+}
+
+// The steering doors (I17 Part 2), rebuilt on the ui primitives: resume
+// (with the recorded-merge fields), stop, restart, session end, and the
+// mute — native form POSTs with the landed csrf.ts idiom. EVERY control is
+// disabled while the quest is active (structural, from state); no field
+// carries a pre-set value (zero auto-enforcement). The mute selects stay
+// NATIVE <select> deliberately: the doors submit named native fields over a
+// full-page POST, and a radix Select is not a form control — when a
+// ui/select with form semantics is vendored, these move to it.
 function DoorForms({ questId, state, sessionOpen, muted }: {
   questId: string
   state: string
@@ -192,108 +446,150 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
   const disabled = state === 'active'
   const mutedPairs = muted.map((m) => m.key.split('.').slice(-2).join('.'))
   return (
-    <div className="space-y-2">
-      <form data-testid="resume-form" method="post" action={`/quests/${questId}/console/resume`}
-            className="space-y-2 rounded border p-3 text-sm">
-        <div className="text-sm font-medium">Resume (paused → active, the recorded-merge door)</div>
-        <input name="web_call_budget" type="number" min="0" placeholder="web_call_budget (only-raise)"
-               disabled={disabled} className="rounded border px-2 py-1 text-sm" />
-        <input name="token_budget" type="number" min="0" placeholder="token_budget (only-raise)"
-               disabled={disabled} className="rounded border px-2 py-1 text-sm" />
-        <input name="spend_budget_usd" placeholder="spend_budget_usd (only-raise)"
-               disabled={disabled} className="rounded border px-2 py-1 text-sm" />
-        <input name="process_config" placeholder='process_config JSON object, e.g. {"modes":{…}}'
-               disabled={disabled} className="w-72 rounded border px-2 py-1 text-sm" />
-        <input name="model_config" placeholder='model_config JSON object, e.g. {"decompose":"…"}'
-               disabled={disabled} className="w-72 rounded border px-2 py-1 text-sm" />
-        <input name="note" placeholder="why (required with any override)"
-               disabled={disabled} className="w-72 rounded border px-2 py-1 text-sm" />
-        <button type="submit" disabled={disabled}
-                className="rounded border px-2 py-1 text-sm disabled:opacity-40">
-          Resume
-        </button>
-      </form>
+    <div className="grid gap-4 md:grid-cols-2">
+      <Card data-testid="resume-form-card">
+        <CardHeader>
+          <CardTitle className="text-sm">Resume (paused → active, the recorded-merge door)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form data-testid="resume-form" method="post" action={`/quests/${questId}/console/resume`} className="space-y-2">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1">
+                <Label htmlFor="resume-web" className="text-xs">web_call_budget (only-raise)</Label>
+                <Input id="resume-web" name="web_call_budget" type="number" min={0} disabled={disabled} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="resume-tokens" className="text-xs">token_budget (only-raise)</Label>
+                <Input id="resume-tokens" name="token_budget" type="number" min={0} disabled={disabled} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="resume-spend" className="text-xs">spend_budget_usd (only-raise)</Label>
+                <Input id="resume-spend" name="spend_budget_usd" disabled={disabled} />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="resume-process" className="text-xs">process_config JSON object, e.g. {'{"modes":{…}}'}</Label>
+              <Input id="resume-process" name="process_config" disabled={disabled} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="resume-model" className="text-xs">model_config JSON object, e.g. {'{"decompose":"…"}'}</Label>
+              <Input id="resume-model" name="model_config" disabled={disabled} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="resume-note" className="text-xs">why (required with any override)</Label>
+              <Input id="resume-note" name="note" disabled={disabled} />
+            </div>
+            <Button type="submit" disabled={disabled}>Resume</Button>
+          </form>
+        </CardContent>
+      </Card>
 
-      <form data-testid="stop-form" method="post" action={`/quests/${questId}/console/stop`}
-            className="space-y-2 rounded border p-3 text-sm">
-        <div className="text-sm font-medium">Stop (paused → stopped)</div>
-        <input name="note" placeholder="why (recorded)" disabled={disabled}
-               className="w-72 rounded border px-2 py-1 text-sm" />
-        <button type="submit" disabled={state !== 'paused'}
-                className="rounded border px-2 py-1 text-sm disabled:opacity-40">
-          Stop
-        </button>
-      </form>
+      <Card data-testid="stop-form-card">
+        <CardHeader>
+          <CardTitle className="text-sm">Stop (paused → stopped)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form data-testid="stop-form" method="post" action={`/quests/${questId}/console/stop`} className="space-y-2">
+            <div className="space-y-1">
+              <Label htmlFor="stop-note" className="text-xs">why (recorded)</Label>
+              <Input id="stop-note" name="note" disabled={disabled} />
+            </div>
+            <Button type="submit" disabled={state !== 'paused'} variant="outline">Stop</Button>
+          </form>
+        </CardContent>
+      </Card>
 
-      <form data-testid="restart-form" method="post" action={`/quests/${questId}/console/restart`}
-            className="space-y-2 rounded border p-3 text-sm">
-        <div className="text-sm font-medium">Restart (stopped → active, the repair precedent)</div>
-        <input name="web_call_budget" type="number" min="0" placeholder="web_call_budget (only-raise)"
-               disabled={disabled} className="rounded border px-2 py-1 text-sm" />
-        <input name="process_config" placeholder="process_config JSON object"
-               disabled={disabled} className="w-72 rounded border px-2 py-1 text-sm" />
-        <input name="model_config" placeholder="model_config JSON object"
-               disabled={disabled} className="w-72 rounded border px-2 py-1 text-sm" />
-        <input name="note" placeholder="why (required with any override)"
-               disabled={disabled} className="w-72 rounded border px-2 py-1 text-sm" />
-        <button type="submit" disabled={state !== 'stopped'}
-                className="rounded border px-2 py-1 text-sm disabled:opacity-40">
-          Restart
-        </button>
-      </form>
+      <Card data-testid="restart-form-card">
+        <CardHeader>
+          <CardTitle className="text-sm">Restart (stopped → active, the repair precedent)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form data-testid="restart-form" method="post" action={`/quests/${questId}/console/restart`} className="space-y-2">
+            <div className="space-y-1">
+              <Label htmlFor="restart-web" className="text-xs">web_call_budget (only-raise)</Label>
+              <Input id="restart-web" name="web_call_budget" type="number" min={0} disabled={disabled} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="restart-process" className="text-xs">process_config JSON object</Label>
+              <Input id="restart-process" name="process_config" disabled={disabled} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="restart-model" className="text-xs">model_config JSON object</Label>
+              <Input id="restart-model" name="model_config" disabled={disabled} />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="restart-note" className="text-xs">why (required with any override)</Label>
+              <Input id="restart-note" name="note" disabled={disabled} />
+            </div>
+            <Button type="submit" disabled={state !== 'stopped'} variant="outline">Restart</Button>
+          </form>
+        </CardContent>
+      </Card>
 
-      <form data-testid="mute-form" method="post" action={`/quests/${questId}/console/mute`}
-            className="space-y-2 rounded border p-3 text-sm">
-        <div className="text-sm font-medium">Mute a signal for this quest (a display filter, recorded)</div>
-        <select name="predicate" disabled={disabled} className="rounded border px-2 py-1 text-sm">
-          <option value="">predicate…</option>
-          {['tw_wedge', 'tw_cache_wall', 'tw_churn', 'tw_context_blowout', 'tw_empty_storm',
-            'tw_fingerprint_drift', 'tw_missing_spend', 'tw_repetition', 'tw_rotation',
-            'tw_shape_storm', 'tw_size_ceiling', 'tw_slowstall'].map((predicate) => (
-            <option key={predicate} value={predicate}>{predicate}</option>
-          ))}
-        </select>
-        <input name="reason" placeholder="why (required — the row records who/why)"
-               disabled={disabled} className="w-72 rounded border px-2 py-1 text-sm" />
-        <button type="submit" disabled={disabled}
-                className="rounded border px-2 py-1 text-sm disabled:opacity-40">
-          Mute
-        </button>
-        {mutedPairs.length > 0 && (
-          <div className="text-xs text-muted-foreground">
-            muted: {mutedPairs.join(', ')} — unmute:
-            <select name="remove_predicate" disabled={disabled}
-                    className="ml-1 rounded border px-1 py-0.5 text-xs">
-              <option value="">predicate…</option>
-              {mutedPairs.map((pair) => (
-                <option key={pair} value={pair.split('.')[1]}>{pair}</option>
-              ))}
-            </select>
-            <button type="submit" name="remove" value="true" disabled={disabled}
-                    className="ml-1 rounded border px-1 py-0.5 text-xs disabled:opacity-40">
-              remove
-            </button>
-          </div>
-        )}
-      </form>
+      <Card data-testid="mute-form-card">
+        <CardHeader>
+          <CardTitle className="text-sm">Mute a signal for this quest (a display filter, recorded)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form data-testid="mute-form" method="post" action={`/quests/${questId}/console/mute`} className="space-y-2">
+            <div className="space-y-1">
+              <Label htmlFor="mute-predicate" className="text-xs">predicate</Label>
+              <select id="mute-predicate" name="predicate" disabled={disabled}
+                      className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-xs">
+                <option value="">predicate…</option>
+                {['tw_wedge', 'tw_cache_wall', 'tw_churn', 'tw_context_blowout', 'tw_empty_storm',
+                  'tw_fingerprint_drift', 'tw_missing_spend', 'tw_repetition', 'tw_rotation',
+                  'tw_shape_storm', 'tw_size_ceiling', 'tw_slowstall'].map((predicate) => (
+                  <option key={predicate} value={predicate}>{predicate}</option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="mute-reason" className="text-xs">why (required — the row records who/why)</Label>
+              <Input id="mute-reason" name="reason" disabled={disabled} />
+            </div>
+            <Button type="submit" disabled={disabled} variant="outline">Mute</Button>
+            {mutedPairs.length > 0 && (
+              <div className="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
+                <span>muted: {mutedPairs.join(', ')}</span>
+                <select name="remove_predicate" disabled={disabled} aria-label="unmute predicate"
+                        className="h-7 rounded-md border border-input bg-transparent px-1.5 text-xs">
+                  <option value="">predicate…</option>
+                  {mutedPairs.map((pair) => (
+                    <option key={pair} value={pair.split('.')[1]}>{pair}</option>
+                  ))}
+                </select>
+                <Button type="submit" name="remove" value="true" disabled={disabled} size="xs" variant="outline">
+                  remove
+                </Button>
+              </div>
+            )}
+          </form>
+        </CardContent>
+      </Card>
 
-      <form data-testid="session-end-form" method="post" action={`/quests/${questId}/console/session/end`}
-            className="rounded border p-3 text-sm">
-        <div className="text-sm font-medium">End the operator session (the sign-off)</div>
-        <button type="submit" disabled={!sessionOpen}
-                className="rounded border px-2 py-1 text-sm disabled:opacity-40">
-          End session
-        </button>
-        <span className="ml-2 text-xs text-muted-foreground">
-          {sessionOpen ? 'the operator holds the write gate' : 'no open operator session'}
-        </span>
-      </form>
+      <Card data-testid="session-end-form-card" className="md:col-span-2">
+        <CardHeader>
+          <CardTitle className="text-sm">End the operator session (the sign-off)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form data-testid="session-end-form" method="post" action={`/quests/${questId}/console/session/end`}
+                className="flex items-center gap-3">
+            <Button type="submit" disabled={!sessionOpen} variant="outline" size="sm">
+              End session
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              {sessionOpen ? 'the operator holds the write gate' : 'no open operator session'}
+            </span>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   )
 }
 
 // One presented menu: the trigger, the evidence (echoed config), and the
-// option forms. The menu PRESENTS; it never acts — each option's action is
+// option list. The menu PRESENTS; it never acts — each option's action is
 // the operator's explicit POST through the doors above (re-synthesis is the
 // resume/restart door with the routing recorded — no spawn-shaped action).
 function MenuCard({ menu, questId, disabled }: { menu: MenuRow; questId: string; disabled: boolean }) {

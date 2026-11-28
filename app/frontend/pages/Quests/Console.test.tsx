@@ -17,10 +17,6 @@ vi.mock('@/layouts/AppLayout', () => ({
   default: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 
-vi.mock('@/components/EventFeed', () => ({
-  default: ({ url }: { url: string }) => <div data-testid="event-feed">{url}</div>,
-}))
-
 import Console from './Console'
 
 const menu = {
@@ -39,6 +35,14 @@ const base: ConsoleProps = {
     id: 'q1', topic: 'the steered quest', state: 'paused',
     web_call_budget: 16, token_budget: 1000000, spend_budget_usd: '1.00',
     process_config: { keep: 1 }, model_config: { decompose: 'planner-x' },
+  },
+  snapshot: {
+    web_calls_used: 3, web_call_budget: 16,
+    tokens_used: 12000, token_budget: 1000000,
+    spend_used_usd: '0.10', spend_budget_usd: '1.00',
+    claims: 5, evidence: 6, bare_claims: 1, unreferenced: 2,
+    frontier_open: 35, frontier_mass: 12.4, decompose_remaining: 3,
+    phase: { kind: 'decompose', round_no: 2, attempt_no: 1, state: 'complete' },
   },
   parity_line:
     'quest_status: quest=paused phase=- writer=- web_calls=3/16 tokens=12k/1.0M spend_usd=0.10/1.00',
@@ -72,13 +76,34 @@ function renderPage(page: Partial<typeof base> = {}) {
 }
 
 describe('Quests/Console', () => {
-  it('renders the state banner, the shared parity line, and the live view on the frozen stream URL', () => {
+  it('renders the header (topic, state pill, parity line) and the live transcript on the frozen stream URL', () => {
     const { container } = renderPage()
     const text = container.textContent ?? ''
     expect(text).toContain('the steered quest')
-    expect(text).toContain('state paused')
+    expect(text).toContain('paused')
     expect(text).toContain(base.parity_line)
-    expect(container.querySelector('[data-testid="event-feed"]')!.textContent).toBe('/quests/q1/stream')
+    // the transcript card is the main surface and names its stream
+    const liveView = container.querySelector('[data-testid="live-view"]')!
+    expect(liveView.textContent).toContain('/quests/q1/stream')
+  })
+
+  it('renders the snapshot rail: budgets, knowledge counts, phase — the derived-signal load state', () => {
+    const { container } = renderPage()
+    const budget = container.querySelector('[data-testid="budget-card"]')!
+    expect(budget.textContent).toContain('3 / 16')
+    expect(budget.textContent).toContain('12.0k / 1.0M')
+    expect(budget.textContent).toContain('$0.1000 / $1.00')
+    const knowledge = container.querySelector('[data-testid="knowledge-card"]')!
+    expect(knowledge.textContent).toContain('frontier open')
+    expect(knowledge.textContent).toContain('35')
+    const state = container.querySelector('[data-testid="state-card"]')!
+    expect(state.textContent).toContain('decompose')
+  })
+
+  it('renders the signal banner empty state (no fabricated pathologies)', () => {
+    const { container } = renderPage()
+    const banners = container.querySelector('[data-testid="signal-banners"]')!
+    expect(banners.textContent).toContain('no signals')
   })
 
   it('renders the presented menus with their evidence and option labels — never a picker default', () => {

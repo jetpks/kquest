@@ -135,8 +135,29 @@ export type StopRuleRow = {
 export type MuteRow = { key: string; text_value: string | null; provenance: string }
 export type OperatorSessionRow = { id: string; model: string; started_at: string; phase_id: string }
 
+// The console's snapshot rail (2026-11-27 UI revamp): server-truth load
+// state — L10 budget derivations + knowledge counts + latest phase. The
+// live stream updates these client-side from the load values.
+export type ConsoleSnapshot = {
+  web_calls_used: number
+  web_call_budget: number
+  tokens_used: number
+  token_budget: number
+  spend_used_usd: string
+  spend_budget_usd: string
+  claims: number
+  evidence: number
+  bare_claims: number
+  unreferenced: number
+  frontier_open: number
+  frontier_mass: number
+  decompose_remaining: number
+  phase: { kind: string; round_no: number; attempt_no: number; state: string } | null
+}
+
 export type ConsoleProps = {
   quest: QuestRow
+  snapshot: ConsoleSnapshot
   parity_line: string
   menus: MenuRow[]
   alert_param?: string | null

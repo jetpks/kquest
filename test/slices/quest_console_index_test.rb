@@ -70,6 +70,16 @@ class QuestConsoleIndexTest < Minitest::Test
     assert_kind_of Array, props["stop_rules"], "the crossed stop_rules rows are echoed"
     refute_empty props["stop_rules"], "the 19 seeded stop_rules rows are the menus' evidence"
     assert props["ladder_passes"].key?("rows"), "the ladder evidence is a capped listing"
+    # The snapshot rail (2026-11-27 UI revamp): the console's derived signals
+    # load from server truth — the L10 budget derivations + the knowledge
+    # counts + the latest phase — and update live from the stream.
+    snapshot = props["snapshot"]
+    assert_kind_of Integer, snapshot["web_calls_used"]
+    assert_kind_of Integer, snapshot["web_call_budget"]
+    assert_kind_of Integer, snapshot["tokens_used"]
+    assert_kind_of Integer, snapshot["frontier_open"]
+    assert snapshot["spend_used_usd"].is_a?(String), "spend rides as string (numeric(12,4))"
+    assert snapshot.key?("phase"), "the latest phase rides the snapshot"
   end
 
   def test_active_quest_derives_no_menus_the_live_view_plus_the_pause_button
