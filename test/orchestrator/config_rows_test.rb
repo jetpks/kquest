@@ -37,9 +37,15 @@ class ConfigRowsTest < Minitest::Test
     end
   end
 
-  def test_decompose_task_text_is_transcribed_from_i06_s9_1
-    assert_includes rows.fetch("phase_task_text.decompose")[:text_value],
-                    "extract verbatim-anchored evidence and claim nodes and seed the frontier"
+  # Amended 2026-11-28 (the shakedown): the frozen I06 §9.1 line commanded
+  # anchoring to a corpus that is empty by design — the amended text teaches
+  # the loop (agenda direction → fetch citable → anchor to the fetched).
+  def test_decompose_task_text_teaches_the_corpus_building_loop
+    text = rows.fetch("phase_task_text.decompose")[:text_value]
+    assert_includes text, "The citable corpus starts EMPTY: you build it"
+    assert_includes text,
+                    "extract verbatim-anchored evidence and claim nodes"
+    assert_includes text, "Never anchor evidence to agenda direction"
   end
 
   def test_descent_task_text_is_transcribed_from_i06_s9_3

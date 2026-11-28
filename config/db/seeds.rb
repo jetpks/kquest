@@ -186,15 +186,29 @@ end
 PHASE_TASK_TEXTS = {
   "phase_task_text.decompose" =>
     [nil,
-     "Take one or more corpus sources with no evidence nodes yet: extract " \
-     "verbatim-anchored evidence and claim nodes and seed the frontier.",
-     "I06 §9.1 (the decompose Task line; mode-conditioned per I06 §10.1)"],
+     "The citable corpus starts EMPTY: you build it. Mine the staged agenda " \
+     "sources and topic questions for direction (agenda is readable but NEVER " \
+     "anchorable). For each direction worth chasing: web_search for the primary " \
+     "sources (name authors/year/venue), web_fetch the best ones (fetches stage " \
+     "as citable corpus), then extract verbatim-anchored evidence and claim " \
+     "nodes from the FETCHED sources and seed the frontier. Never anchor " \
+     "evidence to agenda direction.",
+     "I06 §9.1 (the decompose Task line; mode-conditioned per I06 §10.1) — " \
+     "amended 2026-11-28 shakedown: the frozen line commanded anchoring to a " \
+     "corpus that is empty by design with no instruction to build it — every " \
+     "model refused or degenerated (correctly)"],
   "phase_task_text.frontier-build" =>
     [nil,
-     "Enumerate the topic's clusters against the listing surface; create " \
-     "evidence-anchored queued claims + frontier entries with needs naming " \
-     "primaries (authors/year/venue) until the MASS floor is met.",
-     "I06 §9.2 (the frontier-build Task line; mass-based, not count-based)"],
+     "Enumerate the topic's clusters against the listing surface. Any cluster " \
+     "without citable sources: FETCH them first (web_search the primaries — " \
+     "authors/year/venue — then web_fetch; fetches stage as citable corpus). " \
+     "From the FETCHED sources create evidence-anchored queued claims + " \
+     "frontier entries with needs naming primaries (authors/year/venue) until " \
+     "the MASS floor is met. Agenda sources are direction only — never anchor " \
+     "to them.",
+     "I06 §9.2 (the frontier-build Task line; mass-based, not count-based) — " \
+     "amended 2026-11-28 shakedown: same corpus-building instruction as " \
+     "decompose (the frozen line assumed a populated corpus)"],
   "phase_task_text.descent" =>
     [nil,
      "Take the top open frontier item: resolve its descent need (from the " \
