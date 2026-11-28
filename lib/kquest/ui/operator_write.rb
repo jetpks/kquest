@@ -446,6 +446,25 @@ module Kquest
         name = config.is_a?(Hash) ? config[kind] : nil
         name.to_s.strip.empty? ? "operator" : name
       end
+      # The 2026-11-28 resume/restart law (the shakedown: SR-08's attempt
+      # counts survived every door — 21/11 against a cap of 3 — and the
+      # carried PROCESS_STOP markers taught each fresh session to refuse;
+      # the operator's only path was stop → restart, which ALSO left the
+      # counters): the operator resuming IS the decision to try again.
+      # Reset the retry counters on every non-terminal phase and clear the
+      # phases' ACTIVE stop directives (the `stop` key in phases.result —
+      # the marker the phase contract carries into every prompt). The
+      # audit history is untouched: quest_lifecycle_events keeps every
+      # PROCESS_STOP ever recorded.
+      def reset_phase_counters!(conn, quest_id)
+        non_terminal = %w[pending running failed]
+        conn[:phases].where(quest_id: quest_id, state: non_terminal)
+                     .update(attempt_no: 1)
+        conn[:phases].where(quest_id: quest_id)
+                     .where(Sequel.lit("result ? 'stop'"))
+                     .update(Sequel.lit("result = result - 'stop'"))
+        nil
+      end
     end
   end
 end

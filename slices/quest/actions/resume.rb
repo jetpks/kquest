@@ -29,11 +29,19 @@ module Quest
                       "— paused → active is a ledgered transition from paused"
           else
             conn[:quests].where(id: quest_id).update(state: "active")
+            # The 2026-11-28 law: the operator resuming IS the decision to
+            # try again — the phase retry counters reset and the phases'
+            # ACTIVE stop directives clear (the lifecycle audit keeps the
+            # history). Without this, an SR-08 crossing made the quest
+            # unresumable: the counters survived, the carried markers
+            # taught every fresh session to refuse.
+            Kquest::Ui::OperatorWrite.reset_phase_counters!(conn, quest_id)
             conn[:quest_lifecycle_events].insert(
               user_id: user.id, quest_id: quest_id,
               from_state: "paused", to_state: "active", actor: "operator",
               occurred_at: Time.now,
               note: "ui resume door — operator #{user.username} (no config change; " \
+                    "phase retry counters reset + active stop directives cleared; " \
                     "the launcher owns worker boot)"
             )
           end

@@ -53,10 +53,18 @@ module Quest
               apply_budget_raises!(quest, req, changes)
               apply_config_merges!(quest, req, changes)
               conn[:quests].where(id: quest_id).update(state: "active")
+              # The 2026-11-28 law (same as the resume/restart doors): the
+              # operator resuming IS the decision to try again — phase retry
+              # counters reset, active stop directives cleared (the carried
+              # PROCESS_STOP markers were teaching every fresh session to
+              # refuse; the counts survived every door).
+              Kquest::Ui::OperatorWrite.reset_phase_counters!(conn, quest_id)
               conn[:quest_lifecycle_events].insert(
                 user_id: user.id, quest_id: quest_id,
                 from_state: "paused", to_state: "active", actor: "operator",
-                occurred_at: Time.now, note: ledger_note(user, req, changes)
+                occurred_at: Time.now,
+                note: "#{ledger_note(user, req, changes)} — phase retry counters " \
+                      "reset + active stop directives cleared"
               )
             rescue Refusal => e
               refusal = e.message

@@ -58,6 +58,9 @@ type AgentLine =
   | { kind: 'tool_call'; tool: string; excerpt: string }
   | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean }
 
+// The in-flight turn's aggregated deltas — the streaming tail.
+type AgentLive = { kind: 'live'; body: string }
+
 // THE AGENT PANE — the console's primary reading surface (the 2026-11-27
 // ask: "the main thing I need is the thinking text & tool calls"). The
 // latest orchestrator session's ledger blob, mapped to thinking + tool
@@ -66,6 +69,7 @@ type AgentLine =
 // the briefing pane.
 function AgentPane({ questId }: { questId: string }) {
   const [lines, setLines] = useState<AgentLine[]>([])
+  const [live, setLive] = useState<AgentLive | null>(null)
   const [omitted, setOmitted] = useState(0)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -77,9 +81,10 @@ function AgentPane({ questId }: { questId: string }) {
     const load = () =>
       fetch(`/quests/${questId}/console/agent-log`)
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`fetch ${r.status}`))))
-        .then((d: { lines?: AgentLine[]; omitted?: number; session_id?: string | null }) => {
+        .then((d: { lines?: AgentLine[]; live?: AgentLive | null; omitted?: number; session_id?: string | null }) => {
           if (!alive) return
           setLines(d.lines ?? [])
+          setLive(d.live ?? null)
           setOmitted(d.omitted ?? 0)
           setSessionId(d.session_id ?? null)
           setFailed(false)
@@ -88,7 +93,7 @@ function AgentPane({ questId }: { questId: string }) {
           if (alive) setFailed(true)
         })
     load()
-    const t = setInterval(load, 8_000)
+    const t = setInterval(load, 4_000)
     return () => {
       alive = false
       clearInterval(t)
@@ -96,22 +101,23 @@ function AgentPane({ questId }: { questId: string }) {
   }, [questId])
 
   const lineCount = lines.length
+  const liveLength = live ? live.body.length : 0
   useEffect(() => {
     const el = paneRef.current
     if (el && stickRef.current) el.scrollTop = el.scrollHeight
-  }, [lineCount])
+  }, [lineCount, liveLength])
 
   return (
     <Card data-testid="agent-pane">
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-base">Agent turns</CardTitle>
+          <CardTitle className="text-base">Live transcript</CardTitle>
           <span className="font-mono text-xs text-muted-foreground">
-            {sessionId ? `session ${sessionId.slice(0, 8)} · polled 8s` : 'no orchestrator session yet'}
+            {sessionId ? 'agent log · streamed 4s' : 'no orchestrator session yet'}
           </span>
         </div>
         <CardDescription className="text-xs">
-          the model's thinking, tool calls, and replies — the substance; the ops feed below carries the cadence
+          the model's thinking, tool calls, and replies — across every attempt session; the ops feed below carries the machine cadence
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -159,6 +165,12 @@ function AgentPane({ questId }: { questId: string }) {
               </p>
             )
           })}
+          {live && (
+            <p className="rounded-lg border border-dashed border-border/60 bg-muted/20 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
+              <span className="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-chart-3 align-middle" />
+              {live.body}
+            </p>
+          )}
         </div>
         {omitted > 0 && (
           <p className="pt-2 text-xs text-muted-foreground">
@@ -283,7 +295,7 @@ export default function Console() {
             <Card data-testid="live-view">
             <CardHeader>
               <div className="flex items-center justify-between gap-2">
-                <CardTitle className="text-base">Live transcript</CardTitle>
+                <CardTitle className="text-base">Ops feed</CardTitle>
                 <span className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span
                     className={`size-2 rounded-full ${CONNECTION[stream.connection].dot}`}
@@ -302,11 +314,11 @@ export default function Console() {
                 </span>
               </div>
               <CardDescription className="text-xs">
-                newest first · the I15 frozen stream; PG is the audit, this is the tail
+                newest first · the I15 event stream: state changes, alerts, budgets — the machine cadence
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="max-h-[32rem] space-y-2 overflow-y-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">
+              <div className="max-h-[18rem] space-y-2 overflow-y-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">
                 {stream.events.length === 0 ? (
                   <p className="text-muted-foreground">
                     {stream.connection === 'unavailable'

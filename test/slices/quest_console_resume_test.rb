@@ -179,4 +179,30 @@ class QuestConsoleResumeTest < Minitest::Test
       post_resume(web_call_budget: 32, note: "why")
     end
   end
+  # The 2026-11-28 law: the operator resuming IS the decision to try
+  # again — the phase retry counters reset and the phases' ACTIVE stop
+  # directives clear (the carried PROCESS_STOP markers were teaching
+  # every fresh session to refuse; the counts survived every door).
+  def test_resume_resets_phase_retry_counters_and_clears_active_stop_markers
+    phase_id = conn[:phases].insert(user_id: @tenancy[:user_id],
+                                    quest_id: @tenancy[:quest_id], kind: "decompose")
+    conn[:phases].where(id: phase_id).update(
+      attempt_no: 21,
+      result: Sequel.lit("?::jsonb", JSON.generate(
+        "note" => "x", "stop" => {"rule_id" => "SR-08", "phase_no" => 1,
+                                  "phase_kind" => "decompose", "reason" => "cap",
+                                  "route" => "pause-and-present"}
+      ))
+    )
+    status, = post_resume({})
+    assert_equal 302, status
+    phase = conn[:phases].where(id: phase_id).first
+    assert_equal 1, phase[:attempt_no], "the retry counter resets on resume"
+    result = phase[:result]
+    assert_nil result["stop"],
+               "the ACTIVE stop directive clears (the prompt carry dies with it)"
+    # the lifecycle audit keeps the history
+    assert conn[:quest_lifecycle_events].where(quest_id: @tenancy[:quest_id])
+              .any? { |e| e[:note].include?("counters reset") }
+  end
 end

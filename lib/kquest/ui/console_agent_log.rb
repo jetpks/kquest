@@ -24,20 +24,58 @@ module Kquest
 
       module_function
 
-      # {session_id:, started_at:, lines:, omitted:} — nil session → the
-      # honest empty pane (no orchestrator has run yet).
+      # {lines:, omitted:, live:} — the quest's AGENT LOG across ALL its
+      # orchestrator sessions (oldest→newest; the 2026-11-28 rollover fix:
+      # reading only the LATEST session made a turn vanish mid-read the
+      # moment a new attempt session opened), plus the LIVE tail — the
+      # deltas since the last final, aggregated (thinking and text stream
+      # in on every poll instead of appearing only when a turn completes).
+      # Per-session caps through the seeded ui.listing_cap.console_agent
+      # row (the L15 law), omitted summed.
       def for_quest(conn, quest_id)
-        session = conn[:sessions].where(quest_id: quest_id, driver: "orchestrator")
-                                 .order(Sequel.desc(:started_at)).first
-        return {session_id: nil, started_at: nil, lines: [], omitted: 0} unless session
-
         cap = CappedListing.cap_for(conn, "console_agent")
-        location = Kquest::BlobUploader.location_for(:transcript, session_id: session.fetch(:id))
-        bytes = read_blob(location)
-        mapped = bytes.nil? || bytes.strip.empty? ? [] : parse(bytes).flat_map { |line| page_lines(line) }
-        kept = mapped.last(cap)
-        {session_id: session.fetch(:id), started_at: session.fetch(:started_at).iso8601,
-         lines: kept, omitted: mapped.size - kept.size}
+        lines = []
+        omitted = 0
+        last_session = nil
+        latest_parsed = nil
+        conn[:sessions].where(quest_id: quest_id, driver: "orchestrator")
+                       .order(:started_at).each do |session|
+          last_session = session
+          blob = read_blob(Kquest::BlobUploader.location_for(:transcript, session_id: session.fetch(:id)))
+          next if blob.nil? || blob.strip.empty?
+
+          parsed = parse(blob)
+          latest_parsed = parsed
+          mapped = parsed.flat_map { |line| page_lines(line) }
+          kept = mapped.last(cap)
+          lines.concat(kept)
+          omitted += mapped.size - kept.size
+        end
+        {session_id: last_session && last_session.fetch(:id),
+         started_at: last_session && last_session.fetch(:started_at).iso8601,
+         lines: lines, omitted: omitted,
+         live: latest_parsed && live_tail(latest_parsed)}
+      end
+
+      # The live tail: the LATEST session's blob lines AFTER its last
+      # final — the in-flight turn's thinking/text deltas, aggregated so
+      # the pane streams between finals (poll granularity) instead of
+      # snapping in only when a turn completes. Nil when nothing is in
+      # flight.
+      LIVE_CLAMP = 2_000
+
+      def live_tail(parsed_lines)
+        last_final = parsed_lines.rindex { |l| l["type"] == "final" }
+        tail = parsed_lines[(last_final ? last_final + 1 : 0)..] || []
+        body = tail.filter_map do |l|
+          case l["type"]
+          when "thinking_delta" then l["thinking"].to_s
+          when "text_delta" then l["text"].to_s
+          end
+        end.join.strip
+        return nil if body.empty?
+
+        {"kind" => "live", "body" => body[0, LIVE_CLAMP]}
       end
 
       def read_blob(location)

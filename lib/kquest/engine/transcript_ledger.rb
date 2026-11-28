@@ -158,8 +158,33 @@ module Kquest
       # INSIDE its same-transaction Sequel transaction. seq is per session
       # (uq_tool_calls_session_seq); ok/error shape law per I01
       # (ok ⇒ error_class nil; !ok ⇒ error_class present).
+      # The 2026-11-28 shakedown fix (the agent's own bug report: READ tools
+      # died on uq_tool_calls_session_seq at seq 1 AND 2): the harness
+      # executes a turn's tool calls CONCURRENTLY, and max+1 raced — two
+      # tools read the same max, both inserted the same seq, one took the
+      # unique violation. This wedged EVERY tool call (reads included),
+      # which is why no claim/evidence node ever landed and SR-08 burned
+      # the caps. The seq allocation now retries on the conflict,
+      # recomputing max each attempt — a cosmetic ordering value must never
+      # wedge an audit write. (seq may carry gaps under contention;
+      # uniqueness is the law, contiguity is not.)
+      SEQ_RETRY_CAP = 5
+
       def record_tool_call!(tool:, op: nil, args:, result:, ok:, error_class: nil)
-        seq = @conn[:tool_calls].where(session_id: @session.fetch(:id)).max(:seq).to_i + 1
+        attempt = 0
+        begin
+          attempt += 1
+          seq = @conn[:tool_calls].where(session_id: @session.fetch(:id)).max(:seq).to_i + 1
+          insert_tool_call_row(seq, tool: tool, op: op, args: args, result: result,
+                               ok: ok, error_class: error_class)
+        rescue Sequel::UniqueConstraintViolation
+          raise if attempt >= SEQ_RETRY_CAP
+          retry
+        end
+        nil
+      end
+
+      def insert_tool_call_row(seq, tool:, op:, args:, result:, ok:, error_class:)
         # jsonb columns take explicit-cast literals (raw Sequel inserts bind
         # Hashes only through the pg_json extension — the cast keeps this
         # dependency-free).
