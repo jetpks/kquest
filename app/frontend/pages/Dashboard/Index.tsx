@@ -151,8 +151,11 @@ export default function Index() {
                 {props.quests?.rows.map((q) => (
                   <Card key={q.id} data-testid="quest-card">
                     <CardHeader>
+                      {/* The console is the quest's home surface — cards land
+                          there, not on the read view (the operator's entry
+                          point; Show hangs off the console header). */}
                       <CardTitle className="text-base">
-                        <a href={`/quests/${q.id}`} className="hover:underline">{q.topic}</a>
+                        <a href={`/quests/${q.id}/console`} className="hover:underline">{q.topic}</a>
                       </CardTitle>
                       <CardDescription>
                         {q.state} · {q.provenance_kind}

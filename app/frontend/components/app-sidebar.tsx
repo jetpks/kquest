@@ -24,10 +24,12 @@ import type { SharedProps } from "@/types"
 // The mission-control shell's primary navigation, grouped by workflow stage:
 // FLEET (what's running) → QUESTS (the dynamic rail — sidebar_quests shared
 // prop, the operator's live quests, newest activity first) → OPS (what's
-// wrong). Knowledge surfaces (frontier/graph/report) are quest-scoped and
-// hang off each quest, not off the rail. When a project wants collapsible
-// groups, `npx shadcn add sidebar-07` re-vendors nav-main.tsx from the
-// registry.
+// wrong). Quest links land on the CONSOLE — the operator's home surface for
+// every quest state (live view while running, steering doors otherwise);
+// the read view (Show) hangs off the console header. Knowledge surfaces
+// (frontier/graph/report) are quest-scoped and hang off each quest, not off
+// the rail. When a project wants collapsible groups, `npx shadcn add
+// sidebar-07` re-vendors nav-main.tsx from the registry.
 
 // State badge coloring: active = green dot, paused = amber, terminal states
 // (complete/stopped) = muted. The quest's state is operational information,
@@ -97,7 +99,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     tooltip={quest.topic}
                     isActive={url.startsWith(`/quests/${quest.id}`)}
                   >
-                    <Link href={`/quests/${quest.id}`}>
+                    <Link href={`/quests/${quest.id}/console`}>
                       <span
                         className={`size-2 shrink-0 rounded-full ${
                           STATE_DOT[quest.state] ?? "bg-muted-foreground/40"
