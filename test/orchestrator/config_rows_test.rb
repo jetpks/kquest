@@ -45,9 +45,10 @@ class ConfigRowsTest < Minitest::Test
     assert_includes text, "The citable corpus starts EMPTY: you build it"
     assert_includes text,
                     "extract verbatim-anchored evidence and claim nodes"
-    assert_includes text, "Agenda documents are citable corpus members",
-                    "the R-003 amendment (2026-11-28): anchoring permission is not a " \
-                    "property of the document's entry path"
+    assert_includes text, "citable NOW — anchor to them directly",
+                    "the R-003 amendment's clause: already-staged sources need no " \
+                    "re-fetch — the residual framing made agents hesitate to anchor " \
+                    "what they hadn't fetched this phase"
   end
 
   def test_descent_task_text_is_transcribed_from_i06_s9_3

@@ -191,9 +191,10 @@ PHASE_TASK_TEXTS = {
      "sources and topic questions for direction. For each direction worth " \
      "chasing: web_search for the primary sources (name authors/year/venue), " \
      "web_fetch the best ones, then extract verbatim-anchored evidence and " \
-     "claim nodes from the FETCHED sources and seed the frontier. Agenda " \
-     "documents are citable corpus members — anchor to them wherever they " \
-     "are the primary.",
+     "claim nodes from the FETCHED sources and seed the frontier. Already-" \
+     "staged sources (ANY role) are citable NOW — anchor to them directly " \
+     "with no re-fetch; web_search/web_fetch only what is NOT yet staged. " \
+     "The agenda documents are likely your best primaries.",
      "I06 §9.1 (the decompose Task line; mode-conditioned per I06 §10.1) — " \
      "amended 2026-11-28 shakedown: the frozen line commanded anchoring to a " \
      "corpus that is empty by design with no instruction to build it — every " \
@@ -207,8 +208,9 @@ PHASE_TASK_TEXTS = {
      "authors/year/venue — then web_fetch; fetches stage as citable corpus). " \
      "From the FETCHED sources create evidence-anchored queued claims + " \
      "frontier entries with needs naming primaries (authors/year/venue) until " \
-     "the MASS floor is met. Agenda documents are citable corpus members — " \
-     "anchor to the primaries wherever they entered the corpus.",
+     "the MASS floor is met. Already-staged sources (ANY role) are citable " \
+     "NOW — anchor directly with no re-fetch; fetch only what is NOT yet " \
+     "staged. The agenda documents are likely your best primaries.",
      "I06 §9.2 (the frontier-build Task line; mass-based, not count-based) — " \
      "amended 2026-11-28 shakedown: same corpus-building instruction as " \
      "decompose (the frozen line assumed a populated corpus); amended again " \
