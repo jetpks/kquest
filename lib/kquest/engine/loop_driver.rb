@@ -25,7 +25,8 @@ module Kquest
       attr_reader :chat, :turns
 
       def initialize(conn:, desk:, harness:, ledger:, budgeter:, watch:, governor:,
-                     supervisor:, contract:, config:, tools: [], chat: nil)
+                     supervisor:, contract:, config:, tools: [], chat: nil,
+                     publisher: nil)
         @conn = conn
         @config = config
         @desk = desk
@@ -36,10 +37,12 @@ module Kquest
         @governor = governor
         @supervisor = supervisor
         @contract = contract
+        @publisher = publisher
         @chat = chat || Fast::Completions::Chat.new(client: desk.client, model: desk.model)
         @harness.register!(@chat, tools: tools) # the registration IS the restriction (I05 §8)
         @turns = 0
         @result_notes = []
+        @empty_retries = 0
         @last_request_fingerprint = nil
         @last_served_seed = nil
       end
@@ -160,15 +163,35 @@ module Kquest
 
       def flush_spend! = @desk.spend.flush!
 
-      # FM-01: an empty completion retries the turn with a FRESH seed (the
-      # decorator's per-request injection makes this structural) inside the
-      # same session, counts the phase attempt (`phases.attempt_no`), and at
-      # cap banks the session + ends the phase attempt — never silent.
+      # FM-01, reclassified (the 2026-11-28 shakedown: TensorFold's empty
+      # generations at deep context were burning PHASE attempts — three
+      # empties crossed SR-08 and paused the quest, for a serving-layer
+      # hiccup): an empty completion is now a TRANSPORT-CLASS failure — it
+      # retries the turn with a FRESH seed (the decorator's per-request
+      # injection makes this structural) inside the same session, bounded
+      # by engine.transport_retry_cap, publishing an assurance alert so
+      # the console names it, and never touching phases.attempt_no below
+      # the transport cap. Only when the transport budget exhausts does it
+      # escalate to the phase-attempt machinery (the original FM-01 law:
+      # at phase_attempt_cap, bank the session + end loudly — never
+      # silent).
       def empty_completion!(_turn)
+        transport_cap = Engine.config_value(@config, "engine.transport_retry_cap")
+        @empty_retries += 1
+        if @empty_retries <= transport_cap
+          publish_alert!("empty generation from the provider " \
+                         "(#{@empty_retries}/#{transport_cap}) — retrying in-session with a " \
+                         "fresh seed; a phase attempt is never burned below the transport cap")
+          return :empty_completion
+        end
+
+        @empty_retries = 0 # the escalated attempt gets its own transport budget
         cap = Engine.config_value(@config, "engine.phase_attempt_cap")
         phase = @conn[:phases].where(id: @desk.session.fetch(:phase_id)).first
         attempts = phase[:attempt_no].to_i + 1
         @conn[:phases].where(id: phase[:id]).update(attempt_no: attempts)
+        publish_alert!("empty generations exhausted the transport retry cap " \
+                         "(#{transport_cap}) — escalating to a phase attempt (#{attempts}/#{cap})")
         if attempts >= cap
           @governor.bank_session!(session_id: @desk.session.fetch(:id), phase_id: phase[:id],
                                   reason: "FM-01: empty completion at the phase attempt cap (#{cap})")
@@ -176,6 +199,23 @@ module Kquest
                        "session banked, phase attempt ended loudly (never silent)"
         end
         :empty_completion
+      end
+
+      # The empty-generation alert (the watcher's shape): assurance_alert on
+      # the quest stream, session/user/quest/phase-scoped.
+      def publish_alert!(detail)
+        return unless @publisher
+
+        session = @desk.session
+        @publisher.publish_quest(session.fetch(:quest_id), "assurance_alert",
+                                 {"quest_id" => session.fetch(:quest_id).to_s,
+                                  "user_id" => session.fetch(:user_id).to_s,
+                                  "session_id" => session.fetch(:id).to_s,
+                                  "phase_id" => session.fetch(:phase_id).to_s,
+                                  "predicate" => "provider_empty_generation",
+                                  "signal" => "empty_completion",
+                                  "detail" => detail})
+        nil
       end
 
       # The turn-boundary checks: budgets (FM-17), pause flag (FM-19),

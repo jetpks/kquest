@@ -26,7 +26,8 @@ class LoopDriverTest < Minitest::Test
     tenancy
   end
 
-  def build_engine(contract:, tools: [], config_overrides: {}, max_retries: 0, tenancy: nil)
+  def build_engine(contract:, tools: [], config_overrides: {}, max_retries: 0, tenancy: nil,
+                   publisher: nil)
     tenancy ||= mint_user!(PipelineFixtures.mint_tenancy(conn))
     @user_id = tenancy[:user_id]
     conn[:llm_providers].where(name: "driver-test-provider").delete
@@ -55,7 +56,8 @@ class LoopDriverTest < Minitest::Test
     driver = Kquest::Engine::LoopDriver.new(conn: conn, desk: desk, harness: harness, ledger: ledger,
                                             budgeter: budgeter, watch: nil, governor: governor,
                                             supervisor: supervisor, contract: contract,
-                                            config: @config.merge(config_overrides), tools: tools)
+                                            config: @config.merge(config_overrides), tools: tools,
+                                            publisher: publisher)
     [driver, {tenancy: tenancy, session: session, row: row, desk: desk, ledger: ledger,
               budgeter: budgeter, supervisor: supervisor, governor: governor, harness: harness}]
   end
@@ -75,29 +77,46 @@ class LoopDriverTest < Minitest::Test
     contract
   end
 
-  # FM-01 — an `:empty` reply retries the turn with a FRESH seed in-session,
-  # counts the phase attempt, escalates at cap — never silent.
-  def test_FM01_empty_completion_retries_fresh_seed_counts_attempt
+  # FM-01 (reclassified 2026-11-28): an empty completion is TRANSPORT-CLASS —
+  # it retries the turn with a FRESH seed in-session, bounded by
+  # engine.transport_retry_cap, publishes an assurance alert, and NEVER burns
+  # a phase attempt below the transport cap (the shakedown: TensorFold's
+  # empty generations were crossing SR-08 and pausing quests).
+  def test_FM01_empty_completion_retries_fresh_seed_without_burning_a_phase_attempt
     @mock.script([{type: :empty}, {type: :text, content: "recovered"}])
-    driver, rig = build_engine(contract: text_contract)
+    alerts = []
+    publisher = Struct.new(:pub).new
+    publisher.define_singleton_method(:publish_quest) do |qid, type, data|
+      alerts << [type, data]
+    end
+    driver, rig = build_engine(contract: text_contract, publisher: publisher)
 
     Sync { driver.run }
 
     seeds = @mock.captured_requests.map { |b| b["seed"] }
     assert_equal 2, seeds.size
     refute_equal seeds[0], seeds[1], "the retry carries a FRESH seed (E-SEED)"
-    assert_equal 2, conn[:phases].where(id: @phase_id).get(:attempt_no) - 1 + 1 # counted
-    assert_equal 2, conn[:phases].where(id: @phase_id).get(:attempt_no), "the phase attempt is counted"
+    assert_equal 1, conn[:phases].where(id: @phase_id).get(:attempt_no),
+                 "a transport-class empty NEVER burns a phase attempt below the cap"
+    assert_equal 1, alerts.size, "each empty generation publishes its alert"
+    assert_equal "assurance_alert", alerts.first[0]
+    assert_equal "provider_empty_generation", alerts.first[1]["predicate"]
+    assert_match(/1\/3/, alerts.first[1]["detail"])
   end
 
-  # FM-01 at cap: bank the session + end the phase attempt LOUDLY.
-  def test_FM01_empty_completion_at_cap_banks_and_escalates_loudly
-    @mock.script([{type: :empty}, {type: :empty}, {type: :empty}])
+  # FM-01 escalation (the second line of defense): empties past the
+  # TRANSPORT cap escalate to the phase-attempt machinery — attempts bump,
+  # and at the phase cap the session banks + raises LOUDLY. transport(3) x
+  # phase(3) = the ninth empty raises; the fourth and eighth each bump an
+  # attempt.
+  def test_FM01_empties_past_the_transport_cap_escalate_then_bank_loudly
+    @mock.script([{type: :empty}] * 8)
     driver, rig = build_engine(contract: text_contract)
 
     error = assert_raises(Kquest::Engine::Error) { Sync { driver.run } }
     assert_match(/FM-01: empty completion exhausted the phase attempt cap \(3\)/, error.message)
-    assert_equal 3, conn[:phases].where(id: @phase_id).get(:attempt_no)
+    assert_equal 3, conn[:phases].where(id: @phase_id).get(:attempt_no),
+                 "empty #4 and #8 each escalated exactly one phase attempt"
     refute_nil conn[:sessions].where(id: @session_id).get(:ended_at), "the session is banked"
   end
 

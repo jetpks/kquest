@@ -708,7 +708,8 @@ module Kquest
                                                 ledger: ledger, budgeter: budgeter, watch: watch,
                                                 governor: governor, supervisor: @supervisor,
                                                 contract: contract, config: config.fetch(:engine),
-                                                tools: tools, chat: build_chat(desk, contract))
+                                                tools: tools, chat: build_chat(desk, contract),
+                                                publisher: @publisher)
         verdict = driver.run
         [ledger, classify_verdict(verdict)]
       end

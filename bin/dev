@@ -22,6 +22,22 @@ Dir.chdir(File.expand_path("..", __dir__))
 ENV["HANAMI_ENV"] ||= "development"
 ENV["KQUEST_SUPERVISED_WORKERS"] ||= "1" unless ENV["KQUEST_SUPERVISED_WORKERS"] == "0"
 
+# Operator key material (the genesis law, automated): keys ride 600-mode
+# ~/.kb-*-key files in the operator's home, loaded into THIS launcher's
+# child env at every run — never universal shell variables, never launchd,
+# never echoed, never committed. An already-set env var always wins (the
+# ambient shell can override); an absent file is a no-op (the consumers'
+# teaching refusals name what's missing).
+KEY_FILES = {
+  "OPENROUTER_API_KEY" => "~/.kb-openrouter-key", # the retrieve/embedding wire
+  "EXA_API_KEY"        => "~/.kb-exa-key"         # the web_search/web_fetch wire
+}.freeze
+KEY_FILES.each do |var, path|
+  next if ENV[var] && !ENV[var].empty?
+  path = File.expand_path(path)
+  ENV[var] = File.read(path).strip if File.readable?(path) && File.file?(path)
+end
+
 # The Vite dev server needs the frontend deps present.
 unless Dir.exist?("node_modules")
   warn "[bin/dev] node_modules missing — running npm install"
