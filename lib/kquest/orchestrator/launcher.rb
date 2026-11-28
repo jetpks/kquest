@@ -31,6 +31,18 @@ module Kquest
       # (optional — hosted here per the recorded ruling); spawner/sleeper: the
       # IO seams (defaults spawn the quest-worker bin / sleep). The spawner
       # returns a child pid (Integer) the reaper can wait on non-blockingly.
+      #
+      # The 2026-11-28 no-work law (the operator's observation): quests in
+      # the never-started-briefing shape (no staged agenda, no phase beyond
+      # unstarted decompose-r1, no open operator session) have NOTHING for
+      # a worker to do — a booted worker exits :awaiting_briefing in
+      # milliseconds, its registry key expires in 30 s, and the launcher
+      # re-boots it: a spawn/exit churn loop every few seconds, forever, for
+      # quests that may never be briefed. The launcher now skips them; any
+      # transition out of the shape (agenda staged, a phase minted, an
+      # operator session opened) is picked up on the NEXT tick — no extra
+      # wiring. The worker's own :awaiting_briefing exit stays as the
+      # backstop for races.
       def initialize(conn:, registry:, poller: nil, spawner: nil, sleeper: nil,
                      tick_s: TICK_S)
         @conn = conn
@@ -68,11 +80,30 @@ module Kquest
       private
 
       def boot_missing_workers!
-        quests = @conn[:quests].where(state: "active").select(:id, :state).to_a
+        quests = quests_with_work
         live = @registry.live_workers
         self.class.workers_to_boot(quests: quests, live: live).map do |quest|
           @children[@spawner.call(quest.fetch(:id))] = quest.fetch(:id)
           quest.fetch(:id)
+        end
+      end
+
+      # The active quests that HAVE work: everything except the
+      # never-started-briefing shape. Set math over three cheap queries —
+      # quest counts are dashboard-scale, never stream-scale.
+      def quests_with_work
+        agenda = @conn[:quest_sources].select_map(:quest_id).to_set
+        open_operator = @conn[:sessions].where(driver: "operator", ended_at: nil)
+                              .select_map(:quest_id).to_set
+        @conn[:quests].where(state: "active").select(:id, :state).to_a.select do |q|
+          id = q.fetch(:id)
+          next true if agenda.include?(id) || open_operator.include?(id)
+
+          phases = @conn[:phases].where(quest_id: id).to_a
+          phases.any? do |p|
+            !(p.fetch(:kind) == "decompose" && p.fetch(:round_no) == 1 &&
+              p.fetch(:state) == "pending" && p.fetch(:started_at).nil?)
+          end
         end
       end
 
