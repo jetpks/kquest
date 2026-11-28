@@ -49,13 +49,10 @@ module Quest
       # '·' middot). Retag, then scrub anything genuinely invalid — the door
       # serves text, never a 500, and the blob keeps the verbatim bytes.
       def snapshot_text(source)
-        raw = Kquest::BlobUploader.uploaded_file(
-          JSON.generate({"id" => Kquest::BlobUploader.location_for(
-            :snapshot, user: source.fetch(:user_id), source_urn: source.fetch(:urn)
-          ), "storage" => "store"})
-        ).read
-        raw = raw.force_encoding("UTF-8") if raw.encoding == Encoding::ASCII_8BIT
-        raw.scrub("�")
+        # The ONE canonical read (lib/kquest/pipeline/read_snapshot.rb) —
+        # the C9 shakedown made it a shared law, not a per-door patch.
+        Kquest::Pipeline::ReadSnapshot.call(user_id: source.fetch(:user_id),
+                                            source_urn: source.fetch(:urn))
       end
     end
   end

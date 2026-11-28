@@ -63,10 +63,10 @@ module Kquest
       end
 
       def snapshot_lines(source)
-        location = Kquest::BlobUploader.location_for(:snapshot, user: user_id,
-                                                            source_urn: source.fetch(:urn))
-        Kquest::BlobUploader.uploaded_file(JSON.generate({"id" => location, "storage" => "store"}))
-                            .read.lines
+        # The canonical UTF-8 read (the shakedown: binary-tagged snapshots
+        # died on C9 the moment the slice concatenated with a UTF-8 note).
+        Kquest::Pipeline::ReadSnapshot.call(user_id: user_id,
+                                            source_urn: source.fetch(:urn)).lines
       end
     end
   end

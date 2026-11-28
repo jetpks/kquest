@@ -65,3 +65,19 @@ class SourceReadTest < Minitest::Test
     end
   end
 end
+
+  # The C9 shakedown (2026-11-28): the web wire's JSON sometimes arrives
+  # without a charset, so staged snapshots carry VALID UTF-8 BYTES tagged
+  # ASCII-8BIT — source_read died the moment the slice concatenated with a
+  # UTF-8 cap note ("incompatible character encodings"). The canonical read
+  # (Kquest::Pipeline::ReadSnapshot) retags + scrubs: the tool serves text.
+  def test_binary_tagged_snapshots_read_as_utf8_never_an_encoding_error
+    binary_snapshot = String.new("line 1 \xC2\xB7 the middot page\nline 2 plain\n",
+                                 encoding: Encoding::ASCII_8BIT)
+    minted = mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                         snapshot: binary_snapshot)
+    # the ToolRig mint registered C1 already; the new source takes the next id
+    ref = "C#{conn[:quest_sources].where(quest_id: @quest_id).count}"
+    text = execute_tool(@tool, src: ref, offset: 1, limit: 1)
+    assert_equal "line 1 \xC2\xB7 the middot page".force_encoding(Encoding::UTF_8), text.chomp
+  end
