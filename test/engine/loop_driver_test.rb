@@ -28,14 +28,16 @@ class LoopDriverTest < Minitest::Test
   end
 
   def build_engine(contract:, tools: [], config_overrides: {}, max_retries: 0, tenancy: nil,
-                   publisher: nil, sleeper: nil)
+                   publisher: nil, sleeper: nil, ceiling: nil)
     tenancy ||= mint_user!(PipelineFixtures.mint_tenancy(conn))
     @user_id = tenancy[:user_id]
     conn[:llm_providers].where(name: "driver-test-provider").delete
+    ceiling_cols = ceiling ? {transcript_ceiling_warn_bytes: ceiling,
+                              transcript_ceiling_hard_bytes: ceiling + 100} : {}
     conn[:llm_providers].insert(name: "driver-test-provider", base_url: @mock.url,
                                 api_key_ref: nil, model_id: "engine-test-model",
                                 context_window: 8192, max_tokens: 512, reasoning: false,
-                                max_retries: max_retries)
+                                max_retries: max_retries, **ceiling_cols)
     row = conn[:llm_providers].where(name: "driver-test-provider").first
     session = {id: tenancy[:session_id], user_id: tenancy[:user_id], quest_id: tenancy[:quest_id],
                phase_id: tenancy[:phase_id], model: row[:model_id]}
@@ -167,6 +169,31 @@ class LoopDriverTest < Minitest::Test
     assert_equal 1, drains.size,
                  "exactly one 45s drain before the retry turn (the mid-flight generation " \
                  "gets to finish and release the serving layer's pool)"
+  end
+
+  # The 2026-11-28 churn fix: the ceiling arms (FM-02) banked the session
+  # and returned :ceiling_ended WITHOUT pausing the quest — the runner
+  # wrote a pause-and-present note on an ACTIVE quest, the failed phase
+  # re-ran, and every fresh session burned another ceiling of transcript:
+  # an infinite session-churn loop (observed live: sessions dying every
+  # 4-9 minutes for two hours). The ceiling now pauses the quest for real
+  # (FM-17's own shape); resume rides a fresh context window.
+  def test_FM02_the_ceiling_ends_with_a_real_pause_not_a_churn_loop
+    @mock.script([{type: :text, content: "one turn is enough to cross a tiny ceiling"}])
+    driver, rig = build_engine(contract: text_contract, ceiling: 10)
+
+    quest_state = nil
+    Sync { driver.run }
+    quest_state = conn[:quests].where(id: @quest_id).get(:state)
+
+    assert_equal "paused", quest_state,
+                 "the ceiling is pause-and-present FOR REAL — the quest leaves active"
+    event = conn[:quest_lifecycle_events].where(quest_id: @quest_id)
+                     .order(Sequel.desc(:occurred_at)).first
+    assert_match(/FM-02: transcript ceiling/, event.fetch(:note).to_s,
+                 "the lifecycle row names the ceiling (the operator sees the wall)")
+    refute_nil conn[:sessions].where(id: @session_id).get(:ended_at),
+               "the session is banked at the boundary"
   end
 
   # FM-01 escalation (the second line of defense): empties past the

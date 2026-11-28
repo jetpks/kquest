@@ -345,14 +345,33 @@ module Kquest
         when :warn
           # The warn band refuses NEW ingestion (the harness's budget-guard
           # seam carries the refusal) and banks at the boundary.
+          # The PAUSE (the 2026-11-28 churn fix): the ceiling arms used to
+          # bank the session and return :ceiling_ended WITHOUT pausing the
+          # quest — the runner marked the phase failed with a
+          # pause-and-present note on a quest that stayed ACTIVE, the
+          # failed phase re-ran, and every fresh session burned another
+          # ceiling-full of transcript: an infinite session-churn loop
+          # (observed live: sessions dying every 4-9 minutes for two
+          # hours). The ceiling is pause-and-present FOR REAL — the
+          # operator sees the wall and the menu; resume rides a fresh
+          # context window. FM-17's own pause shape.
           @result_notes << {ceiling: "warn",
                             note: "FM-02 warn band: no new ingestion; the session banks at the boundary"}
+          @supervisor.pause_quest!(user_id: @desk.session.fetch(:user_id),
+                                   quest_id: @desk.session.fetch(:quest_id),
+                                   note: "FM-02: transcript ceiling (warn band) at the turn boundary — " \
+                                         "pause-and-present; resume rides a fresh context window")
           @supervisor.bank_session!(session_id: @desk.session.fetch(:id))
           return :ceiling_ended
         when :hard
           menu = @budgeter.ceiling_menu_record
           @supervisor.end_at_ceiling!(session_id: @desk.session.fetch(:id),
                                       phase_id: @desk.session.fetch(:phase_id), menu_record: menu)
+          @supervisor.pause_quest!(user_id: @desk.session.fetch(:user_id),
+                                   quest_id: @desk.session.fetch(:quest_id),
+                                   note: "FM-02: transcript ceiling (hard band) at the turn boundary — " \
+                                         "pause-and-present; the swap/compact routing rides the " \
+                                         "resume door's model_config merge")
           @result_notes << {ceiling: "hard", menu: menu}
           return :ceiling_ended
         end
