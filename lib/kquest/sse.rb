@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "json"
+
 module Kquest
   # Shared primitives for the SSE transport: resume-cursor parsing, entry-id
   # ordering, and the wire frame format. Redis stream entries are
@@ -29,12 +31,34 @@ module Kquest
     end
 
     # One redis stream entry as an SSE event: the raw entry id on `id:` (so a
-    # reconnect's Last-Event-ID resumes exactly), the first `data` field on
-    # `data:` ("{}" when the entry carries none), blank-line terminated.
+    # reconnect's Last-Event-ID resumes exactly), the ENVELOPE on `data:` —
+    # the client contract (EventFeed.parseFeedEvent) is the I15 two-field
+    # shape `{type, ...payload}` FLAT in the JSON — but EventPublisher stores
+    # `type` and `data` as SEPARATE redis fields, and the pre-2026-11-27
+    # frame shipped only the data field, so every client-side event read as
+    # type "event" (found by the shakedown: the console's type chips all
+    # said "event" and every summary fell to the raw-JSON fallback). The
+    # frame now merges the entry's `type` field into the data envelope when
+    # the payload doesn't already carry one (the test fixtures' legacy
+    # self-typed payloads pass through unchanged), "{}" when the entry
+    # carries no data at all, blank-line terminated.
     def frame(entry_id, fields)
+      type_idx = fields.index("type")
+      type = type_idx ? fields[type_idx + 1] : nil
       data_idx = fields.index("data")
       data = data_idx ? fields[data_idx + 1] : "{}"
-      "id: #{entry_id}\ndata: #{data}\n\n"
+      envelope =
+        begin
+          parsed = JSON.parse(data)
+          if type && parsed.is_a?(Hash) && !parsed.key?("type")
+            JSON.generate(parsed.merge("type" => type))
+          else
+            data
+          end
+        rescue JSON::ParserError
+          type ? JSON.generate({"type" => type, "raw" => data}) : data
+        end
+      "id: #{entry_id}\ndata: #{envelope}\n\n"
     end
   end
 end

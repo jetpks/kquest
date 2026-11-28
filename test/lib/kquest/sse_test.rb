@@ -56,7 +56,24 @@ class SseTest < Minitest::Test
     assert_equal "id: 1776700000000-0\ndata: {\"type\":\"tick\",\"n\":1}\n\n", frame
   end
 
-  def test_frame_missing_data_field_defaults_to_empty_object
-    assert_equal "id: 1776700000000-0\ndata: {}\n\n", SSE.frame("1776700000000-0", ["type", "tick"])
+  def test_frame_missing_data_field_defaults_to_the_typed_envelope
+    assert_equal "id: 1776700000000-0\ndata: {\"type\":\"tick\"}\n\n",
+                 SSE.frame("1776700000000-0", ["type", "tick"])
+  end
+
+  def test_frame_merges_the_redis_type_field_into_the_data_envelope
+    # The REAL publisher shape (EventPublisher#xadd): `type` and `data` as
+    # separate redis fields, the data WITHOUT a type key — the shakedown
+    # finding: the old frame shipped data only, so every client-side event
+    # read as type "event".
+    frame = SSE.frame("1776700000000-0",
+                      ["type", "spend.tick", "data", %({"quest_id":"q1","cost_usd":"0.001"})])
+    assert_equal "id: 1776700000000-0\ndata: {\"quest_id\":\"q1\",\"cost_usd\":\"0.001\",\"type\":\"spend.tick\"}\n\n",
+                 frame
+  end
+
+  def test_frame_leaves_self_typed_payloads_unchanged
+    frame = SSE.frame("1776700000000-0", ["type", "tick", "data", %({"type":"tick","n":1})])
+    assert_equal "id: 1776700000000-0\ndata: {\"type\":\"tick\",\"n\":1}\n\n", frame
   end
 end

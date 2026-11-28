@@ -164,7 +164,7 @@ export default function Console() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="max-h-[32rem] space-y-1.5 overflow-y-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">
+              <div className="max-h-[32rem] space-y-2 overflow-y-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">
                 {stream.events.length === 0 ? (
                   <p className="text-muted-foreground">
                     {stream.connection === 'unavailable'
@@ -173,16 +173,17 @@ export default function Console() {
                   </p>
                 ) : (
                   stream.events.map((e, i) => (
-                    <div key={e.id || i} className="flex items-start gap-2">
-                      <span className="shrink-0 text-muted-foreground/60">
-                        {new Date(e.at).toLocaleTimeString()}
-                      </span>
-                      <span className={`shrink-0 ${eventTypeClass(e.type)}`}>
-                        {e.type}
-                      </span>
-                      <span className="min-w-0 break-words text-foreground/80">
+                    <div key={e.id || i} className="space-y-0.5">
+                      {/* The operator's line law (2026-11-27 ruling): time and
+                          event type on one muted line ABOVE the message — the
+                          message gets the full width, untruncated. */}
+                      <p className="text-muted-foreground/70">
+                        {new Date(e.at).toLocaleString()} —{' '}
+                        <span className={eventTypeClass(e.type)}>{e.type}</span>
+                      </p>
+                      <p className="break-words text-foreground/80">
                         {eventSummary(e)}
-                      </span>
+                      </p>
                     </div>
                   ))
                 )}

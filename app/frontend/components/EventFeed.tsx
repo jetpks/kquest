@@ -45,21 +45,50 @@ export default function EventFeed({ url, limit = 30 }: { url: string; limit?: nu
     )
   }
 
+  // The event's publish time from the wire: the SSE `id:` line IS the
+  // redis entry id ("<epoch-ms>-<seq>" — the stream's own clock), so no
+  // extra field rides the envelope.
+  const eventTime = (id: string): string => {
+    const ms = Number(id.split('-')[0])
+    return Number.isFinite(ms) && ms > 0 ? new Date(ms).toLocaleString() : ''
+  }
+
   return (
-    <div data-testid="event-feed" className="space-y-1 font-mono text-xs">
+    <div data-testid="event-feed" className="space-y-2 font-mono text-xs">
       {events.length === 0 && (
         <p className="text-muted-foreground">waiting for events…</p>
       )}
       {events.map((event) => (
-        <div key={event.id || `${event.type}-${events.indexOf(event)}`} className="flex gap-2">
-          <span className="text-primary">{event.type}</span>
-          <span className="text-muted-foreground">
-            {summary(event.type, event.payload)}
-          </span>
+        <div key={event.id || `${event.type}-${events.indexOf(event)}`} className="space-y-0.5">
+          {/* The operator's line law (2026-11-27 ruling): time and event
+              type on one muted line ABOVE the message — the message gets
+              the full width, untruncated. */}
+          <p className="text-muted-foreground/70">
+            {eventTime(event.id) && `${eventTime(event.id)} — `}
+            <span className="text-primary">{event.type}</span>
+          </p>
+          <p className="break-words">{message(event.type, event.payload)}</p>
         </div>
       ))}
     </div>
   )
+}
+
+// The line's message: the known types render their key fields (the quest
+// view's feed law); every OTHER type renders its whole payload JSON,
+// untruncated — the operator's 2026-11-27 ruling: never a mystery
+// truncation, the message owns the full width.
+function message(type: string, payload: Record<string, unknown>): string {
+  switch (type) {
+    case 'quest.state':
+    case 'phase.state':
+    case 'frontier.mass':
+    case 'spend.tick':
+    case 'assurance_alert':
+      return summary(type, payload)
+    default:
+      return JSON.stringify(payload)
+  }
 }
 
 // The typed line's key payload fields (quest.state / phase.state /

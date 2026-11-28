@@ -268,7 +268,10 @@ export function eventSummary(e: ConsoleEvent): string {
     case 'assurance_alert':
       return `${str(e.payload.signal) ?? 'alert'} · ${str(e.payload.predicate) ?? ''}`
     default:
-      return JSON.stringify(e.payload).slice(0, 120)
+      // Untruncated — the operator's 2026-11-27 ruling: the message gets
+      // the full width, never a mystery truncation. Unknown types render
+      // their whole envelope, wrapping.
+      return JSON.stringify(e.payload)
   }
 }
 
