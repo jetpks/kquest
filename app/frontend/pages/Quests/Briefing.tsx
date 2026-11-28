@@ -1,5 +1,6 @@
 import { Head, usePage, router } from '@inertiajs/react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ChevronDownIcon } from 'lucide-react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
@@ -19,7 +20,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
-import { BriefingProps, SharedProps, TranscriptLine } from '@/types'
+import { AgendaRow, BriefingProps, SharedProps, TranscriptLine } from '@/types'
 
 // THE CHAT (I06 §8 + the §8 amendment / I18 Spec Part 2.5): ONE chat surface
 // — the conversation replays from the ledger blob (the transcript list), the
@@ -34,6 +35,49 @@ import { BriefingProps, SharedProps, TranscriptLine } from '@/types'
 // without staged agenda leaves the worker awaiting_briefing — presented,
 // never blocked. ONE EventSource on the frozen stream URL; EVERY event
 // reloads the page props (the transcript + queued + gate context refetch).
+// ONE agenda row — expand-under, lazily fetched: the snapshot text rides
+// its own GET (briefing_agenda_source), fetched on FIRST open only, so a
+// thirty-page agenda never bloats the page props. The briefing stays the
+// operator's context — a peek, never a page navigation.
+function AgendaDoc({ questId, doc }: { questId: string; doc: AgendaRow }) {
+  const [content, setContent] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = () => {
+    if (content !== null || error !== null) return
+    fetch(`/quests/${questId}/briefing/agenda/${doc.id}`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`fetch returned ${r.status}`)
+        return r.json()
+      })
+      .then((data: { snapshot_text?: string }) =>
+        setContent(data.snapshot_text ?? ''))
+      .catch((e: unknown) =>
+        setError(e instanceof Error ? e.message : 'the snapshot could not be read'))
+  }
+
+  return (
+    <Collapsible onOpenChange={(open) => open && load()}>
+      <CollapsibleTrigger className="group flex w-full gap-2 rounded-md py-1 text-left text-sm hover:bg-muted/50">
+        <span className="shrink-0 font-mono text-xs leading-5 text-muted-foreground">
+          {doc.urn}
+        </span>
+        <span className="min-w-0 flex-1">{doc.title}</span>
+        <ChevronDownIcon className="mt-1 size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="max-h-[28rem] overflow-y-auto rounded-lg bg-muted/50 p-3 text-sm leading-relaxed">
+          {content === null && error === null && <p className="text-muted-foreground">reading the snapshot…</p>}
+          {error && <p className="text-destructive">{error}</p>}
+          {content !== null && (
+            <p className="whitespace-pre-wrap">{content}</p>
+          )}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
 // One tool line — collapsed to the excerpt by default; when the server
 // clamped the payload (`body` present), a Collapsible expands to the full
 // text (the blob keeps the verbatim bytes; the 16k clamp notes itself).
@@ -354,16 +398,11 @@ export default function Briefing() {
             {/* URN first: it is the fixed-width identity token — the titles
                 align into a scannable column against it. */}
             {p.agenda.rows.length > 0 ? (
-              <ul className="mt-2 space-y-1.5">
+              <div className="mt-2 space-y-1.5">
                 {p.agenda.rows.map((doc) => (
-                  <li key={doc.id} className="flex gap-2 text-sm">
-                    <span className="shrink-0 font-mono text-xs leading-5 text-muted-foreground">
-                      {doc.urn}
-                    </span>
-                    <span className="min-w-0">{doc.title}</span>
-                  </li>
+                  <AgendaDoc key={doc.id} questId={p.quest.id} doc={doc} />
                 ))}
-              </ul>
+              </div>
             ) : (
               <p className="text-sm text-muted-foreground">
                 nothing staged yet — the agent searches and stages.

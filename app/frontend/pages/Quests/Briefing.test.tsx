@@ -136,6 +136,28 @@ describe('Quests/Briefing', () => {
     expect(options.preserveScroll).toBe(true)
   })
 
+  it('expands an agenda row by lazily fetching its snapshot once', async () => {
+    // The 2026-11-27 expand-under contract: opening a row fetches the
+    // snapshot from its own GET; a second open reuses the cached content
+    // (one fetch per doc, never on page load).
+    const fetchMock = vi.fn(() =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve({ snapshot_text: 'THE STAGED BODY' }) })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const { container } = renderPage()
+    const row = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('kb:src:abc')
+    )!
+    await act(async () => { fireEvent.click(row) })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect((fetchMock.mock.calls as unknown[][])[0][0]).toBe('/quests/q1/briefing/agenda/s1')
+    expect(container.textContent).toContain('THE STAGED BODY')
+    await act(async () => { fireEvent.click(row) })
+    await act(async () => { fireEvent.click(row) })
+    expect(fetchMock).toHaveBeenCalledTimes(1), 'the snapshot is cached after the first open'
+    vi.unstubAllGlobals()
+  })
+
   it('renders a still-enqueued turn as queued', () => {
     const { container } = renderPage()
     const queued = container.querySelector('[data-testid="queued-turns"]')!

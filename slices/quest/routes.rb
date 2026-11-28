@@ -31,6 +31,9 @@ module Quest
     post "/quests/:quest_id/console/session/end",  to: "console_session_end"
 
     get  "/quests/:quest_id/briefing",             to: "briefing_index"
+    # ONE staged agenda source's snapshot (the expand-under rows' lazy
+    # fetch — JSON, not a page; the briefing stays the operator's context).
+    get  "/quests/:quest_id/briefing/agenda/:source_id", to: "briefing_agenda_source"
     post "/quests/:quest_id/briefing/session",     to: "briefing_session"
     post "/quests/:quest_id/briefing/turns",       to: "briefing_turn"
   end
