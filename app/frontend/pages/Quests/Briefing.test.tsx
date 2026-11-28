@@ -167,7 +167,7 @@ describe('Quests/Briefing', () => {
 
     // turn queued: the last line is the operator's own message
     const queuedPage = {
-      transcript: { lines: [{ kind: 'operator', body: 'steer once more' }], omitted: 0 },
+      transcript: { lines: [{ kind: 'operator' as const, body: 'steer once more' }], omitted: 0 },
     }
     const queued = renderPage(queuedPage)
     const qs = queued.container.querySelector('[data-testid="turn-status"]')!

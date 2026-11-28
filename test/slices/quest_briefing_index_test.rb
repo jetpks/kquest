@@ -236,4 +236,41 @@ class QuestBriefingIndexTest < Minitest::Test
     assert_equal 302, status
     assert_equal "/", headers["location"]
   end
+  # The 2026-11-27 continuity law (the shakedown's "the whole conversation
+  # disappeared"): a pause banks the operator session — reading does NOT
+  # blank. The transcript renders EVERY operator session's blob, and the
+  # topic questions resolve session-independently from the newest phase
+  # result that carries them.
+  def test_a_banked_sessions_conversation_and_questions_survive_the_pause
+    session_id = open_briefing_session.fetch(:id)
+    phase_id = conn[:sessions].where(id: session_id).first.fetch(:phase_id)
+    conn[:phases].where(id: phase_id).update(
+      result: Sequel.lit("?::jsonb", JSON.generate("topic_questions" => ["what is the scope?"]))
+    )
+    location = Kquest::BlobUploader.location_for(:transcript, session_id: session_id)
+    sink = Kquest::Engine::TranscriptLedger::MemorySink.new
+    [{type: "operator", body: "the first exchange"},
+     {type: "final", turn: 1, stop_reason: nil,
+      message: {content: [{type: "text", text: "Staged the primer."}]}}]
+      .each { |line| sink.append(location, "#{JSON.generate(line)}\n") }
+    Kquest::Engine::TranscriptLedger.singleton_class.alias_method(:i18cu_original_build_sink, :build_sink)
+    Kquest::Engine::TranscriptLedger.singleton_class.define_method(:build_sink) { sink }
+
+    # The pause banks the session (the governor's bank path — no dead-letter)
+    conn[:sessions].where(id: session_id).update(ended_at: Time.now)
+
+    _, _, body = briefing_get
+    # restore the seam (the sibling test's own teardown discipline — a leaked
+    # build_sink stub poisons every later TranscriptLedger test)
+    Kquest::Engine::TranscriptLedger.singleton_class.alias_method(:build_sink,
+                                                                  :i18cu_original_build_sink)
+    Kquest::Engine::TranscriptLedger.singleton_class.remove_method(:i18cu_original_build_sink)
+    props = parse_json(body)["props"]
+    assert_nil props["session"], "no LIVE session after the bank — the honest empty"
+    lines = props["transcript"]["lines"]
+    assert_equal ["operator", "final"], lines.map { |l| l["kind"] },
+                  "the banked conversation still renders"
+    assert_equal ["what is the scope?"], props["topic_questions"],
+                  "recorded questions are durable — never session-gated"
+  end
 end

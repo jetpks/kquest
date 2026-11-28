@@ -41,8 +41,16 @@ module Quest
         qid = quest.fetch(:id)
         session = Kquest::Ui::OperatorWrite.current_session(conn, quest_id: qid)
         agenda = capped_agenda(qid, user_id)
-        binding_phase = session && conn[:phases].where(id: session.fetch(:phase_id)).first
-        questions = binding_phase && topic_questions(binding_phase)
+        # The 2026-11-27 continuity fix (the shakedown's "the whole
+        # conversation disappeared"): reading no longer gates on a LIVE
+        # session. A pause banks the operator session (pause-delivery), and
+        # the page used to blank — while every byte stayed durable. The
+        # binding phase now resolves from the quest's LATEST operator
+        # session (live or banked), and the questions ride the newest
+        # phase result that carries them — the conversation is the QUEST's,
+        # sessions are transport.
+        binding_phase = binding_phase_for(qid)
+        questions = questions_for(qid)
         {
           quest: quest_props(quest),
           session: session && {id: session.fetch(:id), model: session.fetch(:model),
@@ -52,7 +60,7 @@ module Quest
           agenda_staged: agenda[:rows].any?,
           topic_questions: questions || [],
           topic: quest.fetch(:topic),
-          transcript: transcript(session),
+          transcript: transcript(qid),
           queued: queued(session),
           unsent: unsent(qid),
           binding_phase_id: binding_phase && binding_phase.fetch(:id),
@@ -69,13 +77,43 @@ module Quest
         {id: quest.fetch(:id), topic: quest.fetch(:topic), state: quest.fetch(:state)}
       end
 
-      # The replayed conversation (the cold-boot law): the session ledger blob
-      # through the reader's sink seam — tail-capped, honest omitted count.
-      # No session → nothing to replay (the blob is session-keyed).
-      def transcript(session)
-        return {lines: [], omitted: 0} unless session
+      # The replayed conversation (the cold-boot law + the continuity fix):
+      # EVERY operator session's ledger blob, oldest→newest, through the
+      # reader's sink seam — pauses and rollovers fragment sessions, never
+      # the conversation. Per-session tail-caps keep the honest omitted
+      # count (summed).
+      def transcript(quest_id)
+        sessions = conn[:sessions].where(quest_id: quest_id, driver: "operator")
+                                 .order(:started_at).to_a
+        lines = []
+        omitted = 0
+        sessions.each do |s|
+          page = Kquest::Ui::BriefingTranscript.for_session(conn, s)
+          lines.concat(page.fetch(:lines))
+          omitted += page.fetch(:omitted)
+        end
+        {lines: lines, omitted: omitted}
+      end
 
-        Kquest::Ui::BriefingTranscript.for_session(conn, session)
+      # The binding phase (session-independent): the LATEST operator
+      # session's phase — the conversation's home phase, banked or live.
+      def binding_phase_for(quest_id)
+        session = conn[:sessions].where(quest_id: quest_id, driver: "operator")
+                                 .order(Sequel.desc(:started_at)).first
+        session && conn[:phases].where(id: session.fetch(:phase_id)).first
+      end
+
+      # The topic questions (session-independent): the NEWEST phase result
+      # of the quest that carries them — the DR-14 carrier is durable; a
+      # banked session never erases recorded questions.
+      def questions_for(quest_id)
+        conn[:phases].where(quest_id: quest_id)
+                     .order(Sequel.desc(:created_at), Sequel.desc(:id))
+                     .each do |phase|
+          questions = topic_questions(phase)
+          return questions if questions && !questions.empty?
+        end
+        []
       end
 
       # The open session's still-`enqueued` turns in service order (the
