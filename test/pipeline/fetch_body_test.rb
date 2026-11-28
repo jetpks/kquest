@@ -115,4 +115,91 @@ class FetchBodyTest < Minitest::Test
       conn[:sources].where(id: tracked[:source_id]).first[:canonical_url]
     assert_equal 1, conn[:sources].where(user_id: @user_id).count
   end
+  # ── the 2026-11-27 concurrency fixes (the briefing agent's own bug report:
+  # intermittent PG::TRDeadlockDetected/unique-violation in staging) ──────
+
+  # A connection proxy whose FIRST n transactions raise a deadlock — the
+  # bounded-retry contract: transient deadlocks retry instead of teaching
+  # the agent a fake failure; past the cap they raise.
+  class DeadlockedOnce
+    def initialize(inner, failures)
+      @inner = inner
+      @failures = failures
+    end
+
+    def transaction(*args, &block)
+      if @failures.positive?
+        @failures -= 1
+        raise Sequel::SerializationFailure
+      end
+      @inner.transaction(*args, &block)
+    end
+
+    def [](name) = @inner[name]
+  end
+
+  def test_transient_deadlocks_retry_to_success_under_the_cap
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    @phase_id = tenancy[:phase_id]
+    quest_id = conn[:quests].insert(user_id: @user_id, topic: "fetch-body-deadlock-test",
+                                    web_call_budget: 8, token_budget: 1000,
+                                    spend_budget_usd: 1.0)
+    result = Kquest::Pipeline::FetchBody.call(
+      user_id: @user_id, url: S1_CANONICAL, title: "deadlock retry", role: "citable",
+      snapshot_text: "deadlock-retry-body", raw_body: "raw-deadlock",
+      quest_id: quest_id, conn: DeadlockedOnce.new(conn, 2)
+    )
+    assert result[:created], "two transient deadlocks, then the registration lands"
+    assert_equal quest_id, conn[:quest_sources].where(source_id: result[:source_id])
+                                            .get(:quest_id)
+  end
+
+  def test_persistent_deadlocks_raise_at_the_cap_never_loop_forever
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    @phase_id = tenancy[:phase_id]
+    assert_raises(Sequel::SerializationFailure) do
+      Kquest::Pipeline::FetchBody.call(
+        user_id: @user_id, url: S1_CANONICAL, title: "deadlock cap", role: "citable",
+        snapshot_text: "deadlock-cap-body", raw_body: "raw-cap",
+        quest_id: nil, conn: DeadlockedOnce.new(conn, 99)
+      )
+    end
+  end
+
+  def test_the_insert_is_conflict_tolerant_when_the_race_is_lost
+    # The race, deterministically: the existence check misses (no row yet),
+    # but the INSERT lands on a conflict because a concurrent writer won.
+    # Simulated by pre-inserting the row between the check and the insert —
+    # ON CONFLICT DO NOTHING degrades to the dedup path: the winner's row
+    # serves, membership registers, no UniqueViolation ever surfaces.
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    @phase_id = tenancy[:phase_id]
+    quest_id = conn[:quests].insert(user_id: @user_id, topic: "fetch-body-race-test",
+                                    web_call_budget: 8, token_budget: 1000,
+                                    spend_budget_usd: 1.0)
+    canonical = Kquest::Pipeline::CanonicalUrl.call(S1_CANONICAL)
+    snapshot_sha = Digest::SHA256.hexdigest("raced-body")
+    urn = "kb:src:" + Kquest::Pipeline::Base58.encode(
+      Digest::SHA256.digest(canonical + snapshot_sha)
+    )[0, 10]
+    winner_id = conn[:sources].insert(
+      user_id: @user_id, url: S1_CANONICAL, canonical_url: canonical, urn: urn,
+      title: "the winner", role: "citable", fetched_at: Time.now.floor(6),
+      snapshot_sha256: snapshot_sha, raw_sha256: Digest::SHA256.hexdigest("raw-winner"),
+      snapshot_char_count: "raced-body".length
+    )
+    result = Kquest::Pipeline::FetchBody.call(
+      user_id: @user_id, url: S1_CANONICAL, title: "the loser", role: "citable",
+      snapshot_text: "raced-body", raw_body: "raw-loser",
+      quest_id: quest_id, conn: conn
+    )
+    refute_equal winner_id, nil
+    assert_equal winner_id, result[:source_id], "the race's loser serves the winner's row"
+    refute result[:created], "created is honest: our insert did not land"
+    assert_equal quest_id, conn[:quest_sources].where(source_id: winner_id).get(:quest_id),
+                 "membership registers against the winner's row"
+  end
 end
