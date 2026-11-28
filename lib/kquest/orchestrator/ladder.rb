@@ -134,12 +134,12 @@ module Kquest
                                     max_retries: 0)
         provider_row = conn[:llm_providers].where(name: "ladder-provider").first
         # The embed model points at the EMBEDDINGS mock — never the
-        # completions mock: node_add's probe-vector embed call rides the
+        # completions mock: the write tools' probe-vector embed call rides the
         # embeddings wire, and a wrong endpoint there would consume a
         # completions script spec per call (the tool_calls queue shifts).
         PipelineFixtures.register_test_model(conn, embeddings)
         # Script the embeddings mock with real-dimension vectors: its
-        # script-less default is a 1-dim [0.0] reply, and node_add's dedup
+        # script-less default is a 1-dim [0.0] reply, and evidence_add's dedup
         # near-leg feeds it into <=> against the 384-dim CHECK table — a
         # dim-mismatch DataException inside the harness transaction that
         # the failure-isolation rescue swallows while the aborted
@@ -163,7 +163,7 @@ module Kquest
         # (synthesis_phase_id, quest_id, synthesis_phase_kind) → phases(id,
         # quest_id, kind) with the landed 'synthesis' default — so the probe's
         # sandbox phase row is synthesis-kind. The corpus rungs only mine
-        # (node_add) and keep the decompose kind.
+        # (evidence_add) and keep the decompose kind.
         phase_kind = corpus ? "decompose" : "synthesis"
         phase_id = conn[:phases].insert(user_id: user_id, quest_id: quest_id, kind: phase_kind)
         sources = []
@@ -250,7 +250,7 @@ module Kquest
       # The day-one registered surface (the operator profile's tools minus
       # the subagent pair the rungs never spawn).
       OPERATOR_SURFACE = %w[
-        node_add node_set node_get edge_add frontier_add frontier_close
+        claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
         status search list paths mass neighbors
         source_read source_grep source_list
         web_search web_fetch
@@ -342,9 +342,8 @@ module Kquest
                                         arguments: {query: "Antikythera mechanism gear train"}}]},
         {type: :tool_use, tool_calls: [{id: "ladder-2", name: "web_fetch",
                                         arguments: {url: "https://example.test/antikythera"}}]},
-        {type: :tool_use, tool_calls: [{id: "ladder-3", name: "node_add",
-                                        arguments: {label: "evidence",
-                                                    src: "C1",
+        {type: :tool_use, tool_calls: [{id: "ladder-3", name: "evidence_add",
+                                        arguments: {src: "C1",
                                                     span: "The gear train models the lunar cycle",
                                                     reading: "the gear train models the lunar cycle",
                                                     supports_new: [{"text": "the Antikythera gear " \
@@ -357,45 +356,45 @@ module Kquest
         {type: :text, content: "the probe rung's scripted work is complete"}
       ].freeze
 
-      # The smoke/partial decompose script: five fused node_add calls mine
+      # The smoke/partial decompose script: five fused evidence_add calls mine
       # the staged fixture source (evidence per source lands inside the
       # R-018 band for the partial gate; each fused claim carries a typed
       # terminal so the three zeros hold at the boundary).
       DECOMPOSE_SCRIPT = [
-        {type: :tool_use, tool_calls: [{id: "ladder-s1", name: "node_add",
-                                        arguments: {label: "evidence", src: "C1",
+        {type: :tool_use, tool_calls: [{id: "ladder-s1", name: "evidence_add",
+                                        arguments: {src: "C1",
                                                     span: "momentum profits persist after controlling",
                                                     reading: "momentum persists after beta control",
                                                     supports_new: [{"text" => "momentum profits persist "                                                                             "after controlling for "                                                                             "market beta",
                                                                     "terminal" => {"type" => "primary-empirical",
                                                                                    "basis" => "the fixture " \
                                                                                               "corpus"}}]}}]},
-        {type: :tool_use, tool_calls: [{id: "ladder-s2", name: "node_add",
-                                        arguments: {label: "evidence", src: "C1",
+        {type: :tool_use, tool_calls: [{id: "ladder-s2", name: "evidence_add",
+                                        arguments: {src: "C1",
                                                     span: "the fixture literature documents the spread",
                                                     reading: "the literature documents the spread",
                                                     supports_new: [{"text" => "the spread is documented "                                                                             "in the fixture literature",
                                                                     "terminal" => {"type" => "primary-empirical",
                                                                                    "basis" => "the fixture " \
                                                                                               "corpus"}}]}}]},
-        {type: :tool_use, tool_calls: [{id: "ladder-s3", name: "node_add",
-                                        arguments: {label: "evidence", src: "C1",
+        {type: :tool_use, tool_calls: [{id: "ladder-s3", name: "evidence_add",
+                                        arguments: {src: "C1",
                                                     span: "screening precedes the weighting step",
                                                     reading: "screening precedes weighting",
                                                     supports_new: [{"text" => "screening precedes the "                                                                             "weighting step",
                                                                     "terminal" => {"type" => "definitional-mathematical",
                                                                                    "basis" => "the fixture " \
                                                                                               "corpus"}}]}}]},
-        {type: :tool_use, tool_calls: [{id: "ladder-s4", name: "node_add",
-                                        arguments: {label: "evidence", src: "C1",
+        {type: :tool_use, tool_calls: [{id: "ladder-s4", name: "evidence_add",
+                                        arguments: {src: "C1",
                                                     span: "transaction costs erode the raw premium",
                                                     reading: "costs erode the premium",
                                                     supports_new: [{"text" => "transaction costs erode "                                                                             "the raw premium",
                                                                     "terminal" => {"type" => "primary-empirical",
                                                                                    "basis" => "the fixture " \
                                                                                               "corpus"}}]}}]},
-        {type: :tool_use, tool_calls: [{id: "ladder-s5", name: "node_add",
-                                        arguments: {label: "evidence", src: "C1",
+        {type: :tool_use, tool_calls: [{id: "ladder-s5", name: "evidence_add",
+                                        arguments: {src: "C1",
                                                     span: "out-of-sample decay is measurable",
                                                     reading: "decay is measurable out of sample",
                                                     supports_new: [{"text" => "out-of-sample decay is "                                                                             "measurable",

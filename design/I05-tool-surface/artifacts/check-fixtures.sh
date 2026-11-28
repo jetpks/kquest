@@ -13,9 +13,10 @@
 #      that exists (absolute, or worktree-relative; a trailing " §…"
 #      citation suffix is stripped), or `schema-law (<name>)` where <name>
 #      appears in the I01–I03 DDL artifacts.
-#   3. Minimum-law coverage (AC2): fixtures exist for node_add, node_set,
-#      edge_add, frontier_add, frontier_close, status, search, list, paths,
-#      mass; refusal classes duplicate-label, span-beyond-snapshot,
+#   3. Minimum-law coverage (AC2): fixtures exist for claim_add,
+#      evidence_add, claim_set, edge_add, frontier_add, frontier_close,
+#      status, search, list, paths, mass; refusal classes duplicate-label,
+#      span-beyond-snapshot,
 #      unanchored-span, unknown-tool, non-sliced-read, budget-exceeded each
 #      exist somewhere in the set.
 #   4. Inventory parity (AC2): every fixture tool name appears in DESIGN.md's
@@ -186,7 +187,7 @@ else
 fi
 
 echo "== 2. minimum-law coverage =="
-for t in node_add node_set edge_add frontier_add frontier_close status search list paths mass; do
+for t in claim_add evidence_add claim_set edge_add frontier_add frontier_close status search list paths mass; do
   if grep -qx "$t" "$WORK/all_headers"; then
     pass "required fixture present: $t"
   else

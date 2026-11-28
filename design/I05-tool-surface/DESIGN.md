@@ -78,8 +78,9 @@ The parseable inventory (the `tools` block; `check-fixtures.sh` verifies
 1:1 with fixture files, both directions):
 
 ```tools
-graph node_add
-graph node_set
+graph claim_add
+graph evidence_add
+graph claim_set
 graph node_get
 graph edge_add
 graph frontier_add
@@ -114,8 +115,9 @@ I01 §3.15, I04 E-AUDIT).
 
 | group | tool | role | law |
 |---|---|---|---|
-| graph | node_add | fused creation: claim, evidence, or evidence+claims atomically (`supports_new`); runs the dedup candidate check; stamps urns | L1/L5/L6, R-036, DR-02/DR-07 |
-| graph | node_set | field updates on one node (flat or under `fields`); null deletes optionals | L5, DR-03 |
+| graph | claim_add | claim creation (text + optional typed terminal); runs the dedup candidate check; stamps urns | L1/L5/L6, R-036, DR-02/DR-07 |
+| graph | evidence_add | evidence span anchoring (verify-or-derive) + fused claims atomically (`supports_new`); runs the dedup candidate check; stamps urns | L1/L5/L6, R-036, DR-02/DR-07 |
+| graph | claim_set | field updates on one claim (flat or under `fields`); null deletes optionals | L5, DR-03 |
 | graph | node_get | one node by K-alias or urn, with in/out edges | L15 |
 | graph | edge_add | ordered typed edge: `derives_from` (claim→claim) | L2, R-047 |
 | graph | frontier_add | pose a claim on the scored queue (need, uncertainty, relevance) | L4 |
@@ -480,10 +482,10 @@ I03 §11 catalog (T- prefix).
 | id | invariant | primary enforcement | implementing artifact / destination |
 |---|---|---|---|
 | T-CALL | every refusal names the violated rule AND the legal alternative; every tool description opens with its canonical call | TOOL: fixture texts are contract (check-fixtures parses them) | fixtures/**; DR-01 |
-| T-COERCE | complex-typed args parse once at the boundary (only parseable `{`/`[` strings); the PARSED value is stored at every storage site (write-back); coerced successes carry the teach note | TOOL: node_add/node_set/edge boundaries | §4; DR-02; T1–T6 = implementation-arc tests |
+| T-COERCE | complex-typed args parse once at the boundary (only parseable `{`/`[` strings); the PARSED value is stored at every storage site (write-back); coerced successes carry the teach note | TOOL: claim_add/evidence_add/claim_set/edge boundaries | §4; DR-02; T1–T6 = implementation-arc tests |
 | T-NAME | one container name per concept (`fields`); flat/nested collision refused | TOOL: field partition | DR-03 |
 | T-SLICE | corpus reads are sliced by default; above the slice cap the refusal names the offset/limit form | TOOL: source_read cap | DR-04; ContextBudgeter accounting I04 |
-| T-DEDUP | claim creation runs the exact+near candidate check and surfaces hub-mapped candidates; nothing auto-merged | TOOL: node_add (I03 family d is the executable contract) | DR-07; thresholds = config |
+| T-DEDUP | claim creation runs the exact+near candidate check and surfaces hub-mapped candidates; nothing auto-merged | TOOL: claim_add/evidence_add (I03 family d is the executable contract) | DR-07; thresholds = config |
 | T-NOMODEL | retrieval/query surfaces take no model; the registry is the only model path | TOOL: retrieve refuses the model field (I03 G-REG at the tool) | DR-08 |
 | T-GATE | status fields = gate rules, 1:1 both directions; no invisible rule, no decorative field | TOOL+GATE share the law views (v_claim_closure family) | §5 parity block; check-coverage.sh; wiring ENTRY 6 |
 | T-CAP | every listing/result surface carries a principled order + a cap that teaches continuation | TOOL: list/search/neighbors/paths/source_list caps | DR-09 |

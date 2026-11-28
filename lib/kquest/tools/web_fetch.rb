@@ -52,7 +52,7 @@ module Kquest
         c_id = "C" + (index.index { |r| r[:id] == result[:source_id] }.to_i + 1).to_s
 
         "web_fetch: saved #{c_id} [#{result[:urn]}] \"#{page['title']}\" " \
-          "#{page['text'].length} chars — anchorable now (node_add label=evidence src:\"#{c_id}\") " \
+          "#{page['text'].length} chars — anchorable now (evidence_add src:\"#{c_id}\") " \
           "#{budget_echo}"
       end
 

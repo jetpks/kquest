@@ -10,7 +10,7 @@ module Kquest
     # byte source of record). `check-fixtures.sh` parses the same strict
     # format; this loader parses it in Ruby.
     #
-    #   Texts.tool_names                  → the 24 frozen fixture names (order = I05's tools block)
+    #   Texts.tool_names                  → the 25 frozen fixture names (order = I05's tools block)
     #   Texts.canonical_calls(tool)       → every `### canonical` fenced JSON block (T-CALL)
     #   Texts.answer_block(tool)          → the canonical section's ```text block (the frozen answer shape)
     #   Texts.refusal(tool, class, **slots) → the frozen REFUSAL: line, slot-substituted
@@ -21,22 +21,23 @@ module Kquest
     # data. The per-class REGISTRY below is data: for each class, an ordered
     # list of [pattern, slot_key, global?] — the pattern anchors enough
     # surrounding frozen context to hit ONLY the slot (the fixtures' teaching
-    # fragments — e.g. the `{"label":"claim","text":"…"}` canonical shapes —
+    # fragments — e.g. the `{"text":"…"}` canonical shapes —
     # are frozen text and are never substituted); a required slot missing at
     # call time raises loudly (a wiring defect, never a silent fallback).
     #
     # `harness.md`'s three texts keep their landed I13 producers (the
     # ToolHarness constants); the loader reads that file too so the census
-    # (24 tools / 50 refusal sections) parses 1:1 with check-fixtures.sh.
+    # (25 tools / 49 refusal sections) parses 1:1 with check-fixtures.sh.
     module Texts
       FIXTURES_DIR = File.expand_path("../../../design/I05-tool-surface/artifacts/fixtures", __dir__)
 
       module_function
 
-      # The ordered 24-name inventory (I05 §2's `tools` block verbatim — the
-      # census order for descriptions and profiles).
+      # The ordered 25-name inventory (I05 §2's `tools` block verbatim — the
+      # census order; the domain split opened the list with the three write
+      # names).
       TOOL_NAMES = %w[
-        node_add node_set node_get edge_add frontier_add frontier_close
+        claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
         status search list paths mass neighbors
         source_read source_grep source_list
         web_search web_fetch
@@ -94,8 +95,8 @@ module Kquest
       def refusal_classes(tool) = parsed(tool).fetch(:refusals).keys
 
       # The tool's registered description (T-CALL): opens with EVERY canonical
-      # call the fixture carries (node_add's claim + evidence forms each open
-      # the description).
+      # call the fixture carries (each write tool's one canonical call opens
+      # its description).
       def canonical_description(tool)
         parsed(tool).fetch(:canonicals).join("\n")
       end
@@ -161,34 +162,33 @@ module Kquest
         ["node_get", "unknown-node"]  => ID_SLOT,
         ["paths", "unknown-node"]     => ID_SLOT,
         ["paths", "depth-cap"]        => [[/depth \d+/, :depth, false]],
-        # node_add
-        ["node_add", "duplicate-label"]      => [[/\bK12\b/, :existing, true]],
-        ["node_add", "duplicate-span"]       => [[/E7 on C13/, :located, false]],
-        ["node_add", "unanchored-span"]      => [[/nearest fragments: "[^"]*" \| "[^"]*"/, :fragments, false],
-                                                 [/lines \d+–\d+/, :junction, false],
-                                                 [/blob of C13/, :src_seg, false]],
-        ["node_add", "span-beyond-snapshot"] => [[/offsets \d+\.\.\d+/, :offsets, false],
-                                                 [/length \d+/, :length, false],
-                                                 [/\bC13\b/, :src, true]],
-        ["node_add", "span-offset-mismatch"] => [[/span is \d+ chars/, :span_length, false],
-                                                 [/offsets \d+\.\.\d+/, :offsets, false],
-                                                 [/bracket \d+/, :bracket, false],
-                                                 [/\bC13\b/, :src, true]],
-        ["node_add", "unknown-field"]        => [[/UNKNOWN-FIELD: \w+ is not/, :named, false],
-                                                 [/is not a field of \w+/, :of, false],
-                                                 [/legal fields: [^;]+/, :legal, false]],
-        ["node_add", "fused-shape"]          => [],
-        ["node_add", "fused-direction"]      => [],
-        ["node_add", "terminal-shape"]       => [],
-        # node_set
-        ["node_set", "unknown-field"]        => [[/UNKNOWN-FIELD: \w+ is not/, :named, false],
-                                                 [/is not a field of \w+/, :of, false],
-                                                 [/legal fields: [^;]+/, :legal, false]],
-        ["node_set", "flat-nested-collision"] => [[/\w+ given twice \(flat "[^"]*" and fields: "[^"]*"\)/,
-                                                   :collision, false]],
-        ["node_set", "dual-arm"]             => [[/\bK37\b/, :alias, true]],
-        ["node_set", "stamped-field"]        => [],
-        ["node_set", "unknown-node"]         => ID_SLOT,
+        # claim_add / evidence_add / claim_set (the creation-union split): the
+        # union-only unknown-field and fused-direction classes have NO
+        # entries — no fixture section, no code path, no substitution
+        # data; strays the schemas do not declare are silently ignored
+        ["claim_add", "duplicate-label"]         => [[/\bK12\b/, :existing, true]],
+        ["claim_add", "terminal-shape"]          => [],
+        ["evidence_add", "duplicate-span"]       => [[/E7 on C13/, :located, false]],
+        ["evidence_add", "unanchored-span"]      => [[/nearest fragments: "[^"]*" \| "[^"]*"/, :fragments, false],
+                                                    [/lines \d+–\d+/, :junction, false],
+                                                    [/blob of C13/, :src_seg, false]],
+        ["evidence_add", "span-beyond-snapshot"] => [[/offsets \d+\.\.\d+/, :offsets, false],
+                                                    [/length \d+/, :length, false],
+                                                    [/\bC13\b/, :src, true]],
+        ["evidence_add", "span-offset-mismatch"] => [[/span is \d+ chars/, :span_length, false],
+                                                    [/offsets \d+\.\.\d+/, :offsets, false],
+                                                    [/bracket \d+/, :bracket, false],
+                                                    [/\bC13\b/, :src, true]],
+        ["evidence_add", "fused-shape"]          => [],
+        # claim_set
+        ["claim_set", "unknown-field"]         => [[/UNKNOWN-FIELD: \w+ is not/, :named, false],
+                                                  [/is not a field of \w+/, :of, false],
+                                                  [/legal fields: [^;]+/, :legal, false]],
+        ["claim_set", "flat-nested-collision"] => [[/\w+ given twice \(flat "[^"]*" and fields: "[^"]*"\)/,
+                                                  :collision, false]],
+        ["claim_set", "dual-arm"]              => [[/\bK37\b/, :alias, true]],
+        ["claim_set", "stamped-field"]         => [],
+        ["claim_set", "unknown-node"]          => ID_SLOT,
         # report_draft
         ["report_draft", "section-too-large"] => [[/capped at \d+ chars/, :cap, false]],
         ["report_draft", "version-frozen"]    => [[/version \d+/, :version, false]],

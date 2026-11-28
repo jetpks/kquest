@@ -12,7 +12,7 @@ corpus state). Never re-fetch a saved URL.
 ```
 
 ```text
-web_fetch: saved C14 [kb:src:2Rf8Yk1mNc] "Determinants of Portfolio Performance" 41830 chars — anchorable now (node_add label=evidence src:"C14")
+web_fetch: saved C14 [kb:src:2Rf8Yk1mNc] "Determinants of Portfolio Performance" 41830 chars — anchorable now (evidence_add src:"C14")
 web_calls=43/1400
 ```
 

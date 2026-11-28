@@ -71,6 +71,27 @@ class ConfigRowsTest < Minitest::Test
     assert_includes row.fetch(:provenance), "I08 §3.4"
   end
 
+  # The prompt-text abstraction pin (the domain split's no-migration law):
+  # prompt text stays abstract of the tool surface — tool names are taught
+  # by the registry, never by the prompt — so a registry change reaches the
+  # quest's NEXT session with NO DB prompt-text migration. The pin covers
+  # the census's three write-tool names (Texts.tool_names.first(3)): they
+  # appear in no PHASE_TASK_TEXTS value. The rest of the census list is not
+  # pinnable by substring and is out of this pin's law anyway: the
+  # corpus-building loop deliberately teaches the web wire pair
+  # (web_search/web_fetch, I06 §9.1/§9.2), and plain English words collide
+  # with tool names (descent's "search and fetch").
+  def test_prompt_texts_stay_abstract_of_the_tool_surface
+    write_tools = Kquest::Tools::Texts.tool_names.first(3)
+    assert_equal %w[claim_add evidence_add claim_set], write_tools
+    PHASE_TASK_TEXTS.each do |key, (_, text, _)|
+      write_tools.each do |name|
+        refute_includes text.to_s, name,
+                        "#{key} names #{name} — prompt text teaches verbs, the registry teaches names"
+      end
+    end
+  end
+
   def test_no_engine_config_change_and_no_seeded_provider_rows
     assert_equal 16, conn[:engine_config].count,
                  "the I13 engine config seeds + the 2026-11-28 transport_drain_s law " \

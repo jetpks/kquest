@@ -6,12 +6,12 @@ require "kernel/sync"
 
 # The tool substrate (I14 Part 3): the ordered inventory, canonical-call
 # descriptions, profile resolution, and the registration-into-harness turn
-# (a scripted :tool_use turn calling node_add through the landed harness
+# (a scripted :tool_use turn calling claim_add through the landed harness
 # lands the claims row + its audit row in the SAME transaction).
 class RegistryTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/node_add.md", __dir__)
+  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/claim_add.md", __dir__)
 
   def setup
     mint
@@ -24,8 +24,8 @@ class RegistryTest < Minitest::Test
     @mock&.stop
   end
 
-  def test_inventory_is_the_ordered_24_name_list
-    assert_equal %w[node_add node_set node_get edge_add frontier_add frontier_close
+  def test_inventory_is_the_ordered_25_name_list
+    assert_equal %w[claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
                     status search list paths mass neighbors
                     source_read source_grep source_list
                     web_search web_fetch
@@ -42,7 +42,7 @@ class RegistryTest < Minitest::Test
       tool = build_tool(name)
       canonicals = Kquest::Tools::Texts.canonical_calls(name)
       # the description OPENS with the first canonical call and carries every
-      # form (node_add's claim + evidence forms each open the description)
+      # form (each write tool's one canonical call opens its description)
       assert tool.description.start_with?(canonicals.first),
              "#{name}'s description opens with its canonical call (T-CALL)"
       canonicals.each do |call|
@@ -58,7 +58,7 @@ class RegistryTest < Minitest::Test
   def test_profile_resolution_yields_the_callable_subset
     survey = Kquest::Tools.profile_tools(conn, "survey")
     assert_equal 11, survey.size
-    refute_includes survey, "node_add"
+    refute_includes survey, "claim_add"
     refute_includes survey, "subagent_spawn", "no recursion"
     registered = Kquest::Tools.registry(survey, conn: conn, session: @session, ledger: nil,
                                         config: default_config)
@@ -84,19 +84,20 @@ class RegistryTest < Minitest::Test
                                   .with_instructions("i")
     harness.register!(chat, tools: Kquest::Tools.registry(survey, conn: conn, session: @session,
                                                           ledger: nil, config: default_config))
-    refute_includes harness.legal_names, "node_add",
+    refute_includes harness.legal_names, "claim_add",
                     "the registration IS the restriction (survey is read-only)"
     assert_includes harness.legal_names, "status"
 
     # an unregistered call lands in the unknown-tool path teaching the list
-    refusal = harness.unknown_tool_refusal("node_add")
+    # (a LIVE name absent from the survey surface — never a dead name)
+    refusal = harness.unknown_tool_refusal("claim_add")
     assert_equal Kquest::Tools::Texts.refusal("harness", "unknown-tool")
-                   .gsub("<name>", "node_add")
+                   .gsub("<name>", "claim_add")
                    .gsub("<legal-tools>", harness.legal_names.join(", ")), refusal
   end
 
   # The headless pattern as a named test: a scripted :tool_use turn calling
-  # node_add through the harness lands the claims row + its tool_calls audit
+  # claim_add through the harness lands the claims row + its tool_calls audit
   # row in the SAME transaction (E-AUDIT/T-AUDIT).
   def test_tool_use_turn_through_the_harness_lands_claim_and_audit_in_one_transaction
     conn[:llm_providers].where(name: "registry-test-provider").delete
@@ -110,16 +111,16 @@ class RegistryTest < Minitest::Test
     ledger = Kquest::Engine::TranscriptLedger.new(conn: conn, session: session)
     harness = Kquest::Engine::ToolHarness.new(conn: conn, session: session, ledger: ledger,
                                               config: Kquest::Engine.config(conn))
-    node_add = build_tool("node_add")
+    claim_add = build_tool("claim_add")
 
     desk = Kquest::Engine::ProviderDesk.new(conn: conn, provider_row: row, session: session)
     chat = Fast::Completions::Chat.new(client: desk.client, model: desk.model)
                                   .with_instructions("i")
-    harness.register!(chat, tools: [node_add])
+    harness.register!(chat, tools: [claim_add])
 
     @mock.script([
-      {type: :tool_use, tool_calls: [{id: "c1", name: "node_add",
-                                      arguments: {label: "claim", text: "a claim via the harness"}}]},
+      {type: :tool_use, tool_calls: [{id: "c1", name: "claim_add",
+                                      arguments: {text: "a claim via the harness"}}]},
       {type: :text, content: "done"}
     ])
 
@@ -127,7 +128,7 @@ class RegistryTest < Minitest::Test
 
     claim = conn[:claims].where(quest_id: @quest_id).first
     refute_nil claim, "the claims row landed"
-    audit = conn[:tool_calls].where(session_id: session[:id], tool: "node_add").first
+    audit = conn[:tool_calls].where(session_id: session[:id], tool: "claim_add").first
     refute_nil audit, "the audit row landed"
     assert audit[:ok]
   end

@@ -724,11 +724,11 @@ module Kquest
         [ledger, classify_verdict(verdict)]
       end
 
-      # The day-one registered surface: the operator profile's full 23 tools
+      # The day-one registered surface: the operator profile's full 24 tools
       # (I05 §8 — the profile IS the registration; the subagent surface is
       # I04's, unchanged).
       OPERATOR_SURFACE = %w[
-        node_add node_set node_get edge_add frontier_add frontier_close
+        claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
         status search list paths mass neighbors
         source_read source_grep source_list
         web_search web_fetch

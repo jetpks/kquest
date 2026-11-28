@@ -324,7 +324,7 @@ end
 # --- subagent_profiles (the two day-one profiles, I05 §8 verbatim) ----------
 SURVEY_TOOLS = %w[status mass node_get neighbors search list paths
                   source_read source_grep source_list retrieve].freeze
-OPERATOR_TOOLS = %w[node_add node_set node_get edge_add frontier_add frontier_close
+OPERATOR_TOOLS = %w[claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
                     status search list paths mass neighbors source_read source_grep
                     source_list web_search web_fetch retrieve report_draft report_bind
                     harness quest_status subagent_spawn subagent_status].freeze
