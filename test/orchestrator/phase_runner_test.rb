@@ -471,3 +471,26 @@ class PhaseRunnerTest < Minitest::Test
                     "the staged fetch counts at the boundary (the extended predicate)"
   end
 end
+
+  # The 2026-11-28 overnight law: phase_attempts is the attempt_no one-writer
+  # ledger (honestly failed attempts), NEVER the session-mint count. The
+  # overnight run paused a healthy quest at 14 mints / 0 honest failures —
+  # rollovers, banks, and pre-resume history all mint sessions, and the churn
+  # term buried the resume's counter reset.
+  def test_phase_attempts_ignores_session_churn
+    phase_id = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "decompose",
+                                    round_no: 1, attempt_no: 1, state: "failed",
+                                    started_at: Time.now)
+    14.times do
+      conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id, phase_id: phase_id,
+                             mode: "autonomous", driver: "orchestrator", model: "m",
+                             started_at: Time.now, ended_at: Time.now)
+    end
+    values = Kquest::Orchestrator::GuardValues.new(
+      conn: conn, quest: quest_row, phase: conn[:phases].where(id: phase_id).first,
+      config: {engine: {}, tools: {}, process: {}, stop_rules: conn[:stop_rules].to_a},
+      session_id: nil, transcript_bytes: 0, watcher: nil
+    )
+    assert_equal 1, values.value("phase_attempts"),
+                 "14 churned sessions with 0 honest failures must not count as attempts"
+  end

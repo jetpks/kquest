@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { parseFeedEvent, type FeedEvent } from '@/components/EventFeed'
+import { entryIdMs, parseFeedEvent, type FeedEvent } from '@/components/EventFeed'
 
 // The console's live-stream consumer (2026-11-27 UI revamp): one hook
 // owning the EventSource and the received-time bookkeeping the derived
@@ -44,9 +44,15 @@ export function useQuestStream(
     source.onopen = () => setConnection('live')
     source.onerror = () => setConnection('reconnecting')
     source.onmessage = (e: MessageEvent<string>) => {
+      // `at` is when the event OCCURRED (the redis entry id's publish
+      // clock), never when this client drew it — the operator's
+      // 2026-11-28 ruling: the ops feed's timestamps must survive
+      // reconnects and backlog replays (a replayed backlog drawn at
+      // 03:00 still reads as the 02:41 event it was). The receipt
+      // clock is only the unparseable-id fallback.
       const event: ConsoleEvent = {
         ...parseFeedEvent(e.data, e.lastEventId),
-        at: Date.now(),
+        at: entryIdMs(e.lastEventId) ?? Date.now(),
       }
       setEvents((prev) => [event, ...prev].slice(0, EVENT_CAP))
     }

@@ -14,6 +14,15 @@ export type FeedEvent = {
   payload: Record<string, unknown>
 }
 
+// The SSE entry id's publish clock ("<epoch-ms>-<seq>" — the redis
+// stream's own time, stamped when the event OCCURRED, not when any client
+// drew it). Null when the id doesn't carry a parseable epoch (legacy
+// fixtures, synthetic ids) — callers fall back to their own clock.
+export function entryIdMs(id: string): number | null {
+  const ms = Number(id.split('-')[0])
+  return Number.isFinite(ms) && ms > 0 ? ms : null
+}
+
 export function parseFeedEvent(raw: string, id: string): FeedEvent {
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>
@@ -49,8 +58,8 @@ export default function EventFeed({ url, limit = 30 }: { url: string; limit?: nu
   // redis entry id ("<epoch-ms>-<seq>" — the stream's own clock), so no
   // extra field rides the envelope.
   const eventTime = (id: string): string => {
-    const ms = Number(id.split('-')[0])
-    return Number.isFinite(ms) && ms > 0 ? new Date(ms).toLocaleString() : ''
+    const ms = entryIdMs(id)
+    return ms !== null ? new Date(ms).toLocaleString() : ''
   }
 
   return (

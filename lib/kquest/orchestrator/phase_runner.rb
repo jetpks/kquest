@@ -222,7 +222,12 @@ module Kquest
       rescue Kquest::Engine::Error => e
         # The engine's loud escalation (retry cap exhausted, unshrinkable
         # context, terminal failure) banked the session already; the attempt
-        # ends failed and the retry_cap row owns the route (P-PRIO).
+        # ends failed and the retry_cap row owns the route (P-PRIO). The
+        # attempt joins the one-writer failure ledger (attempt_no — the
+        # SR-08 metric, 2026-11-28) so every loud failure counts exactly
+        # once, whatever raised it.
+        @conn[:phases].where(id: phase.fetch(:id))
+                      .update(attempt_no: Sequel.lit("attempt_no + 1"))
         mark_phase!(phase, state: "failed", note: e.message[0, 400])
         config = read_config(quest)
         evaluate_boundary(quest: quest, phase: fresh_phase(phase), config: config,
@@ -1049,10 +1054,17 @@ module Kquest
       end
 
       def phase_attempts
+        # The 2026-11-28 overnight law (the second SR-08 calibration): the
+        # metric is phases.attempt_no — the ONE-WRITER ledger of honestly
+        # FAILED attempts (the empty-completion escalation in the driver,
+        # and the runner's Engine::Error rescue below). Session MINTS never
+        # count: the overnight run paused a healthy quest at 14 mints /
+        # 0 honest failures — rollovers, banks, and pre-resume history all
+        # minted sessions, and the churn term buried the resume's counter
+        # reset. Mint churn is transport's noise, not the phase's failure.
         return 0 unless @phase
 
-        [@phase.fetch(:attempt_no).to_i,
-         @conn[:sessions].where(phase_id: @phase.fetch(:id)).count].max
+        @phase.fetch(:attempt_no).to_i
       end
 
       def transcript_bytes
