@@ -78,6 +78,11 @@ it is wrong regardless of how clean the code is.
 - Streamed chunks that are **increments must accumulate** (the live
   tail); a chunk that is a **snapshot may replace** — know which the
   server sends before choosing.
+- **Render server-declared signals; never detect them client-side.** A
+  marker for "a new phase started" comes from the server's `phase.state`
+  event — in stream order with everything else. A client-side detector
+  (session-id comparison, ref resets) draws out of order and breaks on
+  every reconcile (the boundary-marker bug was this shape).
 - The truth layer (durable state, read back through a windowed fetch on
   demand) always wins in the end; the stream is the live view, not the
   record.
