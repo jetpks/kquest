@@ -113,7 +113,16 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
         if (!parsed.type || !parsed.type.startsWith('agent.')) return
         setStreamed(true)
         if (parsed.type === 'agent.live') {
-          setLive({ kind: 'live', body: String(parsed.body ?? '') })
+          // Each agent.live carries only the deltas SINCE the last publish
+          // (the server's buffer clears per publish — increments, never
+          // snapshots): ACCUMULATE into the in-flight tail, never replace.
+          // The displayed tail caps like the server's own clamp; agent.turn
+          // resets it (the persisted turn supersedes the stream).
+          const chunk = String(parsed.body ?? '')
+          setLive((prev) => ({
+            kind: 'live',
+            body: ((prev?.body ?? '') + chunk).slice(-4_000),
+          }))
         } else if (parsed.type === 'agent.turn') {
           setLive(null)
           const sid = String(parsed.session_id ?? '')

@@ -164,10 +164,13 @@ describe('Quests/Console', () => {
       expect(pane.textContent).toContain('→ web_search(')
       expect(pane.textContent).toContain('fresh context window')
 
-      emitAll('agent.live', { session_id: 's1', body: 'mid-decode thinking…' })
+      emitAll('agent.live', { session_id: 's1', body: 'mid-decode ' })
+      emitAll('agent.live', { session_id: 's1', body: 'thinking…' })
       await waitFor(() => {
+        // chunks are INCREMENTS (the server's buffer clears per publish):
+        // the tail accumulates both, never replaces with the last chunk
         expect(container.querySelector('[data-testid="live-tail"]')?.textContent)
-          .toContain('mid-decode thinking')
+          .toContain('mid-decode thinking…')
       })
     } finally {
       vi.unstubAllGlobals()
