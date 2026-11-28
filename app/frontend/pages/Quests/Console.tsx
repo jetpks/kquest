@@ -1,4 +1,5 @@
 import { Head, usePage } from '@inertiajs/react'
+import { useEffect, useRef, useState } from 'react'
 import { PauseIcon } from 'lucide-react'
 
 import {
@@ -50,6 +51,125 @@ import { ConsoleProps, MenuRow } from '@/types'
 // door while the quest runs. The UI never spawns workers and never runs LLM
 // turns.
 
+// The agent pane's line shape (lib/kquest/ui/console_agent_log.rb).
+type AgentLine =
+  | { kind: 'thinking'; body: string }
+  | { kind: 'assistant'; body: string }
+  | { kind: 'tool_call'; tool: string; excerpt: string }
+  | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean }
+
+// THE AGENT PANE — the console's primary reading surface (the 2026-11-27
+// ask: "the main thing I need is the thinking text & tool calls"). The
+// latest orchestrator session's ledger blob, mapped to thinking + tool
+// calls + results, tailed by polling (the blob is the truth; the SSE feed
+// carries the ops cadence, not the model's words). Bottom-anchored like
+// the briefing pane.
+function AgentPane({ questId }: { questId: string }) {
+  const [lines, setLines] = useState<AgentLine[]>([])
+  const [omitted, setOmitted] = useState(0)
+  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const paneRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef(true)
+
+  useEffect(() => {
+    let alive = true
+    const load = () =>
+      fetch(`/quests/${questId}/console/agent-log`)
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`fetch ${r.status}`))))
+        .then((d: { lines?: AgentLine[]; omitted?: number; session_id?: string | null }) => {
+          if (!alive) return
+          setLines(d.lines ?? [])
+          setOmitted(d.omitted ?? 0)
+          setSessionId(d.session_id ?? null)
+          setFailed(false)
+        })
+        .catch(() => {
+          if (alive) setFailed(true)
+        })
+    load()
+    const t = setInterval(load, 8_000)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [questId])
+
+  const lineCount = lines.length
+  useEffect(() => {
+    const el = paneRef.current
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight
+  }, [lineCount])
+
+  return (
+    <Card data-testid="agent-pane">
+      <CardHeader>
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="text-base">Agent turns</CardTitle>
+          <span className="font-mono text-xs text-muted-foreground">
+            {sessionId ? `session ${sessionId.slice(0, 8)} · polled 8s` : 'no orchestrator session yet'}
+          </span>
+        </div>
+        <CardDescription className="text-xs">
+          the model's thinking, tool calls, and replies — the substance; the ops feed below carries the cadence
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div
+          ref={paneRef}
+          onScroll={() => {
+            const el = paneRef.current
+            if (el) {
+              stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+            }
+          }}
+          className="max-h-[36rem] space-y-2 overflow-y-auto rounded-lg p-1"
+        >
+          {failed && lines.length === 0 && (
+            <p className="text-sm text-destructive">the agent log could not be read</p>
+          )}
+          {!failed && lines.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              no turns yet — the orchestrator has not run a session.
+            </p>
+          )}
+          {lines.map((line, i) => {
+            if (line.kind === 'thinking') {
+              return (
+                <p key={i} className="rounded-lg border border-border/40 bg-muted/30 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
+                  {line.body}
+                </p>
+              )
+            }
+            if (line.kind === 'assistant') {
+              return (
+                <p key={i} className="text-sm whitespace-pre-wrap">{line.body}</p>
+              )
+            }
+            if (line.kind === 'tool_call') {
+              return (
+                <p key={i} className="font-mono text-xs text-muted-foreground">
+                  → {line.tool}({line.excerpt})
+                </p>
+              )
+            }
+            return (
+              <p key={i} className={`font-mono text-xs ${line.is_error ? 'text-destructive' : 'text-muted-foreground'}`}>
+                ← {line.tool}{line.is_error ? ' (error)' : ''}: {line.excerpt}
+              </p>
+            )
+          })}
+        </div>
+        {omitted > 0 && (
+          <p className="pt-2 text-xs text-muted-foreground">
+            showing the last {lines.length} of {lines.length + omitted} lines.
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 const STATE_VARIANT: Record<string, 'default' | 'secondary' | 'outline'> = {
   active: 'default',
   paused: 'secondary',
@@ -72,6 +192,18 @@ export default function Console() {
 
   const stream = useQuestStream(p.stream_url)
   const live = deriveConsoleState(stream, p.snapshot, active)
+
+  // The ops cadence filter (2026-11-27): spend.tick and watcher.bytes are
+  // the heartbeat, not the story — every few seconds while a session runs,
+  // they drowned the state changes and tool events the operator actually
+  // reads. Hidden by default; the toggle (with the hidden count) shows all.
+  // The SIGNALS still see every event (budgets sum the ticks regardless).
+  const [showOps, setShowOps] = useState(false)
+  const OPS_CADENCE = new Set(['spend.tick', 'watcher.bytes'])
+  const shownEvents = showOps
+    ? stream.events
+    : stream.events.filter((e) => !OPS_CADENCE.has(e.type))
+  const hiddenOps = stream.events.length - shownEvents.length
 
   return (
     <AppLayout mainClassName="max-w-7xl">
@@ -146,7 +278,9 @@ export default function Console() {
 
         {/* The main grid: transcript dominates; the snapshot rail sits beside. */}
         <div className="grid gap-4 lg:grid-cols-3">
-          <Card data-testid="live-view" className="lg:col-span-2">
+          <div className="space-y-4 lg:col-span-2">
+            <AgentPane questId={questId} />
+            <Card data-testid="live-view">
             <CardHeader>
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base">Live transcript</CardTitle>
@@ -157,6 +291,14 @@ export default function Console() {
                   {CONNECTION[stream.connection].label}
                   <Separator orientation="vertical" className="h-3" />
                   <span className="font-mono">{p.stream_url}</span>
+                  <Separator orientation="vertical" className="h-3" />
+                  <button
+                    type="button"
+                    onClick={() => setShowOps(!showOps)}
+                    className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted/60"
+                  >
+                    {showOps ? 'hide ops cadence' : `ops cadence${hiddenOps ? ` (+${hiddenOps})` : ''}`}
+                  </button>
                 </span>
               </div>
               <CardDescription className="text-xs">
@@ -172,7 +314,7 @@ export default function Console() {
                       : 'waiting for events…'}
                   </p>
                 ) : (
-                  stream.events.map((e, i) => (
+                  shownEvents.map((e, i) => (
                     <div key={e.id || i} className="space-y-0.5">
                       {/* The operator's line law (2026-11-27 ruling): time and
                           event type on one muted line ABOVE the message — the
@@ -189,7 +331,8 @@ export default function Console() {
                 )}
               </div>
             </CardContent>
-          </Card>
+            </Card>
+          </div>
 
           <div className="space-y-4">
             <Card data-testid="state-card">
@@ -454,6 +597,7 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
         </CardHeader>
         <CardContent>
           <form data-testid="resume-form" method="post" action={`/quests/${questId}/console/resume`} className="space-y-2">
+            <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label htmlFor="resume-web" className="text-xs">web_call_budget (only-raise)</Label>
@@ -491,6 +635,7 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
         </CardHeader>
         <CardContent>
           <form data-testid="stop-form" method="post" action={`/quests/${questId}/console/stop`} className="space-y-2">
+            <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <div className="space-y-1">
               <Label htmlFor="stop-note" className="text-xs">why (recorded)</Label>
               <Input id="stop-note" name="note" disabled={disabled} />
@@ -506,6 +651,7 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
         </CardHeader>
         <CardContent>
           <form data-testid="restart-form" method="post" action={`/quests/${questId}/console/restart`} className="space-y-2">
+            <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <div className="space-y-1">
               <Label htmlFor="restart-web" className="text-xs">web_call_budget (only-raise)</Label>
               <Input id="restart-web" name="web_call_budget" type="number" min={0} disabled={disabled} />
@@ -533,6 +679,7 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
         </CardHeader>
         <CardContent>
           <form data-testid="mute-form" method="post" action={`/quests/${questId}/console/mute`} className="space-y-2">
+            <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <div className="space-y-1">
               <Label htmlFor="mute-predicate" className="text-xs">predicate</Label>
               <select id="mute-predicate" name="predicate" disabled={disabled}
@@ -576,6 +723,7 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
         <CardContent>
           <form data-testid="session-end-form" method="post" action={`/quests/${questId}/console/session/end`}
                 className="flex items-center gap-3">
+            <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <Button type="submit" disabled={!sessionOpen} variant="outline" size="sm">
               End session
             </Button>

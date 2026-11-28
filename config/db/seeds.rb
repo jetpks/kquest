@@ -267,7 +267,8 @@ UI_LISTING_CAPS = {
                                             "one screen's worth per surface — the console precedent)"],
   # The shell's Quests rail (2026-11-27 UI revamp): the sidebar's live quest
   # list caps like every listing surface — config is the only cap source.
-  "ui.listing_cap.sidebar"   => [8, "2026-11-27 UI revamp (the shell's Quests rail; a screen's worth of live quests)"]
+  "ui.listing_cap.sidebar"   => [8, "2026-11-27 UI revamp (the shell's Quests rail; a screen's worth of live quests)"],
+  "ui.listing_cap.console_agent" => [40, "2026-11-27 UI revamp (the console's agent pane; the thinking tail a screen holds)"]
 }.freeze
 
 conn.transaction do

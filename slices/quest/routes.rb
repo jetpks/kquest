@@ -24,6 +24,8 @@ module Quest
     get  "/quests/:quest_id/costs.csv", to: "costs_export"
 
     get  "/quests/:quest_id/console",              to: "console_index"
+    # The agent pane's polling door (thinking + tool calls; JSON).
+    get  "/quests/:quest_id/console/agent-log",    to: "console_agent_log"
     post "/quests/:quest_id/console/resume",       to: "console_resume"
     post "/quests/:quest_id/console/stop",         to: "console_stop"
     post "/quests/:quest_id/console/restart",      to: "console_restart"

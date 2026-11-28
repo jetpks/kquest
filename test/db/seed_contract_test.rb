@@ -88,8 +88,8 @@ class SeedContractTest < Minitest::Test
   def test_ui_listing_cap_rows_carry_provenance_and_the_f1_rows_are_gone
     rows = conn[:tool_config].where(Sequel.like(:key, "ui.listing_cap.%"))
     surfaces = rows.select_map(:key).map { |k| k.delete_prefix("ui.listing_cap.") }
-    assert_equal %w[alerts briefing briefing_transcript console costs dashboard frontier graph
-                    quest reports sidebar workspace_admin].sort,
+    assert_equal %w[alerts briefing briefing_transcript console console_agent costs dashboard
+                    frontier graph quest reports sidebar workspace_admin].sort,
                  surfaces.sort
     rows.each do |row|
       assert row[:num_value] && row[:num_value].positive?, "#{row[:key]} carries a numeric cap"
@@ -101,7 +101,7 @@ class SeedContractTest < Minitest::Test
                    "I17 Part 3"
                  elsif row[:key].end_with?(".workspace_admin")
                    "I19 (the dashboard's workspace-admin"
-                 elsif row[:key].end_with?(".sidebar")
+                 elsif row[:key].end_with?(".sidebar") || row[:key].end_with?(".console_agent")
                    "2026-11-27 UI revamp"
                  else
                    "I16 Part 0.2"

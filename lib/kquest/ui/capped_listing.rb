@@ -39,7 +39,7 @@ module Kquest
       DEFAULT_CAPS = {
         "dashboard" => 50, "quest" => 50, "frontier" => 50, "graph" => 50,
         "reports" => 50, "costs" => 100, "alerts" => 20,
-        "workspace_admin" => 50, "sidebar" => 8
+        "workspace_admin" => 50, "sidebar" => 8, "console_agent" => 40
       }.freeze
 
       # The cap from config (the I15 lane-authored-constants precedent:
