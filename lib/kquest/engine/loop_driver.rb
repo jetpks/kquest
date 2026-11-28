@@ -46,6 +46,10 @@ module Kquest
         @empty_retries = 0
         @last_request_fingerprint = nil
         @last_served_seed = nil
+        # The 2026-11-28 streaming pane: the in-flight turn's deltas buffer
+        # (throttled onto the quest stream as agent.live) + its clock.
+        @live_buffer = +""
+        @live_last_publish = 0.0
       end
 
       # Observability notes (budget routes, ceiling exits, shrink records) —
@@ -89,7 +93,10 @@ module Kquest
         context = @contract.assemble_context(turn)
         apply_context!(context)
 
-        final = @chat.step { |event| @ledger.observe(event) }
+        final = @chat.step do |event|
+          @ledger.observe(event)
+          tap_live!(event)
+        end
         record_request_facts!
         outcome = classify(final)
         persist_turn(final: final, turn: turn, stop_reason: final.stop_reason)
@@ -171,6 +178,83 @@ module Kquest
         end
         @watch&.observe_transcript!(@ledger.bytes)
         @watch&.observe_size_ceiling!(@ledger.bytes, warn_bytes: @desk.transcript_ceiling_warn_bytes)
+        publish_agent_turn!(final: final)
+        nil
+      end
+
+      # ── the streaming pane's events (the 2026-11-28 SSE ask: the pane
+      # rides the quest stream — agent.live carries the in-flight turn's
+      # thinking/text (throttled, ~1/s), agent.turn carries the persisted
+      # turn's blocks. Tool results ride agent.result (the harness's
+      # on_result seam, wired by the phase runner). Payload shapes are the
+      # pane's own line kinds; the pane assigns local seqs (the server's
+      # global seq assignment is a stable prefix, so the orders agree).
+      def tap_live!(event)
+        case event.type
+        when :thinking_delta, :text_delta
+          @live_buffer << event.delta.to_s
+          maybe_publish_live!
+        end
+        nil
+      end
+
+      LIVE_PUBLISH_MIN_S = 1.0
+      LIVE_BODY_CAP = 4_000
+
+      # The tail clamp: body[-CAP, CAP] is NIL for bodies shorter than the
+      # cap (a negative index past the start) — clamp, never slice blind.
+      def live_clamp(body)
+        body.length > LIVE_BODY_CAP ? body[-LIVE_BODY_CAP, LIVE_BODY_CAP] : body
+      end
+
+      def maybe_publish_live!
+        return unless @publisher && !@live_buffer.empty?
+
+        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        return if now - @live_last_publish < LIVE_PUBLISH_MIN_S
+
+        @live_last_publish = now
+        session = @desk.session
+        body = @live_buffer.dup
+        @live_buffer.clear
+        @publisher.publish_quest(session.fetch(:quest_id), "agent.live",
+                                 {"quest_id" => session.fetch(:quest_id).to_s,
+                                  "session_id" => session.fetch(:id).to_s,
+                                  "phase_id" => session.fetch(:phase_id).to_s,
+                                  "body" => live_clamp(body)})
+        nil
+      end
+
+      def publish_agent_turn!(final:)
+        return unless @publisher
+
+        session = @desk.session
+        @live_buffer.clear
+        phase = @conn[:phases].where(id: session.fetch(:phase_id)).first
+        # append_turn's own coercion: the gem's live Message → to_h (symbol keys)
+        content = final.respond_to?(:to_h) ? final.to_h[:content] : nil
+        # The pane's own mapping (ConsoleAgentLog.final_lines), symbol-keyed
+        # (the gem's live Message, not the blob's JSON): thinking, text
+        # (empty skipped), tool_call (name + capped arguments).
+        lines = Array(content).filter_map do |block|
+          case block[:type]
+          when :thinking then {kind: "thinking", body: block[:thinking].to_s[0, 4_000]}
+          when :text
+            text = block[:text].to_s.strip
+            {kind: "assistant", body: text} unless text.empty?
+          when :tool_call
+            args = block[:arguments].is_a?(Hash) ? JSON.generate(block[:arguments]) : block[:arguments].to_s
+            {kind: "tool_call", tool: block[:name].to_s, excerpt: args[0, 600]}
+          end
+        end
+        @publisher.publish_quest(session.fetch(:quest_id), "agent.turn",
+                                 {"quest_id" => session.fetch(:quest_id).to_s,
+                                  "session_id" => session.fetch(:id).to_s,
+                                  "phase_id" => session.fetch(:phase_id).to_s,
+                                  "phase_kind" => phase && phase.fetch(:kind),
+                                  "phase_round" => phase && phase.fetch(:round_no),
+                                  "phase_attempt" => phase && phase.fetch(:attempt_no),
+                                  "lines" => lines})
         nil
       end
 

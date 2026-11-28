@@ -110,7 +110,8 @@ module Kquest
       attr_reader :legal_names
 
       def initialize(conn:, session:, ledger:, config:, write_guard: nil, budgeter: nil,
-                     watch: nil, result_cap: DEFAULT_RESULT_CAP_BYTES, deadline_sleeper: nil)
+                     watch: nil, result_cap: DEFAULT_RESULT_CAP_BYTES, deadline_sleeper: nil,
+                     on_result: nil)
         @conn = conn
         @session = session
         @ledger = ledger
@@ -118,6 +119,10 @@ module Kquest
         @write_guard = write_guard # the supervisor's gate recheck (raises on a live holder)
         @budgeter = budgeter
         @watch = watch
+        # The 2026-11-28 streaming seam: the driver's SSE publisher tap —
+        # every tool result (this method) fires it with the pane-rendered
+        # shape. Optional; the ladder's rigs construct without it.
+        @on_result = on_result
         @result_cap = result_cap
         @tool_timeout = Engine.config_value(config, "engine.tool_timeout_s")
         @alert_at = Engine.config_value(config, "engine.unknown_tool_alert_at")
@@ -284,6 +289,7 @@ module Kquest
         rendered = audit_result(raw)
         @ledger.record_tool_result!(tool: tool, args: shown_args,
                                     content: rendered[:content], is_error: rendered[:is_error])
+        @on_result&.call(tool, rendered[:content].to_s, rendered[:is_error] == true)
         nil
       end
 

@@ -119,15 +119,56 @@ describe('Quests/Console', () => {
       const { container } = renderPage({ quest: { ...base.quest, state: 'active' } }) // loaded while active
       expect(container.querySelector('[data-testid="quest-state-pill"]')?.textContent)
         .toBe('active')
-      const source = FakeEventSource.instances[0]
-      expect(source).toBeTruthy()
-      source.emit('quest.state', { from_state: 'active', to_state: 'paused' })
+      expect(FakeEventSource.instances.length).toBeGreaterThan(0)
+      for (const source of FakeEventSource.instances) {
+        source.emit('quest.state', { from_state: 'active', to_state: 'paused' })
+      }
       await waitFor(() => {
         expect(container.querySelector('[data-testid="quest-state-pill"]')?.textContent)
           .toBe('paused')
       })
       // the header's pause door disappears with the reconciled state
       expect(container.querySelector('[data-testid="pause-door"]')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  // The streamed pane (2026-11-28): the agent cadence rides the pane's own
+  // EventSource — agent.turn renders the boundary divider + the turn's
+  // lines, agent.live renders the in-flight tail. No polling.
+  it('renders agent.turn and agent.live events from the pane stream', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    try {
+      const { container } = renderPage()
+      expect(FakeEventSource.instances.length).toBeGreaterThan(0)
+      const emitAll = (type: string, payload: Record<string, unknown>) => {
+        for (const s of FakeEventSource.instances) s.emit(type, payload)
+      }
+      emitAll('agent.turn', {
+        session_id: 's1',
+        phase_kind: 'decompose', phase_round: 2, phase_attempt: 3,
+        lines: [
+          { kind: 'thinking', body: 'thinking about fibers' },
+          { kind: 'assistant', body: 'the streamed reply' },
+          { kind: 'tool_call', tool: 'web_search', excerpt: '{"query":"fibers"}' },
+        ],
+      })
+      await waitFor(() => {
+        expect(container.querySelector('[data-testid="session-boundary"]')?.textContent)
+          .toContain('decompose r2')
+      })
+      const pane = container.querySelector('[data-testid="agent-pane"]')!
+      expect(pane.textContent).toContain('the streamed reply')
+      expect(pane.textContent).toContain('→ web_search(')
+      expect(pane.textContent).toContain('fresh context window')
+
+      emitAll('agent.live', { session_id: 's1', body: 'mid-decode thinking…' })
+      await waitFor(() => {
+        expect(container.querySelector('[data-testid="live-tail"]')?.textContent)
+          .toContain('mid-decode thinking')
+      })
     } finally {
       vi.unstubAllGlobals()
     }

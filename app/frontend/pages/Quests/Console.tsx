@@ -78,12 +78,17 @@ type AgentPage = {
 // bottom (normal streaming) let the top expire off — it reloads on demand.
 const WINDOW_MAX = 128 // 2x the server window: pinned mode GCs past this
 
-// THE AGENT PANE — the console's primary reading surface. Windowed, not
-// wholesale: the default read is the newest window; the scroll-up cursor
-// (`before=<seq>`) pages history on demand; pinned mode GCs the oldest
-// lines past 2x the window (they reload on scroll). Bottom-anchored while
-// the operator reads the tail.
-function AgentPane({ questId }: { questId: string }) {
+// THE AGENT PANE — the console's primary reading surface. STREAMED, not
+// polled (the operator's 2026-11-28 ask): the pane holds its own
+// EventSource on the quest stream, consuming the agent cadence —
+// agent.turn (the persisted turn's blocks), agent.result (tool results),
+// agent.live (the in-flight turn's thinking, throttled server-side). The
+// windowed HTTP fetches remain for PAGE-LOAD state and scroll-up history
+// (paged reads are request/response questions, not streams); a slow 60s
+// reconciliation is the safety net for any missed event. Local seqs extend
+// the server's (its global assignment is a stable prefix — the orders
+// agree, so reconciliation dedupes by seq cleanly).
+function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string }) {
   const [lines, setLines] = useState<AgentLine[]>([])
   const [live, setLive] = useState<AgentLive | null>(null)
   const [total, setTotal] = useState(0)
@@ -91,11 +96,67 @@ function AgentPane({ questId }: { questId: string }) {
   const [expandedUp, setExpandedUp] = useState(false)
   const [loadingUp, setLoadingUp] = useState(false)
   const [failed, setFailed] = useState(false)
-  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [streamed, setStreamed] = useState(false)
   const paneRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
+  const seqRef = useRef(0)
+  const sessionRef = useRef<string | null>(null)
   const anchorRef = useRef<{ top: number; height: number } | null>(null)
 
+  // ── the stream: the pane's own EventSource, the agent cadence only ──
+  useEffect(() => {
+    if (typeof window.EventSource === 'undefined') return
+    const source = new window.EventSource(streamUrl)
+    source.onmessage = (e: MessageEvent<string>) => {
+      try {
+        const parsed = JSON.parse(e.data) as { type?: string } & Record<string, unknown>
+        if (!parsed.type || !parsed.type.startsWith('agent.')) return
+        setStreamed(true)
+        if (parsed.type === 'agent.live') {
+          setLive({ kind: 'live', body: String(parsed.body ?? '') })
+        } else if (parsed.type === 'agent.turn') {
+          setLive(null)
+          const sid = String(parsed.session_id ?? '')
+          const nextSeq = () => ++seqRef.current
+          const newLines: AgentLine[] = []
+          // the session boundary divider (the pane's boundary law): a new
+          // session is a fresh context window — draw the line.
+          if (sid && sid !== sessionRef.current) {
+            sessionRef.current = sid
+            newLines.push({
+              kind: 'session',
+              label: `${String(parsed.phase_kind ?? 'phase')} r${Number(parsed.phase_round ?? 0)} · attempt ${Number(parsed.phase_attempt ?? 0)}`,
+              started_at: new Date().toLocaleTimeString(),
+              seq: nextSeq(),
+            })
+          }
+          for (const raw of (parsed.lines as unknown[]) ?? []) {
+            const l = raw as Partial<AgentLine>
+            if (l.kind === 'thinking' || l.kind === 'assistant') {
+              newLines.push({ kind: l.kind, body: String(l.body ?? ''), seq: nextSeq() })
+            } else if (l.kind === 'tool_call') {
+              newLines.push({ kind: 'tool_call', tool: String(l.tool ?? ''), excerpt: String(l.excerpt ?? ''), seq: nextSeq() })
+            }
+          }
+          setLines((prev) => [...prev, ...newLines].slice(-WINDOW_MAX))
+        } else if (parsed.type === 'agent.result') {
+          const resultLine: AgentLine = {
+              kind: 'tool_result',
+              tool: String(parsed.tool ?? ''),
+              excerpt: String(parsed.excerpt ?? ''),
+              is_error: parsed.is_error === true,
+              seq: ++seqRef.current,
+            }
+          setLines((prev) => [...prev, resultLine].slice(-WINDOW_MAX))
+        }
+      } catch {
+        // a malformed frame never breaks the pane
+      }
+    }
+    return () => source.close()
+  }, [streamUrl])
+
+  // ── the fetches: load-state + scroll-up pages + the slow safety net ──
   useEffect(() => {
     let alive = true
     const load = () =>
@@ -104,14 +165,14 @@ function AgentPane({ questId }: { questId: string }) {
         .then((d: AgentPage) => {
           if (!alive) return
           setLive(d.live ?? null)
-          setSessionId(d.session_id ?? null)
           setFailed(false)
+          const fresh = d.lines ?? []
+          seqRef.current = Math.max(seqRef.current, ...fresh.map((l) => l.seq))
+          if (fresh[0]) sessionRef.current = null // the next agent.turn re-draws the boundary
           setLines((prev) => {
             // Pinned mode: replace with the newest window (the top expires
-            // off — history reloads on scroll). Expanded mode: the operator
-            // is reading history; merge-union by seq so new work appends
-            // without disturbing the scrolled position.
-            const fresh = d.lines ?? []
+            // off — history reloads on scroll). Expanded mode: merge-union
+            // by seq so streamed lines reconcile with server truth.
             if (!expandedUp) return fresh
             const bySeq = new Map<number, AgentLine>()
             for (const l of [...prev, ...fresh]) bySeq.set(l.seq, l)
@@ -124,22 +185,15 @@ function AgentPane({ questId }: { questId: string }) {
           if (alive) setFailed(true)
         })
     load()
-    const t = setInterval(load, 4_000)
+    // The safety net (the 2026-11-28 streaming law): no 4s polling — the
+    // stream carries the cadence; this slow pass only reconciles seqs the
+    // stream may have missed (a trimmed backlog on reconnect).
+    const t = setInterval(load, 60_000)
     return () => {
       alive = false
       clearInterval(t)
     }
   }, [questId, expandedUp])
-
-  // Pinned-mode GC: past 2x the window, the oldest lines expire off — the
-  // scroll-up cursor stays valid (the seq boundary is recorded in hasMore).
-  useEffect(() => {
-    if (!expandedUp && lines.length > WINDOW_MAX) {
-      const keep = lines.slice(lines.length - 64)
-      setLines(keep)
-      setHasMore(true)
-    }
-  }, [lines, expandedUp])
 
   const loadUp = () => {
     const el = paneRef.current
@@ -185,12 +239,12 @@ function AgentPane({ questId }: { questId: string }) {
         <div className="flex items-center justify-between gap-2">
           <CardTitle className="text-base">Live transcript</CardTitle>
           <span className="font-mono text-xs text-muted-foreground">
-            {sessionId ? 'agent log · streamed 4s' : 'no orchestrator session yet'}
+            {streamed ? 'streamed' : 'no orchestrator session yet'}
           </span>
         </div>
         <CardDescription className="text-xs">
-          the model's thinking, tool calls, and replies — windowed: scroll to
-          the top for history, the tail streams live
+          the model's thinking, tool calls, and replies — streamed over SSE;
+          windowed: scroll to the top for history
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -253,7 +307,7 @@ function AgentPane({ questId }: { questId: string }) {
             )
           })}
           {live && (
-            <p className="rounded-lg border border-dashed border-border/60 bg-muted/20 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
+            <p data-testid="live-tail" className="rounded-lg border border-dashed border-border/60 bg-muted/20 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
               <span className="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-chart-3 align-middle" />
               {live.body}
             </p>
@@ -323,7 +377,8 @@ export default function Console() {
   // reads. Hidden by default; the toggle (with the hidden count) shows all.
   // The SIGNALS still see every event (budgets sum the ticks regardless).
   const [showOps, setShowOps] = useState(false)
-  const OPS_CADENCE = new Set(['spend.tick', 'watcher.bytes'])
+  const OPS_CADENCE = new Set(['spend.tick', 'watcher.bytes',
+    'agent.turn', 'agent.live', 'agent.result'])
   const shownEvents = showOps
     ? stream.events
     : stream.events.filter((e) => !OPS_CADENCE.has(e.type))
@@ -406,7 +461,7 @@ export default function Console() {
         {/* The main grid: transcript dominates; the snapshot rail sits beside. */}
         <div className="grid gap-4 lg:grid-cols-3">
           <div className="space-y-4 lg:col-span-2">
-            <AgentPane questId={questId} />
+            <AgentPane questId={questId} streamUrl={p.stream_url} />
             <Card data-testid="live-view">
             <CardHeader>
               <div className="flex items-center justify-between gap-2">

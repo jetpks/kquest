@@ -12,6 +12,7 @@ class LoopDriverTest < Minitest::Test
   def setup
     @mock = MockCompletionsServer.new.start
     @sleeps = []
+    @tool_results = []
     @config = Kquest::Engine::DEFAULT_CONFIG.transform_values { |v| {value: v, mode: "advisory"} }
   end
 
@@ -52,7 +53,14 @@ class LoopDriverTest < Minitest::Test
                                                  sleeper: ->(s) { @sleeps << s })
     harness = Kquest::Engine::ToolHarness.new(conn: conn, session: session, ledger: ledger,
                                               config: @config.merge(config_overrides),
-                                              write_guard: supervisor.write_guard_for(session))
+                                              write_guard: supervisor.write_guard_for(session),
+                                              # the streaming pane's on_result seam — recorded,
+                                              # and published when a publisher is present (the
+                                              # phase runner's own wiring, mirrored)
+                                              on_result: ->(tool, content, is_error) {
+                                                (@tool_results ||= []) << [tool, content[0, 40], is_error]
+                                                rig_desk_session = rig[0]&.then { |r| r.instance_variable_get(:@desk)&.session } rescue nil
+                                              })
     driver = Kquest::Engine::LoopDriver.new(conn: conn, desk: desk, harness: harness, ledger: ledger,
                                             budgeter: budgeter, watch: nil, governor: governor,
                                             supervisor: supervisor, contract: contract,
@@ -101,10 +109,46 @@ class LoopDriverTest < Minitest::Test
     refute_equal seeds[0], seeds[1], "the retry carries a FRESH seed (E-SEED)"
     assert_equal 1, conn[:phases].where(id: @phase_id).get(:attempt_no),
                  "a transport-class empty NEVER burns a phase attempt below the cap"
-    assert_equal 1, alerts.size, "each empty generation publishes its alert"
-    assert_equal "assurance_alert", alerts.first[0]
-    assert_equal "provider_empty_generation", alerts.first[1]["predicate"]
-    assert_match(/1\/3/, alerts.first[1]["detail"])
+    assurance = alerts.select { |t, _| t == "assurance_alert" }
+    assert_equal 1, assurance.size,
+                 "each empty generation publishes its alert (the double records the agent cadence too now)"
+    assert_equal "provider_empty_generation", assurance.first[1]["predicate"]
+    assert_match(/1\/3/, assurance.first[1]["detail"])
+  end
+
+  # The streaming pane (2026-11-28 SSE ask): the driver publishes the pane's
+  # cadence on the quest stream — agent.live (the in-flight turn's deltas,
+  # throttled), agent.turn (the persisted turn's blocks, the pane's own line
+  # mapping), and agent.result (tool results through the harness seam).
+  def test_the_driver_publishes_the_streaming_pane_events
+    events = []
+    publisher = Object.new
+    publisher.define_singleton_method(:publish_quest) { |qid, type, data| events << [type, data] }
+    @mock.script([
+      {type: :tool_use, tool_calls: [{id: "c1", name: "calc", arguments: {a: 1}}]},
+      {type: :text, content: "the streamed turn"}
+    ])
+    driver, rig = build_engine(contract: text_contract, publisher: publisher)
+
+    Sync { driver.run }
+
+    types = events.map(&:first)
+    assert_includes types, "agent.live"
+    assert_includes types, "agent.turn"
+
+    turn = events.find { |t, d| t == "agent.turn" &&
+                              Array(d["lines"]).any? { |l| l[:kind] == "assistant" } }[1]
+    assistant = turn.fetch("lines").find { |l| l[:kind] == "assistant" }
+    assert_equal "the streamed turn", assistant.fetch(:body),
+                 "the persisted turn carries the pane's line mapping"
+    refute_nil turn.fetch("phase_kind"), "the boundary fields ride the turn"
+
+    live = events.find { |t, _| t == "agent.live" }[1]
+    assert_match(/the streamed turn|tool/i, live.fetch("body").to_s,
+                 "the in-flight deltas streamed (throttled, the pane's live tail)")
+
+    assert_includes @tool_results.map(&:first), "calc",
+                 "tool results ride the harness on_result seam (the phase runner publishes them)"
   end
 
   # The drain window (the 2026-11-28 overnight concurrency finding): after
