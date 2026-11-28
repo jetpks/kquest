@@ -107,7 +107,8 @@ module Kquest
         fields = snapshot.status_fields(user_id: row.fetch(:user_id), quest_id: quest_id)
         publish(quest_id, "phase.state",
                 {"quest_id" => quest_id.to_s, "phase_id" => row.fetch(:id).to_s,
-                 "phase_kind" => row.fetch(:kind), "attempt_no" => row.fetch(:attempt_no),
+                 "phase_kind" => row.fetch(:kind), "round_no" => row.fetch(:round_no),
+                 "attempt_no" => row.fetch(:attempt_no),
                  "phase_state" => row.fetch(:state),
                  "bare_claims" => fields[:bare_claims],
                  "unreferenced" => fields[:unreferenced],

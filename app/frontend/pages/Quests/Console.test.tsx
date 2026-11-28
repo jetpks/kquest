@@ -146,9 +146,13 @@ describe('Quests/Console', () => {
       const emitAll = (type: string, payload: Record<string, unknown>) => {
         for (const s of FakeEventSource.instances) s.emit(type, payload)
       }
+      // the canonical marker: phase.state(running) draws the divider
+      emitAll('phase.state', {
+        phase_id: 'p1', phase_kind: 'decompose', round_no: 2, attempt_no: 3,
+        phase_state: 'running',
+      })
       emitAll('agent.turn', {
         session_id: 's1',
-        phase_kind: 'decompose', phase_round: 2, phase_attempt: 3,
         lines: [
           { kind: 'thinking', body: 'thinking about fibers' },
           { kind: 'assistant', body: 'the streamed reply' },
@@ -157,33 +161,42 @@ describe('Quests/Console', () => {
       })
       await waitFor(() => {
         expect(container.querySelector('[data-testid="session-boundary"]')?.textContent)
-          .toContain('decompose r2')
+          .toContain('decompose r2 · attempt 3')
       })
       const pane = container.querySelector('[data-testid="agent-pane"]')!
       expect(pane.textContent).toContain('the streamed reply')
       expect(pane.textContent).toContain('→ web_search(')
       expect(pane.textContent).toContain('fresh context window')
 
-      // the boundary law: a SECOND turn from the same session draws NO new
-      // divider — one per fresh context window, never per turn
+      // agent.turn NEVER draws a divider — canonical markers only
       emitAll('agent.turn', {
         session_id: 's1',
-        phase_kind: 'decompose', phase_round: 2, phase_attempt: 3,
         lines: [{ kind: 'assistant', body: 'the second turn' }],
       })
       await waitFor(() => {
         expect(container.querySelectorAll('[data-testid="session-boundary"]').length)
           .toBe(1)
       })
-      // a NEW session draws the next divider
-      emitAll('agent.turn', {
-        session_id: 's2',
-        phase_kind: 'decompose', phase_round: 2, phase_attempt: 4,
-        lines: [{ kind: 'assistant', body: 'the fresh window' }],
+      // a re-published phase.state(running) for the SAME launch (frontier
+      // fields change while a phase runs) draws NOTHING — dedup by identity
+      emitAll('phase.state', {
+        phase_id: 'p1', phase_kind: 'decompose', round_no: 2, attempt_no: 3,
+        phase_state: 'running', frontier_open: 12,
+      })
+      await waitFor(() => {
+        expect(container.querySelectorAll('[data-testid="session-boundary"]').length)
+          .toBe(1)
+      })
+      // a NEW attempt launch (same phase, fresh context) draws the divider
+      emitAll('phase.state', {
+        phase_id: 'p1', phase_kind: 'decompose', round_no: 3, attempt_no: 2,
+        phase_state: 'running',
       })
       await waitFor(() => {
         expect(container.querySelectorAll('[data-testid="session-boundary"]').length)
           .toBe(2)
+        expect(container.querySelectorAll('[data-testid="session-boundary"]')[1]?.textContent)
+          .toContain('decompose r3 · attempt 2')
       })
       emitAll('agent.live', { session_id: 's1', body: 'mid-decode ' })
       emitAll('agent.live', { session_id: 's1', body: 'thinking…' })

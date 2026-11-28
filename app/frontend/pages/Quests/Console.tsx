@@ -100,7 +100,10 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
   const paneRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const seqRef = useRef(0)
-  const sessionRef = useRef<string | null>(null)
+  // the last-drawn launch identity (phase_id:attempt_no) — the projector
+  // re-publishes phase.state(running) on frontier changes while a phase
+  // runs; a marker draws once per LAUNCH, deduped by its own identity
+  const lastLaunchRef = useRef<string | null>(null)
   const anchorRef = useRef<{ top: number; height: number } | null>(null)
 
   // ── the stream: the pane's own EventSource, the agent cadence only ──
@@ -110,8 +113,27 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
     source.onmessage = (e: MessageEvent<string>) => {
       try {
         const parsed = JSON.parse(e.data) as { type?: string } & Record<string, unknown>
-        if (!parsed.type || !parsed.type.startsWith('agent.')) return
+        if (!parsed.type) return
         setStreamed(true)
+        // The CANONICAL boundary marker (the 2026-11-28 ruling): phase.state
+        // events render the fresh-context divider, in stream order with every
+        // other event — never client-side detection. One marker per attempt
+        // LAUNCH (phase_state 'running'): a re-launch on the same phase is a
+        // new session and a new context window, and it draws its own line.
+        if (parsed.type === 'phase.state' && parsed.phase_state === 'running') {
+          const launch = `${String(parsed.phase_id ?? '')}:${Number(parsed.attempt_no ?? 0)}`
+          if (launch === lastLaunchRef.current) return
+          lastLaunchRef.current = launch
+          const marker: AgentLine = {
+            kind: 'session',
+            label: `${String(parsed.phase_kind ?? 'phase')} r${Number(parsed.round_no ?? 0)} · attempt ${Number(parsed.attempt_no ?? 0)}`,
+            started_at: new Date().toLocaleTimeString(),
+            seq: ++seqRef.current,
+          }
+          setLines((prev) => [...prev, marker].slice(-WINDOW_MAX))
+          return
+        }
+        if (!parsed.type.startsWith('agent.')) return
         if (parsed.type === 'agent.live') {
           // Each agent.live carries only the deltas SINCE the last publish
           // (the server's buffer clears per publish — increments, never
@@ -125,20 +147,10 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
           }))
         } else if (parsed.type === 'agent.turn') {
           setLive(null)
-          const sid = String(parsed.session_id ?? '')
           const nextSeq = () => ++seqRef.current
           const newLines: AgentLine[] = []
-          // the session boundary divider (the pane's boundary law): a new
-          // session is a fresh context window — draw the line.
-          if (sid && sid !== sessionRef.current) {
-            sessionRef.current = sid
-            newLines.push({
-              kind: 'session',
-              label: `${String(parsed.phase_kind ?? 'phase')} r${Number(parsed.phase_round ?? 0)} · attempt ${Number(parsed.phase_attempt ?? 0)}`,
-              started_at: new Date().toLocaleTimeString(),
-              seq: nextSeq(),
-            })
-          }
+          // no boundary detection here (the 2026-11-28 ruling): the marker
+          // renders from phase.state events — canonical, in order.
           for (const raw of (parsed.lines as unknown[]) ?? []) {
             const l = raw as Partial<AgentLine>
             if (l.kind === 'thinking' || l.kind === 'assistant') {
@@ -177,12 +189,10 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
           setFailed(false)
           const fresh = d.lines ?? []
           seqRef.current = Math.max(seqRef.current, ...fresh.map((l) => l.seq))
-          // The boundary law: the fetch ESTABLISHES the current session from
-          // the payload (the latest session's id) — never resets to null. A
-          // null reset made every post-reconciliation turn draw a spurious
-          // fresh-context divider (the 60s safety net ran while streaming:
-          // one bogus marker per minute).
-          if (d.session_id) sessionRef.current = d.session_id
+          // no boundary bookkeeping here (the 2026-11-28 ruling): the window
+          // carries the server's canonical boundary lines; streamed markers
+          // render from phase.state events. Reconciliation replaces the
+          // window with server truth — the stream's lines re-append after.
           setLines((prev) => {
             // Pinned mode: replace with the newest window (the top expires
             // off — history reloads on scroll). Expanded mode: merge-union
