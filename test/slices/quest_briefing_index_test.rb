@@ -119,8 +119,11 @@ class QuestBriefingIndexTest < Minitest::Test
     sink = Kquest::Engine::TranscriptLedger::MemorySink.new
     [{type: "operator", body: "scope the decay question"},
      {type: "text_delta", text: "scope"},
-     {type: "tool_call_start", tool_call: {id: "ix1", name: "web_search",
-                                           arguments: {query: "decay"}}},
+     # The REAL wire shape (the shakedown finding): start carries null,
+     # end carries the full call.
+     {type: "tool_call_start", tool_call: nil},
+     {type: "tool_call_end", tool_call: {id: "ix1", name: "web_search",
+                                         arguments: {query: "decay"}}},
      {type: "tool_result", tool: "web_search", args: {query: "decay"},
       content: "3 results", is_error: false},
      {type: "final", turn: 1, stop_reason: nil,

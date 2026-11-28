@@ -63,9 +63,11 @@ class BriefingTranscriptTest < Minitest::Test
     append([
       {type: "operator", body: "search for the decay primer"},
       {type: "text_delta", text: "search"},
-      {type: "tool_call_start", tool_call: {id: "ix1", name: "web_search",
-                                            arguments: {query: "decay"}}},
-      {type: "tool_call_end", tool_call: {id: "ix1", name: "web_search"}},
+      # The REAL wire shape (the shakedown finding): start carries null,
+      # end carries the full call.
+      {type: "tool_call_start", tool_call: nil},
+      {type: "tool_call_end", tool_call: {id: "ix1", name: "web_search",
+                                          arguments: {query: "decay"}}},
       {type: "tool_result", tool: "web_search", args: {query: "decay"},
        content: "3 results", is_error: false},
       {type: "final", turn: 1, stop_reason: nil,
@@ -83,13 +85,14 @@ class BriefingTranscriptTest < Minitest::Test
       {kind: "salvage", body: "{\"content\":[{\"type\":\"text\",\"text\":\"partial\"}]}",
       marked: true}
     ], out[:lines],
-                 "deltas and the tool_call_end echo render nothing; the four frozen kinds carry the page"
+                 "deltas and the tool_call_start prelude render nothing; the four frozen kinds carry the page"
   end
 
   def test_a_tool_call_only_final_renders_nothing_via_final_its_calls_carry_the_page
     append([
-      {type: "tool_call_start", tool_call: {id: "ix2", name: "agenda_stage",
-                                            arguments: {url: "https://example.test/a"}}},
+      {type: "tool_call_start", tool_call: nil},
+      {type: "tool_call_end", tool_call: {id: "ix2", name: "agenda_stage",
+                                          arguments: {url: "https://example.test/a"}}},
       {type: "final", turn: 1, stop_reason: nil,
        message: {content: [{type: "tool_call", id: "ix2", name: "agenda_stage",
                             arguments: {url: "https://example.test/a"}}]}}

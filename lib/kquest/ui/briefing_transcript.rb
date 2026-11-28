@@ -75,7 +75,11 @@ module Kquest
         when "final"
           text = assistant_text(blob_line["message"])
           text.empty? ? nil : {kind: "final", body: text}
-        when "tool_call_start"
+        when "tool_call_end"
+          # The REAL blob shape (found by the shakedown: every tool call
+          # rendered as "→ (null)"): the START event carries tool_call:null —
+          # the gem puts the full call (id/name/arguments) on the END event
+          # only. The start renders nothing.
           call = blob_line["tool_call"] || {}
           {kind: "tool_call", tool: call["name"].to_s, excerpt: excerpt(call["arguments"])}
         when "tool_result"
@@ -85,7 +89,7 @@ module Kquest
           {kind: "salvage", body: excerpt(blob_line["message"]), marked: true}
         end
         # text_delta / thinking_delta (duplicates of the final) and
-        # tool_call_end (duplicates of the start) render nothing.
+        # tool_call_start (the empty prelude to tool_call_end) render nothing.
       end
 
       # The `final` line's assistant text: the message content blocks of type
