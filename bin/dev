@@ -1,18 +1,26 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Development launcher — runs the two long-lived dev processes side by side:
+# Development launcher — runs the long-lived dev processes side by side:
 #   • Vite dev server  (frontend HMR; port 3036 per config/vite.json)
-#   • Falcon           (the Hanami web app on http://localhost:3000)
+#   • Falcon host      (the supervised topology: the web app on
+#                      http://localhost:3000 PLUS the quest-worker launcher
+#                      and the job worker — dev is prod-shaped)
+#
+# The worker topology rides falcon.rb's KQUEST_SUPERVISED_WORKERS gate: dev
+# turns it ON (a quest set active is picked up by the launcher in this same
+# process — no separate nohup'd runner to forget). Falcon supervises the
+# services: a crashed launcher or job worker restarts, the same as deploy.
+# Set KQUEST_SUPERVISED_WORKERS=0 to run web-only.
 #
 # Ctrl-C — or any process exiting — tears them all down cleanly. Runs from any cwd
-# (chdirs to the app root). For the production-shaped supervised web topology
-# in one host process, use `falcon host falcon.rb` instead.
+# (chdirs to the app root).
 #
 # Usage: bin/dev
 
 Dir.chdir(File.expand_path("..", __dir__))
 ENV["HANAMI_ENV"] ||= "development"
+ENV["KQUEST_SUPERVISED_WORKERS"] ||= "1" unless ENV["KQUEST_SUPERVISED_WORKERS"] == "0"
 
 # The Vite dev server needs the frontend deps present.
 unless Dir.exist?("node_modules")
@@ -22,7 +30,7 @@ end
 
 COMMANDS = {
   "vite"   => %w[npx vite],
-  "falcon" => %w[bundle exec falcon serve --bind http://localhost:3000 --count 1]
+  "falcon" => %w[bundle exec falcon host falcon.rb]
 }.freeze
 
 # Each child runs in its own process group, so the terminal's Ctrl-C reaches only

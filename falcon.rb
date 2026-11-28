@@ -45,7 +45,13 @@ if ENV["KQUEST_SUPERVISED_WORKERS"]
   end
 
   service "kquest.quest-workers" do
-    count Integer(ENV.fetch("KQUEST_QUEST_WORKER_LAUNCHERS", 1))
+    # The DSL block evaluates on a BasicObject builder — Kernel#Integer is
+    # not callable there: `Integer(x)` becomes a method_missing key
+    # definition whose return SYMBOL leaks into the value (found by the
+    # 2026-11-27 shakedown — this block had never been booted). The raw
+    # fetch rides the DSL (ENV constant lookup works); the service class's
+    # setup does the Integer conversion in a real object context.
+    count ENV.fetch("KQUEST_QUEST_WORKER_LAUNCHERS", 1)
 
     make_service { |environment|
       KquestWorkerLoopService.new(environment, environment.evaluator) do
@@ -56,7 +62,7 @@ if ENV["KQUEST_SUPERVISED_WORKERS"]
   end
 
   service "kquest.job-worker" do
-    count Integer(ENV.fetch("KQUEST_JOB_WORKERS", 1))
+    count ENV.fetch("KQUEST_JOB_WORKERS", 1)
 
     make_service { |environment|
       KquestWorkerLoopService.new(environment, environment.evaluator) do

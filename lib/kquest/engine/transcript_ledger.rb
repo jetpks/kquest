@@ -50,8 +50,24 @@ module Kquest
           MemorySink.new
         else
           storage = Kquest::BlobUploader.storages.fetch(:store)
-          root = storage.respond_to?(:folder) ? storage.folder : storage.root
-          FileSink.new(root)
+          FileSink.new(storage_root(storage))
+        end
+      end
+
+      # The store storage's filesystem root, across the Shrine generations the
+      # template's uploader has run under: Shrine 3's FileSystem exposes
+      # #directory (a Pathname); #folder was the very-old opt-in; #root is the
+      # Shrine 2 name. Found by the 2026-11-27 shakedown run — 20 iterations
+      # of suite runs never hit this because test envs use MemorySink (the
+      # uploader's in-memory test storage); the first real dev worker did.
+      def self.storage_root(storage)
+        if storage.respond_to?(:directory) then storage.directory
+        elsif storage.respond_to?(:folder) then storage.folder
+        elsif storage.respond_to?(:root) then storage.root
+        else
+          raise ArgumentError,
+                "cannot resolve the transcript root from storage " \
+                "#{storage.class} — expected a FileSystem-style storage"
         end
       end
 
