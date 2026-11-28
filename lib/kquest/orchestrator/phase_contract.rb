@@ -60,7 +60,39 @@ module Kquest
       private
 
       def instructions
-        [task_text, overlay_text, status_surface, boundary_state].compact.join("\n")
+        [task_text, topic_text, overlay_text, status_surface, boundary_state].compact.join("\n")
+      end
+
+      # ── part 1.5: the topic (the 2026-11-28 shakedown fix) ─────────────
+      #
+      # The prompt used to carry the task ("enumerate the topic's
+      # clusters…") WITHOUT EVER NAMING THE TOPIC — the agent reached for
+      # the only topic-like text in its context (Brinson examples baked
+      # into the I05 tool fixtures) and confabulated an asset-allocation
+      # research brief, correctly flagging its own guess as fabricated.
+      # The phase prompt now carries the quest's topic and the briefing's
+      # topic questions (the DR-14 carrier — the newest phase result
+      # that holds them), numbered for conversational reference.
+      def topic_text
+        questions = topic_questions
+        lines = ["TOPIC: #{@quest.fetch(:topic)}"]
+        unless questions.empty?
+          lines << "TOPIC_QUESTIONS (the briefing's decomposition — your anchors):"
+          questions.each_with_index { |q, i| lines << "#{i + 1}. #{q}" }
+        end
+        lines.join("\n")
+      end
+
+      def topic_questions
+        @conn[:phases].where(quest_id: quest_id)
+                     .order(Sequel.desc(:created_at), Sequel.desc(:id))
+                     .each do |phase|
+          result = phase.fetch(:result)
+          next unless result
+          questions = result["topic_questions"]
+          return questions if questions && !questions.empty?
+        end
+        []
       end
 
       # ── part 1: the phase-kind task text ────────────────────────────────

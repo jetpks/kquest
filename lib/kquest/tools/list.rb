@@ -23,6 +23,20 @@ module Kquest
         snippet = 80
         rows = scope(label, args[:after]).limit(cap + 1).to_a
 
+        # The 2026-11-28 teaching fix (the agent's "succeeded but returned
+        # no output?" puzzle): an EMPTY listing says so, naming what's
+        # empty and what builds it — never a silent "" that reads as a
+        # broken tool.
+        if rows.empty?
+          return "no #{label} nodes yet — " +
+                 (label == "claim" ?
+                    "claims come from the decompose/frontier phases mining FETCHED citable " \
+                    "sources (web_search the primaries, then web_fetch; agenda alone is never " \
+                    "anchorable)" :
+                    "evidence nodes are created by anchoring verbatim spans against FETCHED " \
+                    "citable sources")
+        end
+
         lines = rows.first(cap).map do |row|
           if label == "claim"
             body = row.fetch(:text)

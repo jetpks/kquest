@@ -230,4 +230,5 @@ class BriefingContractTest < Minitest::Test
     assert_equal 2, messages.size, "salvage + delta lines are audit-only, never live history"
     assert_equal %i[user assistant], messages.map(&:role)
   end
+
 end

@@ -171,12 +171,23 @@ module Kquest
       SEQ_RETRY_CAP = 5
 
       def record_tool_call!(tool:, op: nil, args:, result:, ok:, error_class: nil)
+        # Each attempt inside its OWN SAVEPOINT: this write runs in the
+        # harness's OUTER transaction (the audit lands after the tool's
+        # savepoint), and a unique violation WITHOUT a savepoint aborts the
+        # WHOLE outer transaction — the retry then hits "current transaction
+        # is aborted" (the agent's 'failed transaction state' report; the
+        # harness's audit row never lands either). A savepoint per attempt
+        # keeps the outer transaction healthy: the violation rolls back to
+        # the savepoint, the recompute sees the committed winner, the audit
+        # lands.
         attempt = 0
         begin
           attempt += 1
-          seq = @conn[:tool_calls].where(session_id: @session.fetch(:id)).max(:seq).to_i + 1
-          insert_tool_call_row(seq, tool: tool, op: op, args: args, result: result,
-                               ok: ok, error_class: error_class)
+          @conn.transaction(savepoint: true) do
+            seq = @conn[:tool_calls].where(session_id: @session.fetch(:id)).max(:seq).to_i + 1
+            insert_tool_call_row(seq, tool: tool, op: op, args: args, result: result,
+                                 ok: ok, error_class: error_class)
+          end
         rescue Sequel::UniqueConstraintViolation
           raise if attempt >= SEQ_RETRY_CAP
           retry
