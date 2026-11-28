@@ -46,6 +46,12 @@ module Kquest
 
           parsed = parse(blob)
           latest_parsed = parsed
+          # The session boundary marker (the operator's 2026-11-28 ask): each
+          # session is a fresh context window and (often) a new phase attempt —
+          # the pane draws the line so "continuing" vs "starting fresh" is
+          # readable at a glance. Never cap-consumed: the divider is the
+          # pane's own furniture, not transcript content.
+          lines << session_boundary(conn, session)
           mapped = parsed.flat_map { |line| page_lines(line) }
           kept = mapped.last(cap)
           lines.concat(kept)
@@ -55,6 +61,17 @@ module Kquest
          started_at: last_session && last_session.fetch(:started_at).iso8601,
          lines: lines, omitted: omitted,
          live: latest_parsed && live_tail(latest_parsed)}
+      end
+
+      # The boundary line's label: the phase the session drove (kind, round,
+      # attempt) + when the window opened. A gone phase row degrades to the
+      # bare session stamp — never a crash over furniture.
+      def session_boundary(conn, session)
+        phase = conn[:phases].where(id: session.fetch(:phase_id)).first
+        stamp = session.fetch(:started_at).strftime("%H:%M:%S")
+        label = phase ? "#{phase.fetch(:kind)} r#{phase.fetch(:round_no)} · attempt #{phase.fetch(:attempt_no)}"
+                      : "orchestrator session"
+        {kind: "session", label: label, started_at: stamp}
       end
 
       # The live tail: the LATEST session's blob lines AFTER its last

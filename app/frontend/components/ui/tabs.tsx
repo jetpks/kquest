@@ -78,7 +78,13 @@ function TabsContent({
   return (
     <TabsPrimitive.Content
       data-slot="tabs-content"
-      className={cn("flex-1 text-sm outline-none", className)}
+      // forceMount needs the inactive state to HIDE (radix keeps the panel
+      // mounted and only flips data-state): without this, every tab renders
+      // simultaneously and the tab triggers appear to do nothing.
+      className={cn(
+        "flex-1 text-sm outline-none data-[state=inactive]:hidden",
+        className
+      )}
       {...props}
     />
   )

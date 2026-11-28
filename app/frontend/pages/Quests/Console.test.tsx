@@ -17,7 +17,7 @@ vi.mock('@/layouts/AppLayout', () => ({
   default: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 
-import Console from './Console'
+import Console, { StopRuleRef } from './Console'
 
 const menu = {
   id: 'transcript-ceiling',
@@ -124,30 +124,44 @@ describe('Quests/Console', () => {
     })
   })
 
-  it('disables every steering control while active, rendering the pause door only', () => {
+  // Superseded 2026-11-28: while active, the doors do not render AT ALL
+  // (disabled controls taught nothing) — the header's pause door is the
+  // whole active-state set.
+  it('renders no steering doors while active — the header pause door only', () => {
     const { container } = renderPage({ quest: { ...base.quest, state: 'active' }, menus: [] })
     const forms = Array.from(container.querySelectorAll('form')).map((f) => f.getAttribute('action'))
     expect(forms).toContain('/quests/q1/pause')
-    const doorForms = forms.filter((a) => a !== '/quests/q1/pause')
-    expect(doorForms.length).toBeGreaterThan(0)
-    container.querySelectorAll('form button').forEach((b) => {
-      const action = b.closest('form')!.getAttribute('action')!
-      if (action !== '/quests/q1/pause') {
-        expect(b.hasAttribute('disabled'), `${action} must be disabled while active`).toBe(true)
-      }
-    })
+    expect(forms.filter((a) => a !== '/quests/q1/pause')).toEqual([])
   })
 
-  it('renders the doors enabled per state when paused (resume open, stop open, restart closed)', () => {
+  // The 2026-11-28 visibility law: only CURRENTLY actionable doors render —
+  // paused shows resume + stop (never restart); stopped shows restart; the
+  // session-end door only while a session is open; active shows none (the
+  // header's pause is the whole set).
+  it('renders only the actionable doors when paused (resume + stop present, restart absent)', () => {
     const { container } = renderPage()
-    const resumeButton = container.querySelector('[data-testid="resume-form"] button') as HTMLButtonElement
-    const stopButton = container.querySelector('[data-testid="stop-form"] button') as HTMLButtonElement
-    const restartButton = container.querySelector('[data-testid="restart-form"] button') as HTMLButtonElement
-    const endButton = container.querySelector('[data-testid="session-end-form"] button') as HTMLButtonElement
-    expect(resumeButton.disabled).toBe(false)
-    expect(stopButton.disabled).toBe(false)
-    expect(restartButton.disabled).toBe(true)
-    expect(endButton.disabled).toBe(true) // no open operator session
+    expect(container.querySelector('[data-testid="resume-form"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="stop-form"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="restart-form"]')).toBeNull()
+    expect(container.querySelector('[data-testid="session-end-form"]')).toBeNull()
+    expect(container.querySelector('[data-testid="mute-form"]')).not.toBeNull()
+  })
+
+  it('renders only the restart door when stopped', () => {
+    const { container } = renderPage({ quest: { ...base.quest, state: 'stopped' } })
+    expect(container.querySelector('[data-testid="restart-form"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="resume-form"]')).toBeNull()
+    expect(container.querySelector('[data-testid="stop-form"]')).toBeNull()
+  })
+
+  it('renders no doors while active (the header pause is the whole set)', () => {
+    const { container } = renderPage({ quest: { ...base.quest, state: 'active' } })
+    expect(container.querySelector('[data-testid="resume-form"]')).toBeNull()
+    expect(container.querySelector('[data-testid="stop-form"]')).toBeNull()
+    expect(container.querySelector('[data-testid="restart-form"]')).toBeNull()
+    expect(container.querySelector('[data-testid="session-end-form"]')).toBeNull()
+    expect(container.querySelector('[data-testid="mute-form"]')).toBeNull()
+    expect(container.textContent).toContain('nothing to steer while the quest runs')
   })
 
   it('renders the ladder evidence beside the routing map with showing-of on truncated listings', () => {
@@ -160,7 +174,9 @@ describe('Quests/Console', () => {
     expect(text).toContain('showing 0 of 60')
   })
 
-  it('renders the stop_rules echo, the mute rows with provenance, and the steering history', () => {
+  // The stop-rules wall is retired (2026-11-28): definitions surface
+  // CONTEXTUALLY in the signal banner when a rule fires, never as a list.
+  it('retires the stop-rules list and shows a firing rule contextually in its banner', () => {
     const { container } = renderPage({
       mutes: {
         rows: [{ key: 'alerts.mute.q1.tw_churn', text_value: 'slow local model',
@@ -168,11 +184,39 @@ describe('Quests/Console', () => {
         requested: 1, cap: 50, existed: 1,
       },
     })
+    expect(container.querySelector('[data-testid="stop-rules-echo"]')).toBeNull()
     const text = container.textContent ?? ''
-    expect(text).toContain('engine.transcript_ceiling_hard_bytes')
     expect(text).toContain('alerts.mute.q1.tw_churn')
     expect(text).toContain('operator u1 2026-11-25T00:00:00Z')
-    expect(text).toContain('PROCESS_STOP: SR-16')
+    expect(text).toContain('PROCESS_STOP: SR-16') // the history note still carries it
+  })
+
+  it('renders a firing stop rule definition inside its signal banner', () => {
+    // No stream mock exists in this suite (jsdom: no EventSource), so the
+    // banner's contextual rule line is unit-tested directly.
+    const { container } = render(
+      <StopRuleRef
+        detail="PROCESS_STOP: SR-16 at phase 3 (descent) — retry cap — route: pause-and-present"
+        stopRules={base.stop_rules}
+      />
+    )
+    const ref = container.querySelector('[data-testid="stop-rule-ref"]')!
+    expect(ref.textContent).toContain('SR-16')
+    expect(ref.textContent).toContain('pause-and-present')
+    // a detail naming no rule renders nothing
+    const { container: bare } = render(
+      <StopRuleRef detail="provider empty generation" stopRules={base.stop_rules} />
+    )
+    expect(bare.querySelector('[data-testid="stop-rule-ref"]')).toBeNull()
+  })
+
+  it('renders the steering history with timestamps, actor lines, and separated events', () => {
+    const { container } = renderPage()
+    const history = container.querySelector('[data-testid="steering-history"]')!
+    const text = history.textContent ?? ''
+    expect(text).toContain('newest first')
+    expect(history.querySelector('li')).not.toBeNull()
+    expect(text).toContain('—')
   })
 
   it('renders the adjudication menu with the docket link and the not-muteable posture', () => {

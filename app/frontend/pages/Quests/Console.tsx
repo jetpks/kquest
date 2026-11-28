@@ -53,6 +53,7 @@ import { ConsoleProps, MenuRow } from '@/types'
 
 // The agent pane's line shape (lib/kquest/ui/console_agent_log.rb).
 type AgentLine =
+  | { kind: 'session'; label: string; started_at: string }
   | { kind: 'thinking'; body: string }
   | { kind: 'assistant'; body: string }
   | { kind: 'tool_call'; tool: string; excerpt: string }
@@ -140,6 +141,16 @@ function AgentPane({ questId }: { questId: string }) {
             </p>
           )}
           {lines.map((line, i) => {
+            if (line.kind === 'session') {
+              return (
+                <p key={i} data-testid="session-boundary"
+                   className="flex items-baseline gap-2 pt-2 font-mono text-[11px] text-primary/80">
+                  <span className="h-px flex-1 bg-primary/20" />
+                  {line.label} · {line.started_at} — fresh context window
+                  <span className="h-px flex-1 bg-primary/20" />
+                </p>
+              )
+            }
             if (line.kind === 'thinking') {
               return (
                 <p key={i} className="rounded-lg border border-border/40 bg-muted/30 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
@@ -179,6 +190,22 @@ function AgentPane({ questId }: { questId: string }) {
         )}
       </CardContent>
     </Card>
+  )
+}
+
+// A firing rule's definition, shown CONTEXTUALLY (the 2026-11-28 ruling
+// that retired the stop-rules wall): when a signal's detail names SR-XX,
+// the banner carries that rule's own metric line — the operator learns the
+// rule exactly when it matters, never as a wall of prose.
+export function StopRuleRef({ detail, stopRules }: { detail: string; stopRules: { rule_id: string; metric: string; action: string }[] }) {
+  const match = detail.match(/\bSR-(\d{2})\b/)
+  if (!match) return null
+  const rule = stopRules.find((r) => r.rule_id === match[0])
+  if (!rule) return null
+  return (
+    <p data-testid="stop-rule-ref" className="font-mono text-[11px] text-muted-foreground">
+      {rule.rule_id}: {rule.metric} — {rule.action}
+    </p>
   )
 }
 
@@ -282,7 +309,10 @@ export default function Console() {
             live.signals.map((s) => (
               <Alert key={s.id} variant={s.severity === 'critical' ? 'destructive' : 'default'}>
                 <AlertTitle className="text-sm">{s.headline}</AlertTitle>
-                <AlertDescription className="text-xs">{s.detail}</AlertDescription>
+                <AlertDescription className="space-y-1 text-xs">
+                  <p>{s.detail}</p>
+                  <StopRuleRef detail={s.detail} stopRules={p.stop_rules} />
+                </AlertDescription>
               </Alert>
             ))
           )}
@@ -519,14 +549,10 @@ export default function Console() {
           </TabsContent>
 
           <TabsContent value="audit" forceMount className="space-y-4">
-            <section data-testid="stop-rules-echo" className="space-y-1">
-              <h2 className="text-sm font-semibold">Stop rules (the menus' evidence)</h2>
-              {p.stop_rules.map((r) => (
-                <p key={r.rule_id} className="font-mono text-xs text-muted-foreground">
-                  {r.rule_id} · {r.scope} · {r.metric} {r.operator} {r.default} · {r.action} · {r.config_key}
-                </p>
-              ))}
-            </section>
+            {/* The stop-rules wall is GONE (the operator's 2026-11-28 ruling):
+                dense prose, huge footprint, low moment-to-moment relevance.
+                A rule's definition shows CONTEXTUALLY — in the signal banner
+                when that rule is actually firing (see StopRuleRef above). */}
 
             <section data-testid="mute-rows" className="space-y-1">
               <h2 className="text-sm font-semibold">Mutes for this quest</h2>
@@ -543,11 +569,25 @@ export default function Console() {
 
             <section data-testid="steering-history" className="space-y-1">
               <h2 className="text-sm font-semibold">Steering history</h2>
-              {p.lifecycle.rows.map((e) => (
-                <p key={e.id} className="text-sm">
-                  {e.from_state} → {e.to_state} · {e.actor} · {e.note}
-                </p>
-              ))}
+              {/* The operator's 2026-11-28 ask: order and timestamps labeled,
+                  each event visually separated — the feed's own line law
+                  (time + actor on one muted line ABOVE the note). */}
+              <p className="text-xs text-muted-foreground">newest first</p>
+              <ul className="space-y-2">
+                {p.lifecycle.rows.map((e) => (
+                  <li key={e.id} className="rounded-lg border border-border/40 bg-muted/30 p-2">
+                    <p className="font-mono text-xs text-muted-foreground">
+                      {new Date(e.occurred_at).toLocaleString()} — {e.actor}
+                    </p>
+                    <p className="text-sm">
+                      {e.from_state} → <span className="font-medium">{e.to_state}</span>
+                    </p>
+                    {e.note && (
+                      <p className="break-words text-xs text-foreground/80">{e.note}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
               <ShowingOf listing={p.lifecycle} />
             </section>
           </TabsContent>
@@ -612,10 +652,26 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
   sessionOpen: boolean
   muted: { key: string }[]
 }) {
-  const disabled = state === 'active'
   const mutedPairs = muted.map((m) => m.key.split('.').slice(-2).join('.'))
+  // The 2026-11-28 visibility law: show only what is CURRENTLY actionable.
+  // Rendering every door with disabled controls taught nothing and buried
+  // the one thing that could be done now. Paused → resume + stop; stopped
+  // → restart; a live operator session → its end door, whatever the quest
+  // state; active → the live view + pause (the header) is the whole set.
+  const showResume = state === 'paused'
+  const showStop = state === 'paused'
+  const showRestart = state === 'stopped'
+  const showMute = state === 'paused'
   return (
     <div className="grid gap-4 md:grid-cols-2">
+      {!showResume && !showStop && !showRestart && !sessionOpen && (
+        <p className="text-sm text-muted-foreground md:col-span-2">
+          nothing to steer while the quest runs — the live view and the pause
+          door (top right) are the whole set; pause first, then resume,
+          stop, or restart appear here.
+        </p>
+      )}
+      {showResume && (
       <Card data-testid="resume-form-card">
         <CardHeader>
           <CardTitle className="text-sm">Resume (paused → active, the recorded-merge door)</CardTitle>
@@ -626,34 +682,36 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label htmlFor="resume-web" className="text-xs">web_call_budget (only-raise)</Label>
-                <Input id="resume-web" name="web_call_budget" type="number" min={0} disabled={disabled} />
+                <Input id="resume-web" name="web_call_budget" type="number" min={0} />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="resume-tokens" className="text-xs">token_budget (only-raise)</Label>
-                <Input id="resume-tokens" name="token_budget" type="number" min={0} disabled={disabled} />
+                <Input id="resume-tokens" name="token_budget" type="number" min={0} />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="resume-spend" className="text-xs">spend_budget_usd (only-raise)</Label>
-                <Input id="resume-spend" name="spend_budget_usd" disabled={disabled} />
+                <Input id="resume-spend" name="spend_budget_usd" />
               </div>
             </div>
             <div className="space-y-1">
               <Label htmlFor="resume-process" className="text-xs">process_config JSON object, e.g. {'{"modes":{…}}'}</Label>
-              <Input id="resume-process" name="process_config" disabled={disabled} />
+              <Input id="resume-process" name="process_config" />
             </div>
             <div className="space-y-1">
               <Label htmlFor="resume-model" className="text-xs">model_config JSON object, e.g. {'{"decompose":"…"}'}</Label>
-              <Input id="resume-model" name="model_config" disabled={disabled} />
+              <Input id="resume-model" name="model_config" />
             </div>
             <div className="space-y-1">
               <Label htmlFor="resume-note" className="text-xs">why (required with any override)</Label>
-              <Input id="resume-note" name="note" disabled={disabled} />
+              <Input id="resume-note" name="note" />
             </div>
-            <Button type="submit" disabled={disabled}>Resume</Button>
+            <Button type="submit">Resume</Button>
           </form>
         </CardContent>
       </Card>
 
+      )}
+      {showStop && (
       <Card data-testid="stop-form-card">
         <CardHeader>
           <CardTitle className="text-sm">Stop (paused → stopped)</CardTitle>
@@ -663,13 +721,15 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
             <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <div className="space-y-1">
               <Label htmlFor="stop-note" className="text-xs">why (recorded)</Label>
-              <Input id="stop-note" name="note" disabled={disabled} />
+              <Input id="stop-note" name="note" />
             </div>
-            <Button type="submit" disabled={state !== 'paused'} variant="outline">Stop</Button>
+            <Button type="submit" variant="outline">Stop</Button>
           </form>
         </CardContent>
       </Card>
 
+      )}
+      {showRestart && (
       <Card data-testid="restart-form-card">
         <CardHeader>
           <CardTitle className="text-sm">Restart (stopped → active, the repair precedent)</CardTitle>
@@ -679,25 +739,27 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
             <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <div className="space-y-1">
               <Label htmlFor="restart-web" className="text-xs">web_call_budget (only-raise)</Label>
-              <Input id="restart-web" name="web_call_budget" type="number" min={0} disabled={disabled} />
+              <Input id="restart-web" name="web_call_budget" type="number" min={0} />
             </div>
             <div className="space-y-1">
               <Label htmlFor="restart-process" className="text-xs">process_config JSON object</Label>
-              <Input id="restart-process" name="process_config" disabled={disabled} />
+              <Input id="restart-process" name="process_config" />
             </div>
             <div className="space-y-1">
               <Label htmlFor="restart-model" className="text-xs">model_config JSON object</Label>
-              <Input id="restart-model" name="model_config" disabled={disabled} />
+              <Input id="restart-model" name="model_config" />
             </div>
             <div className="space-y-1">
               <Label htmlFor="restart-note" className="text-xs">why (required with any override)</Label>
-              <Input id="restart-note" name="note" disabled={disabled} />
+              <Input id="restart-note" name="note" />
             </div>
-            <Button type="submit" disabled={state !== 'stopped'} variant="outline">Restart</Button>
+            <Button type="submit" variant="outline">Restart</Button>
           </form>
         </CardContent>
       </Card>
 
+      )}
+      {showMute && (
       <Card data-testid="mute-form-card">
         <CardHeader>
           <CardTitle className="text-sm">Mute a signal for this quest (a display filter, recorded)</CardTitle>
@@ -707,7 +769,7 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
             <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <div className="space-y-1">
               <Label htmlFor="mute-predicate" className="text-xs">predicate</Label>
-              <select id="mute-predicate" name="predicate" disabled={disabled}
+              <select id="mute-predicate" name="predicate"
                       className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-xs">
                 <option value="">predicate…</option>
                 {['tw_wedge', 'tw_cache_wall', 'tw_churn', 'tw_context_blowout', 'tw_empty_storm',
@@ -719,20 +781,20 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
             </div>
             <div className="space-y-1">
               <Label htmlFor="mute-reason" className="text-xs">why (required — the row records who/why)</Label>
-              <Input id="mute-reason" name="reason" disabled={disabled} />
+              <Input id="mute-reason" name="reason" />
             </div>
-            <Button type="submit" disabled={disabled} variant="outline">Mute</Button>
+            <Button type="submit" variant="outline">Mute</Button>
             {mutedPairs.length > 0 && (
               <div className="flex items-center gap-2 pt-1 text-xs text-muted-foreground">
                 <span>muted: {mutedPairs.join(', ')}</span>
-                <select name="remove_predicate" disabled={disabled} aria-label="unmute predicate"
+                <select name="remove_predicate" aria-label="unmute predicate"
                         className="h-7 rounded-md border border-input bg-transparent px-1.5 text-xs">
                   <option value="">predicate…</option>
                   {mutedPairs.map((pair) => (
                     <option key={pair} value={pair.split('.')[1]}>{pair}</option>
                   ))}
                 </select>
-                <Button type="submit" name="remove" value="true" disabled={disabled} size="xs" variant="outline">
+                <Button type="submit" name="remove" value="true" size="xs" variant="outline">
                   remove
                 </Button>
               </div>
@@ -741,6 +803,8 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
         </CardContent>
       </Card>
 
+      )}
+      {sessionOpen && (
       <Card data-testid="session-end-form-card" className="md:col-span-2">
         <CardHeader>
           <CardTitle className="text-sm">End the operator session (the sign-off)</CardTitle>
@@ -758,6 +822,7 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
           </form>
         </CardContent>
       </Card>
+      )}
     </div>
   )
 }
