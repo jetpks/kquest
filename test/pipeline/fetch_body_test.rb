@@ -115,6 +115,88 @@ class FetchBodyTest < Minitest::Test
       conn[:sources].where(id: tracked[:source_id]).first[:canonical_url]
     assert_equal 1, conn[:sources].where(user_id: @user_id).count
   end
+
+  # ── the production wiring (plan-20261129T052210Z-chunk-chain ENTRY 1 §1):
+  # the fetch door mints the source's chunk job in the ingestion transaction,
+  # on BOTH register paths ─────────────────────────────────────────
+
+  def test_the_chunk_job_is_minted_on_the_new_source_path
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    @phase_id = tenancy[:phase_id]
+    result = fetch_s1(quest_id: tenancy[:quest_id])
+    strategy_id = PipelineFixtures.mint_strategy(conn) # the sole seeded para-800 row
+
+    job = conn[:embed_jobs].where(kind: "chunk", source_id: result[:source_id]).first
+    refute_nil job, "the fetch door minted the source's chunk job"
+    assert_equal "complete", job[:state], "the Inline processor ran it in-request"
+    assert_equal "chunk:#{strategy_id}:src:#{result[:source_id]}", job[:idem_key]
+    assert_equal tenancy[:quest_id], job[:quest_id]
+    assert_equal tenancy[:phase_id], job[:phase_id]
+  end
+
+  def test_the_dedup_path_mints_too_and_a_restage_mints_nothing_new
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    @phase_id = tenancy[:phase_id]
+    first = fetch_s1(quest_id: tenancy[:quest_id])
+    assert_equal 1, conn[:embed_jobs].where(kind: "chunk", source_id: first[:source_id]).count
+
+    # The re-stage rides the content-dedup path: the mint is the idem noop
+    # (J-IDEM) — nothing new, the original job serves.
+    again = fetch_s1(quest_id: tenancy[:quest_id])
+    assert_equal false, again[:created]
+    assert_equal 1, conn[:embed_jobs].where(kind: "chunk", source_id: first[:source_id]).count
+  end
+
+  def test_quest_id_nil_mints_no_chunk_job
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    @phase_id = tenancy[:phase_id]
+    result = Kquest::Pipeline::FetchBody.call(
+      user_id: @user_id, url: S1_CANONICAL, title: "Membership-less fixture", role: "citable",
+      snapshot_text: S1_BODY, raw_body: "raw-envelope:s1:none", quest_id: nil,
+      phase_id: @phase_id, conn: conn
+    )
+
+    assert_nil conn[:embed_jobs].where(kind: "chunk", source_id: result[:source_id]).first,
+               "a membership-less source is inert: quest_id nil mints nothing"
+  end
+
+  def test_zero_strategy_rows_raise_loud_naming_chunk_strategies
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    @phase_id = tenancy[:phase_id]
+    rows = conn[:chunk_strategies].all
+    conn[:chunk_strategies].delete
+    begin
+      error = assert_raises(Kquest::Pipeline::Error) { fetch_s1(quest_id: tenancy[:quest_id]) }
+      assert_includes error.message, "chunk_strategies"
+      assert_match(/hanami db prepare|mint a strategy row/, error.message,
+                   "the operator action is named")
+    ensure
+      # Ordering-hardened restore (the seed-contract delete+insert shape):
+      # the ORIGINAL rows, original uuids, before any teardown runs.
+      rows.each { |row| conn[:chunk_strategies].insert(row) }
+    end
+    # The raise rolled back the whole ingestion: no source row, no fetch row.
+    assert_empty conn[:sources].where(user_id: @user_id)
+  end
+
+  def test_more_than_one_strategy_row_raises_loud_never_an_arbitrary_pick
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    @phase_id = tenancy[:phase_id]
+    extra_id = conn[:chunk_strategies].insert(name: "para-400-test", version: 1,
+      target_bytes: 400, overlap_bytes: 0, paragraph_aligned: true)
+    begin
+      error = assert_raises(Kquest::Pipeline::Error) { fetch_s1(quest_id: tenancy[:quest_id]) }
+      assert_includes error.message, "chunk_strategies"
+      assert_match(/ambiguous default/, error.message)
+    ensure
+      conn[:chunk_strategies].where(id: extra_id).delete
+    end
+  end
   # ── the 2026-11-27 concurrency fixes (the briefing agent's own bug report:
   # intermittent PG::TRDeadlockDetected/unique-violation in staging) ──────
 

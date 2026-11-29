@@ -22,8 +22,15 @@ module Kquest
 
       # `embed:<model>:claim:quest:<qid>` / `embed:<model>:need:quest:<qid>`
       # / `embed:<model>:chunk:<strategy>`.
+      #
+      # `push:` (default true — zero behavior change for existing callers):
+      # false performs the find-or-create and returns {status:, id:} WITHOUT
+      # queueing — the caller pushes later via Enqueue.push(id, status:).
+      # The fetch door's ingestion transaction mints this way: the body must
+      # never run against an uncommitted mint (the push lands after the
+      # transaction returns — plan-20261129T052210Z-chunk-chain ENTRY 1 §1).
       def embed(model_id:, target_kind:, quest_id:, user_id:, phase_id: nil, strategy_id: nil,
-                conn: Kquest::App["db.gateway"].connection)
+                push: true, conn: Kquest::App["db.gateway"].connection)
         key = case target_kind
               when "claim" then "embed:#{model_id}:claim:quest:#{quest_id}"
               when "frontier_need" then "embed:#{model_id}:need:quest:#{quest_id}"
@@ -32,12 +39,13 @@ module Kquest
               end
         find_or_create(conn, key, user_id: user_id, quest_id: quest_id, phase_id: phase_id,
                        kind: "embed", model_id: model_id, target_kind: target_kind,
-                       strategy_id: strategy_id, source_id: nil)
+                       strategy_id: strategy_id, source_id: nil, push: push)
       end
 
       # `chunk:<strategy>:quest:<qid>` / `chunk:<strategy>:src:<sid>`.
+      # `push:` — see embed (the same mint-now/push-after-commit seam).
       def chunk(strategy_id:, quest_id:, user_id:, source_id: nil, phase_id: nil,
-                conn: Kquest::App["db.gateway"].connection)
+                push: true, conn: Kquest::App["db.gateway"].connection)
         key = if source_id
                 "chunk:#{strategy_id}:src:#{source_id}"
               else
@@ -45,17 +53,46 @@ module Kquest
               end
         find_or_create(conn, key, user_id: user_id, quest_id: quest_id, phase_id: phase_id,
                        kind: "chunk", model_id: nil, target_kind: nil,
-                       strategy_id: strategy_id, source_id: source_id)
+                       strategy_id: strategy_id, source_id: source_id, push: push)
+      end
+
+      # The sole-row default-strategy resolution (plan ENTRY 1 §1, the
+      # provider sole-row-fallback precedent — briefing_executor
+      # #resolve_provider's shape): the chunk_strategies table carries
+      # exactly ONE row (the seeded para-800 day-one strategy). ZERO rows →
+      # LOUD (the operator action is named); MORE than one → the same LOUD
+      # raise — an ambiguous default is a misconfiguration, never an
+      # arbitrary pick (multi-strategy is the named future and carries its
+      # own config pin when it lands). NEVER a silent skip, NEVER an id
+      # literal — resolution is by sole-row (G-REG: no strategy uuid in code).
+      def default_strategy_id(conn)
+        rows = conn[:chunk_strategies].all
+        if rows.empty?
+          raise Error, "no chunk_strategies row is available for the default-strategy " \
+                       "resolution (chunk_strategies is empty) — re-run `hanami db prepare` " \
+                       "(it seeds the para-800 day-one strategy) or mint a strategy row " \
+                       "before staging sources"
+        end
+        if rows.size > 1
+          raise Error, "#{rows.size} chunk_strategies rows are available for the default-strategy " \
+                       "resolution — an ambiguous default is a misconfiguration, never an " \
+                       "arbitrary pick; keep exactly one strategy row (multi-strategy default " \
+                       "resolution is the named future and carries its own config pin)"
+        end
+        rows.first.fetch(:id)
       end
 
       def find_or_create(conn, key, user_id:, quest_id:, phase_id:, kind:,
-                         model_id:, target_kind:, strategy_id:, source_id:)
+                         model_id:, target_kind:, strategy_id:, source_id:, push: true)
         existing = conn[:embed_jobs]
           .where(idem_key: key)
           .where(Sequel[:state] =~ %w[pending running complete])
           .first
         if existing
-          return push(existing[:id], status: existing[:state] == "complete" ? RESULT_NOOP : RESULT_RESUMED)
+          status = existing[:state] == "complete" ? RESULT_NOOP : RESULT_RESUMED
+          return push(existing[:id], status: status) if push
+
+          return {status: status, id: existing[:id]}
         end
 
         job_id = conn[:embed_jobs].insert(
@@ -70,6 +107,8 @@ module Kquest
           state: "pending",
           idem_key: key
         )
+        return {status: RESULT_CREATED, id: job_id} unless push
+
         push(job_id, status: RESULT_CREATED)
       end
 

@@ -409,6 +409,15 @@ class EmbedBodyTest < Minitest::Test
       snapshot_text: "quest B only paragraph.", raw_body: "raw:only-b", quest_id: quest_b,
       phase_id: phase_b, conn: conn)
 
+    # SUPERVISOR-RULED AMENDMENT 2026-11-29 (chunk-chain I04 wiring): the
+    # fetch door now AUTO-mints the source's chunk job (the sole seeded
+    # para-800 strategy) and the Inline processor completes it in-request —
+    # those auto-written rows collide with this test's own hand-laid chunk
+    # coordinates (uq_chunks_source_strategy_ordinal). Drop them so the test
+    # lays out its exact byte ranges; the enumeration law under test is
+    # unchanged.
+    conn[:chunks].where(source_id: [shared[:source_id], only_b[:source_id]]).delete
+
     # Chunks for both sources (offsets coherent with the snapshots: the
     # byte-slice CHECKs bite otherwise).
     shared_texts = ["first shared paragraph.", "second shared paragraph."]
