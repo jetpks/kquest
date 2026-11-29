@@ -225,6 +225,14 @@ class BriefingExchangeTest < Minitest::Test
       assert source.fetch(:urn).start_with?("kb:src:")
       assert_equal conn[:quests].where(id: quest_id).get(:topic), "Momentum decay"
 
+      # The spend rows are AWAITED, never raced (the 2026-11-29 flake,
+      # surfaced by the parallel suite's load): the carrier-landed await
+      # gates on phases.result, and the last turn's usage row commits in
+      # its own transaction — a synchronous read here can see the turn's
+      # effects with the fourth row still in flight.
+      await!("the spend ledger rows to land (D10)") do
+        conn[:usage_events].where(quest_id: quest_id).count >= 4
+      end
       assert_operator conn[:usage_events].where(quest_id: quest_id).count, :>=, 4,
                       "the spend ledger rows landed (D10)"
 
@@ -238,6 +246,15 @@ class BriefingExchangeTest < Minitest::Test
       assert_includes final.dig("message", "content", 0, "text"), "Staged the primer"
 
       # ── the sign-off + the autonomy hand-off ────────────────────────────
+      # The hold is AWAITED, never raced (the 2026-11-29 flake, surfaced by
+      # the parallel suite's load): signing off as soon as the exchange is
+      # durable raced the worker's post-turn poll — under load the poll
+      # slipped past the sign-off and the verdict sequence lost
+      # :briefing_hold entirely. The hold poll is the worker's own law while
+      # the session is open, so the gate always resolves.
+      await!("the worker to hold while the operator session is open") do
+        @spy.verdicts.include?(:briefing_hold)
+      end
       Kquest::Ui::OperatorWrite.end_session!(conn, quest_id: quest_id)
       refute_nil conn[:sessions].where(id: @session_id).get(:ended_at), "the sign-off ends"
 

@@ -11,11 +11,22 @@ workflow.
 Run all of these before calling work done — backend and frontend both gate:
 
 ```
-bundle exec rake test      # Ruby suite (actions, slices, lib, integration)
+bundle exec rake test      # Ruby suite — PARALLEL workers, each against its
+                           # own fresh clone of kquest_test (25s wall ≈ 8 workers;
+                           # PARALLEL_WORKERS=1..8 to pin; needs `hanami db prepare`
+                           # once so the clone template exists)
+bundle exec rake test:serial  # the single-process suite (CI/debug/one-file)
 npm run check              # tsc over both tsconfigs
 npm test                   # vitest (frontend component tests)
 npm run build              # production vite build sanity
 ```
+
+The parallel gate is hermetic per worker: worker DBs are `kquest_p<N>_test`
+clones (dropped after the run), each redis-db-isolated, and the run census
+must equal the serial suite's run count — a shared test file spread across
+workers re-runs its tests (the `texts_test` cluster binds as one unit), so
+any census drift means the grouping broke. Never `rake test` while another
+`rake test` runs — the clone names collide.
 
 ## kquest is mission control, not CRUD
 
