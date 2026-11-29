@@ -174,7 +174,12 @@ module ParallelTests
           "HANAMI_ENV" => "test",
           "DATABASE_URL" => "postgres:///#{clones[index]}",
           "REDIS_URL" => redis_url_with_db(redis_uri, worker),
-          "NOCOLOR" => "1"
+          "NOCOLOR" => "1",
+          # SERIAL-ONLY marking (the guard-lock rig): a test file whose setup
+          # `skip`s under KQUEST_TEST_WORKER runs ONLY in the serial suite —
+          # skipped runs still count in the census, so parallel == serial
+          # parity holds, and the skip is operator-visible (minitest prints it).
+          "KQUEST_TEST_WORKER" => worker.to_s
         }
         status = run_worker(env, files, log)
         print_worker_report(worker, log, status)

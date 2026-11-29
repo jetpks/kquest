@@ -18,7 +18,9 @@ module Kquest
     #       cap values are I05 R-052/I14's; the mechanism lands here);
     #   (d) budget guards (the seam; web-call counting is I14's tools);
     #   (e) the write-guard recheck before every mutation batch (FM-16
-    #       defense-in-depth — the supervisor supplies the gate recheck).
+    #       defense-in-depth — the supervisor supplies the gate recheck; the
+    #       recheck is a lock-free detection scan, exclusion lives in the
+    #       quests-row gates).
     # Unknown tool names are intercepted BEFORE the gem's look-up (the
     # before-tool hook fires for every call): the call is routed to an
     # in-harness sink that returns the frozen teaching refusal (the frozen
@@ -241,8 +243,12 @@ module Kquest
       private
 
       # FM-16 defense-in-depth: the write-guard recheck before every mutation
-      # batch. A raise rolls the transaction back (nothing written) and
-      # surfaces the frozen refusal.
+      # batch — a LOCK-FREE DETECTION scan (live_holder is a plain read: it
+      # takes no row locks and holds none; exclusion is the quests-row
+      # gates' job — see SessionSupervisor's lattice comment). A raise still
+      # rolls the transaction back (nothing written) and surfaces the frozen
+      # refusal; the per-tool granularity stays (defense in depth, now
+      # lock-free and cheap).
       def guard_mutation!
         @write_guard&.call
         nil
