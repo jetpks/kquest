@@ -80,12 +80,44 @@ module Kquest
         session_id
       end
 
+      # The lattice law of the 2026-11-29 guard-lock iteration: this is
+      # the exclusion lattice every writer path answers to (the dig is
+      # notes/incident-20261129T1130Z-graph-invalid-dual-arm.md, §The
+      # deadlock dig). Every exclusion this subsystem needs is owned by the
+      # QUESTS row; the sessions rows are detection-only:
+      #
+      #   · session creation → quests-row FOR UPDATE in the launch gate
+      #     (`launch` takes the quests row FIRST, then checks + inserts) —
+      #     the concurrent-launch window is closed by the quests-row lock,
+      #     a verified fact (two racing launches serialize; exactly one
+      #     wins — the frozen FM-16 test pins it), never a TODO;
+      #   · steering → quests-row FOR UPDATE in the doors (pause/resume/
+      #     stop/restart/archive and their console variants each gate on
+      #     the quests row inside their own transactions);
+      #   · session rows → detection needs no locks. `live_holder` is a
+      #     PLAIN READ: it answers "is a live writer present?", it owns no
+      #     mutual exclusion, so it takes no row locks and holds none until
+      #     COMMIT. The old scan locked the sessions rows FOR UPDATE — that
+      #     held the quest's open session row(s) until the CALLING transaction
+      #     committed, mutexing every mutating tool call's entire work
+      #     (the harness recheck runs inside the tool's savepoint) while
+      #     other paths touched the same rows in a different order: the
+      #     inconsistent lock order closed the observed 3–4-way deadlock
+      #     ring (quest 99173bc4 round 4, three PG::TRDeadlockDetected
+      #     audited as Sequel::SerializationFailure; the incident note's
+      #     dig section has the full chain). Removing the lock removes the
+      #     ordering divergence; detection semantics are unchanged — read
+      #     committed open session rows for the quest, ask the liveness
+      #     registry, return the first LIVE row (nil when none). The
+      #     per-tool recheck granularity STAYS (defense in depth — the
+      #     scan is lock-free and cheap).
+      #
       # A live holder: an open session row whose owning worker is alive (the
       # liveness PORT answers — the in-process registry by default, the redis
       # worker registry when injected). A dead holder is not a violation —
       # the reaper owns that transition.
       def live_holder(quest_id)
-        @conn[:sessions].where(quest_id: quest_id, ended_at: nil).for_update.each do |row|
+        @conn[:sessions].where(quest_id: quest_id, ended_at: nil).each do |row|
           return row if @liveness.session_live?(row[:id])
         end
         nil

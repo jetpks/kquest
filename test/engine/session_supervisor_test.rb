@@ -215,4 +215,22 @@ class SessionSupervisorTest < Minitest::Test
     end
     assert_match(/not a launch mode/, error.message)
   end
+
+  # guard-lock (I05, 2026-11-29) — under the PLAIN detection scan, the
+  # session's OWN live holder passes the guard while a second open row of
+  # the same quest is dead-and-unreaped: detection returns the LIVE row
+  # (ordering under the plain scan), never blocks on the dead one, and the
+  # reaper owns that transition.
+  def test_guard_lock_own_live_holder_passes_while_a_dead_unreaped_row_exists
+    session_id = launch
+    PipelineFixtures.mint_session(conn, user_id: @user_id, quest_id: @quest_id,
+                                  phase_id: @phase_id)
+
+    holder = @supervisor.live_holder(@quest_id)
+    refute_nil holder, "the own live row is detected"
+    assert_equal session_id, holder[:id], "detection returns the LIVE row, never the dead one"
+
+    guard = @supervisor.write_guard_for({id: session_id, quest_id: @quest_id})
+    guard.call # must not raise — the dead-and-unreaped second row never blocks the own writer
+  end
 end
