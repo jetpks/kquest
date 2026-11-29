@@ -122,6 +122,25 @@ class TranscriptLedgerTest < Minitest::Test
     refute_equal seeds[0], seeds[1], "the retry carries a fresh seed (E-SEED)"
   end
 
+  # FM-27 (2026-11-29): the teaching line — ONE `{type: "teaching", body: …}`
+  # JSONL line, its own write, landed between the leak's turn and whatever
+  # follows: what the model was taught, in stream order, in the verbatim
+  # record (the operator reads the pane; a replay reads the blob).
+  def test_append_teaching_lands_one_teaching_line_and_flushes
+    ledger = Kquest::Engine::TranscriptLedger.new(
+      conn: conn,
+      session: {id: @tenancy[:session_id], user_id: @user_id, quest_id: @tenancy[:quest_id],
+                phase_id: @tenancy[:phase_id], model: "test-model"}
+    )
+
+    ledger.append_teaching!(body: "TEACHING: your tool-call markup for edges_placeholder was emitted as message TEXT")
+
+    lines = json_lines(ledger)
+    assert_equal 1, lines.count { |l| l["type"] == "teaching" },
+                 "exactly one teaching line, flushed on its own (never part of a turn transaction)"
+    assert_match(/edges_placeholder/, lines.last["body"])
+  end
+
   # The cancelled turn appends NOTHING (FM-19: no phantom terminal).
   def test_cancelled_turn_appends_nothing
     contract = Object.new

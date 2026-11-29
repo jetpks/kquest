@@ -39,10 +39,13 @@ class LoopDriverTest < Minitest::Test
     tenancy ||= mint_user!(PipelineFixtures.mint_tenancy(conn))
     @user_id = tenancy[:user_id]
     conn[:llm_providers].where(name: "driver-test-provider").delete
+    # dialect "tensorfold" on every driver-test provider row (FM-27): the
+    # response-side engine_metadata capture changes no request bytes, and
+    # the leak tests need the dialect's kept_tool_calls capture live.
     conn[:llm_providers].insert(name: "driver-test-provider", base_url: @mock.url,
                                 api_key_ref: nil, model_id: "engine-test-model",
                                 context_window: 8192, max_tokens: 512, reasoning: false,
-                                max_retries: max_retries)
+                                max_retries: max_retries, dialect: "tensorfold")
     row = conn[:llm_providers].where(name: "driver-test-provider").first
     session = {id: tenancy[:session_id], user_id: tenancy[:user_id], quest_id: tenancy[:quest_id],
                phase_id: tenancy[:phase_id], model: row[:model_id]}
@@ -312,5 +315,96 @@ class LoopDriverTest < Minitest::Test
 
     error = assert_raises(Kquest::Engine::Error) { Sync { driver2.run } }
     assert_match(/prompt-echo prohibition \(E-NOECHO\)/, error.message)
+  end
+
+  # The live defect's exact shape (the 2026-11-28 fiber-quest stop,
+  # root-caused 2026-11-29): the model emitted tool-call markup for a tool
+  # the request never offered (`edges_placeholder`); the engine kept it as
+  # TEXT with a kept_tool_calls datum the gateway used to strip. Before the
+  # tensorfold dialect the loop sailed on blind — the model believed the
+  # edge was added, the three-zeros sweep stopped the quest three phases
+  # later. NOW: the metadata arrives, the turn TEACHES (corrective user
+  # message + audit row + transcript line + assurance alert), the phase
+  # attempt is NOT burned, and the model re-issues with a real tool.
+  def test_FM27_a_kept_tool_call_leak_is_a_teachable_moment_not_a_quest_stop
+    leak = {type: :leak, content: "Edges added. Let me add K19 to K14.\n<function=edges_placeholder><parameter=arguments>{\"to\": \"K14\", \"from\": \"K19\", \"type\": \"derives_from\"}</parameter></function>",
+            tensorfold: {"kept_tool_calls" => {"unoffered" => 1, "malformed" => 0,
+                                               "unoffered_names" => ["edges_placeholder"]}}}
+    @mock.script([leak, {type: :text, content: "the phase summary — re-issued with a real tool"}])
+    alerts = []
+    publisher = Struct.new(:pub).new
+    publisher.define_singleton_method(:publish_quest) { |_qid, type, data| alerts << [type, data] }
+    driver, rig = build_engine(contract: text_contract, publisher: publisher)
+
+    verdict = nil
+    Sync { verdict = driver.run }
+
+    assert_equal :terminal, verdict, "the phase ran to its natural terminal — no sweep stop"
+    assert_equal "active", conn[:quests].where(id: @quest_id).get(:state),
+                 "the quest NEVER stops on a teachable moment"
+
+    # The corrective rode the conversation: the SECOND request's last
+    # message is the user teaching note naming the leaked tool + the legal
+    # surface — the model re-issues instead of sailing on blind.
+    requests = @mock.captured_requests
+    assert_equal 2, requests.size, "the turn continued after the teaching"
+    correction = requests.last["messages"].last
+    assert_equal "user", correction["role"]
+    assert_match(/TEACHING: your tool-call markup for edges_placeholder/, correction["content"].to_s)
+    assert_match(/legal tools: \S+/, correction["content"].to_s,
+                 "the corrective names the legal surface (the refusal vocabulary)")
+
+    # E-AUDIT parity: the leaked call audits like any refusal — nothing
+    # executed, the error class says what happened.
+    row = conn[:tool_calls].where(session_id: @session_id, tool: "edges_placeholder").first
+    refute_nil row, "the leaked call landed an audit row"
+    refute row[:ok]
+    assert_equal "UnofferedToolCall", row[:error_class]
+
+    # The transcript keeps what the model was taught, in stream order —
+    # and the leak turn's own final line carries the engine metadata that
+    # named it (the datum the gateway used to strip).
+    lines = rig[:ledger].sink.blobs.values.join.split("\n").map { |l| JSON.parse(l) }
+    teaching = lines.find { |l| l["type"] == "teaching" }
+    assert teaching, "the teaching line landed in the blob"
+    assert_match(/edges_placeholder/, teaching["body"])
+    leak_final = lines.find { |l| l["type"] == "final" && l["turn"] == 0 }
+    assert_equal 1, leak_final.dig("message", "engine_metadata", "kept_tool_calls", "unoffered"),
+                 "the leak turn's final carries the engine datum (the record keeps the evidence)"
+
+    # The console alert names it; the phase attempt is never burned below
+    # the cap (the FM-01 shape).
+    assurance = alerts.find { |t, _| t == "assurance_alert" }
+    refute_nil assurance, "the leak published its assurance alert"
+    assert_equal "unoffered_tool_call", assurance[1]["predicate"]
+    assert_match(/1\/3/, assurance[1]["detail"])
+    assert_equal 1, conn[:phases].where(id: @phase_id).get(:attempt_no),
+                 "a teachable moment NEVER burns a phase attempt below the cap"
+  end
+
+  # FM-27 escalation (FM-01's shape): leaks past the teach cap escalate
+  # through the phase-attempt machinery — attempts bump at leak #4 and #8,
+  # and the ninth-equivalent (attempt 3) banks + raises LOUDLY. The loop
+  # keeps teaching through the escalation: the corrective rides every turn.
+  def test_FM27_leaks_past_the_teach_cap_escalate_then_bank_loudly
+    leak = {type: :leak, tensorfold: {"kept_tool_calls" => {"unoffered" => 1, "malformed" => 0,
+                                                          "unoffered_names" => ["edges_placeholder"]}}}
+    @mock.script([leak] * 8)
+    driver, rig = build_engine(contract: text_contract)
+
+    error = assert_raises(Kquest::Engine::Error) { Sync { driver.run } }
+    assert_match(/FM-27: unoffered-tool-call leak exhausted the phase attempt cap \(3\)/, error.message)
+    assert_equal 3, conn[:phases].where(id: @phase_id).get(:attempt_no),
+                 "leak #4 and #8 each escalated exactly one phase attempt"
+    refute_nil conn[:sessions].where(id: @session_id).get(:ended_at), "the session is banked"
+    # With N leaks the corrective rides requests 2..N (N−1 of them): the
+    # Nth leak's own corrective is appended BEFORE the raise, but no request
+    # ever carries it — the run banks + ends. The audit row + blob line for
+    # leak 8 DID land (teach through the escalation, the record keeps it).
+    taught = @mock.captured_requests.count { |r| r["messages"].last.to_s.include?("TEACHING") }
+    assert_equal 7, taught, "every leaked turn that RAN carried its corrective"
+    assert_equal 8, conn[:tool_calls].where(session_id: @session_id,
+                                            error_class: "UnofferedToolCall").count,
+                 "all 8 leaks audited — the record keeps every teachable moment"
   end
 end

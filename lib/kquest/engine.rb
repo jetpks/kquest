@@ -35,6 +35,17 @@ module Kquest
       "engine.subagent_timeout_s"            => 1800,
       "engine.subagent_status_poll_s"        => 30,
       "engine.unknown_tool_alert_at"         => 3,
+      # FM-27 (the 2026-11-29 tensorfold dialect): a kept tool call — the
+      # engine's kept_tool_calls metadata naming a call the engine kept as
+      # TEXT (unoffered name or malformed markup) — is TAUGHT in-session
+      # (corrective user message + audit + alert); the cap bounds the
+      # teaching before it escalates through the phase-attempt machinery
+      # (the FM-01 shape: never a phase attempt below the cap, never silent
+      # at its exhaustion). The live defect that stopped the fiber quest:
+      # a hallucinated `edges_placeholder` call leaked as text with the
+      # signal stripped by the gateway — the missing edge failed the
+      # three-zeros sweep three phases later.
+      "engine.tool_leak_teach_cap"          => 3,
       "engine.dropped_chunk_alert_threshold" => 3,
       "engine.slow_stall_bytes"              => 100,
       "engine.slow_stall_window_s"           => 1200,

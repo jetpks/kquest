@@ -38,6 +38,11 @@ require "json"
 #                                           BEFORE the abort so the partial carries usage)
 #   {type: :missing_finish}                (stream ends WITHOUT finish_reason — FM-13;
 #                                           the usage chunk rides so the salvage has usage)
+#   {type: :leak, content:, tensorfold:}    (FM-27's live event: assistant text — the leaked
+#                                           tool-call markup — with the engine's `tensorfold`
+#                                           finish-chunk metadata carrying kept_tool_counts;
+#                                           finish_reason stays "stop" to prove the detection
+#                                           is metadata-driven, never a heuristic)
 #   {type: :bad_chunk}                     (a malformed SSE payload — FM-14's
 #                                           dropped-chunk counter; the stream completes normally)
 #   {type: :slow_ttfb, delay:}             (a delayed first byte — FM-05's watchdog)
@@ -217,6 +222,11 @@ class MockCompletionsServer
     when :abort_mid_stream
       deltas << {choices: [{delta: {content: spec[:content] || "partial before the abort"}}]}
       # the caller aborts right after these deltas (no finish, no [DONE])
+    when :leak
+      deltas << {choices: [{delta: {content: spec[:content] || "<function=edges_placeholder>"}}]}
+      finish = {choices: [{delta: {}, finish_reason: "stop"}]}
+      finish[:tensorfold] = spec[:tensorfold] if spec[:tensorfold]
+      deltas << finish
     end
     deltas
   end

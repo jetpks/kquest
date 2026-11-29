@@ -95,6 +95,32 @@ class ConsoleAgentLogTest < Minitest::Test
                  "never a crash over furniture — the bare stamp when the phase row is gone"
     assert_match(/\d\d:\d\d:\d\d/, boundary.fetch(:started_at).to_s)
   end
+
+  # FM-27 (2026-11-29): the teaching line — what the model was TAUGHT after
+  # a kept-tool-call leak — renders in the pane in stream order, between the
+  # leak's turn and what came after. The operator's teachable moment, never a
+  # silent swallow.
+  def test_a_teaching_line_renders_in_stream_order
+    p1 = mint_phase("decompose", 1, 1)
+    s1 = mint_session(p1)
+
+    result = with_sink_blobs(
+      s1 => [%({"type":"final","message":{"content":[{"type":"text","text":"Edges added."}]}}),
+             %({"type":"teaching","body":"TEACHING: your tool-call markup for edges_placeholder was emitted as message TEXT"}),
+             %({"type":"final","message":{"content":[{"type":"text","text":"re-issued"}]}})].join("\n") + "\n"
+    ) do
+      Kquest::Ui::ConsoleAgentLog.for_quest(conn, @quest_id)
+    end
+
+    kinds = result.fetch(:lines).map { |l| l[:kind] }
+    assert_includes kinds, "teaching"
+    teaching = result.fetch(:lines).find { |l| l[:kind] == "teaching" }
+    assert_match(/edges_placeholder/, teaching.fetch(:body))
+    # stream order: the teaching lands BETWEEN the leak's turn and the turn
+    # that followed it — where it actually happened
+    assert_operator kinds.index("teaching"), :>, kinds.index("assistant"),
+                    "the teaching comes after the leak's own turn"
+  end
   # The windowed load (the operator's 2026-11-28 ask): the default window is
   # the cap's worth of NEWEST lines; a before-cursor returns the window
   # ending there (the scroll-up page); every line carries its stable seq.

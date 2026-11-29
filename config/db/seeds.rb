@@ -142,6 +142,7 @@ ENGINE_CONFIG_DEFAULTS = {
   "engine.subagent_timeout_s"            => [1800, "FM-20 (I04 §6 spawn discipline)"],
   "engine.subagent_status_poll_s"        => [30, "FM-20 (I04 §6 spawn discipline)"],
   "engine.unknown_tool_alert_at"         => [3, "FM-12 (consecutive unknown-tool wedge guard)"],
+  "engine.tool_leak_teach_cap"          => [3, "FM-27 (2026-11-29): kept_tool_calls (the tensorfold dialect's unoffered/malformed tool-call leak signal) teaches in-session — corrective user message + audit + alert; past the cap it escalates through the phase-attempt machinery (the FM-01 shape, never silent)"],
   "engine.dropped_chunk_alert_threshold" => [3, "FM-14 (tolerant inbound stream)"],
   "engine.slow_stall_bytes"              => [100, "FM-18 (SLOWSTALL alert, StreamWatch)"],
   "engine.slow_stall_window_s"           => [1200, "FM-18 (SLOWSTALL alert, StreamWatch)"],

@@ -58,11 +58,15 @@ module Kquest
       # Terminal on the no-tool stop WITH content — the PhaseContract's exact
       # shape (content-bearing text-only completion, turn >= 1; an EMPTY
       # completion is never terminal — FM-01 owns the retry).
+      # FM-27 (2026-11-29): terminal is an ASSISTANT no-tool final — the
+      # driver's kept-tool-call corrective rides as a USER message, and a
+      # teaching note as the last message is a CONTINUE, never a terminal.
       def terminal?(turn:, chat:)
         return false unless chat.complete? && turn >= 1
 
         message = chat.messages.last
         return false unless message
+        return false unless message.respond_to?(:assistant?) && message.assistant?
 
         Array(message.content).any? do |block|
           block.is_a?(Hash) && block[:type] == :text && !block[:text].strip.empty?

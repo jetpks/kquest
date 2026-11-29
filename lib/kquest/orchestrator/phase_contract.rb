@@ -48,15 +48,21 @@ module Kquest
       end
 
       # Terminal on the no-tool stop WITH content — the model's own text-only
-      # completion. An EMPTY completion is never terminal: the FM-01 retry
-      # (fresh seed, next turn) is the loop's own answer — the I13 test
-      # contracts pin the same shape (content-bearing text final), and the
-      # briefing window the slow turn buys (the launch-gate race) rides it.
+      # completion, an ASSISTANT message (FM-27, 2026-11-29: the driver's
+      # kept-tool-call corrective rides the conversation as a USER message —
+      # a teaching note as the last message is a CONTINUE, never a terminal;
+      # before the role guard the note's text would have ended the phase
+      # with the hallucinated call un-re-issued). An EMPTY completion is
+      # never terminal: the FM-01 retry (fresh seed, next turn) is the
+      # loop's own answer — the I13 test contracts pin the same shape
+      # (content-bearing text final), and the briefing window the slow turn
+      # buys (the launch-gate race) rides it.
       def terminal?(turn:, chat:)
         return false unless chat.complete? && turn >= 1
 
         message = chat.messages.last
         return false unless message
+        return false unless message.respond_to?(:assistant?) && message.assistant?
 
         Array(message.content).any? do |block|
           block.is_a?(Hash) && block[:type] == :text && !block[:text].strip.empty?

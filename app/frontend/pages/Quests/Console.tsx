@@ -60,6 +60,7 @@ type AgentLine =
   | { kind: 'assistant'; body: string; seq: number }
   | { kind: 'tool_call'; tool: string; excerpt: string; seq: number }
   | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; seq: number }
+  | { kind: 'teaching'; body: string; seq: number }
 
 // The in-flight turn's aggregated deltas — the streaming tail.
 type AgentLive = { kind: 'live'; body: string }
@@ -159,6 +160,10 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
               newLines.push({ kind: l.kind, body: String(l.body ?? ''), seq: nextSeq() })
             } else if (l.kind === 'tool_call') {
               newLines.push({ kind: 'tool_call', tool: String(l.tool ?? ''), excerpt: String(l.excerpt ?? ''), seq: nextSeq() })
+            } else if (l.kind === 'teaching') {
+              // FM-27: the engine's kept-tool-call corrective — what the model
+              // was taught (a hallucinated tool call leaked as text), in stream order.
+              newLines.push({ kind: 'teaching', body: String(l.body ?? ''), seq: nextSeq() })
             } else if (l.kind === 'tool_result') {
               // results ride agent.turn AFTER the blocks (the 2026-11-28
               // ordering fix): the same event carries the thinking, the
@@ -320,6 +325,15 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
               return (
                 <p key={line.seq} className="font-mono text-xs text-muted-foreground">
                   → {line.tool}({line.excerpt})
+                </p>
+              )
+            }
+            if (line.kind === 'teaching') {
+              return (
+                <p key={line.seq} data-testid="teaching-line"
+                   className="rounded-lg border border-chart-3/30 bg-muted/20 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
+                  <span className="font-mono text-[10px] uppercase tracking-wide text-chart-3">taught</span>{' '}
+                  {line.body}
                 </p>
               )
             }

@@ -51,6 +51,8 @@ module Kquest
         @turns = 0
         @result_notes = []
         @empty_retries = 0
+        # FM-27: the kept-tool-call teach counter (the leak cap's budget)
+        @leak_teaches = 0
         @last_request_fingerprint = nil
         @last_served_seed = nil
         # The 2026-11-28 streaming pane: the in-flight turn's deltas buffer
@@ -98,8 +100,9 @@ module Kquest
             @sleeper.call(drain) if drain.positive?
           end
 
-          # :tools_ran/:final/:empty_completion/:retrying/:context_shrunk →
-          # the loop continues (fresh seed, next turn).
+          # :tools_ran/:final/:empty_completion/:retrying/:context_shrunk/
+          # :taught_tool_leak → the loop continues (fresh seed, next turn;
+          # a taught leak re-issues with the corrective in the context).
         end
       ensure
         @desk.close
@@ -118,6 +121,20 @@ module Kquest
         record_request_facts!
         outcome = classify(final)
         persist_turn(final: final, turn: turn, stop_reason: final.stop_reason)
+
+        # FM-27 (the 2026-11-28 fiber-quest stop, root-caused 2026-11-29): a
+        # hallucinated tool call (an UNOFFERED name — the live event was
+        # `edges_placeholder`) is refused by the engine and emitted as
+        # message TEXT; before the tensorfold dialect the signal died in the
+        # gateway and the loop sailed on blind — the missing edge failed the
+        # three-zeros sweep three phases later and stopped the quest. The
+        # dialect's kept_tool_calls metadata now arrives on the final Message
+        # (engine_metadata — response-side, captured only when the provider
+        # row declares the tensorfold dialect): TEACH in-session — the
+        # corrective rides the conversation as a user message, audited +
+        # alerted like any refusal — and the turn continues, bounded by the
+        # teach cap's escalation (never the sweep's after-the-fact stop).
+        return :taught_tool_leak if teach_kept_tool_calls!(final)
 
         outcome == :empty_completion ? empty_completion!(turn) : outcome
       rescue Fast::Completions::CancelledError
@@ -335,6 +352,93 @@ module Kquest
 
       def flush_spend! = @desk.spend.flush!
 
+      # FM-27 — the kept-tool-call teachable moment: the engine's
+      # runtime-metadata object (fast-completions 0.12.0, dialect
+      # engine_metadata_field) names the tool-call envelopes the engine KEPT
+      # as assistant text because they named an unoffered tool or were
+      # malformed. The model believes it called a tool; nothing executed.
+      # TEACH: a corrective user message naming the leaked tool(s) and the
+      # session's legal surface (the harness's refusal vocabulary — the
+      # model already knows the shape), an audit row (E-AUDIT parity — the
+      # structured unknown-tool path audits every refusal), a transcript
+      # `teaching` line (the operator reads what the model was taught, in
+      # stream order), and an assurance alert. Bounded by
+      # engine.tool_leak_teach_cap; past the cap the leak escalates through
+      # the SAME phase-attempt machinery as FM-01 (a phase attempt is never
+      # burned below the cap; the cap's exhaustion is loud, never silent).
+      # A dialect that captures nothing (or an engine that writes no
+      # metadata) sees `nil` and the seam is inert — no heuristic ever flags
+      # content on its own.
+      def teach_kept_tool_calls!(final)
+        meta = final.respond_to?(:engine_metadata) ? final.engine_metadata : nil
+        kept = meta.is_a?(Hash) ? meta["kept_tool_calls"] : nil
+        return false unless kept.is_a?(Hash)
+
+        total = kept.fetch("unoffered", 0).to_i + kept.fetch("malformed", 0).to_i
+        return false unless total.positive?
+
+        names = Array(kept["unoffered_names"]).map(&:to_s).reject(&:empty?)
+        names = ["(malformed markup)"] if names.empty?
+        teaching = kept_tool_call_teaching(names)
+
+        @chat.add_message(Fast::Completions::Message.user(teaching))
+        audit_tool = names.join(", ")[0, 120]
+        @conn.transaction do
+          @ledger.record_tool_call!(tool: audit_tool, args: {},
+                                    result: {content: teaching, is_error: true},
+                                    ok: false, error_class: "UnofferedToolCall")
+        end
+        @ledger.append_teaching!(body: teaching)
+
+        @leak_teaches += 1
+        cap = Engine.config_value(@config, "engine.tool_leak_teach_cap")
+        if @leak_teaches <= cap
+          publish_alert!("the model emitted tool-call markup for unoffered tool(s) " \
+                         "#{names.join(', ')} — the engine kept it as text and NOTHING executed; " \
+                         "taught the legal surface (#{@leak_teaches}/#{cap}), the turn continues", \
+                         predicate: "unoffered_tool_call", signal: "kept_tool_calls")
+          return true
+        end
+
+        @leak_teaches = 0 # the escalated attempt gets its own teach budget
+        escalate_phase_attempt!("unoffered-tool-call leaks exhausted the teach cap (#{cap})",
+                                "FM-27: unoffered-tool-call leak")
+        true
+      end
+
+      # The corrective's text (the harness's unknown-tool refusal vocabulary,
+      # adapted to the leak's reality: the call never was a call — it rode as
+      # text, so the model must re-issue, not merely rename).
+      KEPT_TOOL_CALL_TEACHING = "TEACHING: your tool-call markup for <names> was emitted as " \
+                                "message TEXT — the engine did NOT execute it: no call happened, " \
+                                "nothing was mutated. This session's legal tools: <legal-tools>; " \
+                                "re-issue the intended operation as a call to one of those " \
+                                "(the tool name IS the operation; there is no op key)"
+
+      def kept_tool_call_teaching(names)
+        KEPT_TOOL_CALL_TEACHING.gsub("<names>", names.join(", "))
+                               .gsub("<legal-tools>", @harness.legal_names.join(", "))
+      end
+
+      # The FM-01/FM-27 shared escalation: a bounded in-session retry budget
+      # exhausted — bump the phase attempt, alert the console, and at the
+      # phase attempt cap bank the session + end LOUDLY (never silent). The
+      # loop continues either way: the next turn is the fresh attempt's own
+      # first turn.
+      def escalate_phase_attempt!(detail, raise_prefix)
+        cap = Engine.config_value(@config, "engine.phase_attempt_cap")
+        phase = @conn[:phases].where(id: @desk.session.fetch(:phase_id)).first
+        attempts = phase[:attempt_no].to_i + 1
+        @conn[:phases].where(id: phase[:id]).update(attempt_no: attempts)
+        publish_alert!("#{detail} — escalating to a phase attempt (#{attempts}/#{cap})")
+        return unless attempts >= cap
+
+        @governor.bank_session!(session_id: @desk.session.fetch(:id), phase_id: phase[:id],
+                                reason: "#{raise_prefix} at the phase attempt cap (#{cap})")
+        raise Error, "#{raise_prefix} exhausted the phase attempt cap (#{cap}) — " \
+                     "session banked, phase attempt ended loudly (never silent)"
+      end
+
       # FM-01, reclassified (the 2026-11-28 shakedown: TensorFold's empty
       # generations at deep context were burning PHASE attempts — three
       # empties crossed SR-08 and paused the quest, for a serving-layer
@@ -358,24 +462,16 @@ module Kquest
         end
 
         @empty_retries = 0 # the escalated attempt gets its own transport budget
-        cap = Engine.config_value(@config, "engine.phase_attempt_cap")
-        phase = @conn[:phases].where(id: @desk.session.fetch(:phase_id)).first
-        attempts = phase[:attempt_no].to_i + 1
-        @conn[:phases].where(id: phase[:id]).update(attempt_no: attempts)
-        publish_alert!("empty generations exhausted the transport retry cap " \
-                         "(#{transport_cap}) — escalating to a phase attempt (#{attempts}/#{cap})")
-        if attempts >= cap
-          @governor.bank_session!(session_id: @desk.session.fetch(:id), phase_id: phase[:id],
-                                  reason: "FM-01: empty completion at the phase attempt cap (#{cap})")
-          raise Error, "FM-01: empty completion exhausted the phase attempt cap (#{cap}) — " \
-                       "session banked, phase attempt ended loudly (never silent)"
-        end
+        escalate_phase_attempt!("empty generations exhausted the transport retry cap " \
+                                 "(#{transport_cap})", \
+                                 "FM-01: empty completion")
         :empty_completion
       end
 
-      # The empty-generation alert (the watcher's shape): assurance_alert on
-      # the quest stream, session/user/quest/phase-scoped.
-      def publish_alert!(detail)
+      # The empty-generation + kept-tool-call alerts (the watcher's shape):
+      # assurance_alert on the quest stream, session/user/quest/phase-scoped.
+      def publish_alert!(detail, predicate: "provider_empty_generation",
+                                       signal: "empty_completion")
         return unless @publisher
 
         session = @desk.session
@@ -384,8 +480,8 @@ module Kquest
                                   "user_id" => session.fetch(:user_id).to_s,
                                   "session_id" => session.fetch(:id).to_s,
                                   "phase_id" => session.fetch(:phase_id).to_s,
-                                  "predicate" => "provider_empty_generation",
-                                  "signal" => "empty_completion",
+                                  "predicate" => predicate,
+                                  "signal" => signal,
                                   "detail" => detail})
         nil
       end

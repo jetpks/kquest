@@ -146,6 +146,19 @@ module Kquest
         nil
       end
 
+      # The engine's kept-tool-call TEACHING line (FM-27, 2026-11-29): ONE
+      # `{type: "teaching", body: …}` JSONL line, buffered + flushed on its
+      # own — what the model was TAUGHT, in stream order (the corrective
+      # user message the driver appended after a kept_tool_calls leak; the
+      # leak's own turn is the `final` line before it, engine_metadata and
+      # all). Its own write, never part of a turn transaction: the teaching
+      # happens after the turn's append, like the operator line.
+      def append_teaching!(body:)
+        buffer({type: "teaching", body: body})
+        flush_buffer!
+        nil
+      end
+
       # The tool RESULT line (the verbatim transcript's tool results — the
       # refusal texts included). The ToolHarness calls this next to its audit
       # row, inside the same transaction.

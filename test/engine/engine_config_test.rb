@@ -20,6 +20,7 @@ class EngineConfigTest < Minitest::Test
     "engine.subagent_timeout_s" => 1800,
     "engine.subagent_status_poll_s" => 30,
     "engine.unknown_tool_alert_at" => 3,
+    "engine.tool_leak_teach_cap" => 3, # FM-27 (2026-11-29): the kept_tool_calls teach cap
     "engine.dropped_chunk_alert_threshold" => 3,
     "engine.slow_stall_bytes" => 100,
     "engine.slow_stall_window_s" => 1200,
@@ -49,13 +50,13 @@ class EngineConfigTest < Minitest::Test
     PipelineFixtures.cleanup(conn, user_id: @user_id) if @user_id
   end
 
-  def test_the_16_frozen_keys_are_seeded_with_the_frozen_values
+  def test_the_17_frozen_keys_are_seeded_with_the_frozen_values
     rows = conn[:engine_config].to_a.to_h { |r| [r[:key], Integer(r[:value])] }
     FROZEN_KEYS.each do |key, value|
       assert_equal value, rows[key], "engine_config[#{key}] carries the frozen design default"
     end
     assert_equal FROZEN_KEYS.keys.sort, conn[:engine_config].order(:key).select_map(:key),
-                 "no extra keys beyond the frozen 16 (by-name law)"
+                 "no extra keys beyond the frozen 17 (by-name law)"
   end
 
   def test_all_engine_config_lines_are_advisory_by_default

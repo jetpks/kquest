@@ -124,6 +124,11 @@ module Kquest
           [{kind: "tool_result", tool: blob_line["tool"].to_s,
             excerpt: clamp(blob_line["content"], RESULT_CLAMP),
             is_error: blob_line["is_error"] == true}]
+        when "teaching"
+          # FM-27: the engine's kept-tool-call corrective — what the model
+          # was taught, in stream order (the operator's teachable moment,
+          # not a silent swallow).
+          [{kind: "teaching", body: clamp(blob_line["body"], RESULT_CLAMP)}]
         else
           []
         end
