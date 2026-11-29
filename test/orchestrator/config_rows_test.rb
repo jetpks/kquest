@@ -44,8 +44,9 @@ class ConfigRowsTest < Minitest::Test
     text = rows.fetch("phase_task_text.decompose")[:text_value]
     assert_includes text, "The citable corpus starts EMPTY: you build it"
     assert_includes text,
-                    "extract verbatim-anchored evidence and claim nodes"
-    assert_includes text, "citable NOW — anchor to them directly",
+                    "cite byte-range evidence and claim nodes",
+                    "the byte-citation flip: the anchor is the served byte range"
+    assert_includes text, "citable NOW — cite them directly",
                     "the R-003 amendment's clause: already-staged sources need no " \
                     "re-fetch — the residual framing made agents hesitate to anchor " \
                     "what they hadn't fetched this phase"

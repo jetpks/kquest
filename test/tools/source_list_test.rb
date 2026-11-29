@@ -23,7 +23,7 @@ class SourceListTest < Minitest::Test
     expected = frozen_answer("source_list").split("\n").first
       .sub(/\AC\d+/, "C1").sub(/kb:src:\w+/, s1[:urn])
       .sub('"Determinants of Portfolio Performance"', '"First staged"')
-      .sub("41830 chars", "100 chars").sub("chunks=42", "chunks=0")
+      .sub("41830 bytes", "100 bytes").sub("chunks=42", "chunks=0")
       .sub("embedded", "not-embedded")
     assert_equal expected, lines.first
     assert lines[1].start_with?("C2 [")

@@ -337,9 +337,9 @@ class ToolHarnessTest < Minitest::Test
   # dump: uuids, row bytes) landed VERBATIM in the transcript as a tool
   # result. Constraint violations now translate to a teaching REFUSAL at
   # the harness backstop — the constraint NAME is the rule, the first
-  # line of the server message, never the DETAIL dump. Known constraints
-  # teach their own fix; the tools pre-validate their hot paths
-  # (evidence_add's span law) and this arm catches everything else.
+  # line of the server message, never the DETAIL dump. The byte-citation
+  # flip retired the one known-constraint entry (ck_evidence_span_len died
+  # with the span law): the GENERIC FALLBACK carries everything now.
   class CheckBreakingTool < Fast::Completions::Tool
     description "raises a raw PG check violation"
     tool_name "check_breaker"
@@ -358,26 +358,27 @@ class ToolHarnessTest < Minitest::Test
     tenancy = PipelineFixtures.mint_tenancy(conn)
     _, rig = build_engine(contract: terminal_on_text_contract, tenancy: tenancy)
     message = "PG::CheckViolation: ERROR:  new row for relation \"evidence\" violates " \
-              "check constraint \"ck_evidence_span_len\"\n" \
+              "check constraint \"ck_evidence_range_bounded\"\n" \
               "DETAIL:  Failing row contains (f9db1ea0-dde0-4696-bd12-39236aa6533e, ...)"
 
     tool = CheckBreakingTool.new(message)
     outcome = Sync { rig[:harness].invoke(tool, audit_name: "check_breaker") }
 
     text = outcome.is_a?(Hash) ? outcome[:error].to_s : ""
-    assert_match(/REFUSAL: CONSTRAINT: the database refused this write \(ck_evidence_span_len/, text,
+    assert_match(/REFUSAL: CONSTRAINT: the database refused this write \(ck_evidence_range_bounded/, text,
                  "the constraint name is the rule — teaching, never raw PG internals"
     )
     refute_includes text, "DETAIL", "the row dump NEVER reaches the model"
     refute_includes text, "f9db1ea0", "no uuids leak into the transcript"
-    assert_includes text, "span_end − span_start must equal the span's character length",
-                    "known constraints teach their own fix"
+    assert_includes text, "the constraint name is the rule — adjust the call to satisfy it",
+                    "the map is empty since the flip: the generic fallback carries it"
 
     audit = conn[:tool_calls].where(session_id: rig[:session][:id], tool: "check_breaker").first
     refute_nil audit, "the audit row lands (L8 — a refusal is an in-band result)"
     assert_equal false, audit[:ok]
     assert_equal "CONSTRAINT", audit[:error_class], "the census-able class (DR-01)"
   end
+
 
   def test_failed_tool_sql_leaves_its_audit_row
     tenancy = PipelineFixtures.mint_tenancy(conn)

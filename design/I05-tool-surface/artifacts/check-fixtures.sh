@@ -16,9 +16,9 @@
 #   3. Minimum-law coverage (AC2): fixtures exist for claim_add,
 #      evidence_add, claim_set, edge_add, frontier_add, frontier_close,
 #      status, search, list, paths, mass; refusal classes duplicate-label,
-#      span-beyond-snapshot,
-#      unanchored-span, unknown-tool, non-sliced-read, budget-exceeded each
-#      exist somewhere in the set.
+#      duplicate-range, unread-range, invalid-range, unchunked-source,
+#      unknown-tool, non-sliced-read, budget-exceeded each exist somewhere
+#      in the set.
 #   4. Inventory parity (AC2): every fixture tool name appears in DESIGN.md's
 #      fenced `tools` block and vice versa (groups drawn from the six named
 #      groups).
@@ -194,7 +194,7 @@ for t in claim_add evidence_add claim_set edge_add frontier_add frontier_close s
     fail "REQUIRED fixture missing: $t"
   fi
 done
-for c in duplicate-label span-beyond-snapshot unanchored-span unknown-tool non-sliced-read budget-exceeded; do
+for c in duplicate-label duplicate-range unread-range invalid-range unchunked-source unknown-tool non-sliced-read budget-exceeded; do
   n=$(cut -f2 "$WORK/all_refs" | grep -cx "$c")
   if [ "$n" -ge 1 ]; then
     pass "required refusal class present: $c ($n fixture(s))"

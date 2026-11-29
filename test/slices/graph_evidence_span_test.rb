@@ -5,9 +5,9 @@ require_relative "../support/orchestrator_fixtures"
 require "json"
 
 # GET /quests/:quest_id/graph/evidence/:evidence_id/span — the evidence's
-# RETURN ADDRESS (I16 Part 6): the pinned snapshot slice at the evidence's
-# offsets through the landed BlobUploader reconstitution, byte-pinned against
-# sources.snapshot_char_count (a pin mismatch is a loud 422).
+# RETURN ADDRESS (I16 Part 6): the cited snapshot byte range through the
+# canonical read, byte-pinned against sources.snapshot_byte_count (a pin
+# mismatch is a loud 422).
 class GraphEvidenceSpanTest < Minitest::Test
   include ActionTestHelper
 
@@ -41,29 +41,29 @@ class GraphEvidenceSpanTest < Minitest::Test
     user
   end
 
-  def mint_evidence(span_start: 4, span_end: 20)
+  def mint_evidence(byte_start: 4, byte_end: 20)
     conn[:evidence].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
                            source_id: @source[:id],
-                           snapshot_char_count: SNAPSHOT.length,
-                           span_start: span_start, span_end: span_end,
-                           span_text: SNAPSHOT[span_start...span_end],
+                           snapshot_byte_count: SNAPSHOT.bytesize,
+                           byte_start: byte_start, byte_end: byte_end,
                            reading: "the fox's color")
   end
 
   def get_span(evidence_id) = get("/quests/#{@tenancy[:quest_id]}/graph/evidence/#{evidence_id}/span")
 
-  def test_renders_the_pinned_slice_at_the_offsets
-    evidence_id = mint_evidence(span_start: 4, span_end: 20)
+  def test_renders_the_cited_range_at_the_byte_coordinates
+    evidence_id = mint_evidence(byte_start: 4, byte_end: 20)
     status, headers, body = get_span(evidence_id)
     assert_equal 200, status
     assert_match "application/json", headers["content-type"]
     data = parse_json(body)
-    assert_equal SNAPSHOT[4...20], data["span_text"]
-    assert_equal 4, data["span_start"]
-    assert_equal 20, data["span_end"]
+    assert_equal SNAPSHOT.byteslice(4, 16), data["cited_text"]
+    assert_equal 4, data["byte_start"]
+    assert_equal 20, data["byte_end"]
     assert_equal "the fox's color", data["reading"]
     assert_equal @source[:urn], data["source_urn"]
-    assert_equal true, data["verified"], "byte-pinned against snapshot_char_count"
+    assert_equal SNAPSHOT.bytesize, data["snapshot_byte_count"]
+    assert_equal true, data["verified"], "byte-pinned against snapshot_byte_count"
   end
 
   def test_pin_mismatch_is_a_loud_422_never_a_shifted_slice

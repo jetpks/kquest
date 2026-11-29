@@ -53,8 +53,7 @@ class QuestArchiveTest < Minitest::Test
     evidence.times do
       conn[:evidence].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
                              source_id: source[:id],
-                             snapshot_char_count: 10, span_start: 0, span_end: 3,
-                             span_text: "xxx", reading: "read")
+                             snapshot_byte_count: 10, byte_start: 0, byte_end: 3, reading: "read")
     end
     phase_id = conn[:phases].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
                                     kind: "descent")

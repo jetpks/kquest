@@ -38,8 +38,10 @@ class WebFetchTest < Minitest::Test
     membership = conn[:quest_sources].where(quest_id: @quest_id, source_id: source[:id]).first
     refute_nil membership, "the quest membership row landed in the SAME transaction"
 
-    # the answer carries the frozen shape
-    assert_match(/\Aweb_fetch: saved C\d+ \[kb:src:\w+\] "A fetched page" \d+ chars — anchorable now/, answer)
+    # the answer carries the frozen shape (ENTRY 2: the snapshot length
+    # renders in BYTES; the anchorable-now teaching names the byte-range
+    # citation)
+    assert_match(/\Aweb_fetch: saved C\d+ \[kb:src:\w+\] "A fetched page" \d+ bytes — anchorable now \(evidence_add src:"C\d+" cites byte ranges copied from a served chunk parcel\)/, answer)
     assert_includes answer, "web_calls=1/16"
   end
 

@@ -16,8 +16,10 @@
 # deterministically):
 #   1. briefing-init (no phases row) with the agenda source staged → row 10
 #      (agenda_staged → decompose, autonomy-handoff).
-#   2. decompose: scripted fused evidence_add calls mine both citable sources
-#      (real tools, real write-time validation) with thin frontier seeding;
+#   2. decompose: scripted chunk-window source_read calls serve both citable
+#      sources (the read receipts the citation guard demands), then scripted
+#      fused evidence_add calls mine them (real tools, real write-time
+#      validation) with thin frontier seeding;
 #      the boundary: three zeros + v_decompose_remaining = 0 + fb_eligible →
 #      frontier-build (mass-floor-gate, the loud FRONTIER_BUILD line).
 #   3. frontier-build: a scripted frontier_add call takes mass over the
@@ -59,8 +61,8 @@ require_relative "../test/support/mock_exa_server"
 require_relative "../test/support/pipeline_fixtures"
 require_relative "../test/support/orchestrator_fixtures"
 
-# The fixture corpus (the snapshots the scripted spans must be byte-present
-# in — real write-time validation, L1).
+# The fixture corpus (the snapshots the scripted citations address — real
+# write-time validation: range validity + receipt containment).
 SNAP1 = "Fixture corpus source one: the screening precedes the weighting " \
         "step, and transaction costs erode the raw premium once the spread " \
         "is charged."
@@ -70,6 +72,11 @@ SNAP2 = "Fixture corpus source two: momentum profits persist after " \
 AGENDA = "Fixture agenda source: the staged agenda for the scripted quest."
 SPAN1 = "the screening precedes the weighting step"
 SPAN2 = "momentum profits persist after controlling for market beta"
+# The cited byte ranges (absolute snapshot coordinates — the same bytes the
+# chunk-window source_read calls render). Cited ⊆ served: each source is
+# chunked whole, so the read receipt covers the citation.
+RANGE1 = [SNAP1.index(SPAN1), SNAP1.index(SPAN1) + SPAN1.bytesize].freeze
+RANGE2 = [SNAP2.index(SPAN2), SNAP2.index(SPAN2) + SPAN2.bytesize].freeze
 
 SCRIPT_PAGE = {"url" => "https://example.test/fixture-decay",
                "title" => "The fixture decay study",
@@ -81,8 +88,13 @@ SCRIPT_PAGE = {"url" => "https://example.test/fixture-decay",
 # completion — the FM-01 retry consumes the NEXT spec, by design).
 ARC_SCRIPT = [
   {type: :slow_ttfb, delay: 1.0}, # decompose t1: the race window (→ FM-01 retry)
+  {type: :tool_use, tool_calls: [{id: "sq-0a", name: "source_read",
+                                  arguments: {src: "C1", limit: 5}}]},
+  {type: :tool_use, tool_calls: [{id: "sq-0b", name: "source_read",
+                                  arguments: {src: "C2", limit: 5}}]},
   {type: :tool_use, tool_calls: [{id: "sq-1", name: "evidence_add",
-                                  arguments: {src: "C1", span: SPAN1,
+                                  arguments: {src: "C1",
+                                              byte_start: RANGE1[0], byte_end: RANGE1[1],
                                               reading: "screening precedes weighting",
                                               supports_new: [{"text" => "screening precedes " \
                                                                         "the weighting step",
@@ -91,7 +103,8 @@ ARC_SCRIPT = [
                                                                                         "corpus " \
                                                                                         "source one"}}]}}]},
   {type: :tool_use, tool_calls: [{id: "sq-2", name: "evidence_add",
-                                  arguments: {src: "C2", span: SPAN2,
+                                  arguments: {src: "C2",
+                                              byte_start: RANGE2[0], byte_end: RANGE2[1],
                                               reading: "momentum persists after beta control",
                                               supports_new: [{"text" => "momentum profits persist " \
                                                                         "after controlling for " \
@@ -195,14 +208,22 @@ module ScriptedQuest
     user_id = tenancy.fetch(:user_id)
     quest_id = tenancy.fetch(:quest_id)
 
-    # ── the fixture corpus: 2 citable + 1 agenda source ───────────────────
-    OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
-                                     snapshot: SNAP1, title: "Fixture source one")
-    OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
-                                     snapshot: SNAP2, title: "Fixture source two")
+    # ── the fixture corpus: 2 citable + 1 agenda source, each citable one
+    #    chunked whole (the chunk-window reads the receipts ride) ──────────
+    src1 = OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
+                                            snapshot: SNAP1, title: "Fixture source one")
+    src2 = OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
+                                            snapshot: SNAP2, title: "Fixture source two")
     OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
                                      snapshot: AGENDA, role: "agenda",
                                      title: "Fixture agenda")
+    strategy = PipelineFixtures.mint_strategy(conn)
+    [[src1, SNAP1], [src2, SNAP2]].each do |src, snap|
+      conn[:chunks].insert(source_id: src.fetch(:id), user_id: user_id,
+                           strategy_id: strategy, ordinal: 1, text: snap,
+                           byte_start: 0, byte_end: snap.bytesize,
+                           snapshot_byte_count: snap.bytesize)
+    end
 
     # ── the worker-host wiring (the bin/quest-worker.rb shape) ────────────
     registry = Kquest::Orchestrator::WorkerRegistry.new(redis: redis, kind: "quest",

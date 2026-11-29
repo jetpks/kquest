@@ -66,7 +66,7 @@ module OrchestratorFixtures
       user_id: user_id, url: "https://example.test/#{urn}",
       canonical_url: "https://example.test/#{urn}", urn: urn, title: title, role: role,
       fetched_at: Time.now, snapshot_sha256: sha, raw_sha256: sha,
-      snapshot_char_count: snapshot.length, snapshot_byte_count: snapshot.bytesize
+      snapshot_byte_count: snapshot.bytesize
     )
     conn[:quest_sources].insert(quest_id: quest_id, source_id: source_id, user_id: user_id)
     {id: source_id, urn: urn, text: snapshot}
@@ -118,6 +118,7 @@ module OrchestratorFixtures
     conn[:embed_jobs].delete
     conn[:usage_events].delete
     conn[:ladder_passes].delete
+    conn[:serve_receipts].delete # the citation substrate (ENTRY 2)
     conn[:chunks].delete
     conn[:quest_sources].delete
     conn[:sources].delete
@@ -153,6 +154,7 @@ module OrchestratorFixtures
     # asserts), and the evidence row must survive its own rig's teardown —
     # the LadderTest teardown owns that sweep (sweep_all keeps it for the
     # global-view tests).
+    conn[:serve_receipts].where(user_id: user_id).delete # the citation substrate (ENTRY 2)
     conn[:chunks].where(user_id: user_id).delete
     conn[:quest_sources].where(user_id: user_id).delete
     conn[:sources].where(user_id: user_id).delete

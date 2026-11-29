@@ -199,11 +199,12 @@ PHASE_TASK_TEXTS = {
      "next phase continues fresh). THIS phase: pick ONE OR TWO directions " \
      "from the staged agenda sources and topic questions. For each: " \
      "web_search the primary sources (name authors/year/venue), web_fetch " \
-     "the best ones, then extract verbatim-anchored evidence and claim " \
-     "nodes from the FETCHED sources and seed the frontier for those " \
-     "directions ONLY. Already-staged sources (ANY role) are citable NOW — " \
-     "anchor to them directly with no re-fetch; web_search/web_fetch only " \
-     "what is NOT yet staged. The agenda documents are likely your best " \
+     "the best ones, then cite byte-range evidence and claim " \
+     "nodes from the FETCHED sources (a citation is the [byte_start, " \
+     "byte_end) range a served chunk parcel renders) and seed the frontier " \
+     "for those directions ONLY. Already-staged sources (ANY role) are " \
+     "citable NOW — cite them directly with no re-fetch; web_search/web_fetch " \
+     "only what is NOT yet staged. The agenda documents are likely your best " \
      "primaries. When your directions are mined, END the phase with a " \
      "short text summary (a text answer completes the phase).",
      "I06 §9.1 (the decompose Task line; mode-conditioned per I06 §10.1) — " \
@@ -211,7 +212,9 @@ PHASE_TASK_TEXTS = {
      "corpus that is empty by design with no instruction to build it — every " \
      "model refused or degenerated (correctly); amended again 2026-11-28 " \
      "(R-003): agenda sources are citable — the frontier-build phase owns " \
-     "the breadth encouragement, not a citation-permission rule"],
+     "the breadth encouragement, not a citation-permission rule; amended " \
+     "again 2026-11-29 (byte-citations): the citation anchor is the served " \
+     "byte range, never a reproduced verbatim span"],
   "phase_task_text.frontier-build" =>
     [nil,
      "Enumerate the topic's clusters against the listing surface. Each " \
@@ -246,9 +249,12 @@ PHASE_TASK_TEXTS = {
   "phase_task_text.verification" =>
     [nil,
      "Path-checking (sample derivation paths; every assertion's path reaches " \
-     "a typed terminal or an explicit uncertainty flag) + spot checks (spans " \
-     "byte-exact vs blobs; readings faithful to their spans).",
-     "I06 §9.5 (the verification Task line; I07 DR-01 ruling A cadence)"],
+     "a typed terminal or an explicit uncertainty flag) + spot checks (cited " \
+     "byte ranges slice cleanly from their snapshot blobs; readings faithful " \
+     "to their cited ranges).",
+     "I06 §9.5 (the verification Task line; I07 DR-01 ruling A cadence) — " \
+     "amended 2026-11-29 (byte-citations): the mechanical spot check proves " \
+     "the cited byte range against the snapshot blob, not a reproduced span"],
   "verification.spot_check_n" =>
     [20, nil, "I07 DR-02 ruling A (fixed n = 20, seeded, stratified per " \
               "verification phase)"],

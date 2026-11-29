@@ -200,8 +200,8 @@ module Kquest
             # A database CHECK refused the write: TEACH, never dump raw PG
             # internals (uuids, row bytes) at the model — the 2026-11-28
             # live catch showed a PG::CheckViolation DETAIL row landing
-            # verbatim in the transcript. The tools pre-validate their own
-            # known constraints (node_add's span law teaches at the tool);
+            # verbatim in the transcript. The tools pre-validate their known
+            # constraints (the range/containment laws teach at the tool);
             # this arm is the backstop for everything else — the constraint
             # NAME is the rule.
             refused = true
@@ -304,15 +304,14 @@ module Kquest
         nil
       end
 
-      # Known CHECK constraints → their teaching; anything else gets the
-      # generic shape (the constraint name IS the rule; the first line of
-      # the server message, never the DETAIL row dump).
-      CHECK_TEACHING = {
-        "ck_evidence_span_len" =>
-          "span_end − span_start must equal the span's character length — " \
-          "quote the span and its offsets from the same read, or omit " \
-          "span_start/span_end and let the tool locate the span"
-      }.freeze
+      # Known CHECK constraints → their teaching; the map is EMPTY since the
+      # byte-citation flip retired its one entry (the span-length CHECK died
+      # with the span law — a live-looking teaching of a dead law is worse
+      # than an empty map): everything gets the generic shape (the constraint
+      # name IS the rule; the first line of the server message, never the
+      # DETAIL row dump). The tools pre-validate their hot paths; this arm is
+      # the backstop for everything else.
+      CHECK_TEACHING = {}.freeze
 
       def constraint_teaching(e)
         name = (e.respond_to?(:constraint) && e.constraint) ||

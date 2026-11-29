@@ -82,7 +82,7 @@ class QuestBriefingAgendaSourceTest < Minitest::Test
     assert_equal AGENDA_BODY, data["snapshot_text"]
     assert_equal @source[:urn], data["urn"]
     assert_equal "agenda", data["role"]
-    assert_equal AGENDA_BODY.length, data["char_count"]
+    assert_equal AGENDA_BODY.bytesize, data["byte_count"]
   end
 
   def test_a_source_the_quest_never_staged_is_404_even_for_the_owner

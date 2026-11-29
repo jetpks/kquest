@@ -2,10 +2,10 @@
 
 require_relative "texts_test"
 
-# evidence_add — evidence span anchoring + the fused claims (the fixture IS
-# the acceptance test; every refusal class a named byte-match test — AC3).
-# The fused evidence form of the split creation union; the plain claim form
-# lives in claim_add_test.rb.
+# evidence_add — evidence byte-range citation + the fused claims (the
+# fixture IS the acceptance test; every refusal class a named byte-match
+# test — AC3). The fused evidence form of the split creation union; the
+# plain claim form lives in claim_add_test.rb.
 class EvidenceAddTest < Minitest::Test
   include ToolRig
 
@@ -28,17 +28,25 @@ class EvidenceAddTest < Minitest::Test
     TEXT
   end
 
-  def source_with_span(span)
-    snapshot = snapshot_text
-    refute_nil snapshot.index(span), "test span must be byte-present"
-    mint_source(snapshot: snapshot)
+  # A staged source whose whole snapshot was served to this quest (the
+  # receipts the containment guard demands).
+  def served_source(snapshot = snapshot_text)
+    source = mint_source(snapshot: snapshot)
+    mint_receipts(source, [[0, snapshot.bytesize]])
+    source
+  end
+
+  def cited_range
+    span = "line three of the fixture snapshot mentions Brinson"
+    [snapshot_text.index(span), snapshot_text.index(span) + span.bytesize]
   end
 
   def test_fused_evidence_creates_evidence_claims_edges_atomically
-    source = source_with_span("line three of the fixture snapshot mentions Brinson")
+    byte_start, byte_end = cited_range
+    source = served_source
     tool = build_tool("evidence_add")
     answer = execute_tool(tool, src: "C1",
-                          span: "line three of the fixture snapshot mentions Brinson",
+                          byte_start: byte_start, byte_end: byte_end,
                           reading: "the fixture snapshot's third line",
                           supports_new: [{"text" => @claims_text}])
 
@@ -47,8 +55,11 @@ class EvidenceAddTest < Minitest::Test
     edge = conn[:evidence_edges].where(quest_id: @quest_id).first
     assert evidence
     assert_equal source[:id], evidence[:source_id]
-    assert_equal "line three of the fixture snapshot mentions Brinson".length,
-                 evidence[:span_end] - evidence[:span_start]
+    assert_equal byte_start, evidence[:byte_start]
+    assert_equal byte_end, evidence[:byte_end]
+    assert_equal snapshot_text.bytesize, evidence[:snapshot_byte_count]
+    refute_includes conn[:evidence].columns, :span_text,
+                    "the record is the range + the reading — NO text column"
     assert claim, "the fused form creates the claim"
     assert edge, "and the edge"
     assert_equal "supports", edge[:relation]
@@ -56,124 +67,234 @@ class EvidenceAddTest < Minitest::Test
     assert_includes answer, "E1"
   end
 
-  def test_duplicate_span_refuses_byte_matched
-    source = source_with_span("line three of the fixture snapshot mentions Brinson")
+  # The law's headline: the model cites by COPYING rendered coordinates —
+  # it never reproduces the bytes. The stored row holds no text; the answer
+  # carries no span.
+  def test_success_without_reproducing_any_bytes
+    byte_start, byte_end = cited_range
+    served_source
+    answer = execute_tool(build_tool("evidence_add"), src: "C1",
+                          byte_start: byte_start, byte_end: byte_end, reading: "r")
+    assert_match(/\AE\d+ created on C\d+\z/, answer.to_s)
+    assert_equal 1, conn[:evidence].count
+  end
+
+  # ── range validity (invalid-range: ONE class, all failure modes) ────────
+
+  def test_invalid_range_order_refusal_byte_matched
+    source = mint_source(snapshot: snapshot_text)
+    mint_receipts(source, [[0, snapshot_text.bytesize]])
+    reversed = cited_range.reverse
+    assert_refusal("evidence_add", "invalid-range",
+                   slots: {bad: "byte range #{reversed[0]}..#{reversed[1]}",
+                           bounds: "0..#{snapshot_text.bytesize} bytes",
+                           src: source[:urn]},
+                   planted: ["precede byte_end"]) do
+      execute_tool(build_tool("evidence_add"), src: "C1",
+                   byte_start: reversed[0], byte_end: reversed[1], reading: "r")
+    end
+  end
+
+  def test_invalid_range_bounds_refusal_byte_matched
+    source = mint_source(snapshot: snapshot_text)
+    mint_receipts(source, [[0, snapshot_text.bytesize]])
+    assert_refusal("evidence_add", "invalid-range",
+                   slots: {bad: "byte range 0..999999",
+                           bounds: "0..#{snapshot_text.bytesize} bytes",
+                           src: source[:urn]},
+                   planted: [snapshot_text.bytesize.to_s]) do
+      execute_tool(build_tool("evidence_add"), src: "C1",
+                   byte_start: 0, byte_end: 999_999, reading: "r")
+    end
+  end
+
+  # A boundary that splits a multibyte character is mechanically invalid —
+  # since the snapshot is valid UTF-8, the slice's validity IS the alignment.
+  def test_invalid_range_multibyte_split_refusal
+    snapshot = "café naïve résumé — 日本語の段落 — Zürich."
+    source = mint_source(snapshot: snapshot)
+    mint_receipts(source, [[0, snapshot.bytesize]])
+    # cut inside the 2-byte 'é' (byte 4 is its second byte)
+    assert_refusal("evidence_add", "invalid-range",
+                   slots: {bad: "byte range 0..4",
+                           bounds: "0..#{snapshot.bytesize} bytes",
+                           src: source[:urn]},
+                   planted: ["multibyte"]) do
+      execute_tool(build_tool("evidence_add"), src: "C1",
+                   byte_start: 0, byte_end: 4, reading: "r")
+    end
+    assert_empty conn[:evidence].where(quest_id: @quest_id), "a refusal creates nothing"
+  end
+
+  def test_multibyte_aligned_ranges_ingest_cleanly
+    snapshot = "café naïve résumé."
+    source = mint_source(snapshot: snapshot)
+    mint_receipts(source, [[0, snapshot.bytesize]])
+    answer = execute_tool(build_tool("evidence_add"), src: "C1",
+                          byte_start: 0, byte_end: "café".bytesize, reading: "r")
+    assert_match(/E\d+ created on/, answer.to_s)
+  end
+
+  # ── receipt containment (unread-range) ──────────────────────────────
+
+  def test_unread_range_refusal_without_any_receipt_names_nothing_yet
+    source = mint_source(snapshot: snapshot_text)
+    byte_start, byte_end = cited_range
+    assert_refusal("evidence_add", "unread-range",
+                   slots: {cited: "bytes #{byte_start}–#{byte_end}",
+                           served: "served so far: nothing yet",
+                           src: source[:urn]},
+                   planted: ["never served to this quest"]) do
+      execute_tool(build_tool("evidence_add"), src: "C1",
+                   byte_start: byte_start, byte_end: byte_end, reading: "r")
+    end
+  end
+
+  def test_unread_range_refusal_names_the_nearest_served_range
+    source = mint_source(snapshot: snapshot_text)
+    byte_start, byte_end = cited_range # outside the served prefix
+    mint_receipts(source, [[0, 40]])
+    assert_refusal("evidence_add", "unread-range",
+                   slots: {cited: "bytes #{byte_start}–#{byte_end}",
+                           served: "served so far: 0–40",
+                           src: source[:urn]},
+                   planted: ["read first"]) do
+      execute_tool(build_tool("evidence_add"), src: "C1",
+                   byte_start: byte_start, byte_end: byte_end, reading: "r")
+    end
+  end
+
+  def test_two_reads_jointly_covering_one_range_ingest
+    source = mint_source(snapshot: snapshot_text)
+    byte_start, byte_end = cited_range
+    mint_receipts(source, [[0, 40], [40, snapshot_text.bytesize]])
+    answer = execute_tool(build_tool("evidence_add"), src: "C1",
+                          byte_start: byte_start, byte_end: byte_end, reading: "r")
+    assert_match(/E\d+ created on/, answer.to_s, "multi-receipt coverage is legal")
+  end
+
+  def test_receipts_from_another_session_of_the_same_quest_count
+    source = mint_source(snapshot: snapshot_text)
+    byte_start, byte_end = cited_range
+    other_session = PipelineFixtures.mint_session(conn, user_id: @user_id, quest_id: @quest_id,
+                                                  phase_id: @session.fetch(:phase_id))
+    conn[:serve_receipts].insert(
+      user_id: @user_id, quest_id: @quest_id, session_id: other_session,
+      source_id: source[:id], byte_start: 0, byte_end: snapshot_text.bytesize
+    )
+    answer = execute_tool(build_tool("evidence_add"), src: "C1",
+                          byte_start: byte_start, byte_end: byte_end, reading: "r")
+    assert_match(/E\d+ created on/, answer.to_s)
+  end
+
+  def test_receipts_of_another_quest_never_cover
+    source = mint_source(snapshot: snapshot_text)
+    byte_start, byte_end = cited_range
+    # a SECOND quest of the SAME user (the receipt FKs pin the user to both
+    # the quest and the source — the guard's scoping is the quest, not the
+    # user): its receipts never cover this quest's citations
+    other_quest = conn[:quests].insert(user_id: @user_id, topic: "another fixture quest",
+                                       web_call_budget: 1, token_budget: 1, spend_budget_usd: 1.0)
+    other_phase = conn[:phases].insert(user_id: @user_id, quest_id: other_quest, kind: "decompose")
+    other_session = PipelineFixtures.mint_session(conn, user_id: @user_id, quest_id: other_quest,
+                                                  phase_id: other_phase)
+    conn[:serve_receipts].insert(
+      user_id: @user_id, quest_id: other_quest, session_id: other_session,
+      source_id: source[:id], byte_start: 0, byte_end: snapshot_text.bytesize
+    )
+    assert_raises(Kquest::Engine::Error) do
+      execute_tool(build_tool("evidence_add"), src: "C1",
+                   byte_start: byte_start, byte_end: byte_end, reading: "r")
+    end
+    assert_empty conn[:evidence].where(quest_id: @quest_id)
+  end
+
+  # ── duplicates + the overlap note ────────────────────────────────────
+
+  def test_duplicate_range_refuses_byte_matched_naming_the_e_alias
+    byte_start, byte_end = cited_range
+    served_source
     tool = build_tool("evidence_add")
     execute_tool(tool, src: "C1",
-                 span: "line three of the fixture snapshot mentions Brinson",
+                 byte_start: byte_start, byte_end: byte_end,
                  reading: "r", supports_new: [{"text" => @claims_text}])
 
-    assert_refusal("evidence_add", "duplicate-span", slots: {located: "E1 on C1"}, planted: ["E1", "C1"]) do
+    assert_refusal("evidence_add", "duplicate-range",
+                   slots: {located: "E1 on C1, bytes #{byte_start}–#{byte_end}"},
+                   planted: ["E1", "C1"]) do
       execute_tool(tool, src: "C1",
-                   span: "line three of the fixture snapshot mentions Brinson",
-                   reading: "r2")
+                   byte_start: byte_start, byte_end: byte_end, reading: "r2")
     end
   end
 
-  def test_unanchored_span_refusal_locates_fragments_and_junction
-    source = source_with_span("line three of the fixture snapshot mentions Brinson")
+  def test_overlapping_distinct_range_ingests_with_the_overlap_note
+    byte_start, byte_end = cited_range
+    source = served_source
     tool = build_tool("evidence_add")
-    # a re-flowed span (the §3.8 defect): joined across the line junction
-    reflowed = "fixture snapshot line three of the fixture snapshot mentions"
-    produced = assert_refusal("evidence_add", "unanchored-span",
-                              slots: {fragments: refergent_fragments(reflowed, source),
-                                      junction: refergent_junction(reflowed, source),
-                                      src_seg: "blob of #{source[:urn]}"},
-                              planted: [source[:urn]]) do
-      execute_tool(tool, src: "C1", span: reflowed, reading: "r")
-    end
-    _ = produced
-  end
+    execute_tool(tool, src: "C1", byte_start: byte_start, byte_end: byte_end, reading: "r")
 
-  # The locating algorithm's own output (the nearest whitespace-normalized
-  # fragments + the line junction), recomputed here so the byte-match is
-  # against the frozen line WITH the tool's located slots.
-  def refergent_fragments(span, source)
-    frag1 = span.gsub(/\s+/, " ")[0, 40].to_s.strip
-    frag2 = span.gsub(/\s+/, " ")[-40, 40].to_s.strip
-    "nearest fragments: \"#{frag1}\" | \"#{frag2}\""
-  end
-
-  def refergent_junction(_span, _source)
-    "lines 1–2"
-  end
-
-  def test_span_beyond_snapshot_refusal_names_actual_length
-    source = source_with_span("line three of the fixture snapshot mentions Brinson")
-    tool = build_tool("evidence_add")
-    assert_refusal("evidence_add", "span-beyond-snapshot",
-                   slots: {offsets: "offsets 0..999999", length: "length #{snapshot_text.length}",
-                           src: source[:urn]},
-                   planted: [snapshot_text.length.to_s]) do
-      execute_tool(tool, src: "C1", span_start: 0, span_end: 999_999,
-                   reading: "r")
-    end
-  end
-
-  # The 2026-11-28 live catch: a model-supplied span with model-supplied
-  # offsets could disagree in length and the write died on ck_evidence_
-  # span_len with a raw PG DETAIL row dumped into the transcript. The tool
-  # now verifies-or-derives: a disagreement refuses with teaching; offsets
-  # ALONE derive the span text from the snapshot (canonical — the length
-  # law can never fire).
-  def test_span_offset_mismatch_refuses_with_teaching_never_a_raw_check_violation
-    source = source_with_span("line three of the fixture snapshot mentions Brinson")
-    tool = build_tool("evidence_add")
-    span = "line three of the fixture snapshot mentions Brinson"
-    start = snapshot_text.index(span)
-    wrong_end = start + 60 # brackets 60, the span is 49 chars
-
-    assert_refusal("evidence_add", "span-offset-mismatch",
-                   slots: {span_length: "span is #{span.length} chars",
-                           offsets: "offsets #{start}..#{wrong_end}",
-                           bracket: "bracket 60",
-                           src: source[:urn]},
-                   planted: ["bracket the span exactly"]) do
-      execute_tool(tool, src: "C1", span: span,
-                   span_start: start, span_end: wrong_end, reading: "r")
-    end
-  end
-
-  def test_offsets_only_derive_the_span_text_from_the_snapshot
-    source = source_with_span("line three of the fixture snapshot mentions Brinson")
-    tool = build_tool("evidence_add")
-    span = "line three of the fixture snapshot mentions Brinson"
-    start = snapshot_text.index(span)
-    finish = start + span.length
-
+    # a distinct overlapping range (widened both sides)
     answer = execute_tool(tool, src: "C1",
-                          span_start: start, span_end: finish, reading: "r")
+                          byte_start: byte_start - 2, byte_end: byte_end + 2, reading: "a different reading")
+    assert_includes answer,
+                    Kquest::Tools::Texts.overlap_note("E1, bytes #{byte_start}–#{byte_end}"),
+                    "the note names the lowest-E-ordinal intersecting row"
+    assert_equal 2, conn[:evidence].where(quest_id: @quest_id).count
+  end
 
-    assert_match(/E1 created on/, answer.to_s, "offsets alone anchor canonically")
-    row = conn[:evidence].where(quest_id: @quest_id).first
-    assert_equal span, row[:span_text],
-                 "the span text is DERIVED from the snapshot slice — never NULL, never retyped"
-    assert_equal start, row[:span_start]
-    assert_equal finish, row[:span_end]
+  def test_exact_duplicate_still_refused_after_an_overlap_ingest
+    byte_start, byte_end = cited_range
+    served_source
+    tool = build_tool("evidence_add")
+    execute_tool(tool, src: "C1", byte_start: byte_start, byte_end: byte_end, reading: "r")
+    execute_tool(tool, src: "C1", byte_start: byte_start - 2, byte_end: byte_end + 2, reading: "r2")
+
+    assert_raises(Kquest::Engine::Error) do
+      execute_tool(tool, src: "C1", byte_start: byte_start, byte_end: byte_end, reading: "r3")
+    end
+  end
+
+  def test_refusal_creates_nothing_per_class
+    source = mint_source(snapshot: snapshot_text)
+    byte_start, byte_end = cited_range
+    tool = build_tool("evidence_add")
+    assert_raises(Kquest::Engine::Error) do
+      execute_tool(tool, src: "C99", byte_start: byte_start, byte_end: byte_end, reading: "r")
+    end
+    assert_raises(Kquest::Engine::Error) do
+      execute_tool(tool, src: "C1", byte_start: byte_start, byte_end: byte_end, reading: "r",
+                   supports_new: "garbage")
+    end
+    assert_raises(Kquest::Engine::Error) do
+      execute_tool(tool, src: "C1", byte_start: 0, byte_end: 999_999, reading: "r")
+    end
+    assert_raises(Kquest::Engine::Error) do
+      execute_tool(tool, src: "C1", byte_start: byte_start, byte_end: byte_end, reading: "r")
+    end
+    assert_empty conn[:evidence].where(quest_id: @quest_id), "a refusal creates nothing — L1/L5/L6"
+    assert_empty conn[:claims].where(quest_id: @quest_id)
+    assert_empty conn[:evidence_edges].where(quest_id: @quest_id)
   end
 
   # The R-003 amendment (2026-11-28): agenda sources are citable corpus
-  # members — anchoring to a role-agenda source WORKS. The old law made a
-  # briefing-staged document un-anchorable forever (role never updates, the
-  # (user_id, urn) dedup is user-scoped) while web_fetch's answer text said
-  # "anchorable now" — a trap and a lie. The breadth encouragement is owned
-  # by the frontier-build phase, not by a citation-permission rule.
-  def test_an_agenda_source_is_anchorable
-    mint_source(snapshot: snapshot_text, role: "agenda")
-    tool = build_tool("evidence_add")
-    answer = execute_tool(tool, src: "C1",
-                          span: "line three of the fixture snapshot mentions Brinson", reading: "r")
+  # members — citing a role-agenda source WORKS (role is provenance, never
+  # a permission).
+  def test_an_agenda_source_is_citable
+    source = mint_source(snapshot: snapshot_text, role: "agenda")
+    mint_receipts(source, [[0, snapshot_text.bytesize]])
+    byte_start, byte_end = cited_range
+    answer = execute_tool(build_tool("evidence_add"), src: "C1",
+                          byte_start: byte_start, byte_end: byte_end, reading: "r")
     assert_match(/E\d+ created on C\d+/, answer)
-    evidence = conn[:evidence].order(:created_at).last
-    refute_nil evidence, "the evidence row landed (role is provenance, never a permission)"
+    refute_nil conn[:evidence].order(:created_at).last
   end
 
   def test_fused_shape_refusal_on_garbage_supports_new
-    source = source_with_span("line three of the fixture snapshot mentions Brinson")
-    tool = build_tool("evidence_add")
+    byte_start, byte_end = cited_range
+    served_source
     assert_refusal("evidence_add", "fused-shape", slots: {}) do
-      execute_tool(tool, src: "C1",
-                   span: "line three of the fixture snapshot mentions Brinson",
+      execute_tool(build_tool("evidence_add"), src: "C1",
+                   byte_start: byte_start, byte_end: byte_end,
                    reading: "r", supports_new: "not-a-json-array")
     end
   end
@@ -182,13 +303,14 @@ class EvidenceAddTest < Minitest::Test
   # stray unknown field on the evidence call is silently ignored (the
   # schema teaches), and the fused form creates the evidence.
   def test_stray_parameters_are_silently_ignored
-    source = source_with_span("line three of the fixture snapshot mentions Brinson")
-    tool = build_tool("evidence_add")
-    answer = execute_tool(tool, src: "C1", label: "evidence",
-                          span: "line three of the fixture snapshot mentions Brinson",
+    byte_start, byte_end = cited_range
+    served_source
+    answer = execute_tool(build_tool("evidence_add"), src: "C1", label: "evidence",
+                          byte_start: byte_start, byte_end: byte_end,
                           reading: "r", text: "a stray claim field")
     assert_match(/E\d+ created on/, answer, "the strays never refuse")
     assert_equal 1, conn[:evidence].where(quest_id: @quest_id).count
     assert_raises(KeyError) { Kquest::Tools::Texts.refusal("evidence_add", "unknown-field") }
+    assert_raises(KeyError) { Kquest::Tools::Texts.refusal("evidence_add", "span-beyond-snapshot") }
   end
 end

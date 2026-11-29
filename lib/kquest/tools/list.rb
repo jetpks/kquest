@@ -33,7 +33,7 @@ module Kquest
                     "claims come from the decompose/frontier phases mining FETCHED citable " \
                     "sources — agenda documents count (web_search the primaries, then " \
                     "web_fetch or anchor the agenda docs directly)" :
-                    "evidence nodes are created by anchoring verbatim spans against FETCHED " \
+                    "evidence nodes are created by citing byte ranges served from FETCHED " \
                     "citable sources")
         end
 
@@ -44,7 +44,7 @@ module Kquest
               "#{body[0, snippet]}#{body.length > snippet ? '…' : ''}"
           else
             body = row.fetch(:reading)
-            "E#{evidence_ordinal(row)} [#{row.fetch(:span_start)}..#{row.fetch(:span_end)}] evidence " \
+            "E#{evidence_ordinal(row)} [bytes #{row.fetch(:byte_start)}–#{row.fetch(:byte_end)}] evidence " \
               "#{body[0, snippet]}#{body.length > snippet ? '…' : ''}"
           end
         end

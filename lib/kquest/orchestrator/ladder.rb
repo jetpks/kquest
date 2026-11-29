@@ -170,10 +170,7 @@ module Kquest
         if corpus
           sources << OrchestratorFixtures.mint_source(
             conn, user_id: user_id, quest_id: quest_id,
-            snapshot: "The ladder fixture corpus: momentum profits persist after controlling " \
-                      "for market beta; the fixture literature documents the spread; screening " \
-                      "precedes the weighting step; transaction costs erode the raw premium; " \
-                      "out-of-sample decay is measurable."
+            snapshot: CORPUS_SNAPSHOT
           )
         end
         conn[:web_providers].where(name: "ladder-exa").delete
@@ -200,9 +197,9 @@ module Kquest
         rig[:completions].script(script)
         if rig[:sources].empty?
           # The probe's fetch-with-save: the wire serves one search + one page.
-          page = {"url" => "https://example.test/antikythera",
-                  "title" => "The Antikythera mechanism",
-                  "text" => "The gear train models the lunar cycle with striking precision."}
+          page = {"url" => PROBE_PAGE.fetch("url"),
+                  "title" => PROBE_PAGE.fetch("title"),
+                  "text" => PROBE_PAGE.fetch("text")}
           rig[:exa].script([{type: :results, results: [page]},
                             {type: :results, results: [page]}])
         end
@@ -211,6 +208,19 @@ module Kquest
                                        phase_id: rig[:phase_id], mode: "autonomous",
                                        driver: "orchestrator",
                                        model: rig[:provider_row][:model_id])
+        # The corpus rungs' fixture source is SERVED to the quest before the
+        # scripted work (the substrate-row mint — the serve_receipts rows the
+        # citation guard demands; web_fetch renders no snapshot bytes, so a
+        # scripted corpus needs this mint to cite lawfully). The probe runs
+        # with no corpus: its fetch→cite chain is refused in-band (unread-
+        # range — nothing was ever served), the honest scripted demonstration
+        # of the guard.
+        rig[:sources].each do |source|
+          Kquest::Tools::ServeReceipts.record(
+            conn, user_id: rig[:user_id], quest_id: rig[:quest_id], session_id: session_id,
+            source_id: source.fetch(:id), ranges: [[0, source.fetch(:text).bytesize]]
+          )
+        end
         session = {id: session_id, user_id: rig[:user_id], quest_id: rig[:quest_id],
                    phase_id: rig[:phase_id], model: rig[:provider_row][:model_id]}
         config = Kquest::Engine.config(conn)
@@ -337,6 +347,34 @@ module Kquest
 
       # ── the rung scripts (the mock IS the wire) ─────────────────────────
 
+      # The probe's fetched page (hoisted so the scripted citation's byte
+      # range derives from the bytes the wire serves).
+      PROBE_PAGE = {"url" => "https://example.test/antikythera",
+                    "title" => "The Antikythera mechanism",
+                    "text" => "The gear train models the lunar cycle with striking precision."}.freeze
+      # The scripted citations' byte ranges (the byte-citation law: the
+      # anchor is the [byte_start, byte_end) range copied from a served
+      # parcel, never a reproduced span).
+      probe_at = PROBE_PAGE.fetch("text").index("The gear train models the lunar cycle")
+      PROBE_RANGE = {byte_start: probe_at,
+                     byte_end: probe_at + "The gear train models the lunar cycle".bytesize}.freeze
+
+      # The corpus rungs' fixture snapshot (hoisted from build_rig so the
+      # five scripted citations' ranges derive from it).
+      CORPUS_SNAPSHOT = "The ladder fixture corpus: momentum profits persist after controlling " \
+                        "for market beta; the fixture literature documents the spread; screening " \
+                        "precedes the weighting step; transaction costs erode the raw premium; " \
+                        "out-of-sample decay is measurable."
+      CORPUS_SPANS = ["momentum profits persist after controlling",
+                      "the fixture literature documents the spread",
+                      "screening precedes the weighting step",
+                      "transaction costs erode the raw premium",
+                      "out-of-sample decay is measurable"].freeze
+      CORPUS_RANGES = CORPUS_SPANS.to_h do |span|
+        at = CORPUS_SNAPSHOT.index(span)
+        [span, {byte_start: at, byte_end: at + span.bytesize}]
+      end.freeze
+
       PROBE_SCRIPT = [
         {type: :tool_use, tool_calls: [{id: "ladder-1", name: "web_search",
                                         arguments: {query: "Antikythera mechanism gear train"}}]},
@@ -344,7 +382,7 @@ module Kquest
                                         arguments: {url: "https://example.test/antikythera"}}]},
         {type: :tool_use, tool_calls: [{id: "ladder-3", name: "evidence_add",
                                         arguments: {src: "C1",
-                                                    span: "The gear train models the lunar cycle",
+                                                    **PROBE_RANGE,
                                                     reading: "the gear train models the lunar cycle",
                                                     supports_new: [{"text": "the Antikythera gear " \
                                                                             "train models the lunar cycle"}]}}]},
@@ -363,7 +401,7 @@ module Kquest
       DECOMPOSE_SCRIPT = [
         {type: :tool_use, tool_calls: [{id: "ladder-s1", name: "evidence_add",
                                         arguments: {src: "C1",
-                                                    span: "momentum profits persist after controlling",
+                                                    **CORPUS_RANGES.fetch(CORPUS_SPANS[0]),
                                                     reading: "momentum persists after beta control",
                                                     supports_new: [{"text" => "momentum profits persist "                                                                             "after controlling for "                                                                             "market beta",
                                                                     "terminal" => {"type" => "primary-empirical",
@@ -371,7 +409,7 @@ module Kquest
                                                                                               "corpus"}}]}}]},
         {type: :tool_use, tool_calls: [{id: "ladder-s2", name: "evidence_add",
                                         arguments: {src: "C1",
-                                                    span: "the fixture literature documents the spread",
+                                                    **CORPUS_RANGES.fetch(CORPUS_SPANS[1]),
                                                     reading: "the literature documents the spread",
                                                     supports_new: [{"text" => "the spread is documented "                                                                             "in the fixture literature",
                                                                     "terminal" => {"type" => "primary-empirical",
@@ -379,7 +417,7 @@ module Kquest
                                                                                               "corpus"}}]}}]},
         {type: :tool_use, tool_calls: [{id: "ladder-s3", name: "evidence_add",
                                         arguments: {src: "C1",
-                                                    span: "screening precedes the weighting step",
+                                                    **CORPUS_RANGES.fetch(CORPUS_SPANS[2]),
                                                     reading: "screening precedes weighting",
                                                     supports_new: [{"text" => "screening precedes the "                                                                             "weighting step",
                                                                     "terminal" => {"type" => "definitional-mathematical",
@@ -387,7 +425,7 @@ module Kquest
                                                                                               "corpus"}}]}}]},
         {type: :tool_use, tool_calls: [{id: "ladder-s4", name: "evidence_add",
                                         arguments: {src: "C1",
-                                                    span: "transaction costs erode the raw premium",
+                                                    **CORPUS_RANGES.fetch(CORPUS_SPANS[3]),
                                                     reading: "costs erode the premium",
                                                     supports_new: [{"text" => "transaction costs erode "                                                                             "the raw premium",
                                                                     "terminal" => {"type" => "primary-empirical",
@@ -395,7 +433,7 @@ module Kquest
                                                                                               "corpus"}}]}}]},
         {type: :tool_use, tool_calls: [{id: "ladder-s5", name: "evidence_add",
                                         arguments: {src: "C1",
-                                                    span: "out-of-sample decay is measurable",
+                                                    **CORPUS_RANGES.fetch(CORPUS_SPANS[4]),
                                                     reading: "decay is measurable out of sample",
                                                     supports_new: [{"text" => "out-of-sample decay is "                                                                             "measurable",
                                                                     "terminal" => {"type" => "primary-empirical",

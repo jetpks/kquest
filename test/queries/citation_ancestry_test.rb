@@ -27,8 +27,8 @@ class CitationAncestryQueryTest < Minitest::Test
     start = (@evidence_count - 1) * 6
     conn[:evidence].insert(
       user_id: @user_id, quest_id: @quest_id, source_id: source[:id],
-      snapshot_char_count: source[:text].length, span_start: start, span_end: start + 6,
-      span_text: source[:text][start, 6], reading: "a reading"
+      snapshot_byte_count: source[:text].bytesize, byte_start: start, byte_end: start + 6,
+      reading: "a reading"
     )
   end
 

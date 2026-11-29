@@ -22,8 +22,9 @@ class CoercionTest < Minitest::Test
   # T1: stringified fused array → coerced + taught + stored parsed
   def test_T1_stringified_fused_array_coerced_taught_stored_parsed
     source = mint_source(snapshot: "a fixture snapshot line for T1\n")
+    mint_receipts(source, [[0, source[:text].bytesize]])
     answer = execute_tool(@evidence_add, src: "C1",
-                          span: "a fixture snapshot line for T1",
+                          byte_start: 0, byte_end: source[:text].bytesize - 1,
                           reading: "the T1 reading",
                           supports_new: "[{\"text\":\"the T1 fused claim\"}]")
 
@@ -38,8 +39,9 @@ class CoercionTest < Minitest::Test
     claim = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id, seq: 1,
                                         text: "an existing claim")
     source = mint_source(snapshot: "a fixture snapshot line for T2\n")
+    mint_receipts(source, [[0, source[:text].bytesize]])
     execute_tool(@evidence_add, src: "C1",
-                 span: "a fixture snapshot line for T2", reading: "r",
+                 byte_start: 0, byte_end: source[:text].bytesize - 1, reading: "r",
                  supports: "[\"K1\"]")
     edge = conn[:evidence_edges].where(claim_id: claim).first
     refute_nil edge, "the stringified supports array coerced into the edge"
@@ -68,9 +70,10 @@ class CoercionTest < Minitest::Test
     claim = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id, seq: 1,
                                         text: "a claim")
     source = mint_source(snapshot: "a fixture snapshot line for T5\n")
+    mint_receipts(source, [[0, source[:text].bytesize]])
     produced = assert_raises(Kquest::Engine::Error) do
       execute_tool(@evidence_add, src: "C1",
-                   span: "a fixture snapshot line for T5", reading: "r",
+                   byte_start: 0, byte_end: source[:text].bytesize - 1, reading: "r",
                    supports: "K1")
     end
     assert_equal "FUSED-SHAPE", produced.error_class

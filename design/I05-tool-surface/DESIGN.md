@@ -116,7 +116,7 @@ I01 §3.15, I04 E-AUDIT).
 | group | tool | role | law |
 |---|---|---|---|
 | graph | claim_add | claim creation (text + optional typed terminal); runs the dedup candidate check; stamps urns | L1/L5/L6, R-036, DR-02/DR-07 |
-| graph | evidence_add | evidence span anchoring (verify-or-derive) + fused claims atomically (`supports_new`); runs the dedup candidate check; stamps urns | L1/L5/L6, R-036, DR-02/DR-07 |
+| graph | evidence_add | evidence byte-range citation (served-range containment) + fused claims atomically (`supports_new`); runs the dedup candidate check; stamps urns | L1/L5/L6, R-036, DR-02/DR-07 |
 | graph | claim_set | field updates on one claim (flat or under `fields`); null deletes optionals | L5, DR-03 |
 | graph | node_get | one node by K-alias or urn, with in/out edges | L15 |
 | graph | edge_add | ordered typed edge: `derives_from` (claim→claim) | L2, R-047 |
@@ -165,10 +165,11 @@ Two load-bearing shapes, frozen:
 - **claim**: `{"label":"claim","text":"…","terminal":{"type":"primary-empirical","basis":"…"}}`
   — terminal is an OBJECT with basis INSIDE it.
 - **evidence (fused, the default)**:
-  `{"label":"evidence","src":"C13","span":"…","reading":"…","supports_new":[{"text":"…"}]}`
+  `{"label":"evidence","src":"C13","byte_start":17240,"byte_end":17497,"reading":"…","supports_new":[{"text":"…"}]}`
   — `supports_new` is an ARRAY of field objects; the fused form creates
-  evidence + its claims + their edges in ONE atomic call (span proven
-  before any write; failure creates nothing). The PoC's claim-side fusion
+  evidence + its claims + their edges in ONE atomic call (the cited byte
+  range is proven served + valid before any write; failure creates
+  nothing). The PoC's claim-side fusion
   refusal taught the wrong direction across three failed fused attempts
   (two sessions plus an earlier documented stumble — judge F3 wording fix)
   (`2026-11-17-descent-observation.md` §incident A); the fused form lives
@@ -210,15 +211,15 @@ hunk 4; quest-3's dominant classes recovered on first correction):
 | stray key | hint (frozen) |
 |---|---|
 | `basis`, `type` | basis/type belong INSIDE terminal: {"type":…,"basis":…} |
-| `derives_from` | derives_from is a CLAIM field / edge_add from,to — evidence carries src/span/reading |
-| `text` | text is a CLAIM field; evidence carries src/span/reading instead |
+| `derives_from` | derives_from is a CLAIM field / edge_add from,to — evidence carries src/byte_start/byte_end/reading |
+| `text` | text is a CLAIM field; evidence carries src/byte_start/byte_end/reading instead |
 | `label` | label is a TOP-LEVEL key of the call, never a field value |
 | `src` | src is an EVIDENCE field; claims carry text/terminal |
 
 ### 3.5 Legal-fields lists
 
 Every `unknown-field` refusal ends with the label's legal fields
-(`legal fields: text, terminal` / `legal fields: src, span, reading`) —
+(`legal fields: text, terminal` / `legal fields: src, byte_start, byte_end, reading`) —
 the composed refusal at `arc-run-20261121T-quest2-teaching-patch.md`
 §adoption datum fired all three layers in one line and the agent echoed
 the wording 3× afterward (self-teaching visible).
@@ -245,14 +246,17 @@ in call order — I04 §2.4) mean one bad call never poisons its batch, and
 every refusal in a burst carries the same teaching text, so the first
 result the model reads is the fix.
 
-### 3.8 Span-copy discipline (L1)
+### 3.8 Byte-range citation (L1's successor)
 
-`span` is VERBATIM, byte-for-byte from the slice just read — never
-retyped, never re-flowed across lines. The tool PROVES byte-presence
-against the immutable snapshot blob at the call (L1's tool-time
-enforcement point, I01 §5.1); a re-flowed span is refused unanchored and
-the refusal LOCATES it (§6). SKILL-side law text is ENTRY 6's; the
-tool-side proof and the locating refusal are this iteration's.
+The anchor is a [byte_start, byte_end) range of the immutable snapshot —
+copied from a served chunk parcel's rendered coordinates, never retyped.
+The tool PROVES the range at the call: valid (in-snapshot,
+character-boundary-aligned) AND covered by the union of the byte ranges
+actually SERVED to this quest (read receipts — the anti-hallucination
+guard the verbatim-span law's existence-proof grew into); an uncovered
+range is refused `unread-range` and the refusal LOCATES the nearest served
+range (§6). SKILL-side law text is ENTRY 6's; the tool-side proof and the
+locating refusal are this iteration's.
 
 ### 3.9 Success-side teaching notes (frozen)
 
@@ -277,6 +281,10 @@ adopted as contract (frozen texts; the implementation arc tests them):
 - **cap-continuation note** on every capped listing:
   `(capped at <n> rows — resume with after:"<last-id>"; ordering is principled, never shuffled)`
   (L15: "what the agent never saw" is measurable, never silent).
+- **overlap note** on an overlapping-but-distinct citation ingesting:
+  `(overlaps <E>, bytes <s>–<e> — a different reading of an overlapping range is independently citable; exact duplicate ranges are refused)`
+  (ENTRY 2, the dedup-note precedent — the duplicate law refuses exact
+  equality and TEACHES on overlap; mass stays row-based under overlap).
 
 ### 3.10 The evidence (numbers with citations)
 
@@ -388,17 +396,17 @@ refusals (frozen in fixtures; I11-proven "every one recovered in a single
 retry, including a curly-vs-straight-quote catch" — descent-observation
 §positive findings):
 
-- **unanchored-span**: nearest whitespace-normalized fragments + the line
-  junction (`span joins lines 10–11; single-line fragments: "…"`)
-  — converts the unrecoverable class into a one-shot fix.
+- **unread-range**: the nearest served byte range (`served so far:
+  3800–4212`) + the read-first recipe — converts the
+  hallucinated-citation class into a one-shot fix.
 - **unknown-node**: the create-the-claim-first recipe + resolve-by-id-or-
   urn.
 - **unknown-source**: `source_list shows the staged corpus` + resolve by
   C-id or `kb:src:` urn.
 - **duplicate-label**: NAMES the existing claim (`K<n>`) — locate is
   dedup: the model attaches evidence instead of re-adding.
-- **span-beyond-snapshot / offset-beyond-eof**: name the snapshot's actual
-  bounds and the legal range.
+- **invalid-range / window-beyond-eof**: name the snapshot's actual
+  bounds (or the source's chunk count) and the legal range.
 
 ## 7. Corpus, web, and budget at the boundary (R-052)
 
@@ -489,7 +497,7 @@ I03 §11 catalog (T- prefix).
 | T-NOMODEL | retrieval/query surfaces take no model; the registry is the only model path | TOOL: retrieve refuses the model field (I03 G-REG at the tool) | DR-08 |
 | T-GATE | status fields = gate rules, 1:1 both directions; no invisible rule, no decorative field | TOOL+GATE share the law views (v_claim_closure family) | §5 parity block; check-coverage.sh; wiring ENTRY 6 |
 | T-CAP | every listing/result surface carries a principled order + a cap that teaches continuation | TOOL: list/search/neighbors/paths/source_list caps | DR-09 |
-| T-LOCATE | refusals locate: unanchored spans name fragments+junction; unknown ids name the recipe; duplicates name the existing node | TOOL: fixture texts | R-055; §6 |
+| T-LOCATE | refusals locate: uncovered citations name the nearest served byte range; unknown ids name the recipe; duplicates name the existing node | TOOL: fixture texts | R-055; §6 |
 | T-PROFILE | subagent surfaces are named profile restrictions; no recursion | LOOP+TOOL: registration IS the restriction (harness) | §8; DR-06 |
 | T-BUDGET | web calls counted at the tool; advisory lines teach (frozen echo), hard lines refuse at the tool/turn boundary | TOOL (web echo/refusal) + LOOP (turn boundaries) | §7.1; I04 DR-09/FM-17 |
 | T-AUDIT | every tool call lands a verbatim tool_calls row in the SAME transaction as the mutation; refusals included | TOOL: harness wraps execute | DR-10; I01 §3.15; I04 E-AUDIT |
@@ -499,7 +507,7 @@ I03 §11 catalog (T- prefix).
 | R-item | Status | Carried by | Destination |
 |---|---|---|---|
 | R-047 | DESIGNED | §2 inventory + `tools` block + 24 fixtures (canonical calls + frozen refusal texts, the ten named graph ops all present); node_add fused forms; DR-05/DR-09 | implementation contract tests → implementation arc |
-| R-048 | DESIGNED | §3 teaching stack (canonical calls §3.1, dialect §3.2, flat-keys/one container §3.3, stray-hints §3.4, legal-fields §3.5, recipes §3.6, burst law §3.7, span-copy §3.8, frozen notes §3.9, numbers §3.10); DR-01/DR-03 | SKILL-side law text → ENTRY 6 |
+| R-048 | DESIGNED | §3 teaching stack (canonical calls §3.1, dialect §3.2, flat-keys/one container §3.3, stray-hints §3.4, legal-fields §3.5, recipes §3.6, burst law §3.7, byte-range citation §3.8, frozen notes §3.9, numbers §3.10); DR-01/DR-03 | SKILL-side law text → ENTRY 6 |
 | R-049 | DESIGNED | §4 coercion spec (boundary rule, write-back law, cold-verifier bomb citation, T1–T6 test set); DR-02 | implementation-arc tests |
 | R-050 | DESIGNED | §3.3 one container name (`fields`); collision refusal (fixture `flat-nested-collision` on node_set); DR-03 | — |
 | R-051 | DESIGNED | §5 parity table (1:1 both directions, machine-checked); v_claim_closure one-view law; three-zeros | gate wiring → ENTRY 6 |
@@ -513,7 +521,7 @@ I03 §11 catalog (T- prefix).
 | Concern | Destination |
 |---|---|
 | Tool IMPLEMENTATION (Fast::Completions::Tool subclasses), coercion layer, caps plumbing | implementation arc |
-| SKILL/phase-prompt law text (burst law, span-copy, frontier queue opening, extract-as-you-read), phase contracts, gate wiring, stop rules, never-reportless finisher | ENTRY 6 |
+| SKILL/phase-prompt law text (burst law, byte-range citation, frontier queue opening, extract-as-you-read), phase contracts, gate wiring, stop rules, never-reportless finisher | ENTRY 6 |
 | Tripwire predicates over refusal/error-class censuses (T-CALL's error-class ids feed them), churn/duplicate-need/storm tripwires, refusal-rate metrics | ENTRY 7 |
 | Storage-layer named query objects the tools call, job/worker topology, operator console (lifecycle ops), SSE | ENTRY 8 |
 | Band-survey prompt law, model routing | ENTRY 6 |

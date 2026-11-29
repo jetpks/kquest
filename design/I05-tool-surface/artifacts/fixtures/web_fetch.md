@@ -12,7 +12,7 @@ corpus state). Never re-fetch a saved URL.
 ```
 
 ```text
-web_fetch: saved C14 [kb:src:2Rf8Yk1mNc] "Determinants of Portfolio Performance" 41830 chars — anchorable now (evidence_add src:"C14")
+web_fetch: saved C14 [kb:src:2Rf8Yk1mNc] "Determinants of Portfolio Performance" 41830 bytes — anchorable now (evidence_add src:"C14" cites byte ranges copied from a served chunk parcel)
 web_calls=43/1400
 ```
 
@@ -27,7 +27,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-
 ### refusal: duplicate-fetch
 
 ```
-REFUSAL: DUPLICATE-FETCH: this URL is already saved as C14 ("Determinants of Portfolio Performance") — never re-fetch a saved URL (same snapshot = same urn everywhere); read the saved snapshot: {"tool":"source_read","src":"C14","offset":1,"limit":60}
+REFUSAL: DUPLICATE-FETCH: this URL is already saved as C14 ("Determinants of Portfolio Performance") — never re-fetch a saved URL (same snapshot = same urn everywhere); read the saved snapshot: {"tool":"source_read","src":"C14","limit":5}
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/hermit-kb/quest/skills/quest/SKILL-claim-graph.md §the corpus

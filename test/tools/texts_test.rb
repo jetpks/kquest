@@ -92,12 +92,41 @@ module ToolRig
     source_id = conn[:sources].insert(
       user_id: @user_id, url: "https://example.test/#{urn}", canonical_url: "https://example.test/#{urn}",
       urn: urn, title: title, role: role, fetched_at: Time.now,
-      snapshot_sha256: sha, raw_sha256: sha, snapshot_char_count: snapshot.length,
+      snapshot_sha256: sha, raw_sha256: sha,
       snapshot_byte_count: snapshot.bytesize
     )
     conn[:quest_sources].insert(quest_id: @quest_id, source_id: source_id, user_id: @user_id,
                                 added_at: added_at)
     {id: source_id, urn: urn, text: snapshot}
+  end
+
+  # Chunk rows over a staged source (the ENTRY 2 serving surface's data):
+  # `cuts` are the test's own [byte_start, byte_end) boundaries — byte-exact
+  # slices of the source's snapshot (the chunker itself is ENTRY 1's
+  # already-tested machinery; the serving tests need ROWS, not a strategy
+  # re-derivation). Returns the chunk rows' ids in ordinal order.
+  def mint_chunks(source, cuts)
+    strategy = PipelineFixtures.mint_strategy(conn)
+    cuts.each_with_index.map do |(byte_start, byte_end), i|
+      conn[:chunks].insert(
+        source_id: source[:id], user_id: @user_id, strategy_id: strategy,
+        ordinal: i + 1,
+        text: source[:text].byteslice(byte_start, byte_end - byte_start),
+        byte_start: byte_start, byte_end: byte_end,
+        snapshot_byte_count: source[:text].bytesize
+      )
+    end
+  end
+
+  # Serve receipts for a staged source (the containment guard's data): the
+  # rows a serving tool WOULD have written (the tools' own receipt behavior
+  # is serve_receipts_test's law; the citation tests need the rows).
+  def mint_receipts(source, ranges)
+    Kquest::Tools::ServeReceipts.record(
+      conn,
+      user_id: @user_id, quest_id: @quest_id, session_id: @session.fetch(:id),
+      source_id: source[:id], ranges: ranges
+    )
   end
 
   # A staged CLAIM vector row (the near leg's data) in the LOCAL test table.
@@ -162,15 +191,14 @@ class TextsTest < Minitest::Test
 
   def test_loader_census_25_tools_49_refusal_sections
     assert_equal 25, Kquest::Tools::Texts.tool_names.size
-    # 49: the tool count grew by ONE — the creation union split into
-    # claim_add + evidence_add (24 + 1). The refusal count nets −2: the
-    # union-only classes died with the discriminator (the per-form
-    # unknown-field and fused-direction — a claim-side supports_new is
-    # UNREPRESENTABLE on claim_add, which declares no such
-    # parameter), and the seven surviving creation classes carry over
-    # byte-matched (claim_add: duplicate-label + terminal-shape;
-    # evidence_add: duplicate-span, unanchored-span, span-beyond-snapshot,
-    # span-offset-mismatch, fused-shape). 51 − 9 + 7 = 49.
+    # 49: the byte-citation flip (ENTRY 2) nets ZERO. evidence_add loses the
+    # three retired verbatim-span classes (unanchored-span,
+    # span-beyond-snapshot, span-offset-mismatch) and gains unread-range +
+    # invalid-range (−3 +2); duplicate-span → duplicate-range (a successor,
+    # count-neutral); source_read loses offset-beyond-eof and gains
+    # window-beyond-eof (a successor, count-neutral) + unchunked-source
+    # (+1); non-sliced-read/pattern-required re-taught (count-neutral); the
+    # other 25 tools unchanged. 49 − 3 + 2 + 1 = 49.
     assert_equal 49, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
@@ -195,6 +223,19 @@ class TextsTest < Minitest::Test
                  Kquest::Tools::Texts.refusal("edge_add", "unknown-node", id: "K9")
     assert_equal frozen_refusal("claim_add", "duplicate-label").gsub(/\bK12\b/, "K3"),
                  Kquest::Tools::Texts.refusal("claim_add", "duplicate-label", existing: "K3")
+    # the ENTRY 2 classes: located ranges + the served-so-far locate
+    assert_equal frozen_refusal("evidence_add", "duplicate-range").sub(/E7 on C13, bytes \d+–\d+/,
+                                                                            "E2 on C5, bytes 40–90"),
+                 Kquest::Tools::Texts.refusal("evidence_add", "duplicate-range",
+                                              located: "E2 on C5, bytes 40–90")
+    assert_equal frozen_refusal("evidence_add", "unread-range")
+                     .sub(/bytes \d+–\d+/, "bytes 4000–4100")
+                     .sub(/served so far: [^;)]*/, "served so far: 3800–4212")
+                     .gsub(/\bC13\b/, "kb:src:2Rf8Yk1mNc"),
+                 Kquest::Tools::Texts.refusal("evidence_add", "unread-range",
+                                              cited: "bytes 4000–4100",
+                                              served: "served so far: 3800–4212",
+                                              src: "kb:src:2Rf8Yk1mNc")
   end
 
   def test_harness_fixture_carries_the_three_landed_texts
@@ -210,6 +251,7 @@ class TextsTest < Minitest::Test
     dedup = section[/`dedup candidates: \[K<m>[^\n`]*`/].delete_prefix("`").delete_suffix("`")
     budget = section[/`web_calls=<used>\/<cap>`/]
     cap_note = section[/`\(capped at <n> rows[^\n`]*`/].delete_prefix("`").delete_suffix("`")
+    overlap = section[/`\(overlaps [^\n`]*`/].delete_prefix("`").delete_suffix("`")
 
     assert_equal bare, Kquest::Tools::Texts.bare_note
     assert_equal unreferenced, Kquest::Tools::Texts.unreferenced_note
@@ -221,6 +263,9 @@ class TextsTest < Minitest::Test
     assert_includes budget, "web_calls=<used>/<cap>"
     assert_equal cap_note.sub("<n>", "50").sub("<last-id>", "K50"),
                  Kquest::Tools::Texts.cap_note(n: 50, last_id: "K50")
+    assert_equal overlap.sub("<E>", "E7").sub("<s>–<e>", "4010–4057"),
+                 Kquest::Tools::Texts.overlap_note("E7, bytes 4010–4057"),
+                 "the overlap note is byte-pinned against DESIGN.md §3.9 (the landed pattern)"
   end
 
   def test_error_class_is_the_census_token

@@ -168,16 +168,16 @@ module Kquest
         # data; strays the schemas do not declare are silently ignored
         ["claim_add", "duplicate-label"]         => [[/\bK12\b/, :existing, true]],
         ["claim_add", "terminal-shape"]          => [],
-        ["evidence_add", "duplicate-span"]       => [[/E7 on C13/, :located, false]],
-        ["evidence_add", "unanchored-span"]      => [[/nearest fragments: "[^"]*" \| "[^"]*"/, :fragments, false],
-                                                    [/lines \d+–\d+/, :junction, false],
-                                                    [/blob of C13/, :src_seg, false]],
-        ["evidence_add", "span-beyond-snapshot"] => [[/offsets \d+\.\.\d+/, :offsets, false],
-                                                    [/length \d+/, :length, false],
+        # the byte-citation classes (ENTRY 2): the four verbatim-span
+        # classes (the exact-duplicate, the unanchored, the beyond-bounds,
+        # and the length-mismatch one) died with the span law — no fixture
+        # section, no code path, no substitution data
+        ["evidence_add", "duplicate-range"]       => [[/E7 on C13, bytes \d+–\d+/, :located, false]],
+        ["evidence_add", "invalid-range"]         => [[/byte range \d+\.\.\d+/, :bad, false],
+                                                    [/0\.\.\d+ bytes/, :bounds, false],
                                                     [/\bC13\b/, :src, true]],
-        ["evidence_add", "span-offset-mismatch"] => [[/span is \d+ chars/, :span_length, false],
-                                                    [/offsets \d+\.\.\d+/, :offsets, false],
-                                                    [/bracket \d+/, :bracket, false],
+        ["evidence_add", "unread-range"]          => [[/bytes \d+–\d+/, :cited, false],
+                                                    [/served so far: [^;)]*/, :served, false],
                                                     [/\bC13\b/, :src, true]],
         ["evidence_add", "fused-shape"]          => [],
         # claim_set
@@ -207,13 +207,17 @@ module Kquest
         ["source_grep", "pattern-required"]  => [],
         # source_read
         ["source_read", "non-sliced-read"]   => [[/\bC13\b/, :src, true],
-                                                 [/cap \d+ chars\/slice/, :cap_seg, false]],
+                                                 [/cap \d+ chars\/read/, :cap_seg, false]],
         ["source_read", "unknown-source"]    => [[/\bC99\b/, :src, true]],
-        ["source_read", "offset-beyond-eof"] => [[/offset \d+/, :offset, false],
-                                                 [/\d+ lines/, :lines, true],
-                                                 [/1\.\.\d+/, :range, false]],
-        # subagent_spawn / subagent_status
-        ["subagent_spawn", "profile-unknown"] => [[/PROFILE-UNKNOWN: \w+/, :named, false]],
+        # the chunk-parcel flip: the line-bounds class died with the
+        # line-based canonical; window-beyond-eof succeeds it;
+        # unchunked-source is the zero-chunk edge (BORROWED by source_grep —
+        # the one-copy precedent)
+        ["source_read", "window-beyond-eof"] => [[/chunk \S+/, :id, false],
+                                                 [/\(\d+ chunks\)/, :count, false],
+                                                 [/\bC13\b/, :src, true]],
+        ["source_read", "unchunked-source"]  => [[/\bC13\b/, :src, true]],
+["subagent_spawn", "profile-unknown"] => [[/PROFILE-UNKNOWN: \w+/, :named, false]],
         ["subagent_spawn", "band-overlap"]    => [[/overlaps K\d+–K\d+/, :overlap, false]],
         ["subagent_status", "unknown-run"]    => [[/run run\/\S+/, :run, false]],
         # web_search / web_fetch
@@ -250,6 +254,12 @@ module Kquest
       # cap-continuation note (every capped listing):
       CAP_NOTE = "(capped at %<n>s rows — resume with after:\"%<last_id>s\"; " \
                  "ordering is principled, never shuffled)"
+      # overlap note (ENTRY 2, the dedup-note precedent — a SUCCESS note on
+      # an overlapping-but-distinct citation; exact duplicate ranges are
+      # refused): <overlap> renders as "E<ordinal>, bytes <s>–<e>" — the
+      # lowest-E-ordinal intersecting row.
+      OVERLAP_NOTE = "(overlaps %<overlap>s — a different reading of an overlapping range is " \
+                     "independently citable; exact duplicate ranges are refused)"
 
       module_function
 
@@ -259,6 +269,7 @@ module Kquest
       def dedup_candidates_note(candidates) = format(DEDUP_CANDIDATES_NOTE, candidates: candidates)
       def budget_echo_note(used:, cap:) = format(BUDGET_ECHO_NOTE, used: used, cap: cap)
       def cap_note(n:, last_id:) = format(CAP_NOTE, n: n, last_id: last_id)
+      def overlap_note(overlap) = format(OVERLAP_NOTE, overlap: overlap)
     end
   end
 end

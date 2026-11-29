@@ -2,16 +2,29 @@
 
 module Kquest
   module Tools
-    # Evidence span anchoring (I05 §2/§3.1, the fused arm of the former
-    # creation union): a VERBATIM span from a saved source + its reading;
-    # `supports_new` fuses evidence + its claims + their edges in ONE call
-    # (a refusal creates nothing — L1/L5/L6, R-036). The span is proven
-    # byte-present in the snapshot blob BEFORE any write (verify-or-derive);
-    # the dedup candidate check runs before the write. `supports` wires the
-    # evidence to EXISTING claims. Stray parameters are silently ignored —
-    # the schema teaches (the union's per-label unknown-field compose died
-    # with the label discriminator). `terminal` arrives only INSIDE
-    # `supports_new` entries (a bare terminal on this call is a stray).
+    # Evidence byte-range citation (ENTRY 2, the plan's chunk-parcels law):
+    # a [byte_start, byte_end) range of a saved source's immutable snapshot
+    # + its reading; `supports_new` fuses the cited evidence + its claims +
+    # their edges in ONE call (a refusal creates nothing — L1/L5/L6, R-036).
+    # The model supplies NO bytes: the anchor is the range a serving tool
+    # actually rendered to this quest (the chunk parcel's absolute byte
+    # coordinates — the model copies them), never a text to reproduce.
+    #
+    # The check order, all BEFORE any write (the savepoint law):
+    #   resolve source → fused/supports shape → range validity →
+    #   receipt containment → duplicate → write + overlap note.
+    # Range validity: in-snapshot (0 ≤ start < end ≤ snapshot_byte_count)
+    # and character-boundary-aligned (since the snapshot is valid UTF-8,
+    # the slice's validity IS the alignment — a boundary never splits a
+    # multibyte character). Receipt containment: the cited range ⊆ the
+    # union of this quest's serve_receipts ranges for the source
+    # (Kquest::Queries::ServedRanges — multi-receipt coverage is legal,
+    # any session counts). Duplicate: exact (quest, source, start, end)
+    # equality names the existing E-alias. Overlapping-but-distinct ranges
+    # ingest with the §3.9 overlap note (a SUCCESS note, never a refusal).
+    # Stray parameters are silently ignored — the schema teaches.
+    # `terminal` arrives only INSIDE `supports_new` entries (a bare
+    # terminal on this call is a stray).
     class EvidenceAdd < Base
       include CreationCommon
 
@@ -21,14 +34,13 @@ module Kquest
         {"type" => "object",
          "properties" => {
            "src" => {"type" => "string"},
-           "span" => {"type" => "string"},
-           "span_start" => {"type" => "integer"},
-           "span_end" => {"type" => "integer"},
+           "byte_start" => {"type" => "integer"},
+           "byte_end" => {"type" => "integer"},
            "reading" => {"type" => "string"},
            "supports_new" => {},
            "supports" => {}
          },
-         "required" => ["src", "reading"]}
+         "required" => ["src", "byte_start", "byte_end", "reading"]}
       end
 
       def mutates? = true
@@ -50,12 +62,11 @@ module Kquest
 
         flat, nested, _ = Fields.partition("evidence_add", args)
         src_ref = flat[:src] || nested[:src]
-        span = flat[:span] || nested[:span]
         reading = flat[:reading] || nested[:reading]
-        span_start = flat[:span_start] || nested[:span_start]
-        span_end = flat[:span_end] || nested[:span_end]
-        unless src_ref && reading && (span || (span_start && span_end))
-          raise ArgumentError, "evidence_add requires src, span (or offsets), reading"
+        byte_start = flat[:byte_start] || nested[:byte_start]
+        byte_end = flat[:byte_end] || nested[:byte_end]
+        unless src_ref && reading && byte_start && byte_end
+          raise ArgumentError, "evidence_add requires src, byte_start, byte_end, reading"
         end
 
         source = Kquest::Queries.resolve_source(conn, user_id: user_id, quest_id: quest_id, ref: src_ref.to_s)
@@ -77,22 +88,46 @@ module Kquest
           refuse("evidence_add", "fused-shape")
         end
 
+        # ── range validity (one frozen class, all failure modes) ──────────
         snapshot = read_snapshot(source)
-        span_start, span_end, span_text = locate_span!(span, source, snapshot, span_start, span_end)
+        byte_count = source.fetch(:snapshot_byte_count)
+        slice = nil
+        if byte_start >= 0 && byte_end > byte_start && byte_end <= byte_count
+          # the CANONICAL snapshot bytes — the same bytes receipts and chunk
+          # coordinates address; a valid slice IS a character-aligned one
+          slice = snapshot.byteslice(byte_start, byte_end - byte_start)
+        end
+        unless slice&.valid_encoding?
+          refuse("evidence_add", "invalid-range",
+                 bad: "byte range #{byte_start}..#{byte_end}",
+                 bounds: "0..#{byte_count} bytes",
+                 src: source.fetch(:urn))
+        end
 
-        # duplicate-span: the uq_evidence_quest_span law, located (the
-        # existing evidence's E-id + its source).
+        # ── receipt containment (the anti-hallucination guard) ────────────
+        served = Kquest::Queries::ServedRanges.new(conn: conn)
+        unless served.covered?(quest_id: quest_id, source_id: source.fetch(:id),
+                               byte_start: byte_start, byte_end: byte_end)
+          nearest = served.nearest_served(quest_id: quest_id, source_id: source.fetch(:id),
+                                          byte_start: byte_start, byte_end: byte_end)
+          refuse("evidence_add", "unread-range",
+                 cited: "bytes #{byte_start}–#{byte_end}",
+                 served: "served so far: #{nearest ? "#{nearest[0]}–#{nearest[1]}" : "nothing yet"}",
+                 src: source.fetch(:urn))
+        end
+
+        # ── duplicate: the uq_evidence_quest_range law, located ───────────
         if (dup = conn[:evidence].where(quest_id: quest_id, source_id: source.fetch(:id),
-                                        span_start: span_start, span_end: span_end).first)
-          refuse("evidence_add", "duplicate-span",
-                 located: "E#{evidence_ordinal(dup)} on #{src_ref}")
+                                        byte_start: byte_start, byte_end: byte_end).first)
+          refuse("evidence_add", "duplicate-range",
+                 located: "E#{evidence_ordinal(dup)} on #{src_ref}, bytes #{byte_start}–#{byte_end}")
         end
 
         # ── the write: evidence + fused claims + edges, one call ──────────
         evidence_id = conn[:evidence].insert(
           user_id: user_id, quest_id: quest_id, source_id: source.fetch(:id),
-          snapshot_char_count: source.fetch(:snapshot_char_count),
-          span_start: span_start, span_end: span_end, span_text: span_text, reading: reading,
+          snapshot_byte_count: byte_count,
+          byte_start: byte_start, byte_end: byte_end, reading: reading,
           created_session_id: session.fetch(:id)
         )
 
@@ -120,6 +155,18 @@ module Kquest
         notes = []
         notes << dedup_note(rendered_candidates(check_dedup_for_fused(fused))) if fused&.any?
         notes.concat(coerced.map { |w| coercion_note(w) })
+        # the overlap note (§3.9): a SUCCESS note naming the lowest-E-ordinal
+        # intersecting row — a different reading of an overlapping range is
+        # independently citable; exact duplicates were already refused.
+        if (other = conn[:evidence]
+                      .where(quest_id: quest_id, source_id: source.fetch(:id))
+                      .exclude(id: evidence_id)
+                      .where(Sequel.lit("byte_start < ? AND ? < byte_end", byte_end, byte_start))
+                      .order(:created_at, :id).first)
+          notes << Texts.overlap_note(
+            "E#{evidence_ordinal(other)}, bytes #{other.fetch(:byte_start)}–#{other.fetch(:byte_end)}"
+          )
+        end
         e_id = "E#{evidence_ordinal(conn[:evidence].where(id: evidence_id).first)}"
         answer = "#{e_id} created on #{src_ref}" +
                  (created.any? ? " claims #{created.join(',')}" : "") +

@@ -33,7 +33,7 @@ module Quest
         render_json(res, {
                      source_id: source.fetch(:id), urn: source.fetch(:urn),
                      url: source.fetch(:url), title: source.fetch(:title),
-                     role: source.fetch(:role), char_count: source.fetch(:snapshot_char_count),
+                     role: source.fetch(:role), byte_count: source.fetch(:snapshot_byte_count),
                      snapshot_text: snapshot_text(source)
                    })
       end

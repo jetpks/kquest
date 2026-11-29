@@ -2,16 +2,22 @@
 
 module Kquest
   module Tools
-    # Grep-over-content (I05 §7.3): pattern → matching line numbers + context
-    # lines; the locate-first half of grep-then-slice; runs under the tool
-    # deadline (the class-B wedge law — the harness wraps every execute).
+    # Grep-over-content (I05 §7.3, ENTRY 2 chunk-parcel flip): pattern → the
+    # CHUNK WINDOWS containing the matches ± `context` chunks each side (a
+    # CHUNK count, default 0 — the locate-first half of grep-then-read);
+    # runs under the tool deadline (the class-B wedge law — the harness
+    # wraps every execute). Matching runs over chunk TEXT (the same
+    # Regexp.escape'd literal + ignore-case flag law); adjacent served
+    # chunks MERGE into windows; windows render as parcels exactly like
+    # source_read's — each parcel carrying its absolute document byte range
+    # (the cite handle) and the chunk id (the fetch handle).
     #
-    # Every successful call with at least one served line writes ONE serve
-    # receipt per CONTIGUOUS served block (an answer may carry several
-    # disjoint context blocks) through Kquest::Tools::ServeReceipts — each
-    # block's range runs from its first served line's first byte through its
-    # last served line's terminator (supervisor ruling 1). Refusals write
-    # nothing; a pattern with zero matches serves no bytes → no receipts.
+    # Receipts: ONE per rendered chunk (full ranges — grep serves whole
+    # chunks), written through Kquest::Tools::ServeReceipts inside the
+    # harness savepoint. Refusals write nothing; a pattern with zero
+    # matches serves no bytes → no receipts. `unchunked-source` is
+    # BORROWED from source_read's frozen copy (the one-copy borrow
+    # precedent — the unknown-source shape).
     class SourceGrep < Base
       tool_name "source_grep"
 
@@ -34,55 +40,49 @@ module Kquest
         pattern = args[:pattern].to_s
         refuse("source_grep", "pattern-required") if pattern.strip.empty?
 
+        chunks = conn[:chunks].where(source_id: source.fetch(:id), user_id: user_id)
+                              .order(:byte_start, :byte_end, :id).to_a
+        if chunks.empty?
+          # the borrowed class: ONE frozen copy lives in source_read's fixture
+          raise Kquest::Engine::Error.new(
+            Texts.refusal("source_read", "unchunked-source", src: source.fetch(:urn)),
+            error_class: Texts.error_class("source_read", "unchunked-source")
+          )
+        end
+
         regex = Regexp.new(Regexp.escape(pattern), args[:ignore_case] ? Regexp::IGNORECASE : 0)
         context = (args[:context] || 0).to_i
-        text = snapshot_text(source)
-        lines = text.lines
-        spans = line_byte_spans(text)
 
-        out = []
-        lines.each_with_index do |line, i|
-          next unless line.match?(regex)
+        served = []
+        chunks.each_with_index do |chunk, i|
+          next unless chunk.fetch(:text).match?(regex)
 
           ((i - context)..(i + context)).each do |j|
-            next if j.negative? || j >= lines.size || out.any? { |(n, _)| n == j + 1 }
+            next if j.negative? || j >= chunks.size || served.include?(j)
 
-            out << [j + 1, lines[j].chomp]
+            served << j
           end
         end
-        record_receipts!(source, spans, out.map(&:first))
-        out.map { |(n, text)| "#{n}: #{text}" }.join("\n")
+        return "" if served.empty?
+
+        record_receipts!(source, served.sort.map { |j| c = chunks[j]; [c.fetch(:byte_start), c.fetch(:byte_end)] })
+        served.sort.map { |j| parcel(chunks[j]) }.join("\n\n")
       end
 
       private
 
-      # The canonical UTF-8 read (the source_read/C9 law: binary-tagged
-      # snapshots + regex = incompatible-encoding explosions).
-      def snapshot_text(source)
-        Kquest::Pipeline::ReadSnapshot.call(user_id: user_id,
-                                            source_urn: source.fetch(:urn))
+      # The rendered parcel — the source_read law's exact shape (one frozen
+      # rendering; the tools are the two sides of the same parcel surface;
+      # chomped so parcels join with exactly one blank line).
+      def parcel(chunk)
+        "chunk #{chunk.fetch(:id)} bytes [#{chunk.fetch(:byte_start)},#{chunk.fetch(:byte_end)})\n" \
+          "#{chunk.fetch(:text).chomp}"
       end
 
-      # Per-line [start, end) BYTE spans over the canonical snapshot bytes.
-      def line_byte_spans(text)
-        spans = []
-        pos = 0
-        text.each_line do |line|
-          spans << [pos, pos + line.bytesize]
-          pos += line.bytesize
-        end
-        spans
-      end
-
-      # The receipts: ONE per contiguous served block of lines (the answer's
-      # line numbers are ascending; non-consecutive line numbers split the
-      # blocks). Zero served lines → zero receipts.
-      def record_receipts!(source, spans, served_lines)
-        return if served_lines.empty?
-
-        ranges = served_lines.slice_when { |a, b| b != a + 1 }.map do |block|
-          [spans[block.first - 1][0], spans[block.last - 1][1]]
-        end
+      # The receipts (ONE per rendered chunk — grep serves whole chunks),
+      # quest-scoped to the SESSION's quest and session-stamped. The write
+      # rides the tool's own conn (the harness savepoint).
+      def record_receipts!(source, ranges)
         Kquest::Tools::ServeReceipts.record(
           conn,
           user_id: session.fetch(:user_id),
