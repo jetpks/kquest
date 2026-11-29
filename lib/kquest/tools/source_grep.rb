@@ -6,11 +6,18 @@ module Kquest
     # CHUNK WINDOWS containing the matches ± `context` chunks each side (a
     # CHUNK count, default 0 — the locate-first half of grep-then-read);
     # runs under the tool deadline (the class-B wedge law — the harness
-    # wraps every execute). Matching runs over chunk TEXT (the same
-    # Regexp.escape'd literal + ignore-case flag law); adjacent served
-    # chunks MERGE into windows; windows render as parcels exactly like
-    # source_read's — each parcel carrying its absolute document byte range
-    # (the cite handle) and the chunk id (the fetch handle).
+    # wraps every execute). Matching runs over chunk TEXT as a REAL Ruby
+    # Regexp (the 2026-11-29 shakedown law — the RE in grep is regular
+    # expression: the live agent wrote alternations, the I05
+    # Regexp.escape'd-literal law silently returned empty, and a tool named
+    # grep with a pattern parameter will always receive regexes —
+    # notes/note-20261129T222623Z §1): `ignore_case` maps to the flag; a
+    # per-regex Regexp.timeout bounds catastrophic backtracking
+    # (RegexpError/TimeoutError → the pattern-invalid teaching refusal);
+    # adjacent served chunks MERGE into windows; windows render as parcels
+    # exactly like source_read's — each parcel carrying its absolute
+    # document byte range (the cite handle) and the chunk id (the fetch
+    # handle).
     #
     # Receipts: ONE per rendered chunk (full ranges — grep serves whole
     # chunks), written through Kquest::Tools::ServeReceipts inside the
@@ -20,6 +27,11 @@ module Kquest
     # seam's law — ServeDoor owns it for both read tools.
     class SourceGrep < Base
       tool_name "source_grep"
+
+      # The per-regex match budget (the ReDoS bound — a model-supplied
+      # pattern against up to ~125KB of chunk text; the harness tool
+      # deadline remains the outer bound).
+      REGEX_TIMEOUT = 0.25
 
       parameters do
         {"type" => "object",
@@ -42,18 +54,31 @@ module Kquest
 
         chunks = ServeDoor.ensure_chunks!(conn: conn, session: session, source: source)
 
-        regex = Regexp.new(Regexp.escape(pattern), args[:ignore_case] ? Regexp::IGNORECASE : 0)
+        regex =
+          begin
+            Regexp.new(pattern, args[:ignore_case] ? Regexp::IGNORECASE : 0, timeout: REGEX_TIMEOUT)
+          rescue RegexpError, SyntaxError => e
+            refuse("source_grep", "pattern-invalid",
+                   pattern: pattern, reason: e.message, timeout: "#{REGEX_TIMEOUT}s")
+          end
         context = (args[:context] || 0).to_i
 
         served = []
-        chunks.each_with_index do |chunk, i|
-          next unless chunk.fetch(:text).match?(regex)
+        begin
+          chunks.each_with_index do |chunk, i|
+            next unless chunk.fetch(:text).match?(regex)
 
-          ((i - context)..(i + context)).each do |j|
-            next if j.negative? || j >= chunks.size || served.include?(j)
+            ((i - context)..(i + context)).each do |j|
+              next if j.negative? || j >= chunks.size || served.include?(j)
 
-            served << j
+              served << j
+            end
           end
+        rescue Regexp::TimeoutError
+          refuse("source_grep", "pattern-invalid",
+                 pattern: pattern,
+                 reason: "matching exceeded the per-chunk time bound (catastrophic backtracking)",
+                 timeout: "#{REGEX_TIMEOUT}s")
         end
         return "" if served.empty?
 

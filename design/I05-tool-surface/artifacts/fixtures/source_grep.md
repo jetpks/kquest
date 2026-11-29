@@ -1,13 +1,16 @@
 ## source_grep
 
 Grep-over-content: pattern → the chunk windows containing the matches ±
-context chunks; the locate-first half of grep-then-read; runs under the
-tool deadline with a teaching refusal naming what ran and how to narrow.
+context chunks; the locate-first half of grep-then-read; pattern is a Ruby
+regular expression (alternation, classes, anchors; ignore_case supported;
+bounded — a pathological or invalid pattern refuses pattern-invalid); runs
+under the tool deadline with a teaching refusal naming what ran and how to
+narrow.
 
 ### canonical
 
 ```json
-{"src": "C13", "pattern": "Brinson", "ignore_case": true, "context": 2}
+{"src": "C13", "pattern": "atomis[mc]|holis[mc]", "ignore_case": true, "context": 2}
 ```
 
 ### refusal: unknown-source
@@ -25,3 +28,11 @@ REFUSAL: PATTERN-REQUIRED: pattern is required — grep locates the passage befo
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/muse-20261119T-i17-tool-wedge.md §class B the quest killer
+
+### refusal: pattern-invalid
+
+```
+REFUSAL: PATTERN-INVALID: %{pattern} is not a usable regular expression here (%{reason}) — simplify unbounded quantifiers, drop backreference traps, or run separate greps per alternative; matching is bounded to %{timeout} per chunk
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/note-20261129T222623Z-retrieval-live-diagnosis-and-lane1.md §1 the regex ruling

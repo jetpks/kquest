@@ -120,23 +120,41 @@ class EmbedBodyTest < Minitest::Test
     assert_equal [2, 2, 1], requests.map { |r| r["input"].size }
   end
 
-  # 4 — over-length REFUSED before ANY wire call (never truncated).
-  def test_over_length_refused_before_any_wire_call
+  # 4 — the 2026-11-29 shakedown law (skip-not-fail): an over-cap target is
+  # SKIPPED — it never crosses the wire, no vector row exists for it, but the
+  # job COMPLETES with its admissible siblings embedded (the live incident: a
+  # 10,801-char unbroken PDF line failed the WHOLE source's embed job, and
+  # failed jobs never pin, so the source re-mint-failed forever). The cursor
+  # advances over the skipped target; the spend row exists; the skip is the
+  # loud log line (asserted via the wire capture: the offending text is
+  # absent from every request).
+  def test_over_length_target_skipped_not_job_fatal
     mint_tenancy!
     long = mint_claim!("this single claim text is far too long for the tiny cap below", 1)
-    mint_claim!("short one", 2)
+    short = mint_claim!("short one", 2)
+    @mock.script([{type: :embeddings, vectors: [vec(0)], usage: {prompt_tokens: 2, total_tokens: 2}}])
     job_id = mint_embed_job!(batch: 10, cap: 20)
 
-    assert_equal :failed, runner.call(job_id: job_id)
+    assert_equal :complete, runner.call(job_id: job_id)
 
-    assert_equal 0, @mock.captured_requests.size, "refusal precedes every wire call"
+    # The over-cap text NEVER crosses the wire: the single request carries
+    # only the admissible sibling (captured_requests DRAINS — drain once).
+    requests = @mock.captured_requests
+    assert_equal 1, requests.size
+    assert_includes requests.first["input"], "short one"
+    refute_includes requests.first["input"].join, "far too long"
+
+    # The skipped target has NO vector row; the admissible one does
+    # (mint_claim! returns the inserted claim id).
+    rows = vectors_for(job_id)
+    assert_equal 1, rows.size
+    assert_equal short, rows.first[:claim_id]
+    assert_nil rows.find { |r| r[:claim_id] == long }
+
     job = conn[:embed_jobs].where(id: job_id).first
-    assert_equal "failed", job[:state]
-    assert_match(/claim/, job[:error_note])
-    assert_match(long.to_s, job[:error_note]) # the OFFENDING target id
-    assert_match(/20/, job[:error_note]) # the cap
-    assert_nil job[:usage_event_id]
-    assert_equal 0, conn[:usage_events].where(user_id: @user_id).count
+    assert_equal "complete", job[:state]
+    assert_equal 2, job[:done_items], "the cursor advances over the skipped target"
+    refute_nil job[:usage_event_id], "the job completes with its spend row — no orphan skip"
   end
 
   # 5 — rerun of a complete scope is a NOOP (no new wire call).

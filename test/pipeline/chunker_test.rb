@@ -28,17 +28,65 @@ class ChunkerTest < Minitest::Test
   def test_accumulation_and_over_target_paragraph_stands_alone
     text = "one\n" \
            "two\n" \
-           "X#{'y' * 40}Z\n" \
+           "X#{'y' * 9}Z\n" \
            "three\n"
     chunks = chunk(text, target_bytes: 8, overlap_bytes: 0, paragraph_aligned: true)
     texts = chunks.map(&:text)
     # Accumulation toward the target: "one\ntwo\n" fits in 8 bytes.
     assert_includes texts, "one\ntwo\n"
-    # A paragraph longer than the target stands ALONE (over-target legal).
-    over = chunks.find { |c| c.text.include?("X#{'y' * 40}Z") }
+    # A paragraph longer than the target but under the hard cap (2× target)
+    # still stands ALONE (over-target legal).
+    over = chunks.find { |c| c.text.include?("X#{'y' * 9}Z") }
     refute_nil over
-    assert_equal "X#{'y' * 40}Z\n", over.text
+    assert_equal "X#{'y' * 9}Z\n", over.text
     assert_operator over.text.bytesize, :>, 8
+    assert_operator over.text.bytesize, :<=, 2 * 8
+  end
+
+  # The hard cap (the 2026-11-29 shakedown law): a span longer than
+  # CAP_FACTOR × target is window-sliced at character boundaries — no
+  # span-chunk exceeds the cap, coverage is lossless, and every slice is a
+  # verbatim byte range. The live incident: a 10,801-byte unbroken
+  # PDF-extracted line stood alone as ONE chunk and killed the source's
+  # entire embed at the registry cap.
+  def test_oversized_span_is_window_sliced_under_the_hard_cap
+    mega = "Z#{'q' * 43}Z\n" # 46 bytes, one line; target 8 → cap 16
+    text = "one\n" + mega + "three\n"
+    chunks = chunk(text, target_bytes: 8, overlap_bytes: 0, paragraph_aligned: true)
+
+    mega_chunks = chunks.select { |c| c.text.include?("q") }
+    refute_empty mega_chunks
+    mega_chunks.each do |c|
+      assert_operator c.text.bytesize, :<=, 2 * 8, "no span-chunk exceeds the cap"
+      assert_equal text.byteslice(c.byte_start, c.byte_end - c.byte_start), c.text, "L1 verbatim"
+      assert c.text.valid_encoding?
+    end
+    # Lossless coverage of the sliced region: the slices concatenate to the
+    # original span exactly (overlap 0 → adjacent).
+    sliced = mega_chunks.sort_by(&:byte_start)
+    assert_equal "Z#{'q' * 43}Z\n", sliced.map(&:text).join
+    assert_equal mega, text.byteslice(sliced.first.byte_start,
+                                      sliced.last.byte_end - sliced.first.byte_start)
+    # The neighboring paragraphs still accumulate independently.
+    assert_includes chunks.map(&:text), "one\n"
+    assert_includes chunks.map(&:text), "three\n"
+  end
+
+  def test_oversized_span_slices_carry_overlap_when_configured
+    text = "Z#{'q' * 43}Z\n" # 46 bytes; target 8, overlap 4 → cap 16, step 12
+    chunks = chunk(text, target_bytes: 8, overlap_bytes: 4, paragraph_aligned: true)
+    sliced = chunks.sort_by(&:byte_start)
+    # Consecutive slices overlap by at least the step law: next.byte_start
+    # < prev.byte_end (the 4-byte overlap), and every slice stays under cap.
+    sliced.each_cons(2) do |prev, nxt|
+      assert_operator nxt.byte_start, :<, prev.byte_end, "slices overlap (overlap_bytes honored inside a blob)"
+      assert_operator nxt.byte_start, :>, prev.byte_start, "the slide always advances"
+    end
+    sliced.each do |c|
+      assert_operator c.text.bytesize, :<=, 2 * 8
+      assert_equal text.byteslice(c.byte_start, c.byte_end - c.byte_start), c.text
+    end
+    assert_equal text.bytesize, sliced.last.byte_end, "coverage reaches EOF"
   end
 
   def test_paragraph_overlap_carries_trailing_paragraphs

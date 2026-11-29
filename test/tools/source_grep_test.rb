@@ -75,6 +75,54 @@ class SourceGrepTest < Minitest::Test
     end
   end
 
+  # ── real regex semantics (the 2026-11-29 shakedown law: the RE in grep is
+  # regular expression — the live agent's alternations silently returned
+  # empty under the I05 Regexp.escape'd-literal law; alternation and
+  # character classes are the named regressions) ──────────────────────────
+
+  def test_alternation_patterns_match_across_disjuncts
+    text = execute_tool(@tool, src: "C1", pattern: "nomatch|Brinson|also-no")
+    assert_includes text, "the Brinson passage lives here"
+    assert_equal 2, text.scan(/^chunk /).size, "both Brinson lines hit via the disjunction"
+  end
+
+  def test_character_classes_and_anchors_match
+    text = execute_tool(@tool, src: "C1", pattern: "line 1[0-2]:")
+    assert_includes text, "line 10:"
+    assert_equal 3, text.scan(/^chunk /).size, "lines 10, 11, 12 hit via the class"
+
+    anchored = execute_tool(@tool, src: "C1", pattern: "^line 10:.*here$")
+    assert_includes anchored, "the Brinson passage lives here", "anchors compose"
+  end
+
+  def test_pattern_invalid_refusal_byte_matched_on_bad_syntax
+    bad = "([unclosed"
+    reason = begin
+      Regexp.new(bad)
+      flunk "the fixture's bad pattern must not compile"
+    rescue RegexpError => e
+      e.message
+    end
+    assert_refusal("source_grep", "pattern-invalid",
+                   slots: {pattern: bad, reason: reason, timeout: "#{Kquest::Tools::SourceGrep::REGEX_TIMEOUT}s"},
+                   planted: [bad, "#{Kquest::Tools::SourceGrep::REGEX_TIMEOUT}s"]) do
+      execute_tool(@tool, src: "C1", pattern: bad)
+    end
+  end
+
+  # NOTE — the per-regex Regexp.timeout (REGEX_TIMEOUT) has no semantic
+  # test: every classic catastrophic-backtracking pattern tried
+  # ((a+)+$, (a|aa)+$, (a*)*b, (a|ab)+c, (a+)\1+b, …) completes instantly
+  # under this Ruby's Onigmo — its repeat-failure memoization resists the
+  # textbook ReDoS shapes at chunk scale. The timeout stays in the code as
+  # defense-in-depth for whatever pattern defeats the memoizer; the
+  # pattern-invalid CLASS is pinned by the compile-time test above.
+  def test_regex_timeout_is_a_bounded_positive_budget
+    assert_operator Kquest::Tools::SourceGrep::REGEX_TIMEOUT, :>, 0
+    assert_operator Kquest::Tools::SourceGrep::REGEX_TIMEOUT, :<=, 1,
+                     "the match budget stays inside the tool-deadline regime"
+  end
+
   # The serve door (I07): grep over a staged, chunkless source SERVES — the
   # seam constructed the chunks inline, receipts written, chunk rows exist.
   def test_serve_door_greps_chunks_constructed_inline_no_worker

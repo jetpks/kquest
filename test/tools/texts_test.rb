@@ -214,11 +214,17 @@ class TextsTest < Minitest::Test
 
   DESIGN = File.expand_path("../../design/I05-tool-surface/DESIGN.md", __dir__)
 
-  def test_loader_census_25_tools_50_refusal_sections
+  def test_loader_census_25_tools_51_refusal_sections
     assert_equal 25, Kquest::Tools::Texts.tool_names.size
-    # 49 → 50: the 2026-11-29 shakedown stop-loud added edge_add's dual-arm
-    # refusal (the write-time mirror of claim_set's — a derives_from edge
-    # onto a terminal-bearing claim must refuse, not reach the boundary).
+    # 50 → 51: the 2026-11-29 retrieval shakedown gave source_grep real Ruby
+    # regex semantics (the RE in grep is regular expression — the live
+    # agent's alternations silently returned empty under the escape-law) and
+    # pattern-invalid teaches the unusable-pattern domain (invalid syntax,
+    # catastrophic backtracking past the per-chunk time bound).
+    # 50 → 49 → 50: the 2026-11-29 shakedown stop-loud added edge_add's
+    # dual-arm refusal (the write-time mirror of claim_set's — a
+    # derives_from edge onto a terminal-bearing claim must refuse, not
+    # reach the boundary).
     # 49's arithmetic: the byte-citation flip (ENTRY 2) nets ZERO.
     # evidence_add loses the three retired verbatim-span classes
     # (unanchored-span, span-beyond-snapshot, span-offset-mismatch) and
@@ -228,7 +234,7 @@ class TextsTest < Minitest::Test
     # count-neutral) + unchunked-source (+1); non-sliced-read/
     # pattern-required re-taught (count-neutral); the other 25 tools
     # unchanged. 49 − 3 + 2 + 1 = 49, +1 dual-arm = 50.
-    assert_equal 50, Kquest::Tools::Texts.tool_names
+    assert_equal 51, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

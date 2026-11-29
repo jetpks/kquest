@@ -12,8 +12,19 @@ module Kquest
     #
     # paragraph_aligned: accumulate whole paragraphs toward target_bytes; a
     # paragraph longer than the target stands alone (over-target chunks are
-    # legal — the embed admission control is the loud backstop); overlap
-    # re-carries trailing paragraphs (paragraph granularity).
+    # legal); overlap re-carries trailing paragraphs (paragraph granularity).
+    #
+    # THE HARD CAP (the 2026-11-29 shakedown law): a paragraph span longer
+    # than CAP_FACTOR × target_bytes is window-sliced at character
+    # boundaries into cap-sized sub-spans (step = cap − overlap, the window
+    # slide's own law) BEFORE accumulation — the live incident was a
+    # 10,801-byte unbroken PDF-extracted line standing alone as one chunk,
+    # which the embed body's whole-job refusal turned into a permanently
+    # dense-dead source. No span-chunk exceeds the cap, whatever the
+    # extraction did to the text. The cap is TARGET-DERIVED, never the
+    # embed model's ceiling: a model's max input is a truncation ceiling,
+    # not a chunking recommendation (notes/research-20261129T222041Z §BLUF).
+    # The embed body's per-target skip is the independent backstop.
     #
     # not paragraph_aligned: slide byte windows of target_bytes with
     # overlap_bytes between them (boundary-adjusted, so the overlap is at
@@ -45,9 +56,17 @@ module Kquest
         spans
       end
 
-      def paragraph_chunks(text, target_bytes, overlap_bytes)
+      # A span longer than CAP_FACTOR × target_bytes is window-sliced (the
+    # 2026-11-29 hard-cap law — see the class comment). Slices slide with
+    # step = cap − overlap so the strategy's own overlap semantics survive
+    # inside a sliced blob; boundaries adjust forward to UTF-8 characters.
+    CAP_FACTOR = 2
+
+    def paragraph_chunks(text, target_bytes, overlap_bytes)
         spans = paragraph_spans(text)
         return [] if spans.empty?
+
+        spans = slice_oversized_spans(text, spans, target_bytes, overlap_bytes)
 
         chunks = []
         # start_idx: the index the next chunk STARTS at (carried tail); i:
@@ -94,6 +113,33 @@ module Kquest
           start_idx = carry_start
         end
         chunks
+      end
+
+      # The hard cap's expansion: any span over CAP_FACTOR × target becomes
+      # cap-sized window slices (byte ranges into the SAME text — L1 verbatim
+      # holds; the sub-spans are just shorter "paragraphs" to the accumulator).
+      def slice_oversized_spans(text, spans, target_bytes, overlap_bytes)
+        cap = CAP_FACTOR * target_bytes
+        step = cap - overlap_bytes
+        raise Error, "overlap_bytes (#{overlap_bytes}) must be < the cap (#{cap})" unless step.positive?
+
+        spans.flat_map do |s, e|
+          next [[s, e]] if e - s <= cap
+
+          sliced = []
+          start = s
+          while start < e
+            stop = char_boundary(text, [start + cap, e].min, e)
+            sliced << [start, stop]
+            break if stop >= e
+
+            # step > 0 and char_boundary only move forward, so this always
+            # advances; with overlap the next slice starts BEFORE the last
+            # stop (the intended overlap), never past it (no byte gap: L1).
+            start = char_boundary(text, start + step, e)
+          end
+          sliced
+        end
       end
 
       def span_chunk(text, spans, first, last)

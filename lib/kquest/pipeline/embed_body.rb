@@ -33,12 +33,32 @@ module Kquest
         State.mark_running!(conn, row, targets.size)
 
         pending = targets.drop(row[:done_items])
-        assert_admission!(row, model, pending)
+
+        # Admission control (the 2026-11-29 shakedown law: skip-not-fail): an
+        # over-cap target is SKIPPED — one bad chunk must never doom the
+        # source's dense leg (the live incident: a 10,801-char unbroken
+        # PDF line failed the WHOLE job, and failed jobs never pin, so the
+        # source re-mint-failed forever — 80 rows and counting). The skip is
+        # LOUD (one error log per target), advances the cursor (the target is
+        # handled, never embedded — the vector row stays absent, still 1:1
+        # with its target), and fires BEFORE any wire call for that text.
+        # The chunker's hard cap is the primary defense; this is the
+        # independent backstop.
+        skipped, embeddable = pending.partition { |t| t[:text].length > model[:input_max_chars] }
+        skipped.each do |t|
+          Console.logger.error("embed", "embed job #{row[:id]}: skipping #{t[:kind]} #{t[:id]} — " \
+                                          "text length #{t[:text].length} exceeds the registry cap " \
+                                          "input_max_chars #{model[:input_max_chars]} (never truncated; " \
+                                          "no vector row; the chunker cap is the primary defense)")
+        end
+        if skipped.any?
+          conn[:embed_jobs].where(id: row[:id]).update(done_items: Sequel[:done_items] + skipped.size)
+        end
 
         client = Wire.client_for(model)
         api_key = KeyRef.resolve(model[:api_key_ref])
         input_tokens = 0
-        pending.each_slice(model[:batch_max_texts]) do |batch|
+        embeddable.each_slice(model[:batch_max_texts]) do |batch|
           result = client.embed(model: model[:wire_name], input: batch.map { |t| t[:text] }, api_key: api_key)
           input_tokens += result.usage.prompt_tokens
           write_vectors!(row, model, batch, result)
@@ -119,17 +139,7 @@ module Kquest
           .map { |r| {id: r[:id], kind: "frontier_need", text: r[:need]} }
       end
 
-      # Grounds decision 1: refusal, never a split (the per-target unique law
-      # + embedded_text's rebuild-diff duty make the vector row 1:1 with its
-      # target), and the refusal fires BEFORE any wire call.
-      def assert_admission!(row, model, pending)
-        over = pending.find { |t| t[:text].length > model[:input_max_chars] }
-        return unless over
 
-        raise Error, "embed job #{row[:id]}: refused #{over[:kind]} #{over[:id]} — " \
-                     "text length #{over[:text].length} exceeds the registry cap input_max_chars " \
-                     "#{model[:input_max_chars]} (never truncated; no wire call was made)"
-      end
 
       # ONE transaction per batch: the per-target REPLACE (delete by the
       # target's id column for THIS model, then insert) and the cursor
