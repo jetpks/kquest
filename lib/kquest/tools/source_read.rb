@@ -39,10 +39,7 @@ module Kquest
 
       def execute(**args)
         source = resolve(args[:src])
-        chunks = source_chunks(source)
-        if chunks.empty?
-          refuse("source_read", "unchunked-source", src: source.fetch(:urn))
-        end
+        chunks = ServeDoor.ensure_chunks!(conn: conn, session: session, source: source)
 
         start_idx = 0
         unless args[:chunk].nil?
@@ -86,13 +83,6 @@ module Kquest
           refuse("source_read", "unknown-source", src: ref.to_s)
         end
         source
-      end
-
-      # The source's chunk rows in the deterministic serving order — the
-      # strategy that produced them is provenance, never an ordering law.
-      def source_chunks(source)
-        conn[:chunks].where(source_id: source.fetch(:id), user_id: user_id)
-                     .order(:byte_start, :byte_end, :id).to_a
       end
 
       # The rendered parcel: the absolute byte range (the cite handle) on

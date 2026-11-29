@@ -15,9 +15,9 @@ module Kquest
     # Receipts: ONE per rendered chunk (full ranges — grep serves whole
     # chunks), written through Kquest::Tools::ServeReceipts inside the
     # harness savepoint. Refusals write nothing; a pattern with zero
-    # matches serves no bytes → no receipts. `unchunked-source` is
-    # BORROWED from source_read's frozen copy (the one-copy borrow
-    # precedent — the unknown-source shape).
+    # matches serves no bytes → no receipts. Chunk resolution (and the
+    # inline construction of a not-yet-chunked source) is the ONE shared
+    # seam's law — ServeDoor owns it for both read tools.
     class SourceGrep < Base
       tool_name "source_grep"
 
@@ -40,15 +40,7 @@ module Kquest
         pattern = args[:pattern].to_s
         refuse("source_grep", "pattern-required") if pattern.strip.empty?
 
-        chunks = conn[:chunks].where(source_id: source.fetch(:id), user_id: user_id)
-                              .order(:byte_start, :byte_end, :id).to_a
-        if chunks.empty?
-          # the borrowed class: ONE frozen copy lives in source_read's fixture
-          raise Kquest::Engine::Error.new(
-            Texts.refusal("source_read", "unchunked-source", src: source.fetch(:urn)),
-            error_class: Texts.error_class("source_read", "unchunked-source")
-          )
-        end
+        chunks = ServeDoor.ensure_chunks!(conn: conn, session: session, source: source)
 
         regex = Regexp.new(Regexp.escape(pattern), args[:ignore_case] ? Regexp::IGNORECASE : 0)
         context = (args[:context] || 0).to_i

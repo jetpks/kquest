@@ -13,7 +13,7 @@ a claim TERMINATES or DERIVES, never both.
 ### refusal: unknown-field
 
 ```
-REFUSAL: UNKNOWN-FIELD: newText is not a field of claim — legal fields: text, terminal; supply field values flat at the top level or nested under fields: (e.g. {"node":"<id>","text":"…"}); a key supplied both flat and under fields: must carry the same value
+REFUSAL: %{named} a field of claim — %{legal}; supply field values flat at the top level or nested under fields: (e.g. {"node":"<id>","text":"…"}); a key supplied both flat and under fields: must carry the same value
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-20261121T-quest2-teaching-patch.md §preflight 2 hunk 4 (STRAY_HINTS)
@@ -21,7 +21,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-
 ### refusal: flat-nested-collision
 
 ```
-REFUSAL: FLAT-NESTED-COLLISION: text given twice (flat "a" and fields: "b") — supply it once, or make the two values identical; one value, one place: flat at the top level OR under fields:, never both
+REFUSAL: FLAT-NESTED-COLLISION: %{collision} — supply it once, or make the two values identical; one value, one place: flat at the top level OR under fields:, never both
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-20261121T-quest2-teaching-patch.md §probe gate P5
@@ -29,7 +29,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-
 ### refusal: dual-arm
 
 ```
-REFUSAL: DUAL-ARM: K37 has derives_from — a claim TERMINATES or DERIVES, never both; clear the derivation first (re-point the edge_add), or set the terminal on a claim that derives from nothing
+REFUSAL: DUAL-ARM: %{alias} has derives_from — a claim TERMINATES or DERIVES, never both; clear the derivation first (re-point the edge_add), or set the terminal on a claim that derives from nothing
 ```
 
 EVIDENCE: design/I01-core-model/DECISIONS.md §DR-09
@@ -45,7 +45,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/hermit-k
 ### refusal: unknown-node
 
 ```
-REFUSAL: UNKNOWN-NODE: <id> does not exist in this quest — resolve by K-alias or urn (kb:claim:…); if you meant a claim not yet created: create it first (claim_add), re-submit, or wire later with edge_add
+REFUSAL: UNKNOWN-NODE: %{id} does not exist in this quest — resolve by K-alias or urn (kb:claim:…); if you meant a claim not yet created: create it first (claim_add), re-submit, or wire later with edge_add
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/2026-11-17-arc-decompose-review.md §Q6.1

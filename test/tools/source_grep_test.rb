@@ -75,19 +75,40 @@ class SourceGrepTest < Minitest::Test
     end
   end
 
-  # The borrowed class: ONE frozen copy lives in source_read's fixture —
-  # grep raises source_read's unchunked-source line verbatim (the
-  # unknown-source borrow precedent).
+  # The serve door (I07): grep over a staged, chunkless source SERVES — the
+  # seam constructed the chunks inline, receipts written, chunk rows exist.
+  def test_serve_door_greps_chunks_constructed_inline_no_worker
+    lines = (1..30).map { |i| "door line #{i}: filler" }
+    lines[14] = "door line 15: the Brinson passage lives here"
+    snapshot = lines.join("\n") + "\n"
+    source = mint_source(snapshot: snapshot) # C2 — staged, NO chunk rows
+
+    text = execute_tool(@tool, src: "C2", pattern: "Brinson")
+    assert_includes text, "the Brinson passage lives here",
+                    "grep SERVES the matching chunk window (constructed inline)"
+    assert_includes text, "chunk ", "the window renders as a chunk parcel"
+    refute_empty conn[:chunks].where(source_id: source[:id], user_id: @user_id).to_a,
+                 "the chunk rows exist after the serve"
+    refute_empty conn[:serve_receipts].where(user_id: @user_id, source_id: source[:id]).to_a,
+                 "receipts written"
+  end
+
+  # The borrowed class, reachable through the seam's rescue domain (I07):
+  # ONE frozen copy lives in source_read's fixture — the seam raises
+  # source_read's unchunked-source line verbatim (the unknown-source borrow
+  # precedent).
   def test_unchunked_source_is_borrowed_from_source_read
     mint_source(snapshot: "no chunk rows for this one\n") # C2
-    produced = assert_raises(Kquest::Engine::Error) do
-      execute_tool(@tool, src: "C2", pattern: "x")
-    end
     source = Kquest::Queries.resolve_source(conn, user_id: @user_id, quest_id: @quest_id, ref: "C2")
-    assert_equal Kquest::Tools::Texts.refusal("source_read", "unchunked-source", src: source[:urn]),
-                 produced.message, "the borrowed line, byte-identical"
-    assert_equal Kquest::Tools::Texts.error_class("source_read", "unchunked-source"),
-                 produced.error_class
+    without_chunk_strategies do
+      produced = assert_raises(Kquest::Engine::Error) do
+        execute_tool(@tool, src: "C2", pattern: "x")
+      end
+      assert_equal Kquest::Tools::Texts.refusal("source_read", "unchunked-source", src: source[:urn]),
+                   produced.message, "the borrowed line, byte-identical"
+      assert_equal Kquest::Tools::Texts.error_class("source_read", "unchunked-source"),
+                   produced.error_class
+    end
     error = assert_raises(KeyError) do
       Kquest::Tools::Texts.refusal("source_grep", "unchunked-source")
     end

@@ -16,14 +16,16 @@ module Kquest
     #   Texts.refusal(tool, class, **slots) → the frozen REFUSAL: line, slot-substituted
     #   Texts.error_class(tool, class)    → the census-able rule-id token (DR-01)
     #
-    # The substitution law (frozen text, located values — T-LOCATE/DR-01): a
-    # token in the frozen line is a SLOT iff it names THE CALL'S OWN located
-    # data. The per-class REGISTRY below is data: for each class, an ordered
-    # list of [pattern, slot_key, global?] — the pattern anchors enough
-    # surrounding frozen context to hit ONLY the slot (the fixtures' teaching
-    # fragments — e.g. the `{"text":"…"}` canonical shapes —
-    # are frozen text and are never substituted); a required slot missing at
-    # call time raises loudly (a wiring defect, never a silent fallback).
+    # The template law (frozen text, located values — T-LOCATE/DR-01): the
+    # frozen REFUSAL: lines are TEMPLATES. A token is a Ruby named reference
+    # (`%{key}`) whose value is THE CALL'S OWN located data, passed by the
+    # caller as a keyword whose key is the token name; `Texts.refusal` is
+    # the plain format render `frozen_refusal(tool, class_id) % slots`. A
+    # missing or typo'd slot raises the native loud `KeyError` from
+    # `String#%` (a wiring defect, never a silent fallback), and extra keys
+    # are ignored. No literal `%` exists outside well-formed `%{[a-z_0-9]+}`
+    # tokens in any frozen line — a loader test enforces this (a stray `%`
+    # would break the format render).
     #
     # `harness.md`'s three texts keep their landed I13 producers (the
     # ToolHarness constants); the loader reads that file too so the census
@@ -104,21 +106,25 @@ module Kquest
       # The census-able rule-id token (DR-01): the first UPPER-CASE run of the
       # frozen line after the REFUSAL: prefix (e.g. "DUPLICATE-LABEL"). This
       # is the `tool_calls.error_class` value (the ENTRY 7 census surface).
+      # Three classes carry the rule-id INSIDE their first slot's composed
+      # value (the caller's own "UNKNOWN-LABEL: …"-shaped locate — claim_set
+      # unknown-field, list unknown-label, subagent_spawn profile-unknown),
+      # so their tokenized template's prefix position IS the slot token; the
+      # rule-id there is the class_id's own upcase form (verified identical
+      # to the prefix reading for every other class).
       def error_class(tool, class_id)
         line = frozen_refusal(tool, class_id)
-        line[/\AREFUSAL: ([A-Z][A-Z0-9-]*)/, 1]
+        line[/\AREFUSAL: ([A-Z][A-Z0-9-]*)/, 1] ||
+          (class_id.upcase if line.start_with?("REFUSAL: %{"))
       end
 
-      # The frozen REFUSAL: line with its slots substituted. Raises loudly on
-      # an unknown tool/class (a wiring defect) and on a missing slot (T-LOCATE:
-      # the locate is concrete, never elided).
+      # The frozen REFUSAL: line rendered as a template: the fixture line's
+      # %{key} tokens take their values from the caller's slots. Raises
+      # loudly on an unknown tool/class (a wiring defect) and on a missing
+      # slot (the native KeyError from String#% — T-LOCATE: the locate is
+      # concrete, never elided).
       def refusal(tool, class_id, **slots)
-        line = frozen_refusal(tool, class_id)
-        registry(tool, class_id).each do |pattern, key, global|
-          value = slots.key?(key) ? slots.fetch(key).to_s : raise_slot_missing(tool, class_id, key)
-          line = global ? line.gsub(pattern, value) : line.sub(pattern, value)
-        end
-        line
+        frozen_refusal(tool, class_id) % slots
       end
 
       def frozen_refusal(tool, class_id)
@@ -126,107 +132,6 @@ module Kquest
           raise KeyError, "no frozen refusal class #{class_id.inspect} in fixtures/#{tool}.md"
         end
       end
-
-      def raise_slot_missing(tool, class_id, key)
-        raise KeyError, "refusal #{tool}:#{class_id} requires slot #{key.inspect} — none supplied " \
-                        "(T-LOCATE: a refusal's locate is concrete, never elided)"
-      end
-
-      # ── the per-class substitution registry (DATA — frozen substring
-      #    patterns → slot keys; see the substitution law above) ───────────
-      def registry(tool, class_id)
-        SUBSTITUTIONS.fetch([tool, class_id], [])
-      end
-
-      ID_SLOT = [[/<id>/, :id, true]].freeze # the fixtures' own placeholder form
-      BUDGET_LINE = [[/web_calls=\d+\/\d+, mode=\w+/, :line, false]].freeze
-
-      SUBSTITUTIONS = {
-        # edge_add
-        ["edge_add", "unknown-node"]       => ID_SLOT,
-        ["edge_add", "duplicate-edge"]     => [[/\bK1\b/, :from, true], [/\bK37\b/, :to, true]],
-        ["edge_add", "dual-arm"]            => [[/\bK1\b/, :from, true]],
-        ["edge_add", "self-derivation"]    => [[/\bK37\b/, :alias, true]],
-        ["edge_add", "wrong-endpoint"]     => [[/got evidence/, :got, false]],
-        # frontier_add
-        ["frontier_add", "frontier-re-add"]  => [[/\bK1\b/, :alias, true]],
-        ["frontier_add", "duplicate-need"]   => [[/"[^"]+" on K2/, :located, false]],
-        ["frontier_add", "score-range"]      => [],
-        ["frontier_add", "unknown-node"]     => ID_SLOT,
-        # frontier_close
-        ["frontier_close", "no-open-entry"]    => [[/\bK1\b/, :alias, true]],
-        ["frontier_close", "closure-violation"] => [[/\bK7\b/, :alias, true]],
-        # list
-        ["list", "unknown-label"] => [[/UNKNOWN-LABEL: \w+/, :named, false]],
-        # neighbors / node_get / paths
-        ["neighbors", "unknown-node"] => ID_SLOT,
-        ["node_get", "unknown-node"]  => ID_SLOT,
-        ["paths", "unknown-node"]     => ID_SLOT,
-        ["paths", "depth-cap"]        => [[/depth \d+/, :depth, false]],
-        # claim_add / evidence_add / claim_set (the creation-union split): the
-        # union-only unknown-field and fused-direction classes have NO
-        # entries — no fixture section, no code path, no substitution
-        # data; strays the schemas do not declare are silently ignored
-        ["claim_add", "duplicate-label"]         => [[/\bK12\b/, :existing, true]],
-        ["claim_add", "terminal-shape"]          => [],
-        # the byte-citation classes (ENTRY 2): the four verbatim-span
-        # classes (the exact-duplicate, the unanchored, the beyond-bounds,
-        # and the length-mismatch one) died with the span law — no fixture
-        # section, no code path, no substitution data
-        ["evidence_add", "duplicate-range"]       => [[/E7 on C13, bytes \d+–\d+/, :located, false]],
-        ["evidence_add", "invalid-range"]         => [[/byte range \d+\.\.\d+/, :bad, false],
-                                                    [/0\.\.\d+ bytes/, :bounds, false],
-                                                    [/\bC13\b/, :src, true]],
-        ["evidence_add", "unread-range"]          => [[/bytes \d+–\d+/, :cited, false],
-                                                    [/served so far: [^;)]*/, :served, false],
-                                                    [/\bC13\b/, :src, true]],
-        ["evidence_add", "fused-shape"]          => [],
-        # claim_set
-        ["claim_set", "unknown-field"]         => [[/UNKNOWN-FIELD: \w+ is not/, :named, false],
-                                                  [/is not a field of \w+/, :of, false],
-                                                  [/legal fields: [^;]+/, :legal, false]],
-        ["claim_set", "flat-nested-collision"] => [[/\w+ given twice \(flat "[^"]*" and fields: "[^"]*"\)/,
-                                                  :collision, false]],
-        ["claim_set", "dual-arm"]              => [[/\bK37\b/, :alias, true]],
-        ["claim_set", "stamped-field"]         => [],
-        ["claim_set", "unknown-node"]          => ID_SLOT,
-        # report_draft
-        ["report_draft", "section-too-large"] => [[/capped at \d+ chars/, :cap, false]],
-        ["report_draft", "version-frozen"]    => [[/version \d+/, :version, false]],
-        ["report_draft", "phase-not-synthesis"] => [[/decompose\(1\/1\)/, :phase, false]],
-        # report_bind
-        ["report_bind", "ordinal-unbound"]    => [[/\[\^\d+\]/, :ordinal, false],
-                                                  [/holds \d+ sources \(ordinals 1\.\.\d+/, :corpus, false],
-                                                  [/holds \d+ more/, :imports, false]],
-        ["report_bind", "import-unmarked"]    => [[/\[\^\d+\]/, :ordinal, false]],
-        ["report_bind", "hash-transcription"] => [],
-        # retrieve / search
-        ["retrieve", "model-name-refused"] => [],
-        ["search", "id-probe"]             => [],
-        # source_grep
-        ["source_grep", "unknown-source"]    => [[/\bC99\b/, :src, true]],
-        ["source_grep", "pattern-required"]  => [],
-        # source_read
-        ["source_read", "non-sliced-read"]   => [[/\bC13\b/, :src, true],
-                                                 [/cap \d+ chars\/read/, :cap_seg, false]],
-        ["source_read", "unknown-source"]    => [[/\bC99\b/, :src, true]],
-        # the chunk-parcel flip: the line-bounds class died with the
-        # line-based canonical; window-beyond-eof succeeds it;
-        # unchunked-source is the zero-chunk edge (BORROWED by source_grep —
-        # the one-copy precedent)
-        ["source_read", "window-beyond-eof"] => [[/chunk \S+/, :id, false],
-                                                 [/\(\d+ chunks\)/, :count, false],
-                                                 [/\bC13\b/, :src, true]],
-        ["source_read", "unchunked-source"]  => [[/\bC13\b/, :src, true]],
-["subagent_spawn", "profile-unknown"] => [[/PROFILE-UNKNOWN: \w+/, :named, false]],
-        ["subagent_spawn", "band-overlap"]    => [[/overlaps K\d+–K\d+/, :overlap, false]],
-        ["subagent_status", "unknown-run"]    => [[/run run\/\S+/, :run, false]],
-        # web_search / web_fetch
-        ["web_search", "budget-exceeded"] => BUDGET_LINE,
-        ["web_fetch", "budget-exceeded"]  => BUDGET_LINE,
-        ["web_fetch", "duplicate-fetch"]  => [[/\bC14\b/, :src, true],
-                                              [/"[^"]+" — never re-fetch/, :title_seg, false]]
-      }.freeze
 
       # ── the §3.9 SUCCESS-NOTE texts (pinned constants — NOT fixture
       #    sections; byte-pinned by texts_test.rb against DESIGN.md §3.9

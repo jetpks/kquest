@@ -18,7 +18,7 @@ web_calls=42/1400
 ### refusal: budget-exceeded
 
 ```
-REFUSAL: BUDGET-EXCEEDED: the web-call budget line for this quest is exhausted (web_calls=1400/1400, mode=hard) — work the saved corpus instead: source_list, source_grep, source_read, retrieve; a budget stop routes to synthesis (the never-reportless finisher), never a silent stop
+REFUSAL: BUDGET-EXCEEDED: the web-call budget line for this quest is exhausted (%{line}) — work the saved corpus instead: source_list, source_grep, source_read, retrieve; a budget stop routes to synthesis (the never-reportless finisher), never a silent stop
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-20261122T-quest2-arc-summary.md §Organic exits were all reportless

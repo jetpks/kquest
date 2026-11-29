@@ -14,7 +14,7 @@ mints the quest-level idem-keyed claim embed job.
 ### refusal: duplicate-label
 
 ```
-REFUSAL: DUPLICATE-LABEL: a claim with this canonical text already exists in this quest (K12) — never re-add it; attach evidence to K12 instead, or reword a genuinely distinct finding; canonical: {"text":"…"}
+REFUSAL: DUPLICATE-LABEL: a claim with this canonical text already exists in this quest (%{existing}) — never re-add it; attach evidence to %{existing} instead, or reword a genuinely distinct finding; canonical: {"text":"…"}
 ```
 
 EVIDENCE: schema-law (uq_claims_quest_canonical)
