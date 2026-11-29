@@ -59,7 +59,7 @@ class AgendaStageTest < Minitest::Test
     assert source.fetch(:urn).start_with?("kb:src:")
     assert conn[:quest_sources].where(quest_id: @quest_id, source_id: source.fetch(:id)).first,
            "the quest membership registered"
-    blob = conn[:sources].where(id: source.fetch(:id)).get(:snapshot_char_count)
+    blob = conn[:sources].where(id: source.fetch(:id)).get(:snapshot_byte_count)
     assert_operator blob, :>, 0
   end
 

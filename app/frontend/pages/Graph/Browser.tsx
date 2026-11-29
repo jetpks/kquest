@@ -25,8 +25,8 @@ export type ClaimRow = {
 export type EvidenceRow = {
   id: string
   source_id: string
-  span_start: number
-  span_end: number
+  byte_start: number
+  byte_end: number
   reading: string
 }
 

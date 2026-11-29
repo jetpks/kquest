@@ -38,4 +38,26 @@ class NeighborsTest < Minitest::Test
       execute_tool(@tool, node: "K77")
     end
   end
+
+  # The ENTRY 2 evidence preview: the cited range's CANONICAL snapshot bytes
+  # (read through the ONE canonical read at render time) — the record is the
+  # range + the reading, so the preview pulls the bytes.
+  def test_evidence_preview_renders_the_cited_ranges_snapshot_bytes
+    snapshot = "the evidence preview slices the canonical snapshot bytes at render time"
+    source = mint_source(snapshot: snapshot)
+    byte_start = snapshot.index("slices")
+    byte_end = byte_start + "slices the canonical".bytesize
+    evidence_id = conn[:evidence].insert(
+      user_id: @user_id, quest_id: @quest_id, source_id: source[:id],
+      snapshot_byte_count: snapshot.bytesize,
+      byte_start: byte_start, byte_end: byte_end, reading: "the reading"
+    )
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id,
+                                 evidence_id: evidence_id, relation: "supports",
+                                 claim_id: @k1, position: 1)
+    lines = execute_tool(@tool, node: "K1", types: ["supports"]).split("\n")
+    preview = lines.find { |l| l.include?("evidence") }
+    assert_includes preview, "E1 slices the canonical",
+                    "the first 48 chars of the cited range's slice"
+  end
 end

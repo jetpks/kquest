@@ -40,8 +40,7 @@ class VerificationPhaseTest < Minitest::Test
   def rows_across(sources:, per_source: 6)
     (1..sources).flat_map do |s|
       (1..per_source).map do |i|
-        {id: SecureRandom.uuid, source_id: "src-#{s}", span_start: i, span_end: i + 3,
-         span_text: "span"}
+        {id: SecureRandom.uuid, source_id: "src-#{s}", byte_start: i, byte_end: i + 3}
       end
     end
   end
@@ -79,8 +78,8 @@ class VerificationPhaseTest < Minitest::Test
 
   def test_sample_stratifies_across_need_bands
     rows = (1..24).map do |i|
-      {id: SecureRandom.uuid, source_id: "src-#{i % 4}", span_start: 1, span_end: 4,
-       span_text: "span", band: i % 3}
+      {id: SecureRandom.uuid, source_id: "src-#{i % 4}", byte_start: 1, byte_end: 4,
+       band: i % 3}
     end
     band_of = ->(r) { %w[high mid low][r[:band]] }
     picked, = Kquest::Orchestrator::VerificationPhase.sample(rows, n: 12, seed: 9,
@@ -100,12 +99,11 @@ class VerificationPhaseTest < Minitest::Test
     snapshot = "the fixture corpus text for verification"
     source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                               snapshot: snapshot)
-    # Evidence 1 (span exact) + its claim; a TERMINAL claim the chain reaches.
+    # Evidence 1 (a valid cited range) + its claim; a TERMINAL claim the chain reaches.
     evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
                                          source_id: source[:id],
-                                         snapshot_char_count: snapshot.length,
-                                         span_start: 4, span_end: 22,
-                                         span_text: snapshot[4, 18],
+                                         snapshot_byte_count: snapshot.bytesize,
+                                         byte_start: 4, byte_end: 22,
                                          reading: "the fixture reading")
     clean_claim = conn[:claims].insert(user_id: @user_id, quest_id: @quest_id, quest_seq: 1,
                                        text: "the clean claim",
@@ -140,16 +138,23 @@ class VerificationPhaseTest < Minitest::Test
     conn[:claims].where(quest_id: @quest_id, quest_seq: [3, 4]).delete
   end
 
-  def test_spot_check_finds_span_mismatches_and_records_seed_and_ids
+  def test_spot_check_finds_invalid_ranges_and_records_seed_and_ids
     snapshot = "0123456789 the fixture corpus"
     source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                               snapshot: snapshot)
-    # One exact span, one MISMATCHED span (quote-mining's measurable half).
-    good = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], snapshot_char_count: snapshot.length,
-                                  span_start: 14, span_end: 22, span_text: snapshot[14, 8],
+    # One valid cited range, one INVALID range (quote-mining's measurable half).
+    good = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], snapshot_byte_count: snapshot.bytesize,
+                                  byte_start: 14, byte_end: 22,
                                   reading: "faithful")
-    bad = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], snapshot_char_count: snapshot.length,
-                                 span_start: 0, span_end: 4, span_text: "LIES",
+    # the MISMATCHED range: a slice that splits a multibyte character
+    # (quote-mining's measurable half — the mechanical check is bounds +
+    # character alignment now, never a reproduced span)
+    mb = "café naïve résumé — the fixture corpus"
+    mb_source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                                 snapshot: mb)
+    bad = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: mb_source[:id],
+                                 snapshot_byte_count: mb.bytesize,
+                                 byte_start: 0, byte_end: 4, # inside the 2-byte é
                                  reading: "unfaithful")
     result = machinery.spot_check
 
@@ -157,7 +162,7 @@ class VerificationPhaseTest < Minitest::Test
     assert_includes result["sampled_ids"], good.to_s
     assert_includes result["sampled_ids"], bad.to_s
     findings = result["findings"]
-    assert_equal 1, findings.size, "exactly the mismatched span is a finding"
+    assert_equal 1, findings.size, "exactly the invalid range is a finding"
     assert_includes findings.first, bad.to_s
   end
 
@@ -165,8 +170,8 @@ class VerificationPhaseTest < Minitest::Test
     snapshot = "clean fixture text for the run"
     source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                               snapshot: snapshot)
-    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], snapshot_char_count: snapshot.length,
-                           span_start: 0, span_end: 10, span_text: snapshot[0, 10],
+    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], snapshot_byte_count: snapshot.bytesize,
+                           byte_start: 0, byte_end: 10,
                            reading: "faithful")
     result = machinery.run
 

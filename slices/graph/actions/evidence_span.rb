@@ -3,12 +3,12 @@
 module Graph
   module Actions
     # GET /quests/:quest_id/graph/evidence/:evidence_id/span — the evidence's
-    # RETURN ADDRESS (I16 Part 6): the pinned snapshot slice at the evidence's
-    # offsets, read through the landed BlobUploader reconstitution
-    # (location_for(:snapshot, ...) — the STORE address; the DB column's
-    # snapshot bookkeeping is the CHECK law, not the layout) and BYTE-PINNED
-    # against sources.snapshot_char_count: a pin mismatch is a loud 422, never
-    # a silently shifted slice. Visibility-gated; JSON, not an Inertia page.
+    # RETURN ADDRESS (I16 Part 6): the cited snapshot byte range, read
+    # through the landed BlobUploader reconstitution (location_for(:snapshot,
+    # ...) — the STORE address; the DB column's snapshot bookkeeping is the
+    # CHECK law, not the layout) and BYTE-PINNED against
+    # sources.snapshot_byte_count: a pin mismatch is a loud 422, never a
+    # silently shifted slice. Visibility-gated; JSON, not an Inertia page.
     class EvidenceSpan < Kquest::Action
       include Kquest::Deps["db.gateway"]
 
@@ -37,25 +37,23 @@ module Graph
       def conn = gateway.connection
 
       def render_span(res, evidence, source)
-        snapshot = Kquest::BlobUploader.uploaded_file(
-          JSON.generate({"id" => Kquest::BlobUploader.location_for(
-            :snapshot, user: source.fetch(:user_id), source_urn: source.fetch(:urn)
-          ), "storage" => "store"})
-        ).read
+        snapshot = Kquest::Pipeline::ReadSnapshot.call(
+          user_id: source.fetch(:user_id), source_urn: source.fetch(:urn)
+        )
 
-        start = evidence.fetch(:span_start)
-        finish = evidence.fetch(:span_end)
+        start = evidence.fetch(:byte_start)
+        finish = evidence.fetch(:byte_end)
         return halt_unprocessable(
           res, ["snapshot pin broken: evidence #{evidence.fetch(:id)} pins " \
-                "#{evidence.fetch(:snapshot_char_count)} chars but the store's " \
-                "snapshot for #{source.fetch(:urn)} is #{snapshot.length}"]
-        ) if snapshot.length != evidence.fetch(:snapshot_char_count)
+                "#{evidence.fetch(:snapshot_byte_count)} bytes but the store's " \
+                "snapshot for #{source.fetch(:urn)} is #{snapshot.bytesize}"]
+        ) if snapshot.bytesize != evidence.fetch(:snapshot_byte_count)
 
         render_json(res, {
                     evidence_id: evidence.fetch(:id), source_urn: source.fetch(:urn),
-                    span_start: start, span_end: finish, reading: evidence.fetch(:reading),
-                    snapshot_char_count: evidence.fetch(:snapshot_char_count),
-                    span_text: snapshot[start, finish - start],
+                    byte_start: start, byte_end: finish, reading: evidence.fetch(:reading),
+                    snapshot_byte_count: evidence.fetch(:snapshot_byte_count),
+                    cited_text: snapshot.byteslice(start, finish - start),
                     verified: true
                   })
       end

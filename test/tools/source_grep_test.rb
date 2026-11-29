@@ -2,7 +2,9 @@
 
 require_relative "texts_test"
 
-# source_grep — pattern → line numbers + context lines.
+# source_grep — pattern → the chunk windows containing the matches ± context
+# chunks; adjacent served chunks MERGE into windows; the parcels render with
+# their absolute byte ranges (the source_read law's exact shape).
 class SourceGrepTest < Minitest::Test
   include ToolRig
 
@@ -13,22 +15,52 @@ class SourceGrepTest < Minitest::Test
     lines = (1..20).map { |i| "line #{i}: filler" }
     lines[9] = "line 10: the Brinson passage lives here"
     lines[11] = "line 12: another Brinson mention"
-    @source = mint_source(snapshot: lines.join("\n"))
+    @snapshot = lines.join("\n") + "\n"
+    @source = mint_source(snapshot: @snapshot)
+    @chunks = mint_chunks(@source, line_cuts(@snapshot))
     @tool = build_tool("source_grep")
   end
 
-  def test_grep_returns_line_numbers_and_context_lines
+  # One chunk per line ([start, end) half-open byte cuts).
+  def line_cuts(snapshot)
+    pos = 0
+    snapshot.lines.map do |line|
+      cut = [pos, pos + line.bytesize]
+      pos += line.bytesize
+      cut
+    end
+  end
+
+  def chunk(i) = @chunks[i].to_s
+
+  def start_of(i) = @snapshot.lines[0...i].sum(&:bytesize)
+
+  def test_matches_serve_chunk_windows_with_their_byte_ranges
     text = execute_tool(@tool, src: "C1", pattern: "Brinson", context: 1)
-    assert_includes text, "10: line 10: the Brinson passage lives here"
-    assert_includes text, "12: line 12: another Brinson mention"
+    # matches at chunks 9 and 11; context 1 → served 8..12 and 10..12 = merged 8..12
+    assert_includes text, "chunk #{chunk(9)} bytes [#{start_of(9)},#{start_of(10)})\n" \
+                          "line 10: the Brinson passage lives here"
+    assert_includes text, "chunk #{chunk(11)}", "the second match's window is in the answer"
+    assert_equal 5, text.scan(/^chunk /).size, "chunks 8..12 merged into ONE window"
   end
 
   def test_ignore_case
     lines = (1..5).map { |i| "line #{i}" }
     lines[2] = "line 3: BRINSON upper"
-    mint_source(snapshot: lines.join("\n")) # C2
+    snapshot = lines.join("\n") + "\n"
+    minted = mint_source(snapshot: snapshot) # C2
+    mint_chunks(minted, line_cuts(snapshot))
     text = execute_tool(@tool, src: "C2", pattern: "brinson", ignore_case: true)
-    assert_includes text, "3: line 3: BRINSON upper"
+    assert_includes text, "line 3: BRINSON upper"
+  end
+
+  def test_context_defaults_to_zero_chunks
+    text = execute_tool(@tool, src: "C1", pattern: "Brinson")
+    assert_equal 2, text.scan(/^chunk /).size, "no context: only the matching chunks serve"
+  end
+
+  def test_zero_matches_serve_the_empty_answer
+    assert_equal "", execute_tool(@tool, src: "C1", pattern: "no-such-pattern-anywhere")
   end
 
   def test_unknown_source_refusal_byte_matched
@@ -41,5 +73,25 @@ class SourceGrepTest < Minitest::Test
     assert_refusal("source_grep", "pattern-required", slots: {}, planted: []) do
       execute_tool(@tool, src: "C1", pattern: "")
     end
+  end
+
+  # The borrowed class: ONE frozen copy lives in source_read's fixture —
+  # grep raises source_read's unchunked-source line verbatim (the
+  # unknown-source borrow precedent).
+  def test_unchunked_source_is_borrowed_from_source_read
+    mint_source(snapshot: "no chunk rows for this one\n") # C2
+    produced = assert_raises(Kquest::Engine::Error) do
+      execute_tool(@tool, src: "C2", pattern: "x")
+    end
+    source = Kquest::Queries.resolve_source(conn, user_id: @user_id, quest_id: @quest_id, ref: "C2")
+    assert_equal Kquest::Tools::Texts.refusal("source_read", "unchunked-source", src: source[:urn]),
+                 produced.message, "the borrowed line, byte-identical"
+    assert_equal Kquest::Tools::Texts.error_class("source_read", "unchunked-source"),
+                 produced.error_class
+    error = assert_raises(KeyError) do
+      Kquest::Tools::Texts.refusal("source_grep", "unchunked-source")
+    end
+    assert_includes error.message, "no frozen refusal class",
+                    "no second frozen copy exists"
   end
 end

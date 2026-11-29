@@ -85,8 +85,8 @@ class BriefingExchangeTest < Minitest::Test
       "phase_task_text.briefing" =>
         "Converse with the operator to decompose the top-level question.",
       "phase_task_text.decompose" =>
-        "Take one or more corpus sources with no evidence nodes yet: extract " \
-        "verbatim-anchored evidence and claim nodes and seed the frontier.",
+        "Take one or more corpus sources with no evidence nodes yet: cite " \
+        "byte-range evidence and claim nodes and seed the frontier.",
       "phase_task_text.synthesis" =>
         "Write the report FROM THE GRAPH.",
       "tools.web_provider" => nil

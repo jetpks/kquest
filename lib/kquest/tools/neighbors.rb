@@ -32,8 +32,16 @@ module Kquest
               claim = conn[:claims].where(id: r.fetch(:node_id)).first
               "#{claim_alias(claim)} #{claim.fetch(:text)[0, 48]}"
             when "evidence"
+              # the render-time slice (the record is the range + the
+              # reading — the canonical snapshot bytes are pulled at render
+              # time through the ONE canonical read)
               ev = conn[:evidence].where(id: r.fetch(:node_id)).first
-              "E#{evidence_ordinal(ev)} #{ev.fetch(:span_text)[0, 48]}"
+              src = conn[:sources].where(id: ev.fetch(:source_id)).first
+              cited = Kquest::Pipeline::ReadSnapshot.call(user_id: src.fetch(:user_id),
+                                                          source_urn: src.fetch(:urn))
+                                                  .byteslice(ev.fetch(:byte_start),
+                                                             ev.fetch(:byte_end) - ev.fetch(:byte_start))
+              "E#{evidence_ordinal(ev)} #{cited[0, 48]}"
             when "source" then "source #{r.fetch(:node_id)}"
             else "frontier #{r.fetch(:node_id)}"
             end

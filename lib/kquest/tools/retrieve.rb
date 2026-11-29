@@ -13,9 +13,13 @@ module Kquest
     # Kquest::Tools::ServeReceipts covering the PREVIEW's byte range only —
     # [chunk.byte_start, chunk.byte_start + preview.bytesize) — the preview
     # is the served thing; citing deeper requires a read (supervisor ruling
-    # 1). claim/frontier_need hits serve no source bytes → no receipt. The
-    # write rides the tool's own conn (the harness savepoint): a refusal or
-    # failure writes nothing, and `model-name-refused` precedes any insert.
+    # 1). The chunk hit's rendered line carries the PREVIEW's absolute byte
+    # coordinates — `bytes <byte_start>–<preview_end>` — the coordinates
+    # the model may legally copy for evidence_add (the chunk id stays the
+    # visible FETCH handle; the byte range is the cite handle). claim/
+    # frontier_need hit lines are unchanged. The write rides the tool's own
+    # conn (the harness savepoint): a refusal or failure writes nothing,
+    # and `model-name-refused` precedes any insert.
     class Retrieve < Base
       tool_name "retrieve"
 
@@ -46,7 +50,9 @@ module Kquest
         record_receipts!(hits)
         hits.map do |h|
           scope = h.urn ? " [#{h.urn}]" : ""
-          "[#{h.kind}] #{h.id}#{scope} rrf=#{h.rrf.round(4)} — #{h.preview}"
+          coords = h.kind == "chunk" && h.byte_start ?
+                     " bytes #{h.byte_start}–#{h.byte_start + h.preview.bytesize}" : ""
+          "[#{h.kind}] #{h.id}#{scope}#{coords} rrf=#{h.rrf.round(4)} — #{h.preview}"
         end.join("\n")
       end
 

@@ -18,9 +18,12 @@ module Kquest
     #       across need bands; drawn with a RECORDED SEED — the seed + the
     #       sampled evidence ids land in the phases result JSON (the same
     #       graph + the same seed = the same sample, L14). The mechanical
-    #       spot re-read: the span is proven byte-exact against the snapshot
-    #       blob (L1) — a mismatch is a finding (quote-mining's measurable
-    #       half);
+    #       spot re-read (the byte-citation law): the cited byte range is
+    #       proven valid against the snapshot blob through the ONE canonical
+    #       read — in-bounds and character-aligned (a valid UTF-8 slice of a
+    #       valid UTF-8 snapshot IS aligned); a bad range is a finding
+    #       (quote-mining's measurable half); reading fidelity remains the
+    #       verification phase's judgment job;
     #   (c) CONFLICT-LEDGER REVIEW — open conflicts + resolution-hypothesis
     #       status listed as findings for the phase's attention;
     #   (d) PROVENANCE-TIER REVIEW of the corpus (the provenance ≠ truth
@@ -75,12 +78,11 @@ module Kquest
         rows = @conn[:evidence].where(user_id: @quest.fetch(:user_id),
                                       quest_id: @quest.fetch(:id))
                                .order(:id)
-                               .select(:id, :source_id, :span_start, :span_end,
-                                       :span_text).to_a
+                               .select(:id, :source_id, :byte_start, :byte_end).to_a
         seed = Random.new_seed
         sampled_ids, findings = self.class.sample(rows, n: n, seed: seed,
                                                   band_of: ->(row) { band_for(row) }) do |row|
-          span_exact?(row)
+          range_valid?(row)
         end
         {"n" => n, "seed" => seed, "sampled_ids" => sampled_ids,
          "stratification" => {"sources" => rows.map { |r| r.fetch(:source_id) }.uniq.size,
@@ -121,8 +123,8 @@ module Kquest
           row = rows.find { |r| r.fetch(:id).to_s == id }
           next if check.nil? || check.call(row)
 
-          "evidence #{id}: the span is NOT byte-exact against the snapshot blob " \
-            "(quote-mining's measurable half — correct in-phase)"
+          "evidence #{id}: the cited byte range does not slice cleanly from " \
+            "the snapshot blob (quote-mining's measurable half — correct in-phase)"
         end
         [picked, findings]
       end
@@ -181,20 +183,24 @@ module Kquest
         row
       end
 
-      # The spot re-read (DR-02's unit): the span is byte-exact vs the blob
-      # (read through the BlobUploader's snapshot location — the same read
-      # path node_add/source_read use; L1).
-      def span_exact?(row)
+      # The spot re-read (DR-02's unit): the cited byte range is valid vs
+      # the blob read through the ONE canonical read (the same bytes the
+      # receipts and chunk coordinates address) — in-bounds and
+      # character-aligned (a valid UTF-8 slice of a valid UTF-8 snapshot IS
+      # aligned). Reading fidelity is the phase's judgment job, not this
+      # mechanical half.
+      def range_valid?(row)
         source = @conn[:sources].where(id: row.fetch(:source_id)).first
         return false unless source
 
-        location = Kquest::BlobUploader.location_for(:snapshot, user: source.fetch(:user_id),
-                                                     source_urn: source.fetch(:urn))
-        blob = Kquest::BlobUploader.uploaded_file(
-          JSON.generate({"id" => location, "storage" => "store"})
-        ).read
-        blob[row.fetch(:span_start), row.fetch(:span_end) - row.fetch(:span_start)] ==
-          row.fetch(:span_text)
+        snapshot = Kquest::Pipeline::ReadSnapshot.call(user_id: source.fetch(:user_id),
+                                                       source_urn: source.fetch(:urn))
+        byte_start = row.fetch(:byte_start)
+        byte_end = row.fetch(:byte_end)
+        return false unless byte_start >= 0 && byte_end > byte_start &&
+                           byte_end <= snapshot.bytesize
+
+        snapshot.byteslice(byte_start, byte_end - byte_start).valid_encoding?
       rescue StandardError
         false
       end

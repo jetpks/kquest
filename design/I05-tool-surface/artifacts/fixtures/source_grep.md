@@ -1,8 +1,8 @@
 ## source_grep
 
-Grep-over-content: pattern → matching line numbers + context lines; the
-locate-first half of grep-then-slice; runs under the tool deadline with
-a teaching refusal naming what ran and how to narrow.
+Grep-over-content: pattern → the chunk windows containing the matches ±
+context chunks; the locate-first half of grep-then-read; runs under the
+tool deadline with a teaching refusal naming what ran and how to narrow.
 
 ### canonical
 
@@ -21,7 +21,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/2026-11-
 ### refusal: pattern-required
 
 ```
-REFUSAL: PATTERN-REQUIRED: pattern is required — grep locates the passage before you read the slice (answer carries line numbers and context lines); a broader pattern with more context lines narrows faster than repeated narrow greps
+REFUSAL: PATTERN-REQUIRED: pattern is required — grep locates the passage before you read the chunk window (answer carries chunk parcels with their absolute byte ranges); a broader pattern with more context chunks narrows faster than repeated narrow greps
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/muse-20261119T-i17-tool-wedge.md §class B the quest killer

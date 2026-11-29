@@ -189,7 +189,7 @@ class FetchBodyTest < Minitest::Test
       user_id: @user_id, url: S1_CANONICAL, canonical_url: canonical, urn: urn,
       title: "the winner", role: "citable", fetched_at: Time.now.floor(6),
       snapshot_sha256: snapshot_sha, raw_sha256: Digest::SHA256.hexdigest("raw-winner"),
-      snapshot_char_count: "raced-body".length, snapshot_byte_count: "raced-body".bytesize
+      snapshot_byte_count: "raced-body".bytesize
     )
     result = Kquest::Pipeline::FetchBody.call(
       user_id: @user_id, url: S1_CANONICAL, title: "the loser", role: "citable",

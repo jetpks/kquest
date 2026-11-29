@@ -6,13 +6,14 @@ module Kquest
     # core, carried behavior-for-behavior): the dedup candidate check run
     # BEFORE any write (exact → refuse, near → the frozen note, never a
     # refusal — R-036/I05 DR-07), the probe vector, the fused-terminal
-    # validation, the span verify-or-derive (L1 §3.8: byte-presence proven
-    # before any write — a refusal creates nothing), the snapshot read, the
-    # claim insert (urns stamped, quest_seq = max+1), and the quest-level
-    # idem-keyed claim embed-job mint. Refusal VOICE: the span classes are
-    # evidence_add's; terminal-shape has ONE frozen copy — claim_add's —
-    # borrowed by every consumer (the one-copy borrow precedent: no second
-    # frozen copy).
+    # validation, the canonical snapshot read, the claim insert (urns
+    # stamped, quest_seq = max+1), and the quest-level idem-keyed claim
+    # embed-job mint. Refusal VOICE: terminal-shape has ONE frozen copy —
+    # claim_add's — borrowed by every consumer (the one-copy borrow
+    # precedent: no second frozen copy). The verbatim-span machinery
+    # (the span-verify-or-refuse helpers — L1 §3.8) retired with the
+    # byte-citation flip: the anchor is the served byte range, not a
+    # reproduced text (evidence_add owns the range + containment laws).
     module CreationCommon
       # terminal must be an object {"type":T,"basis":"…"} with T one of the
       # three frozen types; nil is legal (an unterminated claim is allowed at
@@ -78,66 +79,15 @@ module Kquest
         candidates[:near].map { |r| "K#{r.quest_seq} (near_dup, cosine #{r.cosine})" }
       end
 
-      # ── the span verify-or-derive (L1 §3.8) ──────────────────────────────
+      # ── the canonical snapshot read ──────────────────────────────────────
 
+      # The ONE canonical read (Kquest::Pipeline::ReadSnapshot — retag,
+      # scrub, serve text): the same bytes the serve receipts, the chunk
+      # coordinates, and every render-time slice address. The byte-citation
+      # law replaced the per-tool blob read the span law needed.
       def read_snapshot(source)
-        location = Kquest::BlobUploader.location_for(:snapshot, user: user_id,
-                                                            source_urn: source.fetch(:urn))
-        Kquest::BlobUploader.uploaded_file(JSON.generate({"id" => location, "storage" => "store"})).read
-      end
-
-      # Byte-presence proof: the span is VERBATIM from the slice. Explicit
-      # 0-based half-open offsets anchor directly (proven against the
-      # snapshot); a text span is located by byte search. The span's location
-      # AND its authoritative text (the 2026-11-28 live catch: a
-      # model-supplied span with model-supplied offsets could disagree in
-      # length and the write died on ck_evidence_span_len with a raw PG
-      # DETAIL row dumped into the transcript). Offsets supplied ALONE derive
-      # the text FROM the snapshot — canonical, the length law can never
-      # fire. Offsets WITH a span must agree exactly: the snapshot slice at
-      # the offsets IS the anchor; a disagreement is refused with teaching,
-      # never a raw constraint violation at the write. Returns
-      # [span_start, span_end, span_text].
-      def locate_span!(span, source, snapshot, span_start, span_end)
-        if span_start && span_end
-          unless span_end > span_start && span_end <= snapshot.length
-            refuse("evidence_add", "span-beyond-snapshot",
-                   offsets: "offsets #{span_start}..#{span_end}",
-                   length: "length #{snapshot.length}",
-                   src: source.fetch(:urn))
-          end
-          bracketed = snapshot[span_start...span_end]
-          return [span_start, span_end, bracketed] if span.nil?
-
-          unless bracketed == span
-            refuse("evidence_add", "span-offset-mismatch",
-                   span_length: "span is #{span.length} chars",
-                   offsets: "offsets #{span_start}..#{span_end}",
-                   bracket: "bracket #{span_end - span_start}",
-                   src: source.fetch(:urn))
-          end
-          return [span_start, span_end, span]
-        end
-
-        index = snapshot.index(span)
-        return [index, index + span.length, span] if index
-
-        refuse_unanchored(span, snapshot, source)
-      end
-
-      # The locating refusal (§6): nearest whitespace-normalized fragments +
-      # the line junction — converts the unrecoverable re-flow class into a
-      # one-shot fix.
-      def refuse_unanchored(span, snapshot, source)
-        norm = snapshot.gsub(/\s+/, " ")
-        frag1 = span.gsub(/\s+/, " ")[0, 40].to_s.strip
-        frag2 = span.gsub(/\s+/, " ")[-40, 40].to_s.strip
-        line1 = norm.index(frag1) ? norm[0, norm.index(frag1)].count("\n") + 1 : 1
-        junction = "#{line1}–#{line1 + 1}"
-        refuse("evidence_add", "unanchored-span",
-               fragments: "nearest fragments: \"#{frag1}\" | \"#{frag2}\"",
-               junction: "lines #{junction}",
-               src_seg: "blob of #{source.fetch(:urn)}")
+        Kquest::Pipeline::ReadSnapshot.call(user_id: user_id,
+                                            source_urn: source.fetch(:urn))
       end
 
       # The quest-level idem-keyed claim embed job (the landed Enqueue mint —

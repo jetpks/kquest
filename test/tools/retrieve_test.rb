@@ -53,6 +53,14 @@ class RetrieveTest < Minitest::Test
     @mock.rearm!
     hits = execute_tool(@tool, query: "momentum passage", kinds: ["chunk"])
     assert_includes hits, "[chunk]", "the FTS+dense hit surfaces with its kind"
+    # the ENTRY 2 line law: the CHUNK hit carries the PREVIEW's absolute
+    # byte coordinates — the coordinates the model may legally copy (the
+    # chunk id stays the visible fetch handle). preview_end = byte_start +
+    # preview.bytesize.
+    line = hits.split("\n").first
+    assert_match(/\A\[chunk\] \S+ \[#{Regexp.escape(source[:urn])}\] bytes 0–44 rrf=/, line,
+                 "bytes <byte_start>–<preview_end> between the urn and the rrf")
+    assert_match(/rrf=[\d.]+ — the momentum passage about transaction costs/, line)
   end
 
   def test_query_embedded_exactly_once_per_search

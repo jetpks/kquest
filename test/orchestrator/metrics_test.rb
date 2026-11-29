@@ -81,8 +81,8 @@ class MetricsTest < Minitest::Test
                                               snapshot: snapshot)
     conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
                            source_id: source[:id],
-                           snapshot_char_count: snapshot.length,
-                           span_start: 0, span_end: 3, span_text: "the",
+                           snapshot_byte_count: snapshot.bytesize,
+                           byte_start: 0, byte_end: 3,
                            reading: "the fixture reading")
     text = exposition
 

@@ -3,7 +3,7 @@
 module Kquest
   module Tools
     # The staged-corpus listing (I05 §2): C-id, title, role (citable/agenda),
-    # snapshot chars, chunk/embed state — staging order, capped with a
+    # snapshot bytes, chunk/embed state — staging order, capped with a
     # teaching continuation (L15). The C-id IS the staging ordinal (the same
     # (added_at, source_id) index the binding pass reserves — one law).
     class SourceList < Base
@@ -21,7 +21,7 @@ module Kquest
         lines = rows.first(cap).map.with_index(start) do |row, i|
           chunks = chunk_state[row.fetch(:id)]
           "C#{i + 1} [#{row.fetch(:urn)}] #{row.fetch(:role)} \"#{row.fetch(:title)}\" " \
-            "#{row.fetch(:snapshot_char_count)} chars chunks=#{chunks[:chunks]} " \
+            "#{row.fetch(:snapshot_byte_count)} bytes chunks=#{chunks[:chunks]} " \
             "#{chunks[:embedded] ? 'embedded' : 'not-embedded'}"
         end
         if rows.size > cap

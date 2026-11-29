@@ -386,20 +386,17 @@ CREATE TABLE public.evidence (
     user_id uuid NOT NULL,
     quest_id uuid NOT NULL,
     source_id uuid NOT NULL,
-    snapshot_char_count integer NOT NULL,
-    span_start integer NOT NULL,
-    span_end integer NOT NULL,
-    span_text text NOT NULL,
     reading text NOT NULL,
     created_session_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    byte_start integer NOT NULL,
+    byte_end integer NOT NULL,
+    snapshot_byte_count integer NOT NULL,
+    CONSTRAINT ck_evidence_range_bounded CHECK ((byte_end <= snapshot_byte_count)),
+    CONSTRAINT ck_evidence_range_order CHECK ((byte_end > byte_start)),
+    CONSTRAINT ck_evidence_range_start CHECK ((byte_start >= 0)),
     CONSTRAINT ck_evidence_reading_nonempty CHECK ((char_length(btrim(reading)) > 0)),
-    CONSTRAINT ck_evidence_snapshot_chars CHECK ((snapshot_char_count > 0)),
-    CONSTRAINT ck_evidence_span_bounded CHECK ((span_end <= snapshot_char_count)),
-    CONSTRAINT ck_evidence_span_len CHECK ((char_length(span_text) = (span_end - span_start))),
-    CONSTRAINT ck_evidence_span_nonempty CHECK ((char_length(span_text) > 0)),
-    CONSTRAINT ck_evidence_span_order CHECK ((span_end > span_start)),
-    CONSTRAINT ck_evidence_span_start CHECK ((span_start >= 0))
+    CONSTRAINT ck_evidence_snapshot_bytes CHECK ((snapshot_byte_count > 0))
 );
 
 
@@ -769,14 +766,12 @@ CREATE TABLE public.sources (
     raw_sha256 character(64) NOT NULL,
     snapshot_blob_key text GENERATED ALWAYS AS (((('blobs/sha256/'::text || substr((snapshot_sha256)::text, 1, 2)) || '/'::text) || (snapshot_sha256)::text)) STORED,
     raw_blob_key text GENERATED ALWAYS AS (((('blobs/sha256/'::text || substr((raw_sha256)::text, 1, 2)) || '/'::text) || (raw_sha256)::text)) STORED,
-    snapshot_char_count integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     snapshot_byte_count integer NOT NULL,
     CONSTRAINT ck_sources_canonical_url CHECK ((canonical_url ~ '^https?://'::text)),
     CONSTRAINT ck_sources_raw_sha CHECK (((raw_sha256)::text ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_sources_role CHECK ((role = ANY (ARRAY['citable'::text, 'agenda'::text]))),
     CONSTRAINT ck_sources_snapshot_bytes CHECK ((snapshot_byte_count > 0)),
-    CONSTRAINT ck_sources_snapshot_chars CHECK ((snapshot_char_count > 0)),
     CONSTRAINT ck_sources_snapshot_sha CHECK (((snapshot_sha256)::text ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_sources_title_nonempty CHECK ((char_length(btrim(title)) > 0)),
     CONSTRAINT ck_sources_url CHECK ((url ~ '^https?://'::text)),
@@ -998,7 +993,7 @@ CREATE VIEW public.v_quest_graph_fingerprint AS
                     ELSE ((('S'::text || octet_length(convert_to((c.origin_quest_id)::text, 'UTF8'::name))) || ':'::text) || (c.origin_quest_id)::text)
                 END), chr(10) ORDER BY c.quest_seq, c.id) AS string_agg
            FROM public.claims c
-          WHERE (c.quest_id = q.id)), ''::text)) || chr(10)) || 'evidence:'::text) || COALESCE(( SELECT string_agg(((((((((((((((((
+          WHERE (c.quest_id = q.id)), ''::text)) || chr(10)) || 'evidence:'::text) || COALESCE(( SELECT string_agg(((((((((((((((
                 CASE
                     WHEN (e.id IS NULL) THEN 'N'::text
                     ELSE ((('S'::text || octet_length(convert_to((e.id)::text, 'UTF8'::name))) || ':'::text) || (e.id)::text)
@@ -1006,15 +1001,11 @@ CREATE VIEW public.v_quest_graph_fingerprint AS
                 CASE
                     WHEN (e.source_id IS NULL) THEN 'N'::text
                     ELSE ((('S'::text || octet_length(convert_to((e.source_id)::text, 'UTF8'::name))) || ':'::text) || (e.source_id)::text)
-                END) || ';'::text) || 'S'::text) || octet_length(convert_to((e.span_start)::text, 'UTF8'::name))) || ':'::text) || (e.span_start)::text) || ';'::text) || 'S'::text) || octet_length(convert_to((e.span_end)::text, 'UTF8'::name))) || ':'::text) || (e.span_end)::text) || ';'::text) ||
-                CASE
-                    WHEN (e.span_text IS NULL) THEN 'N'::text
-                    ELSE ((('S'::text || octet_length(convert_to(e.span_text, 'UTF8'::name))) || ':'::text) || e.span_text)
-                END) || ';'::text) ||
+                END) || ';'::text) || 'S'::text) || octet_length(convert_to((e.byte_start)::text, 'UTF8'::name))) || ':'::text) || (e.byte_start)::text) || ';'::text) || 'S'::text) || octet_length(convert_to((e.byte_end)::text, 'UTF8'::name))) || ':'::text) || (e.byte_end)::text) || ';'::text) ||
                 CASE
                     WHEN (e.reading IS NULL) THEN 'N'::text
                     ELSE ((('S'::text || octet_length(convert_to(e.reading, 'UTF8'::name))) || ':'::text) || e.reading)
-                END), chr(10) ORDER BY e.source_id, e.span_start, e.span_end, e.id) AS string_agg
+                END), chr(10) ORDER BY e.source_id, e.byte_start, e.byte_end, e.id) AS string_agg
            FROM public.evidence e
           WHERE (e.quest_id = q.id)), ''::text)) || chr(10)) || 'edges:'::text) || COALESCE(( SELECT string_agg((((((((((
                 CASE
@@ -1952,11 +1943,11 @@ ALTER TABLE ONLY public.evidence
 
 
 --
--- Name: evidence uq_evidence_quest_span; Type: CONSTRAINT; Schema: public; Owner: -
+-- Name: evidence uq_evidence_quest_range; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.evidence
-    ADD CONSTRAINT uq_evidence_quest_span UNIQUE (quest_id, source_id, span_start, span_end);
+    ADD CONSTRAINT uq_evidence_quest_range UNIQUE (quest_id, source_id, byte_start, byte_end);
 
 
 --
@@ -2109,14 +2100,6 @@ ALTER TABLE ONLY public.sources
 
 ALTER TABLE ONLY public.sources
     ADD CONSTRAINT uq_sources_id_user_bytes UNIQUE (id, user_id, snapshot_byte_count);
-
-
---
--- Name: sources uq_sources_id_user_chars; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.sources
-    ADD CONSTRAINT uq_sources_id_user_chars UNIQUE (id, user_id, snapshot_char_count);
 
 
 --
@@ -2834,7 +2817,7 @@ ALTER TABLE ONLY public.evidence
 --
 
 ALTER TABLE ONLY public.evidence
-    ADD CONSTRAINT fk_evidence_source FOREIGN KEY (source_id, user_id, snapshot_char_count) REFERENCES public.sources(id, user_id, snapshot_char_count);
+    ADD CONSTRAINT fk_evidence_source FOREIGN KEY (source_id, user_id, snapshot_byte_count) REFERENCES public.sources(id, user_id, snapshot_byte_count);
 
 
 --
@@ -3158,4 +3141,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261128000002_agenda_sources_are_citable.rb'),
 ('20261128143000_ceiling_tokens_gigatoken.rb'),
 ('20261129150000_flip_chunks_to_byte_coordinates.rb'),
-('20261129151000_add_serve_receipts.rb');
+('20261129151000_add_serve_receipts.rb'),
+('20261130120000_flip_evidence_to_byte_citations.rb');
