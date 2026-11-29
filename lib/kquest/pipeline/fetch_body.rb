@@ -216,6 +216,16 @@ module Kquest
       #     not block the parent from finishing, so the in-request queue's
       #     materialization window closes before the chain tests can see it.
       def push_chunk_job(job_id)
+        # DIAGNOSTIC (2026-11-29 live hunt): pushes vanished from the live
+        # quest worker with no raise and no redis trace — log the branch
+        # decision and the push outcome at the seam. Remove once the push
+        # path is proven end-to-end live.
+        Console.logger.info(self) do
+          "push_chunk_job: task=#{Async::Task.current? ? 1 : 0} " \
+            "queue=#{Kquest::App["job_queue"].class} " \
+            "env=#{ENV["HANAMI_ENV"].inspect} branch=#{
+              Async::Task.current? && inline_queue? ? :detached : :sync}"
+        end
         if Async::Task.current? && inline_queue?
           Async::Task.current.async do
             Enqueue.push(job_id, status: Enqueue::RESULT_CREATED)
@@ -225,6 +235,7 @@ module Kquest
           nil
         else
           Enqueue.push(job_id, status: Enqueue::RESULT_CREATED)
+          Console.logger.info(self) { "push_chunk_job: sync push returned for #{job_id}" }
           nil
         end
       end

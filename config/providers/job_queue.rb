@@ -20,6 +20,15 @@ Hanami.app.register_provider(:job_queue) do
       Kquest::Jobs::Delegate.build_redis_processor
     end
 
+    # The env shape decides the queue KIND (in-request Inline vs the redis
+    # producer) — a process whose env leaks the wrong shape silently changes
+    # every push's semantics (live-hunted 2026-11-29). Log the decision
+    # loudly at start; it is the first thing to read when pushes vanish.
+    Console.logger.info(self) do
+      "job_queue provider started: #{processor.class} " \
+        "(HANAMI_ENV=#{ENV["HANAMI_ENV"].inspect}, pid=#{Process.pid})"
+    end
+
     register("job_queue", processor)
   end
 end
