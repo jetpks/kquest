@@ -32,6 +32,7 @@ import {
 import { useQuestStream } from '@/lib/use-quest-stream'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
+import RepairSessionPanel from '@/components/RepairSessionPanel'
 import { ConsoleProps, MenuRow } from '@/types'
 
 // THE STEERING CONSOLE (I08 §4 row 6 / I08 §5 / I17 Part 1 / 2026-11-27 UI
@@ -421,6 +422,12 @@ export default function Console() {
     : stream.events.filter((e) => !OPS_CADENCE.has(e.type))
   const hiddenOps = stream.events.length - shownEvents.length
 
+  // The RepairSession panel's live refresh key (I06 Lane B): a repair
+  // exchange lands as an agent.turn stream event — the NEWEST one's id
+  // (events arrive newest-first) is the panel's trigger to re-read the
+  // boundary audit through the preview door. Null until one arrives.
+  const lastAgentTurnId = stream.events.find((e) => e.type === 'agent.turn')?.id ?? null
+
   return (
     <AppLayout mainClassName="max-w-7xl">
       <Head title={`Console — ${p.quest.topic}`} />
@@ -643,6 +650,23 @@ export default function Console() {
             </Card>
           </div>
         </div>
+
+        {/* The I06 RepairSession panel — under the console WHEN AN OPERATOR
+            SESSION IS OPEN: the shared transcript box, the send box, and the
+            audit-guarded end-and-resume door. The initial preview rides the
+            page props (server truth at load); agent.turn stream events drive
+            the refresh through the preview door. */}
+        {p.session && (
+          <section data-testid="repair-session">
+            <RepairSessionPanel
+              questId={questId}
+              session={p.session}
+              transcript={p.session_transcript ?? { lines: [], omitted: 0 }}
+              initialPreview={p.repair_preview ?? null}
+              lastAgentTurnId={lastAgentTurnId}
+            />
+          </section>
+        )}
 
         {/* The steering surfaces — below the fold, tabbed. forceMount keeps
             every panel in the DOM: the operator's browser-find works across

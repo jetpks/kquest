@@ -564,4 +564,85 @@ class OperatorWriteTest < Minitest::Test
     assert_empty conn[:resource_grants].where(id: grant_id),
                  "revocation IS row deletion — private = absence, the I02 law"
   end
+
+  # ── the RepairSession helpers (I06 operator-repair-session, Lane B) ──────
+
+  # Lane A's frozen cross-lane interface, stubbed per-test (process-safe —
+  # Minitest's Object#stub restores on block exit; the doors' own tests carry
+  # the same double in test/support/repair_preview_stub.rb).
+  def with_repair_preview(hash, record)
+    fake = Object.new
+    fake.define_singleton_method(:preview_boundary) do |quest_id:, event:, session_id: nil|
+      record[:calls] << {quest_id: quest_id, event: event, session_id: session_id}
+      hash
+    end
+    Kquest::Orchestrator::PhaseRunner.stub(
+      :new, lambda { |conn:, supervisor:|
+        record[:conn] = conn
+        fake
+      }
+    ) do
+      yield
+    end
+  end
+
+  def test_repair_preview_composes_lane_as_one_dry_run_reader
+    record = {calls: []}
+    shape = {verdict: :green, zeros_ok: true}
+    result = with_repair_preview(shape, record) do
+      Kquest::Ui::OperatorWrite.repair_preview(conn, quest_id: @tenancy[:quest_id])
+    end
+    assert_equal shape, result, "the ONE reader's object rides through verbatim"
+    assert_equal @tenancy[:quest_id], record[:calls].dig(0, :quest_id)
+    assert_equal "phase_complete", record[:calls].dig(0, :event),
+                 "the frozen interface's default event, named at the call site"
+    assert_equal conn, record[:conn], "the runner is constructed over the SHARED conn"
+  end
+
+  def test_pause_and_open_repair_session_lands_both_ledgered_rows_on_an_active_quest
+    conn[:quests].where(id: @tenancy[:quest_id]).update(state: "active")
+    quest = conn[:quests].where(id: @tenancy[:quest_id]).first
+    result = Kquest::Ui::OperatorWrite.pause_and_open_repair_session!(conn, user: user,
+                                                                      quest: quest)
+    refute result.fetch(:held), "no live holder — the open landed"
+    refute_nil result.fetch(:session)
+    assert_equal "paused", conn[:quests].where(id: @tenancy[:quest_id]).first[:state]
+    lifecycle = conn[:quest_lifecycle_events].where(quest_id: @tenancy[:quest_id]).to_a
+    assert_equal 1, lifecycle.size, "ONE lifecycle row — the pause half"
+    assert_equal ["active", "paused", "operator"],
+                 [lifecycle.first[:from_state], lifecycle.first[:to_state],
+                  lifecycle.first[:actor]]
+    assert_includes lifecycle.first[:note], "RepairSession open door"
+    assert_equal 1, conn[:sessions].where(quest_id: @tenancy[:quest_id],
+                                          driver: "operator").count
+  end
+
+  def test_pause_and_open_repair_session_commits_the_pause_when_the_gate_is_held
+    conn[:quests].where(id: @tenancy[:quest_id]).update(state: "active")
+    phase_id = conn[:phases].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                                    kind: "decompose")
+    holder = conn[:sessions].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                                    phase_id: phase_id, mode: "autonomous",
+                                    driver: "orchestrator", model: "test-model")
+    Kquest::Engine::SessionSupervisor.registry << holder
+    quest = conn[:quests].where(id: @tenancy[:quest_id]).first
+    result = Kquest::Ui::OperatorWrite.pause_and_open_repair_session!(conn, user: user,
+                                                                      quest: quest)
+    assert result.fetch(:held), "the in-flight attempt holds the gate — held, not raised"
+    assert_nil result.fetch(:session), "no operator session was minted"
+    assert_equal "paused", conn[:quests].where(id: @tenancy[:quest_id]).first[:state],
+                 "the pause is COMMITTED"
+    assert_equal 1, conn[:quest_lifecycle_events].where(quest_id: @tenancy[:quest_id]).count
+  end
+
+  def test_pause_and_open_repair_session_refuses_a_non_active_quest
+    conn[:quests].where(id: @tenancy[:quest_id]).update(state: "paused")
+    quest = conn[:quests].where(id: @tenancy[:quest_id]).first
+    error = assert_raises(Kquest::Engine::Error) do
+      Kquest::Ui::OperatorWrite.pause_and_open_repair_session!(conn, user: user, quest: quest)
+    end
+    assert_match(/quest is not active/, error.message)
+    assert_equal 0, conn[:quest_lifecycle_events].where(quest_id: @tenancy[:quest_id]).count,
+                 "the refusal precedes any write"
+  end
 end

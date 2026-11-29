@@ -49,6 +49,7 @@ module Kquest
         menus << slow_stall(quest, note, rule_ids, stop_rules)
         menus << verification_failed(quest, note)
         menus << stop_loud(quest, note)
+        menus << repair_session(quest)
         menus << adjudication(quest, alert_param)
         menus << model_qualification(quest)
         {state: state, menus: menus.compact}
@@ -161,9 +162,32 @@ module Kquest
         {id: "stop-loud",
          trigger: {event: "graph_invalid", state: quest.fetch(:state), note: note},
          options: [
-           {id: "restart", label: "restart — the ledgered stopped → active pair (the repair precedent; the repair path is named in the note)"}
+           {id: "restart", label: "restart — the ledgered stopped → active pair (the repair precedent; the repair path is named in the note)"},
+           {id: "open-repair-session", label: "open a RepairSession — repair the failing gate through the full audited tool surface instead of restarting"}
          ],
          evidence: {note: note, repair_path: "needs repair, not a restart — the failing gate's fields are the note's own words"}}
+      end
+
+      # The open-RepairSession door (I06 operator-repair-session): paused and
+      # stopped BOTH open directly (the plan's ruling — no differentiation;
+      # active is the only discriminating state and it composes its own
+      # pause through the doors). The derivation stays durable-state-only
+      # (the module's own law).
+      def repair_session(quest)
+        state = quest.fetch(:state)
+        return unless %w[paused stopped].include?(state)
+
+        {id: "repair-session",
+         trigger: {state: state, door: "open the RepairSession"},
+         options: [
+           {id: "open-repair-session",
+            label: "open a RepairSession — the operator's directed-repair path (paused and " \
+                   "stopped both open directly; the operator holds the write gate)"}
+         ],
+         evidence: {state: state,
+                    write_gate: "the operator holds it for the session's turns — the repair " \
+                                "worker serves them; end-and-resume audits the boundary " \
+                                "before it flips"}}
       end
 
       # divergence / conflict findings — the ?alert= pre-load pointer: the
