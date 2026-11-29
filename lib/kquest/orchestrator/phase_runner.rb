@@ -81,16 +81,30 @@ module Kquest
       # :awaiting_briefing, :no_work.
       def run_next(quest_id)
         quest = load_quest(quest_id)
-        return :not_active unless quest && quest.fetch(:state) == "active"
+        return :not_active unless quest
 
         # The §8 amendment's FIRST branch (AC12): an open operator session
         # owns the write gate — serve its queue (one exchange per enqueued
         # turn) or hold idle; the pending-phase path runs only when no
         # operator session is open. Operator sessions are held BY THEIR ROW
         # (Grounds §4.1) — sign-off is the only end.
+        #
+        # I06-RS A1: the branch is QUEST-STATE-AWARE. An open session on an
+        # `active` quest serves the briefing exchange EXACTLY as before
+        # (byte-preserved); an open session on a `paused`/`stopped` quest
+        # serves the REPAIR session (the operator's directed-repair path —
+        # the quest has left the rails, the operator holds the gate, the
+        # repair directive executes through the full registered surface).
+        # Any other state with an open session falls through to the state
+        # gate below (nothing is lawful there).
         if (session = open_operator_session(quest))
-          return serve_briefing(quest, session)
+          state = quest.fetch(:state)
+          return serve_briefing(quest, session) if state == "active"
+
+          return serve_repair(quest, session) if %w[paused stopped].include?(state)
         end
+
+        return :not_active unless quest.fetch(:state) == "active"
 
         phase = latest_phase(quest_id)
         if phase.nil?
@@ -138,11 +152,44 @@ module Kquest
         :briefing_ran
       end
 
+      # The repair serve — the MIRROR of serve_briefing for a paused/stopped
+      # quest's open RepairSession (I06-RS A1): consume the oldest enqueued
+      # operator turn and run ONE exchange through the RepairExecutor
+      # (:repair_ran), or hold idle (:repair_hold — the worker stays up; the
+      # operator may type or end-and-resume). The catch is the serve_briefing
+      # precedent — loud on stderr, the queue row stays `consumed`, the
+      # worker stays up. The repair path never requires a briefing-shaped or
+      # running phase: open_session! binds (or mints) the quest's latest
+      # round-one phase and the RepairContract's law is a frozen constant,
+      # never a seeded row.
+      def serve_repair(quest, session)
+        row = repair_executor.consume_next!(quest: quest, session: session)
+        return :repair_hold unless row
+
+        begin
+          repair_executor.exchange!(quest: quest, session: session, row: row)
+        rescue Kquest::Engine::Error => e
+          @stderr.puts "REPAIR_EXCHANGE_FAILED: session #{session.fetch(:id)} — " \
+                       "#{e.message[0, 300]}"
+        end
+        :repair_ran
+      end
+
       # The briefing executor — built from THIS runner's loop components (the
       # supervisor/registry/watcher/publisher the hosting worker wired in);
       # carries the per-turn `after_turn` callable the worker set at boot.
       def briefing_executor
         @briefing_executor ||= Kquest::Orchestrator::BriefingExecutor.new(
+          conn: @conn, supervisor: @supervisor, registry: @registry, watcher: @watcher,
+          publisher: @publisher, after_turn: @after_turn
+        )
+      end
+
+      # The repair executor (I06-RS A2) — the SAME loop components, the
+      # generalized seam: the FULL registered surface + the RepairContract,
+      # injected per session shape (the briefing registration stays frozen).
+      def repair_executor
+        @repair_executor ||= Kquest::Orchestrator::RepairExecutor.new(
           conn: @conn, supervisor: @supervisor, registry: @registry, watcher: @watcher,
           publisher: @publisher, after_turn: @after_turn
         )
@@ -241,36 +288,152 @@ module Kquest
       # transition table. `event` is the boundary event ("phase_complete" or a
       # stop event); `rule`/`rule_key` carry the firing stop rule's identity
       # for the loud shape.
+      #
+      # I06-RS A3: the checks themselves are THE ONE READER (`boundary_read`)
+      # composed back INTO the real boundary — snapshot write + the reader's
+      # checks + the loud act — so the dry-run and the boundary cannot drift.
+      # The loud act keeps the landed ordering: the parity snapshot FIRST
+      # (the mass/plateau metrics read the freshly snapshotted columns), then
+      # the zeros, then the advisories in rule order up to the firing rule
+      # (the early-return ordering preserved), then the transition.
       def evaluate_boundary(quest:, phase:, config:, event:, session_id: nil)
         snapshot_parity!(phase)
-        values = GuardValues.new(conn: @conn, quest: quest, phase: phase, config: config,
-                                 session_id: session_id, watcher: @watcher)
+        read = boundary_read(quest: quest, phase: phase, config: config,
+                             event: event, session_id: session_id)
+        values = read.fetch(:values)
+        preview = read.fetch(:preview)
 
         # (1) the three-zeros sweep — a violation anywhere refuses the
         # boundary (the asymmetric-validator kill; I06 §3): event graph_invalid,
         # the ONE stop that cannot route to synthesis.
-        zeros_ok = %w[bare_claims unreferenced dual_arm_claims].all? { |m| values.value(m).zero? }
-        unless zeros_ok
+        unless preview.fetch(:zeros_ok)
+          zeros = preview.fetch(:zeros)
           return fire_event(quest, phase, config, values, "graph_invalid",
                             reason: "the three-zeros sweep refused the boundary " \
-                                    "(bare=#{values.value('bare_claims')} " \
-                                    "unreferenced=#{values.value('unreferenced')} " \
-                                    "dual_arm=#{values.value('dual_arm_claims')})")
+                                    "(bare=#{zeros[:bare_claims]} " \
+                                    "unreferenced=#{zeros[:unreferenced]} " \
+                                    "dual_arm=#{zeros[:dual_arm_claims]})")
         end
 
-        # (2) the stop-rule sweep (I06 §6.1) — a HARD crossing fires the
-        # transition row; an ADVISORY crossing signals and never routes
-        # (DR-09). First crossing in rule order (P-PRIO).
-        if (firing = sweep_stop_rules(quest, config, values))
+        # (2) the stop-rule sweep (I06 §6.1) — the reader's crossings in rule
+        # order: every ADVISORY crossing up to the firing rule signals and
+        # never routes (DR-09); the first ROUTEABLE hard crossing fires the
+        # transition row (the sweep's early-return ordering preserved — and
+        # when NO crossing is routeable, every advisory signals, exactly as
+        # the landed sweep did).
+        crossed = preview.fetch(:crossed_rules)
+        firing = nil
+        crossed.each do |c|
+          if c.fetch(:routeable)
+            firing = c
+            break
+          end
+
+          signal_alert(quest, c)
+        end
+        if firing
           return fire_event(quest, phase, config, values, firing.fetch(:event),
                             rule_id: firing.fetch(:rule_id),
                             rule_key: firing.fetch(:config_key),
                             reason: firing.fetch(:reason))
         end
 
-        # (3) the transition table (first match in ordinal order).
-        evaluate_transition(quest: quest, phase: phase, event: event,
-                            from_phase: phase.fetch(:kind), config: config, values: values)
+        # (3) the transition table — the reader's match (first applicable row
+        # whose guard holds, ordinal order) fires; no match is the loud
+        # fallback pause (P-NOREPORT: the briefing-init awaiting state is the
+        # one legal no-match — the operator is present BY DEFINITION there).
+        if (row = read.fetch(:matched_row))
+          return fire_transition(quest: quest, phase: phase, row: row, config: config)
+        end
+        return :awaiting_briefing if phase.nil?
+
+        fire_unmatched_pause(quest, phase, event)
+      end
+
+      # ── the boundary dry-run reader (I06-RS A3 — the ONE reader) ────────
+
+      # The ONE dry-run reader of the boundary's checks — the three-zeros
+      # sweep, the stop-rule sweep, the transition-table match — ZERO writes
+      # (no parity-snapshot write: the ONE snapshot call site stays in
+      # evaluate_boundary only) and ZERO publishes (no signal_alert, no SSE — a dry-run that
+      # alerts would lie). Three callers: the repair-session resume audit,
+      # the console resumeability preview, and the turn-end three-zeros
+      # guard. evaluate_boundary composes THE SAME reader around its loud
+      # act, so dry-run and boundary cannot drift.
+      #
+      # The REQUIRED-KEY shape is the frozen cross-lane interface (Grounds
+      # ruling 8) — the surface doors and the guard consume exactly these
+      # keys: zeros / zeros_ok / crossed_rules / firing_rule / transition /
+      # verdict / failing.
+      def preview_boundary(quest_id:, event: "phase_complete", session_id: nil)
+        quest = load_quest(quest_id)
+        raise Kquest::Engine::Error, "preview_boundary: quest #{quest_id} not found" unless quest
+
+        boundary_read(quest: quest, phase: latest_phase(quest_id),
+                      config: read_config(quest), event: event,
+                      session_id: session_id).fetch(:preview)
+      end
+
+      # The shared check sweep, pure. Returns the published preview hash PLUS
+      # the internal halves `evaluate_boundary` needs for its loud act (the
+      # matched transition ROW, the GuardValues instance) — the internals
+      # never enter the published hash (the doors consume exactly the
+      # REQUIRED-KEY shape). `values:` lets the boundary pass its own
+      # post-snapshot instance in (one GuardValues, one status read).
+      def boundary_read(quest:, phase:, config:, event:, session_id: nil, values: nil)
+        values ||= GuardValues.new(conn: @conn, quest: quest, phase: phase,
+                                   config: config, session_id: session_id,
+                                   watcher: @watcher)
+        zeros = %w[bare_claims unreferenced dual_arm_claims]
+                .to_h { |m| [m.to_sym, values.value(m)] }
+        zeros_ok = zeros.values.all?(&:zero?)
+        crossed = collect_stop_crossings(config, values)
+        firing = crossed.find { |c| c.fetch(:routeable) }
+        from_phase = phase ? phase.fetch(:kind) : "briefing-init"
+        matched = nil
+        @conn[:phase_transitions].order(:ordinal).each do |row|
+          next unless row_applies?(row, from_phase, event)
+          next unless evaluate_guard(row.fetch(:guard), values)
+
+          matched = row
+          break
+        end
+        preview = {
+          zeros: zeros,
+          zeros_ok: zeros_ok,
+          crossed_rules: crossed,
+          firing_rule: firing && firing.slice(:rule_id, :config_key, :event,
+                                              :value, :threshold, :reason),
+          transition: matched && {ordinal: matched.fetch(:ordinal),
+                                  to_phase: matched.fetch(:to_phase)},
+          verdict: zeros_ok && firing.nil? && matched ? :green : :red,
+          failing: failing_check(zeros: zeros, zeros_ok: zeros_ok, firing: firing,
+                                 matched: matched, event: event, from_phase: from_phase)
+        }
+        {preview: preview, matched_row: matched, values: values}
+      end
+
+      # The failing check (the FIRST failure in the boundary's own priority
+      # order: three zeros, then stop rule, then no transition) rendered with
+      # its values — the shape the doors and the guard show the operator.
+      def failing_check(zeros:, zeros_ok:, firing:, matched:, event:, from_phase:)
+        return nil if zeros_ok && firing.nil? && matched
+
+        unless zeros_ok
+          return {check: "three_zeros",
+                  values: "bare_claims=#{zeros[:bare_claims]} " \
+                          "unreferenced=#{zeros[:unreferenced]} " \
+                          "dual_arm_claims=#{zeros[:dual_arm_claims]}"}
+        end
+        if firing
+          return {check: "stop_rule",
+                  values: "#{firing.fetch(:rule_id)} #{firing.fetch(:config_key)}=" \
+                          "#{format_value(firing.fetch(:value))} " \
+                          "#{firing.fetch(:operator)} " \
+                          "#{format_value(firing.fetch(:threshold))}"}
+        end
+        {check: "no_transition",
+         values: "event=#{event} from_phase=#{from_phase} — no transition row matched"}
       end
 
       # The transition table evaluation (P-PRIO): read ALL rows ORDER BY
@@ -470,8 +633,26 @@ module Kquest
         "SR-18" => "slow_stall_unattended", "SR-19" => "slow_stall_unattended"
       }.freeze
 
-      def sweep_stop_rules(quest, config, values)
+      # The sweep as a PURE crossing collection (I06-RS A3 — the refactored
+      # half of the old sweep_stop_rules; the boundary and the dry-run reader
+      # consume the SAME collection, so they cannot drift): every crossed
+      # rule in rule order with value/threshold/operator/mode/routeable —
+      # no signal, no route. The boundary emits the advisory half in rule
+      # order up to the firing rule and routes on the first ROUTEABLE
+      # crossing; the preview reports the whole sweep dry.
+      #
+      # The landed semantics are preserved verbatim: SR-15's adjust is the
+      # warn band — it signals and NEVER routes (the 2026-11-28 ruling: warn
+      # is PRESSURE, not a stop); SR-09..SR-14 are consumed through the
+      # transition guards / the fb gate (firing them here would double-route
+      # — the descent exit rows own these); the SR-17/18/19 composite crosses
+      # only when ALL THREE arms hold; routeable = HARD_BY_NATURE or a hard
+      # mode, AND the rule's event is in ROUTE_EVENTS (a hard rule without a
+      # route event — SR-05/06/07 — signals, exactly as the landed sweep
+      # did).
+      def collect_stop_crossings(config, values)
         slow_stall = {growth_ok: nil, window_ok: nil, unattended_ok: nil}
+        crossings = []
         config.fetch(:stop_rules).each do |rule|
           rule_id = rule.fetch(:rule_id)
           value = rule_value(rule, values)
@@ -480,13 +661,7 @@ module Kquest
 
           case rule_id
           when "SR-15"
-            # SR-15's adjust is the warn band (the 2026-11-28 ruling: warn is
-            # PRESSURE, not a stop): new ingestion is refused mid-flight and
-            # the session CONTINUES at the boundary — the engine's budgeter
-            # owns that behavior; the sweep signals it (the loud boundary
-            # event, never a route).
-            signal_alert(quest, rule, value, threshold)
-            next
+            crossings << crossing_for(rule, value, threshold, config, routeable: false)
           when "SR-09", "SR-10", "SR-11", "SR-12", "SR-13", "SR-14"
             # Consumed through the transition guards / the fb gate — firing
             # them here would double-route (the descent exit rows own these).
@@ -497,20 +672,35 @@ module Kquest
             arms = slow_stall_arms(rule_id, slow_stall)
             next unless arms.all?
 
-            return firing_for(quest, rule, value, threshold, "slow_stall_unattended")
+            crossings << crossing_for(rule, value, threshold, config, routeable: true,
+                                      event: "slow_stall_unattended")
+          else
+            mode = rule_mode(rule, config)
+            routeable = HARD_BY_NATURE.include?(rule_id) || mode == "hard"
+            if ROUTE_EVENTS.key?(rule_id) && routeable
+              crossings << crossing_for(rule, value, threshold, config, routeable: true,
+                                        event: ROUTE_EVENTS.fetch(rule_id))
+            else
+              # An ADVISORY crossing: the loud boundary event + the assurance
+              # signal — never a route (DR-09).
+              crossings << crossing_for(rule, value, threshold, config, routeable: false)
+            end
           end
-
-          mode = rule_mode(rule, config)
-          routeable = HARD_BY_NATURE.include?(rule_id) || mode == "hard"
-          if ROUTE_EVENTS.key?(rule_id) && routeable
-            return firing_for(quest, rule, value, threshold, ROUTE_EVENTS.fetch(rule_id))
-          end
-
-          # An ADVISORY crossing: the loud boundary event + the assurance
-          # signal — never a route (DR-09).
-          signal_alert(quest, rule, value, threshold)
         end
-        nil
+        crossings
+      end
+
+      # One collected crossing — the firing_rule's reason composition is the
+      # landed firing_for's, byte-identical (the loud line's shape is pinned
+      # by the phase_runner battery).
+      def crossing_for(rule, value, threshold, config, routeable:, event: nil)
+        {rule_id: rule.fetch(:rule_id), config_key: rule.fetch(:config_key),
+         event: event,
+         value: value, threshold: threshold, operator: rule.fetch(:operator),
+         mode: rule_mode(rule, config), routeable: routeable,
+         reason: "#{rule.fetch(:rule_id)} crossed #{rule.fetch(:config_key)}: " \
+                 "#{rule.fetch(:metric)[0, 80]} — value #{format_value(value)} " \
+                 "#{rule.fetch(:operator)} #{format_value(threshold)}"}
       end
 
       def slow_stall_arms(rule_id, state)
@@ -522,22 +712,14 @@ module Kquest
         [state[:growth_ok] == true, state[:window_ok] == true, state[:unattended_ok] == true]
       end
 
-      def firing_for(quest, rule, value, threshold, event)
-        {rule: rule, rule_id: rule.fetch(:rule_id), config_key: rule.fetch(:config_key),
-         event: event,
-         reason: "#{rule.fetch(:rule_id)} crossed #{rule.fetch(:config_key)}: " \
-                 "#{rule.fetch(:metric)[0, 80]} — value #{format_value(value)} " \
-                 "#{rule.fetch(:operator)} #{format_value(threshold)}"}
-      end
-
-      def signal_alert(quest, rule, value, threshold)
+      def signal_alert(quest, crossing)
         @publisher&.publish_quest(quest.fetch(:id), "assurance_alert",
                                   {"quest_id" => quest.fetch(:id).to_s,
                                    "predicate" => "boundary_crossing",
-                                   "rule_id" => rule.fetch(:rule_id),
-                                   "config_key" => rule.fetch(:config_key),
-                                   "value" => format_value(value),
-                                   "threshold" => format_value(threshold),
+                                   "rule_id" => crossing.fetch(:rule_id),
+                                   "config_key" => crossing.fetch(:config_key),
+                                   "value" => format_value(crossing.fetch(:value)),
+                                   "threshold" => format_value(crossing.fetch(:threshold)),
                                    "mode" => "advisory"})
         nil
       end

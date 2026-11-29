@@ -36,8 +36,15 @@ module Kquest
       # registration IS the restriction, I05 §8).
       BRIEFING_SURFACE = %w[web_search web_fetch agenda_stage topic_questions].freeze
 
+      # I06-RS A2: the surface is INJECTABLE, defaulting to the frozen
+      # four-tool briefing registration (parameterize-in-place — ZERO
+      # behavior change to the default path; the repair executor injects the
+      # FULL registered surface per session shape).
+      attr_reader :surface
+
       def initialize(conn:, supervisor:, registry: nil, watcher: nil, publisher: nil,
-                     after_turn: nil, contract_factory: nil, stderr: $stderr)
+                     after_turn: nil, contract_factory: nil, stderr: $stderr,
+                     surface: BRIEFING_SURFACE)
         @conn = conn
         @supervisor = supervisor
         @registry = registry
@@ -45,6 +52,7 @@ module Kquest
         @publisher = publisher
         @after_turn = after_turn
         @contract_factory = contract_factory || ->(args) { BriefingContract.new(**args) }
+        @surface = surface
         @stderr = stderr
       end
 
@@ -86,13 +94,9 @@ module Kquest
         ledger = Kquest::Engine::TranscriptLedger.new(conn: @conn, session: tenancy)
         ledger.append_operator!(body: row.fetch(:body))
 
-        phase = @conn[:phases].where(id: tenancy.fetch(:phase_id)).first
-        unless phase
-          raise Kquest::Engine::Error,
-                "the operator session #{tenancy.fetch(:id)} has no binding phase row — the " \
-                "briefing exchange cannot assemble (the binding decompose round-1 phase is the " \
-                "questions carrier; open the session through the briefing door)"
-        end
+        # The binding-phase REQUIREMENT (I06-RS A2: instance-overridable —
+        # the requirement and its refusal wording are per session shape).
+        phase = require_binding_phase!(tenancy)
 
         config = read_config(quest)
         provider_row = resolve_provider(quest, tenancy)
@@ -106,7 +110,7 @@ module Kquest
         governor = Kquest::Engine::RetryGovernor.new(conn: @conn, config: config.fetch(:engine),
                                                      supervisor: @supervisor,
                                                      sleeper: ->(s) { sleep s })
-        tools = Kquest::Tools.registry(BRIEFING_SURFACE, conn: @conn, session: tenancy,
+        tools = Kquest::Tools.registry(surface, conn: @conn, session: tenancy,
                                         ledger: ledger, config: config.fetch(:tools))
         harness = Kquest::Engine::ToolHarness.new(conn: @conn, session: tenancy, ledger: ledger,
                                                   config: config.fetch(:engine),
@@ -187,6 +191,27 @@ module Kquest
         when :budget_paused, :paused, :ceiling_ended then verdict
         else :completed
         end
+      end
+
+      # ── the instance-overridable seams (I06-RS A2) ────────────────────
+
+      # The binding-phase requirement: the exchange binds to the OPERATOR
+      # session's phase row; a missing row is the LOUD assembly refusal
+      # (refusal paths precede any write — the queue row stays consumed).
+      # The requirement and its wording are overridable per session shape
+      # (the repair executor names the repair door).
+      def require_binding_phase!(tenancy)
+        phase = @conn[:phases].where(id: tenancy.fetch(:phase_id)).first
+        raise Kquest::Engine::Error, missing_phase_refusal(tenancy) unless phase
+
+        phase
+      end
+
+      # The binding-phase refusal wording (instance-overridable, I06-RS A2).
+      def missing_phase_refusal(tenancy)
+        "the operator session #{tenancy.fetch(:id)} has no binding phase row — the " \
+          "briefing exchange cannot assemble (the binding decompose round-1 phase is the " \
+          "questions carrier; open the session through the briefing door)"
       end
 
       # The provider resolution (Spec Part 1.6): sessions.model →

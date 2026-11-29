@@ -20,10 +20,20 @@ module Kquest
       TICK_S = 10
 
       # THE decision, as a pure function: which quests need a worker booted —
-      # the quests in `active` whose quest_id no live worker entry claims.
-      def self.workers_to_boot(quests:, live:)
+      # the quests in `active` whose quest_id no live worker entry claims,
+      # PLUS the `repair_hold:` set (I06-RS A5: paused/stopped quests with an
+      # open operator session — the RepairSession's repair-hold workers; the
+      # selection site names the verdict vocabulary). The inputs GREW; the
+      # existing laws stay pinned: exactly one worker per quest (the live
+      # check) and a plain paused/stopped quest (not in the repair_hold set)
+      # still gets NO worker.
+      def self.workers_to_boot(quests:, live:, repair_hold: [])
         live_quest_ids = live.filter_map { |w| w[:value]["quest_id"] }
-        quests.select { |q| q[:state] == "active" && !live_quest_ids.include?(q[:id].to_s) }
+        quests.select do |q|
+          next false if live_quest_ids.include?(q[:id].to_s)
+
+          q[:state] == "active" || repair_hold.include?(q[:id])
+        end
       end
 
       # conn: the Sequel connection; registry: a WorkerRegistry (this
@@ -80,9 +90,10 @@ module Kquest
       private
 
       def boot_missing_workers!
-        quests = quests_with_work
+        hold = repair_hold_quests
         live = @registry.live_workers
-        self.class.workers_to_boot(quests: quests, live: live).map do |quest|
+        self.class.workers_to_boot(quests: quests_with_work + hold, live: live,
+                                   repair_hold: hold.map { |q| q.fetch(:id) }).map do |quest|
           @children[@spawner.call(quest.fetch(:id))] = quest.fetch(:id)
           quest.fetch(:id)
         end
@@ -93,8 +104,7 @@ module Kquest
       # quest counts are dashboard-scale, never stream-scale.
       def quests_with_work
         agenda = @conn[:quest_sources].select_map(:quest_id).to_set
-        open_operator = @conn[:sessions].where(driver: "operator", ended_at: nil)
-                              .select_map(:quest_id).to_set
+        open_operator = open_operator_quest_ids
         @conn[:quests].where(state: "active").select(:id, :state).to_a.select do |q|
           id = q.fetch(:id)
           next true if agenda.include?(id) || open_operator.include?(id)
@@ -105,6 +115,24 @@ module Kquest
               p.fetch(:state) == "pending" && p.fetch(:started_at).nil?)
           end
         end
+      end
+
+      # The repair-hold selection seam (I06-RS A5, `repair_hold`-NAMED at the
+      # selection site — the verdict vocabulary, greppable where the
+      # selection happens): paused/stopped quests with an open operator
+      # session, each served by EXACTLY ONE worker (the same one-worker law;
+      # the worker exits cleanly when the session ends unresumed). A plain
+      # paused/stopped quest gets NO worker (the no-worker-for-plain-paused
+      # law stays) and the active-quest selection behavior is UNCHANGED.
+      def repair_hold_quests
+        open_operator = open_operator_quest_ids
+        @conn[:quests].where(state: %w[paused stopped]).select(:id, :state).to_a
+                      .select { |q| open_operator.include?(q.fetch(:id)) }
+      end
+
+      def open_operator_quest_ids
+        @conn[:sessions].where(driver: "operator", ended_at: nil)
+                        .select_map(:quest_id).to_set
       end
 
       # Reap exited children: waitpid NOHANG per pid — a live child returns

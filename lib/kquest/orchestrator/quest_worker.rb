@@ -52,7 +52,17 @@ module Kquest
       #    operator session; the worker stays up, never exits on them)
       def run
         quest = @conn[:quests].where(id: @quest_id).first
-        return :not_active unless quest && quest.fetch(:state) == "active"
+        return :not_active unless quest
+
+        # The boot guard (I06-RS A5): boot is lawful when the quest is
+        # `active` OR (paused/stopped AND an open operator session exists —
+        # the RepairSession's repair-hold worker). Everything else still
+        # refuses :not_active — the never-started-briefing churn law and the
+        # no-worker-for-plain-paused law stay.
+        state = quest.fetch(:state)
+        unless state == "active" || repair_holdable?(quest)
+          return :not_active
+        end
 
         @registry.register!
         boot_passes
@@ -96,9 +106,23 @@ module Kquest
       # terminal (and the awaiting-briefing idle state) exits the worker. The
       # §8 verdicts LOOP: an open operator session is a live steering surface
       # — hold while nothing is enqueued (:briefing_hold), keep serving turns
-      # (:briefing_ran). Every other verdict's law is unchanged.
+      # (:briefing_ran). I06-RS A5: the REPAIR verdicts loop the same way —
+      # the repair-hold worker serves an open RepairSession on a
+      # paused/stopped quest. Every other verdict's law is unchanged.
       def continue?(verdict)
-        %i[ran entered briefing_hold briefing_ran].include?(verdict)
+        %i[ran entered briefing_hold briefing_ran repair_hold repair_ran].include?(verdict)
+      end
+
+      # The repair-hold boot shape (I06-RS A5): a paused/stopped quest with
+      # an open operator session — the operator holds the gate; the worker
+      # serves the repair turns. The session ending unresumed exits the
+      # worker through the loop itself: the next run_next returns
+      # :not_active (paused/stopped, no open session) → finish → unregister
+      # — no orphan processes.
+      def repair_holdable?(quest)
+        %w[paused stopped].include?(quest.fetch(:state)) &&
+          @conn[:sessions].where(quest_id: quest.fetch(:id), driver: "operator",
+                                 ended_at: nil).count.positive?
       end
 
       def live_session_ids
