@@ -216,16 +216,6 @@ module Kquest
       #     not block the parent from finishing, so the in-request queue's
       #     materialization window closes before the chain tests can see it.
       def push_chunk_job(job_id)
-        # DIAGNOSTIC (2026-11-29 live hunt): pushes vanished from the live
-        # quest worker with no raise and no redis trace — log the branch
-        # decision and the push outcome at the seam. Remove once the push
-        # path is proven end-to-end live.
-        Console.logger.info(self) do
-          "push_chunk_job: task=#{Async::Task.current? ? 1 : 0} " \
-            "queue=#{Kquest::App["job_queue"].class} " \
-            "env=#{ENV["HANAMI_ENV"].inspect} branch=#{
-              Async::Task.current? && inline_queue? ? :detached : :sync}"
-        end
         if Async::Task.current? && inline_queue?
           Async::Task.current.async do
             Enqueue.push(job_id, status: Enqueue::RESULT_CREATED)
@@ -234,25 +224,10 @@ module Kquest
           end
           nil
         else
+          # Redis queues: Enqueue.push rides a FRESH producer per push (the
+          # boot-built Server's pooled connection silently drops writes from
+          # the tool-task context — the 2026-11-29 vanishing-push hunt).
           Enqueue.push(job_id, status: Enqueue::RESULT_CREATED)
-          # Read-back probe: the ready-list length via the app's OWN redis dep
-          # (proven live in this process — the registry heartbeats through it)
-          # and via the job_queue Server's own client. If the push returned but
-          # both read 0, the write went into a dead pooled connection; if the
-          # app dep sees the entry but the Server's client does not, the
-          # Server's pool is context-poisoned; if BOTH see it but the worker
-          # never consumes, the destination key/namespace is wrong.
-          begin
-            app_len = Kquest::App["redis"].call("LLEN", "jobs:ready")
-            server = Kquest::App["job_queue"]
-            server_len = server.instance_variable_get(:@ready_list).size
-            Console.logger.info(self) do
-              "push_chunk_job: pushed #{job_id}; ready_len app=#{app_len.inspect} " \
-                "server=#{server_len.inspect}"
-            end
-          rescue StandardError => e
-            Console.logger.error(self, "push_chunk_job read-back probe failed: #{e.class}: #{e.message}")
-          end
           nil
         end
       end

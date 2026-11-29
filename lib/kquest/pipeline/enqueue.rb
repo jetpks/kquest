@@ -146,12 +146,34 @@ module Kquest
         push(winner[:id], status: status)
       end
 
+      # THE PUSH (2026-11-29 live fix, the vanishing-push hunt): the push is
+      # QUEUE-KINDED.
+      #   • Inline (test env): the in-request processor — unchanged semantics
+      #     (direct call in-task, Sync wrap outside a task). The Idler load
+      #     gate lives here; callers that must not block detach before
+      #     reaching this method.
+      #   • Redis (dev/prod): a FRESH producer per push. The container's
+      #     boot-built Server holds a pooled connection born at eager
+      #     provider start — outside the quest worker's live reactor — and
+      #     its buffered writes VANISH SILENTLY from the tool-task context
+      #     (live-hunted end-to-end: the fetch door's evalsha returns
+      #     success, no EVALSHA reaches redis — monitor-proven — the minted
+      #     row sat pending until the 120s sweep heal; every fetch's reads
+      #     hit the unchunked window). A fresh Server+client per push costs
+      #     a local TCP connect + the five SCRIPT loads (~2-5ms) and lands
+      #     in every context — probe-proven from root tasks, child tasks,
+      #     and deadline-wrapped children alike.
       def push(job_id, status:)
         payload = {"embed_job_id" => job_id}
-        if Async::Task.current?
-          Kquest::App["job_queue"].call(payload)
+        queue = Kquest::App["job_queue"]
+        if queue.is_a?(Async::Job::Processor::Inline)
+          if Async::Task.current?
+            queue.call(payload)
+          else
+            Sync { queue.call(payload) }
+          end
         else
-          Sync { Kquest::App["job_queue"].call(payload) }
+          Sync { Kquest::Jobs::Delegate.build_redis_processor.call(payload) }
         end
         {status: status, id: job_id}
       end
