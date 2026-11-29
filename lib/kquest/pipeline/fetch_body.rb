@@ -235,7 +235,24 @@ module Kquest
           nil
         else
           Enqueue.push(job_id, status: Enqueue::RESULT_CREATED)
-          Console.logger.info(self) { "push_chunk_job: sync push returned for #{job_id}" }
+          # Read-back probe: the ready-list length via the app's OWN redis dep
+          # (proven live in this process — the registry heartbeats through it)
+          # and via the job_queue Server's own client. If the push returned but
+          # both read 0, the write went into a dead pooled connection; if the
+          # app dep sees the entry but the Server's client does not, the
+          # Server's pool is context-poisoned; if BOTH see it but the worker
+          # never consumes, the destination key/namespace is wrong.
+          begin
+            app_len = Kquest::App["redis"].call("LLEN", "jobs:ready")
+            server = Kquest::App["job_queue"]
+            server_len = server.instance_variable_get(:@ready_list).size
+            Console.logger.info(self) do
+              "push_chunk_job: pushed #{job_id}; ready_len app=#{app_len.inspect} " \
+                "server=#{server_len.inspect}"
+            end
+          rescue StandardError => e
+            Console.logger.error(self, "push_chunk_job read-back probe failed: #{e.class}: #{e.message}")
+          end
           nil
         end
       end
