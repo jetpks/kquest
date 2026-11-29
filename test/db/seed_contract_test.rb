@@ -47,8 +47,8 @@ class SeedContractTest < Minitest::Test
   def test_para_800_day_one_chunk_strategy
     row = conn[:chunk_strategies].where(name: "para-800", version: 1).first
     refute_nil row, "the para-800 day-one chunk strategy is missing"
-    assert_equal 800, row[:target_chars]
-    assert_equal 0, row[:overlap_chars]
+    assert_equal 800, row[:target_bytes]
+    assert_equal 0, row[:overlap_bytes]
     assert_equal true, row[:paragraph_aligned]
   end
 

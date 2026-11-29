@@ -60,15 +60,15 @@ module PipelineFixtures
       created_session_id: session_id)
   end
 
-  def mint_strategy(conn, name: "para-800", target_chars: 800, overlap_chars: 0, paragraph_aligned: true)
+  def mint_strategy(conn, name: "para-800", target_bytes: 800, overlap_bytes: 0, paragraph_aligned: true)
     # uq_chunk_strategies_name_version: config rows are SHARED (cleanup never
     # deletes them) — find-or-create by (name, version).
     if (existing = conn[:chunk_strategies].where(name: name, version: 1).first)
       return existing[:id]
     end
 
-    conn[:chunk_strategies].insert(name: name, version: 1, target_chars: target_chars,
-      overlap_chars: overlap_chars, paragraph_aligned: paragraph_aligned)
+    conn[:chunk_strategies].insert(name: name, version: 1, target_bytes: target_bytes,
+      overlap_bytes: overlap_bytes, paragraph_aligned: paragraph_aligned)
   end
 
   # The LOCAL test model: registry data pointing the pipeline at the mock.
@@ -136,6 +136,9 @@ module PipelineFixtures
     conn[:embed_jobs].where(user_id: user_id).delete
     conn[:usage_events].where(user_id: user_id).delete
     conn[:chunks].where(user_id: user_id).delete
+    # the serve receipts (chunk-substrate): the serving tools' bookkeeping
+    # rows FK onto sources/quests/sessions — swept before their targets.
+    conn[:serve_receipts].where(user_id: user_id).delete
     conn[:quest_sources].where(user_id: user_id).delete
     conn[:sources].where(user_id: user_id).delete
     conn[:frontier_entries].where(user_id: user_id).delete

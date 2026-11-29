@@ -33,8 +33,8 @@ class RetrieveHybridQueryTest < Minitest::Test
   def mint_chunk(text)
     conn[:chunks].insert(
       source_id: @source[:id], user_id: @user_id, strategy_id: @strategy, ordinal: conn[:chunks].where(source_id: @source[:id]).count + 1,
-      text: text, char_start: 0, char_end: text.length,
-      snapshot_char_count: @source[:text].length
+      text: text, byte_start: 0, byte_end: text.bytesize,
+      snapshot_byte_count: @source[:text].bytesize
     )
   end
 
@@ -103,5 +103,26 @@ class RetrieveHybridQueryTest < Minitest::Test
     end
     assert_empty hits
     PipelineFixtures.cleanup(conn, user_id: other[:user_id])
+  end
+
+  # chunk-substrate: chunk hits surface the chunk's ABSOLUTE snapshot byte
+  # coordinates + its source (the serve receipt's range base and target);
+  # claim/need hits carry none. The rendered line is unchanged (the preview
+  # derives from the same text).
+  def test_chunk_hits_carry_byte_coordinates_and_source
+    hits = Sync do
+      @query.search(user_id: @user_id, quest_id: @quest_id, query: QUERY,
+                    kinds: ["chunk"], limit: 10)
+    end
+    hits.each do |h|
+      assert_equal "chunk", h.kind
+      assert_equal @source[:id], h.source_id
+      assert_equal 0, h.byte_start
+      assert_operator h.byte_end, :>, h.byte_start
+      chunk = conn[:chunks].where(id: h.id).first
+      assert_equal chunk[:byte_start], h.byte_start
+      assert_equal chunk[:byte_end], h.byte_end
+      assert_equal chunk[:text][0, 80], h.preview, "the rendered preview is unchanged"
+    end
   end
 end

@@ -71,7 +71,7 @@ conn[:sessions].insert(id: SESSION_ID, user_id: USER_ID, quest_id: QUEST_ID, pha
 # find-or-create by (name, version).
 strategy_id = conn[:chunk_strategies].where(name: "para-800", version: 1).get(:id)
 strategy_id ||= conn[:chunk_strategies].insert(id: STRATEGY_ID, name: "para-800", version: 1,
-  target_chars: 800, overlap_chars: 0, paragraph_aligned: true)
+  target_bytes: 800, overlap_bytes: 0, paragraph_aligned: true)
 
 conn[:embedding_models].insert(
   id: MODEL_ID, slug: "bge-m3-1024", wire_name: "bge-m3", provider: "openrouter",

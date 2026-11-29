@@ -1,18 +1,19 @@
 # frozen_string_literal: true
 
-require "json"
-
 module Kquest
   module Pipeline
     # The chunk body: the quest's staged sources (sources ⟕ quest_sources,
     # narrowed by the row's source_id when present), each snapshot read back
-    # through the BlobUploader (location-addressed reconstitution — Grounds
-    # decision 6: the IO path is the uploader's locations, NOT the GENERATED
-    # blob-key columns), chunked per the strategy ROW's data, then written
-    # from the cursor onward — per source ONE transaction (per-chunk REPLACE
-    # on uq_chunks_source_strategy_ordinal + the cursor advance; a kill
-    # between sources loses nothing, re-writes nothing). Completes with NO
-    # usage row (chunking spends no tokens).
+    # through the canonical ReadSnapshot (the ONE canonical read — retag,
+    # scrub; the byte coordinates and the serve receipts derive from the
+    # same canonical bytes), chunked per the strategy ROW's data into BYTE
+    # offsets, then written from the cursor onward — per source ONE
+    # transaction (per-chunk REPLACE on uq_chunks_source_strategy_ordinal +
+    # the cursor advance; a kill between sources loses nothing, re-writes
+    # nothing). Completes with NO usage row (chunking spends no tokens).
+    # Determinism: the same snapshot + strategy ROW regenerate
+    # byte-identical coordinates (verified on fresh ingest — the backfill
+    # was ruled moot on the wiped DB).
     class ChunkBody
       def initialize(conn: Kquest::App["db.gateway"].connection)
         @conn = conn
@@ -28,10 +29,11 @@ module Kquest
         end
 
         work = sources(row).map do |source|
-          text = read_snapshot(source)
+          text = Kquest::Pipeline::ReadSnapshot.call(user_id: source[:user_id],
+                                                     source_urn: source[:urn])
           list = Chunker.call(text,
-            target_chars: strategy[:target_chars],
-            overlap_chars: strategy[:overlap_chars],
+            target_bytes: strategy[:target_bytes],
+            overlap_bytes: strategy[:overlap_bytes],
             paragraph_aligned: strategy[:paragraph_aligned])
           [source, text, list]
         end
@@ -77,14 +79,6 @@ module Kquest
         ds.order(Sequel[:sources][:id]).select_all(:sources)
       end
 
-      # Grounds decision 6: read the snapshot back location-addressed via a
-      # synthetic {"id": location, "storage": "store"} reconstitution (both
-      # Shrine storages respond to open(id)).
-      def read_snapshot(source)
-        location = Kquest::BlobUploader.location_for(:snapshot, user: source[:user_id], source_urn: source[:urn])
-        Kquest::BlobUploader.uploaded_file(JSON.generate({"id" => location, "storage" => "store"})).read
-      end
-
       def replace_source_chunks!(row, source, strategy, snapshot_text, list, range_end)
         conn.transaction do
           # REPLACE semantics on uq_chunks_source_strategy_ordinal: delete
@@ -97,9 +91,9 @@ module Kquest
               strategy_id: strategy[:id],
               ordinal: i + 1,
               text: chunk.text,
-              char_start: chunk.char_start,
-              char_end: chunk.char_end,
-              snapshot_char_count: snapshot_text.length
+              byte_start: chunk.byte_start,
+              byte_end: chunk.byte_end,
+              snapshot_byte_count: snapshot_text.bytesize
             )
           end
           conn[:embed_jobs].where(id: row[:id]).update(done_items: range_end)

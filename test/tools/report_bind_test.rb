@@ -81,7 +81,7 @@ class ReportBindTest < Minitest::Test
     source_id = conn[:sources].insert(
       user_id: @user_id, url: "https://example.test/#{urn}", canonical_url: "https://example.test/#{urn}",
       urn: urn, title: "Out-of-corpus source", role: "citable", fetched_at: Time.now,
-      snapshot_sha256: sha, raw_sha256: sha, snapshot_char_count: 1
+      snapshot_sha256: sha, raw_sha256: sha, snapshot_char_count: 1, snapshot_byte_count: 1
     )
     conn[:quest_sources].insert(quest_id: other_quest, source_id: source_id, user_id: @user_id)
 

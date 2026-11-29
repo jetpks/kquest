@@ -140,10 +140,10 @@ SNAP_SHA="$(printf 'the receipt snapshot bytes' | shasum -a 256 | awk '{print $1
 RAW_SHA="$(printf 'the receipt raw bytes' | shasum -a 256 | awk '{print $1}')"
 "$PSQL" -q -d "$DB" -c \
   "INSERT INTO sources (user_id, url, canonical_url, urn, title, role, fetched_at,
-                        snapshot_sha256, raw_sha256, snapshot_char_count)
+                        snapshot_sha256, raw_sha256, snapshot_char_count, snapshot_byte_count)
    VALUES ('$OP_ID', 'https://receipt.test/$URN', 'https://receipt.test/$URN', '$URN',
            'the grant-admin receipt source', 'citable', now(),
-           '$SNAP_SHA', '$RAW_SHA', 128)" >/dev/null || fail "the receipt source mint"
+           '$SNAP_SHA', '$RAW_SHA', 128, 128)" >/dev/null || fail "the receipt source mint"
 SRC_ID="$("$PSQL" -q -At -d "$DB" -c "SELECT id FROM sources WHERE urn = '$URN'")"
 [ -n "$SRC_ID" ] || fail "no sources row after the mint"
 
