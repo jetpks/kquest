@@ -1,0 +1,221 @@
+# frozen_string_literal: true
+
+require_relative "../test_helper"
+require "stringio"
+require "async/redis"
+require_relative "../support/orchestrator_fixtures"
+require_relative "../../lib/kquest/orchestrator/phase_runner"
+require_relative "../../lib/kquest/engine/session_supervisor"
+require_relative "../../lib/kquest/orchestrator/event_publisher"
+
+# The ONE dry-run reader (I06-RS A3): preview_boundary runs the boundary's
+# checks — the three-zeros sweep, the stop-rule sweep, the transition-table
+# match — and returns the frozen REQUIRED-KEY shape, ZERO writes and ZERO
+# publishes. The real boundary composes THE SAME reader (the no-drift proof
+# is the landed phase_runner battery staying green verbatim).
+class PreviewBoundaryTest < Minitest::Test
+  def conn = @conn ||= Kquest::App["db.gateway"].connection
+
+  def setup
+    @tenancy = OrchestratorFixtures.mint_tenancy(conn)
+    @user_id = @tenancy[:user_id]
+    @quest_id = @tenancy[:quest_id]
+    @stderr = StringIO.new
+    @prefix = OrchestratorFixtures.redis_prefix
+    @redis = OrchestratorFixtures.redis_client
+    @publisher = Kquest::Orchestrator::EventPublisher.new(redis: @redis, prefix: @prefix)
+    @runner = Kquest::Orchestrator::PhaseRunner.new(
+      conn: conn, supervisor: Kquest::Engine::SessionSupervisor.new(conn: conn),
+      publisher: @publisher, stderr: @stderr
+    )
+  end
+
+  def teardown
+    Sync { OrchestratorFixtures.cleanup_redis(@redis, @prefix) } if @redis
+    @redis&.close
+    OrchestratorFixtures.cleanup(conn, user_id: @user_id)
+  end
+
+  def complete_phase(kind)
+    round = conn[:phases].where(quest_id: @quest_id, kind: kind).count + 1
+    conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: kind, round_no: round,
+                         state: "complete", started_at: Time.now, ended_at: Time.now)
+  end
+
+  def preview(event: "phase_complete")
+    @runner.preview_boundary(quest_id: @quest_id, event: event)
+  end
+
+  def event_types
+    Sync do
+      (@redis.call("XRANGE", "#{@prefix}:sse:quest:#{@quest_id}", "-", "+") || [])
+        .map { |_id, f| f.each_slice(2).to_h["type"] }
+    end
+  end
+
+  def mint_claim(seq, text, terminal: nil)
+    conn[:claims].insert(
+      user_id: @user_id, quest_id: @quest_id, quest_seq: seq, text: text,
+      urn: "kb:claim:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10],
+      terminal_type: terminal && terminal[:type], terminal_basis: terminal && terminal[:basis]
+    )
+  end
+
+  def derive(from_id, to_id, position: 1)
+    conn[:claim_derivations].insert(user_id: @user_id, quest_id: @quest_id, claim_id: from_id,
+                                    parent_claim_id: to_id, position: position)
+  end
+
+  # ── zeros red ─────────────────────────────────────────────────────────
+
+  def test_zeros_red_renders_the_failing_check_with_its_values
+    # dual_arm=2 — the incident's exact shape (claims K9/K11 carrying both a
+    # terminal and derives_from edges).
+    a = mint_claim(1, "the first dual-arm claim",
+                   terminal: {type: "primary-empirical", basis: "the shakedown"})
+    b = mint_claim(2, "the grounding claim")
+    derive(a, b)
+    c = mint_claim(3, "the second dual-arm claim",
+                   terminal: {type: "primary-empirical", basis: "the shakedown"})
+    d = mint_claim(4, "the other grounding claim")
+    derive(c, d)
+    complete_phase("decompose")
+
+    p = preview
+
+    assert_equal :red, p.fetch(:verdict)
+    refute p.fetch(:zeros_ok)
+    assert_equal 2, p.fetch(:zeros).fetch(:dual_arm_claims)
+    assert_equal 2, p.fetch(:zeros).fetch(:bare_claims),
+                 "the two grounding claims carry neither terminal nor derivation nor " \
+                 "frontier entry — they are bare (the DEFINITIONS' own reading)"
+    assert_equal 4, p.fetch(:zeros).fetch(:unreferenced),
+                 "no evidence anchors anywhere — every claim is unreferenced"
+    failing = p.fetch(:failing)
+    assert_equal "three_zeros", failing.fetch(:check)
+    assert_includes failing.fetch(:values), "dual_arm_claims=2"
+    assert_includes failing.fetch(:values), "bare_claims=2"
+    assert_includes failing.fetch(:values), "unreferenced=4"
+    assert_nil p.fetch(:firing_rule), "no rule crossed — the zeros own the red"
+    assert_nil p.fetch(:transition)
+  end
+
+  # ── a routeable rule ──────────────────────────────────────────────────
+
+  def web_calls(n)
+    round = conn[:phases].where(quest_id: @quest_id, kind: "descent").count + 1
+    session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
+                                        phase_id: conn[:phases].insert(
+                                          user_id: @user_id, quest_id: @quest_id,
+                                          kind: "descent", round_no: round
+                                        ), mode: "autonomous", driver: "orchestrator",
+                                        model: "test-model")
+    n.times do |i|
+      conn[:tool_calls].insert(user_id: @user_id, quest_id: @quest_id, session_id: session_id,
+                               seq: i + 1, tool: "web_search", args: Sequel.lit("'{}'::jsonb"),
+                               result: Sequel.lit("'{}'::jsonb"), ok: true)
+    end
+  end
+
+  def test_a_routeable_hard_crossing_is_the_firing_rule
+    conn[:quests].where(id: @quest_id).update(web_call_budget: 1)
+    web_calls(2)
+    complete_phase("descent")
+    conn[:quests].where(id: @quest_id)
+                 .update(process_config: Sequel.lit("?::jsonb",
+                                                   JSON.generate({"modes" =>
+                                                     {"quest.web_call_budget" => "hard"}})))
+
+    p = preview
+
+    assert_equal :red, p.fetch(:verdict)
+    assert p.fetch(:zeros_ok), "the zeros hold — the rule sweep owns the red"
+    firing = p.fetch(:firing_rule)
+    assert_equal "SR-02", firing.fetch(:rule_id)
+    assert_equal "quest.web_call_budget", firing.fetch(:config_key)
+    assert_equal "budget_exhausted", firing.fetch(:event)
+    assert_equal 2, firing.fetch(:value)
+    assert_equal 1, firing.fetch(:threshold)
+    assert_equal "stop_rule", p.fetch(:failing).fetch(:check)
+    assert_includes p.fetch(:failing).fetch(:values), "quest.web_call_budget=2"
+    # The advisory half stays DRY: no alert of any kind left the reader.
+    assert_empty event_types, "a dry-run that alerts would lie"
+  end
+
+  # ── no transition row ─────────────────────────────────────────────────
+
+  def test_no_matching_transition_row_is_the_no_transition_failure
+    complete_phase("decompose")
+
+    p = preview(event: "verification_failed")
+
+    assert_equal :red, p.fetch(:verdict)
+    assert p.fetch(:zeros_ok)
+    assert_nil p.fetch(:firing_rule)
+    assert_nil p.fetch(:transition)
+    failing = p.fetch(:failing)
+    assert_equal "no_transition", failing.fetch(:check)
+    assert_includes failing.fetch(:values), "verification_failed"
+    assert_includes failing.fetch(:values), "decompose"
+  end
+
+  # ── the GREEN shape ───────────────────────────────────────────────────
+
+  def test_the_green_shape
+    OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                     snapshot: "unmined fixture text")
+    complete_phase("decompose")
+
+    p = preview
+
+    assert_equal :green, p.fetch(:verdict)
+    assert p.fetch(:zeros_ok)
+    assert_equal({bare_claims: 0, unreferenced: 0, dual_arm_claims: 0},
+                 p.fetch(:zeros))
+    assert_empty p.fetch(:crossed_rules)
+    assert_nil p.fetch(:firing_rule)
+    transition = p.fetch(:transition)
+    refute_nil transition, "the counter-exit row matched"
+    assert_equal "decompose", transition.fetch(:to_phase)
+    assert_instance_of Integer, transition.fetch(:ordinal)
+    assert_nil p.fetch(:failing)
+  end
+
+  # ── ZERO WRITES ───────────────────────────────────────────────────────
+
+  def test_a_preview_call_writes_nothing_and_snapshots_nothing
+    a = mint_claim(1, "the dual-arm claim",
+                   terminal: {type: "primary-empirical", basis: "the shakedown"})
+    b = mint_claim(2, "the grounding claim")
+    derive(a, b)
+    phase_id = complete_phase("decompose")
+    before = {
+      phase: conn[:phases].where(id: phase_id).first,
+      state: conn[:quests].where(id: @quest_id).get(:state),
+      lifecycle: conn[:quest_lifecycle_events].where(quest_id: @quest_id).count,
+      tool_calls: conn[:tool_calls].where(quest_id: @quest_id).count
+    }
+    snapshot_calls = 0
+    @runner.stub(:snapshot_parity!, ->(*) { snapshot_calls += 1 }) do
+      preview
+    end
+
+    assert_equal 0, snapshot_calls, "snapshot_parity! is never invoked by the reader — " \
+                                    "the ONE call site stays in evaluate_boundary only"
+    assert_equal before.fetch(:phase), conn[:phases].where(id: phase_id).first,
+                 "the phases row is untouched (frontier_open/frontier_mass included)"
+    assert_equal before.fetch(:state), conn[:quests].where(id: @quest_id).get(:state)
+    assert_equal before.fetch(:lifecycle),
+                 conn[:quest_lifecycle_events].where(quest_id: @quest_id).count
+    assert_equal before.fetch(:tool_calls), conn[:tool_calls].where(quest_id: @quest_id).count
+    assert_empty event_types, "ZERO publishes"
+    assert_equal :red, preview.fetch(:verdict), "the preview still SAW the red zeros"
+  end
+
+  def test_a_missing_quest_is_the_loud_refusal
+    error = assert_raises(Kquest::Engine::Error) do
+      @runner.preview_boundary(quest_id: SecureRandom.uuid)
+    end
+    assert_includes error.message, "preview_boundary: quest"
+  end
+end

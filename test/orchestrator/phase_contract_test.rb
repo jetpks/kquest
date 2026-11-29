@@ -32,12 +32,12 @@ class PhaseContractTest < Minitest::Test
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
-  def contract
+  def contract(process: {})
     Kquest::Orchestrator::PhaseContract.new(
       conn: conn, quest: conn[:quests].where(id: @quest_id).first,
       phase: conn[:phases].where(id: @phase_id).first,
       session: {id: @session_id, user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id},
-      config: {engine: Kquest::Engine.config(conn), tools: {}, process: {},
+      config: {engine: Kquest::Engine.config(conn), tools: {}, process: process,
                model_config: {}, stop_rules: conn[:stop_rules].to_a}
     )
   end
@@ -73,5 +73,62 @@ class PhaseContractTest < Minitest::Test
     instructions = contract.assemble_context(0).fetch(:instructions)
     assert_includes instructions, "TOPIC: the bare topic"
     refute_includes instructions, "TOPIC_QUESTIONS"
+  end
+
+  # ── I06-RS A4: the three-zero definitions ride EVERY phase prompt, and
+  # the turn-end remediation hook is bounded by the quest-local cap ──
+
+  def test_the_prompt_carries_the_three_zero_definitions
+    instructions = contract.assemble_context(0).fetch(:instructions)
+
+    assert_includes instructions, "GRAPH ZERO LAWS:"
+    assert_includes instructions,
+                   Kquest::Orchestrator::PhaseContract::THREE_ZERO_DEFINITIONS,
+                   "the round-4 misdefinition case: the definitions are IN the prompt, " \
+                   "never guessed"
+  end
+
+  def mint_dual_arm_claim
+    from = conn[:claims].insert(
+      user_id: @user_id, quest_id: @quest_id, quest_seq: 1, text: "the dual-arm claim",
+      urn: "kb:claim:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10],
+      terminal_type: "primary-empirical", terminal_basis: "the shakedown"
+    )
+    to = conn[:claims].insert(
+      user_id: @user_id, quest_id: @quest_id, quest_seq: 2, text: "the grounding claim",
+      urn: "kb:claim:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10]
+    )
+    conn[:claim_derivations].insert(user_id: @user_id, quest_id: @quest_id, claim_id: from,
+                                    parent_claim_id: to, position: 1)
+  end
+
+  def test_terminal_remediation_is_the_bounded_remediation_message
+    mint_dual_arm_claim
+    c = contract
+
+    first = c.terminal_remediation
+    assert_match(/REMEDIATION: the three-zeros sweep is RED/, first.to_s)
+    assert_match(/bare_claims=1 unreferenced=2 dual_arm_claims=1/, first.to_s,
+                 "the status line carries the three values (the grounding claim is bare, " \
+                 "both claims unanchored — the definitions' own reading)")
+    assert_includes first, Kquest::Orchestrator::PhaseContract::THREE_ZERO_DEFINITIONS
+    assert_match(/REPAIR DIRECTIVE: repair the graph now/, first.to_s)
+
+    second = c.terminal_remediation
+    assert_match(/remediation 2\/2/, second.to_s, "the per-instance counter advances")
+
+    assert_nil c.terminal_remediation,
+               "at/over cap → nil (accept — the boundary then refuses exactly as today)"
+  end
+
+  def test_terminal_remediation_honors_the_quest_local_cap
+    mint_dual_arm_claim
+    assert_nil contract(process: {"phase.repair_teach_cap" => 0}).terminal_remediation,
+               "cap 0: the first terminal is accepted — no remediation turn"
+  end
+
+  def test_terminal_remediation_is_nil_when_the_zeros_hold
+    assert_nil contract.terminal_remediation,
+               "zeros_ok → nil (accept) — no consult noise on a clean graph"
   end
 end

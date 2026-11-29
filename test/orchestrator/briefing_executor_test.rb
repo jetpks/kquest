@@ -251,4 +251,12 @@ class BriefingExecutorTest < Minitest::Test
       assert_includes refusal["content"], "topic_questions"
     end
   end
+
+  # I06-RS A2 (parameterize-in-place): the DEFAULT surface stays the frozen
+  # four-tool briefing registration — the injection changes nothing unless a
+  # session shape injects (the frozen briefing tests are the no-drift proof).
+  def test_the_default_surface_is_the_frozen_briefing_registration
+    assert_equal Kquest::Orchestrator::BriefingExecutor::BRIEFING_SURFACE, @executor.surface
+    assert_equal %w[web_search web_fetch agenda_stage topic_questions], @executor.surface
+  end
 end

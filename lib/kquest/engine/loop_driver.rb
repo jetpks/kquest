@@ -81,7 +81,11 @@ module Kquest
           verdict = boundary_checks!
           return verdict if verdict != :continue
 
-          return :terminal if @contract.terminal?(turn: @turns, chat: @chat)
+          # I06-RS A4: the turn-end three-zeros guard's seam — the consult
+          # rides the terminal acceptance (the FM-27 teachable-moment shape).
+          if @contract.terminal?(turn: @turns, chat: @chat) && terminal_remediation_gate
+            return :terminal
+          end
           return :turn_cap if @contract.respond_to?(:max_turns) && @turns >= @contract.max_turns
 
           outcome = run_turn(@turns)
@@ -418,6 +422,31 @@ module Kquest
       def kept_tool_call_teaching(names)
         KEPT_TOOL_CALL_TEACHING.gsub("<names>", names.join(", "))
                                .gsub("<legal-tools>", @harness.legal_names.join(", "))
+      end
+
+      # ── the turn-end three-zeros guard (I06-RS A4) ──────────────────
+
+      # The respond_to?-guarded seam: when the contract implements
+      # `terminal_remediation`, its return is consulted BEFORE the terminal
+      # is accepted. A String remediation rides the conversation as a USER
+      # message (the FM-27 line), lands a durable transcript `teaching` line
+      # (the operator reads what the model was taught, in stream order),
+      # publishes an assurance_alert (predicate `graph_invalid_terminal`),
+      # and the loop CONTINUES — the terminal is NOT accepted. nil (or a
+      # contract without the hook — BriefingContract has none by
+      # construction) accepts the terminal exactly as today. NOTHING else in
+      # the turn cycle moves.
+      def terminal_remediation_gate
+        return true unless @contract.respond_to?(:terminal_remediation)
+
+        remediation = @contract.terminal_remediation
+        return true unless remediation
+
+        @chat.add_message(Fast::Completions::Message.user(remediation))
+        @ledger.append_teaching!(body: remediation)
+        publish_alert!(remediation, predicate: "graph_invalid_terminal",
+                                    signal: "terminal_remediation")
+        false
       end
 
       # The FM-01/FM-27 shared escalation: a bounded in-session retry budget

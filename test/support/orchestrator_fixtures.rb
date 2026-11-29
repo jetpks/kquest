@@ -72,6 +72,19 @@ module OrchestratorFixtures
     {id: source_id, urn: urn, text: snapshot}
   end
 
+  # An OPEN operator session row (mode interactive, driver operator) bound
+  # to a phase — the RepairSession tests' shared mint (I06-RS). The phase is
+  # the quest's latest row by default (sessions.phase_id is NOT NULL); the
+  # session is held BY ITS ROW (ended_at NULL) until sign-off. Returns the
+  # session id.
+  def open_operator_session(conn, user_id:, quest_id:, phase_id: nil)
+    phase_id ||= conn[:phases].where(quest_id: quest_id)
+                              .order(Sequel.desc(:created_at), Sequel.desc(:id)).first
+                              &.fetch(:id)
+    conn[:sessions].insert(user_id: user_id, quest_id: quest_id, phase_id: phase_id,
+                           mode: "interactive", driver: "operator", model: "test-provider")
+  end
+
   def redis_endpoint
     url = ENV["REDIS_URL"]
     raise "REDIS_URL must be set (an isolated, non-zero test database)" unless url

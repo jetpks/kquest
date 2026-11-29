@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../tools"
+require_relative "phase_runner"
 
 module Kquest
   module Orchestrator
@@ -21,6 +22,55 @@ module Kquest
     # config (L13: config reads live at boundaries).
     class PhaseContract
       DEFAULT_MAX_TURNS = 64
+
+      # The THREE-ZERO DEFINITIONS (I06-RS A4 — defined ONCE here;
+      # RepairContract and the turn-end remediation message reference this
+      # constant, never re-word it). This is the round-4 misdefinition case
+      # killed at the root: the model read `bare_claims=2` as "claims lacking
+      # a source anchor" (that's `unreferenced`) and dismissed it — the
+      # definitions ride EVERY phase prompt and every remediation.
+      THREE_ZERO_DEFINITIONS =
+        "bare_claims = a claim with NO terminal, NO derives_from edge, and NO open " \
+        "frontier entry — neither terminated, nor derived, nor marked open work; " \
+        "unreferenced = a claim with NO evidence anchor; dual_arm_claims = a claim " \
+        "carrying BOTH a terminal AND derives_from edges — a claim " \
+        "TERMINATES or DERIVES, never both (clear the terminal via claim_set first)".freeze
+
+      # ── the turn-end three-zeros guard (I06-RS A4) ────────────────────
+
+      # The remediation cap: quest-local (`process_config["phase.repair_teach_
+      # cap"]`, an Integer) or the design default 2. Bounded remediation —
+      # past the cap the terminal is accepted and the boundary refuses
+      # exactly as today (graph_invalid stop-loud).
+      REPAIR_TEACH_CAP_KEY = "phase.repair_teach_cap".freeze
+      REPAIR_TEACH_CAP_DEFAULT = 2
+
+      # The LoopDriver's respond_to?-guarded seam (the FM-27 teachable-moment
+      # shape): consulted BEFORE a phase-ending terminal is accepted. Under
+      # cap and zeros red → the remediation message (a USER message riding
+      # the conversation; the loop CONTINUES — the terminal is NOT accepted).
+      # zeros_ok → nil (accept); at/over cap → nil (accept — the boundary
+      # then refuses exactly as today). The consult is the ONE dry-run
+      # reader (PhaseRunner#preview_boundary — zero writes, zero publishes);
+      # the runner is built lazily over this contract's own connection.
+      def terminal_remediation
+        @repair_teaches ||= 0
+        return nil if @repair_teaches >= repair_teach_cap
+
+        preview = repair_runner.preview_boundary(quest_id: quest_id,
+                                                 event: "phase_complete")
+        return nil if preview.fetch(:zeros_ok)
+
+        @repair_teaches += 1
+        zeros = preview.fetch(:zeros)
+        "REMEDIATION: the three-zeros sweep is RED at the phase boundary — " \
+          "bare_claims=#{zeros[:bare_claims]} unreferenced=#{zeros[:unreferenced]} " \
+          "dual_arm_claims=#{zeros[:dual_arm_claims]}.\n" \
+          "DEFINITIONS: #{THREE_ZERO_DEFINITIONS}\n" \
+          "REPAIR DIRECTIVE: repair the graph now with your tools; end the phase " \
+          "only when all three zeros hold (remediation #{@repair_teaches}/" \
+          "#{repair_teach_cap})"
+      end
 
       # conn:, quest: (row), phase: (row), session: (tenancy hash),
       # config: the runner's live re-read ({engine:, tools:, process:, ...}).
@@ -74,6 +124,20 @@ module Kquest
       end
 
       private
+
+      # The remediation consult's runner (lazy — the reader uses only the
+      # connection; supervisor/publisher stay out of the dry-run's reach by
+      # construction: zero writes, zero publishes).
+      def repair_runner
+        @repair_runner ||= Kquest::Orchestrator::PhaseRunner.new(conn: @conn,
+                                                                 supervisor: nil)
+      end
+
+      def repair_teach_cap
+        Integer(@config.fetch(:process)[REPAIR_TEACH_CAP_KEY])
+      rescue TypeError, ArgumentError
+        REPAIR_TEACH_CAP_DEFAULT
+      end
 
       def instructions
         [task_text, topic_text, overlay_text, status_surface, boundary_state].compact.join("\n")
@@ -152,6 +216,10 @@ module Kquest
                                              session_id: @session.fetch(:id))
         "STATUS: #{status.map { |k, v| "#{k}=#{v}" }.join(' ')}\n" \
           "QUEST_STATUS: #{quest_status.map { |k, v| "#{k}=#{v}" }.join(' ')}\n" \
+          "GRAPH ZERO LAWS: the boundary's three-zeros sweep demands bare_claims=0, " \
+          "unreferenced=0, dual_arm_claims=0 before a phase may end. DEFINITIONS: " \
+          "#{THREE_ZERO_DEFINITIONS}. The STATUS line above carries all three " \
+          "values — read them, do not guess them.\n" \
           "BUDGETS: the quest's web_calls=/tokens=/spend_usd= lines are the QUEST's " \
           "cumulative spend ledger — shared across every phase, generous by " \
           "design, and NOT yours to ration. YOUR constraint is THIS session's " \
