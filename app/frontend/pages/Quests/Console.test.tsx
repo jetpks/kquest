@@ -374,4 +374,45 @@ describe('Quests/Console', () => {
     const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))
     expect(hrefs).toContain('/quests/q1/graph')
   })
+
+  // ── the I06 RepairSession panel (Lane B, additive) ──────────────────────
+
+  const repairPreview = {
+    zeros: { bare_claims: 0, unreferenced: 0, dual_arm_claims: 2 },
+    zeros_ok: false,
+    crossed_rules: [],
+    firing_rule: null,
+    transition: null,
+    verdict: 'red' as const,
+    failing: { check: 'three_zeros' as const, values: 'bare=0 unreferenced=0 dual_arm=2' },
+  }
+
+  it('renders the RepairSession panel under the console when a session is open', () => {
+    const { container } = renderPage({
+      session: { id: 'sess-uuid-9abc', model: 'operator', started_at: '', phase_id: 'p1' },
+      session_transcript: {
+        lines: [{ kind: 'operator', body: 'clear the terminal on K15' }],
+        omitted: 0,
+      },
+      repair_preview: repairPreview,
+    })
+    const panel = container.querySelector('[data-testid="repair-session"]')!
+    expect(panel).not.toBeNull()
+    expect(panel.textContent).toContain('RepairSession')
+    expect(panel.textContent).toContain('clear the terminal on K15')
+    // the audit result rides inline from the server-truth prop
+    expect(panel.querySelector('[data-testid="repair-audit"]')!.textContent)
+      .toContain('dual_arm=2')
+    // the panel's doors point at the RepairSession routes (the flip is a
+    // native form POST; the send box is the Inertia pattern — a textarea +
+    // submit, not a form action)
+    expect(panel.querySelector('[data-testid="repair-end-resume"]')!.getAttribute('action'))
+      .toBe('/quests/q1/console/repair-session/end-and-resume')
+    expect(panel.querySelector('[data-testid="repair-send"] textarea')).not.toBeNull()
+  })
+
+  it('renders no RepairSession panel without an open session', () => {
+    const { container } = renderPage()
+    expect(container.querySelector('[data-testid="repair-session"]')).toBeNull()
+  })
 })

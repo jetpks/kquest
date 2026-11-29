@@ -40,6 +40,7 @@ module Quest
         qid = quest.fetch(:id)
         stop_rules = conn[:stop_rules].order(:rule_id).to_a
         phase = latest_phase(qid)
+        session = Kquest::Ui::OperatorWrite.current_session(conn, quest_id: qid)
         {
           quest: quest_props(quest),
           parity_line: Kquest::Tools::QuestStatus.line(
@@ -64,7 +65,18 @@ module Quest
           stop_rules: stop_rules.map { |r| stop_rule_props(r) },
           lifecycle: capped_lifecycle(qid, user_id),
           mutes: capped_mutes(qid, user_id),
-          session: session_props(Kquest::Ui::OperatorWrite.current_session(conn, quest_id: qid)),
+          session: session_props(session),
+          # The I06 RepairSession panel (Lane B): the open session's transcript
+          # (the session-keyed reader, REUSED — BriefingTranscript.for_session)
+          # and the repair preview (Lane A's ONE dry-run reader through
+          # OperatorWrite.repair_preview). Both are computed ONLY for an open
+          # session — the panel renders under the console then; the preview is
+          # the end-and-resume area's load state and the preview DOOR is its
+          # live refresh.
+          session_transcript: session_transcript(session),
+          repair_preview: session && Kquest::Ui::OperatorWrite.repair_preview(
+            conn, quest_id: qid
+          ),
           stream_url: "/quests/#{qid}/stream",
           view_url: "/quests/#{qid}",
           briefing_url: "/quests/#{qid}/briefing"
@@ -113,6 +125,16 @@ module Quest
 
         {id: session.fetch(:id), model: session.fetch(:model),
          started_at: session.fetch(:started_at).iso8601, phase_id: session.fetch(:phase_id)}
+      end
+
+      # The RepairSession panel's transcript: the open session's ledger blob
+      # through the SAME reader the briefing page composes (one mapping law,
+      # never a second copy of transcript bytes). No session → the honest
+      # empty transcript.
+      def session_transcript(session)
+        return {lines: [], omitted: 0} unless session
+
+        Kquest::Ui::BriefingTranscript.for_session(conn, session)
       end
 
       # The menus' durable-state inputs: the latest ORCHESTRATOR-actor note

@@ -446,6 +446,62 @@ module Kquest
         name = config.is_a?(Hash) ? config[kind] : nil
         name.to_s.strip.empty? ? "operator" : name
       end
+      # ── the RepairSession doors (I06 operator-repair-session, Lane B) ────
+
+      # Lane A's ONE dry-run boundary reader — PhaseRunner#preview_boundary
+      # (the frozen cross-lane interface, Grounds ruling 8) — constructed over
+      # the shared conn. The RepairSession end-and-resume door's audit and the
+      # console panel's resumeability preview both compose THIS construction;
+      # never a second one. The reader's own law: ZERO writes, ZERO publishes
+      # (a dry-run that alerts would lie).
+      def repair_preview(conn, quest_id:)
+        Kquest::Orchestrator::PhaseRunner.new(conn: conn, supervisor: supervisor(conn))
+                                         .preview_boundary(quest_id: quest_id,
+                                                           event: "phase_complete")
+      end
+
+      # The COMPOSED pause+open — the ACTIVE quest's repair open (Grounds
+      # ruling 7): quests-row `for_update` FIRST; the ledgered active → paused
+      # flip + its lifecycle row (the pause door's own inline shape — pause.rb
+      # itself is untouched); then open_session! in the SAME transaction (the
+      # launch gate's quests-row lock re-enters as a savepoint — same
+      # connection). A live orchestrator holder (the in-flight attempt) is NOT
+      # a refusal here: the pause is COMMITTED and {held: true} returned — the
+      # action's flash teaches the re-open path (ruling 7: NOT a 422 — the
+      # composed action did the thing it could). An already-open operator
+      # session is reused (claimed); the pause still lands. Returns
+      # {session:, held:}.
+      def pause_and_open_repair_session!(conn, user:, quest:)
+        held = false
+        session = nil
+        conn.transaction do
+          locked = conn[:quests].where(id: quest.fetch(:id)).for_update.first
+          unless locked && locked.fetch(:state) == "active"
+            raise Kquest::Engine::Error,
+                  "quest is not active (state #{locked ? locked.fetch(:state).inspect : 'absent'}) " \
+                  "— the composed RepairSession open pauses an ACTIVE quest"
+          end
+          conn[:quests].where(id: quest.fetch(:id)).update(state: "paused")
+          conn[:quest_lifecycle_events].insert(
+            user_id: user.fetch(:id), quest_id: quest.fetch(:id),
+            from_state: "active", to_state: "paused", actor: "operator",
+            occurred_at: Time.now,
+            note: "ui console RepairSession open door — composed pause for the repair " \
+                  "path — operator #{user.fetch(:username)}"
+          )
+          begin
+            session = open_session!(conn, user: user, quest: locked)
+          rescue Kquest::Engine::Error => e
+            # Only the write-guard refusal (the in-flight attempt holding the
+            # gate) degrades to the held shape; anything else re-raises.
+            raise unless e.error_class == "WriteGuard"
+
+            held = true
+          end
+        end
+        {session: session, held: held}
+      end
+
       # The 2026-11-28 resume/restart law (the shakedown: SR-08's attempt
       # counts survived every door — 21/11 against a cap of 3 — and the
       # carried PROCESS_STOP markers taught each fresh session to refuse;

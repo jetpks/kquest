@@ -132,16 +132,24 @@ class ConsoleMenusTest < Minitest::Test
 
   def test_model_qualification_fires_on_any_pause_and_echoes_the_routing_map
     result = derive(quest: quest_row) # no note at all — the EMPTY STATE
-    assert_equal ["model-qualification"], menu_ids(result),
-                 "the generic set is the routing editor (the doors the page renders are not menus)"
-    menu = result[:menus].first
+    # I06 amendment (the standing-door law changed): the open-RepairSession
+    # row is a durable-state door (the quest's own paused/stopped state IS
+    # the trigger) — the generic set is the routing editor + the repair door,
+    # never a fabricated trigger.
+    assert_equal ["repair-session", "model-qualification"], menu_ids(result),
+                 "the generic set is the repair door + the routing editor (the doors the " \
+                 "page renders are not menus)"
+    menu = result[:menus].find { |m| m[:id] == "model-qualification" }
     assert_equal({"decompose" => "planner-x", "synthesis" => "writer-y"},
                  menu[:evidence][:model_config], "the evidence echoes config")
   end
 
   def test_the_empty_state_fabricates_no_trigger
     result = derive(quest: quest_row, note: nil, phase: nil)
-    assert_equal ["model-qualification"], menu_ids(result),
+    # I06 amendment: the standing repair door rides the quest's own durable
+    # state — beyond it, NOTHING is fabricated without a durable trigger
+    # (Grounds §6.7).
+    assert_equal ["repair-session", "model-qualification"], menu_ids(result),
                  "no trigger-specific menu without a durable trigger (Grounds §6.7)"
   end
 
@@ -153,7 +161,8 @@ class ConsoleMenusTest < Minitest::Test
                     phase: {kind: "descent", round_no: 1, attempt_no: 2})
     refute_includes menu_ids(result), "budget-advisory"
     refute_includes menu_ids(result), "budget-finisher"
-    assert_equal ["model-qualification"], menu_ids(result)
+    assert_equal ["repair-session", "model-qualification"], menu_ids(result),
+                 "only the standing repair door + the routing editor"
   end
 
   def test_no_option_is_pre_picked_defaulted_or_timed_out_anywhere_in_the_shape
@@ -179,5 +188,42 @@ class ConsoleMenusTest < Minitest::Test
     menu = result[:menus].find { |m| m[:id] == "transcript-ceiling" }
     assert_nil menu[:evidence][:stop_rule],
                "config is the only evidence source — no literal is invented in its absence"
+  end
+
+  # ── the I06 RepairSession rows (Lane B) ─────────────────────────────────
+
+  def test_a_paused_quest_gains_the_open_repair_session_menu_row
+    result = derive(quest: quest_row(state: "paused"))
+    assert_includes menu_ids(result), "repair-session",
+                   "paused and stopped BOTH gain the repair door (the plan's ruling)"
+    menu = result[:menus].find { |m| m[:id] == "repair-session" }
+    assert_equal ["open-repair-session"], menu[:options].map { |o| o[:id] }
+    assert menu[:options].first[:label].match?(/RepairSession/),
+           "RepairSession naming in every user-visible string"
+    assert_equal "paused", menu[:evidence][:state],
+                 "the derivation stays durable-state-only"
+  end
+
+  def test_a_stopped_quest_gains_the_open_repair_session_menu_row_too
+    result = derive(quest: quest_row(state: "stopped"),
+                    note: "PROCESS_STOP: SR-06 at phase 1 (decompose) — graph invalid — route: stop-loud")
+    assert_includes menu_ids(result), "repair-session"
+  end
+
+  def test_no_repair_session_row_while_active
+    result = derive(quest: quest_row(state: "active"))
+    assert_empty result[:menus], "while active NO menu at all — I08 §5.2 stands"
+  end
+
+  def test_the_stop_loud_menu_gains_the_open_repair_session_option_beside_restart
+    result = derive(quest: quest_row(state: "stopped"),
+                    note: "PROCESS_STOP: SR-06 at phase 1 (decompose) — graph invalid — route: stop-loud")
+    menu = result[:menus].find { |m| m[:id] == "stop-loud" }
+    ids = menu[:options].map { |o| o[:id] }
+    assert_includes ids, "restart"
+    assert_includes ids, "open-repair-session",
+                   "the repair option sits BESIDE restart, not in its place"
+    assert menu[:options].find { |o| o[:id] == "open-repair-session" }[:label]
+               .match?(/RepairSession/)
   end
 end

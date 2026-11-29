@@ -20,7 +20,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
-import { AgendaRow, BriefingProps, SharedProps, TranscriptLine } from '@/types'
+import TranscriptChat from '@/components/TranscriptChat'
+import { AgendaRow, BriefingProps, SharedProps } from '@/types'
 
 // THE CHAT (I06 §8 + the §8 amendment / I18 Spec Part 2.5): ONE chat surface
 // — the conversation replays from the ledger blob (the transcript list), the
@@ -88,88 +89,8 @@ function AgendaDoc({ questId, doc }: { questId: string; doc: AgendaRow }) {
 // One tool line — collapsed to the excerpt by default; when the server
 // clamped the payload (`body` present), a Collapsible expands to the full
 // text (the blob keeps the verbatim bytes; the 16k clamp notes itself).
-function ToolLine({
-  arrow,
-  label,
-  line,
-  className,
-}: {
-  arrow: string
-  label: string
-  line: { excerpt: string; body?: string }
-  className: string
-}) {
-  const head = (
-    <span className="break-all">
-      {arrow} {label}
-    </span>
-  )
-  if (!line.body) {
-    return <p className={`font-mono text-xs ${className}`}>{head}</p>
-  }
-  return (
-    <Collapsible>
-      <CollapsibleTrigger className={`w-full text-left font-mono text-xs ${className}`}>
-        {head} <span className="text-muted-foreground/60">[expand]</span>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <pre className="mt-1 overflow-x-auto rounded-lg bg-muted/60 p-2 font-mono text-xs break-words whitespace-pre-wrap">
-          {line.body}
-        </pre>
-      </CollapsibleContent>
-    </Collapsible>
-  )
-}
-
-function ChatLine({ line }: { line: TranscriptLine }) {
-  if (line.kind === 'operator') {
-    return (
-      <div className="flex justify-end">
-        <p className="max-w-[80%] rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground whitespace-pre-wrap">
-          {line.body}
-        </p>
-      </div>
-    )
-  }
-  if (line.kind === 'final') {
-    // The agent's markdown, rendered (2026-11-27): prose through the
-    // typography plugin (dark-aware), GFM for tables/strikethrough.
-    return (
-      <div className="flex justify-start">
-        <div className="max-w-[85%] rounded-lg bg-muted px-4 py-3">
-          <div className="prose prose-sm dark:prose-invert max-w-none">
-            <Markdown remarkPlugins={[remarkGfm]}>{line.body}</Markdown>
-          </div>
-        </div>
-      </div>
-    )
-  }
-  if (line.kind === 'tool_call') {
-    return (
-      <ToolLine
-        arrow="→"
-        label={`${line.tool}(${line.excerpt})`}
-        line={line}
-        className="text-muted-foreground"
-      />
-    )
-  }
-  if (line.kind === 'tool_result') {
-    return (
-      <ToolLine
-        arrow="←"
-        label={`${line.tool}${line.is_error ? ' (error)' : ''}: ${line.excerpt}`}
-        line={line}
-        className={line.is_error ? 'text-destructive' : 'text-muted-foreground'}
-      />
-    )
-  }
-  return (
-    <p className="rounded border border-dashed px-2 py-1 font-mono text-xs text-muted-foreground">
-      [salvaged partial — audit only] {line.body}
-    </p>
-  )
-}
+// The line rendering lives in the SHARED TranscriptChat component (I06
+// Lane B's extraction) — this page composes it unchanged.
 
 export default function Briefing() {
   const { current_user } = usePage<SharedProps>().props
@@ -322,14 +243,10 @@ export default function Briefing() {
 
         <section data-testid="chat-transcript" className="space-y-2">
           <h2 className="text-lg font-semibold">Conversation</h2>
-          {p.transcript.lines.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              nothing said yet — say what the quest should answer.
-            </p>
-          )}
-          {/* The bounded chat pane — bottom-anchored (see paneRef). */}
-          <div
-            ref={paneRef}
+          <TranscriptChat
+            lines={p.transcript.lines}
+            omitted={p.transcript.omitted}
+            paneRef={paneRef}
             onScroll={() => {
               const el = paneRef.current
               if (el) {
@@ -337,18 +254,8 @@ export default function Briefing() {
                   el.scrollHeight - el.scrollTop - el.clientHeight < 80
               }
             }}
-            className="max-h-[32rem] space-y-2 overflow-y-auto rounded-lg p-1"
-          >
-            {p.transcript.lines.map((line, i) => (
-              <ChatLine key={i} line={line} />
-            ))}
-          </div>
-          {p.transcript.omitted > 0 && (
-            <p className="text-xs text-muted-foreground">
-              showing the last {p.transcript.lines.length} of{' '}
-              {p.transcript.lines.length + p.transcript.omitted} lines.
-            </p>
-          )}
+            emptyText="nothing said yet — say what the quest should answer."
+          />
         </section>
 
         {p.queued.length > 0 && (

@@ -32,6 +32,17 @@ module Quest
     post "/quests/:quest_id/console/mute",         to: "console_mute"
     post "/quests/:quest_id/console/session/end",  to: "console_session_end"
 
+    # The I06 RepairSession doors (additive — the landed lines above stay
+    # byte-identical): the composed open (paused/stopped → open directly;
+    # active → ONE composed pause+open), the audit-guarded end-and-resume,
+    # the JSON resumeability preview, and the operator-turn enqueue door.
+    post "/quests/:quest_id/console/repair-session", to: "console_repair_session_open"
+    post "/quests/:quest_id/console/repair-session/end-and-resume",
+         to: "console_repair_session_end_and_resume"
+    get  "/quests/:quest_id/console/repair-session/preview",
+         to: "console_repair_session_preview"
+    post "/quests/:quest_id/console/repair-session/turns", to: "console_repair_session_turn"
+
     get  "/quests/:quest_id/briefing",             to: "briefing_index"
     # ONE staged agenda source's snapshot (the expand-under rows' lazy
     # fetch — JSON, not a page; the briefing stays the operator's context).

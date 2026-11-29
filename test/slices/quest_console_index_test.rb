@@ -108,8 +108,12 @@ class QuestConsoleIndexTest < Minitest::Test
   def test_empty_state_renders_the_generic_set_without_fabricating_a_trigger
     conn[:quests].where(id: @tenancy[:quest_id]).update(state: "paused")
     _, _, body = console_get
-    assert_equal ["model-qualification"], parse_json(body)["props"]["menus"].map { |m| m["id"] },
-                 "Grounds §6.7: no orchestrator note — the generic set only"
+    # I06 amendment: the standing open-RepairSession row is a durable-state
+    # door (the paused state IS the trigger) — beyond it, nothing is
+    # fabricated (Grounds §6.7).
+    assert_equal ["repair-session", "model-qualification"],
+                 parse_json(body)["props"]["menus"].map { |m| m["id"] },
+                 "Grounds §6.7: no orchestrator note — the standing doors only"
   end
 
   def test_the_alert_param_preloads_the_adjudication_pointer
@@ -173,6 +177,58 @@ class QuestConsoleIndexTest < Minitest::Test
     status, headers, = console_get
     assert_equal 302, status
     assert_equal "/", headers["location"]
+  end
+
+  # ── the I06 RepairSession panel props (Lane B) ──────────────────────────
+
+  def with_repair_preview(hash)
+    fake = Object.new
+    fake.define_singleton_method(:preview_boundary) { |**_kw| hash }
+    Kquest::Orchestrator::PhaseRunner.stub(
+      :new, ->(conn:, supervisor:) { fake }
+    ) do
+      yield
+    end
+  end
+
+  def open_repair_session
+    quest = conn[:quests].where(id: @tenancy[:quest_id]).first
+    Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest
+    )
+  end
+
+  def test_an_open_session_gains_the_panel_props_transcript_and_repair_preview
+    open_repair_session
+    # The transcript reader's L15 cap row (the seeded source of record — the
+    # console cap alone is seeded in setup).
+    seed_listing_cap("briefing_transcript", 50)
+    preview = {zeros: {bare_claims: 0, unreferenced: 0, dual_arm_claims: 1}, zeros_ok: false,
+               crossed_rules: [], firing_rule: nil, transition: nil,
+               verdict: :red, failing: {check: :three_zeros,
+                                        values: "bare=0 unreferenced=0 dual_arm=1"}}
+    status, _, body = with_repair_preview(preview) { console_get }
+    assert_equal 200, status
+    props = parse_json(body)["props"]
+    refute_nil props["session"], "the open session state rides (the landed prop)"
+    assert props.key?("session_transcript"), "the session transcript lines ride"
+    assert_equal [], props["session_transcript"]["lines"],
+                 "the honest empty transcript (no blob yet)"
+    assert_equal 0, props["session_transcript"]["omitted"]
+    assert_equal "red", props["repair_preview"]["verdict"],
+                 "Lane A's ONE dry-run reader through OperatorWrite.repair_preview"
+    assert_equal "bare=0 unreferenced=0 dual_arm=1",
+                 props["repair_preview"]["failing"]["values"]
+  end
+
+  def test_no_session_means_no_panel_props_and_no_reader_call
+    status, _, body = console_get
+    assert_equal 200, status
+    props = parse_json(body)["props"]
+    assert_nil props["session"]
+    assert_equal({"lines" => [], "omitted" => 0}, props["session_transcript"])
+    assert_nil props["repair_preview"],
+               "the panel renders only with an open session — the dry-run reader never runs"
   end
 
   def test_no_process_is_ever_spawned

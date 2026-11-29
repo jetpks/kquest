@@ -135,6 +135,33 @@ export type StopRuleRow = {
 export type MuteRow = { key: string; text_value: string | null; provenance: string }
 export type OperatorSessionRow = { id: string; model: string; started_at: string; phase_id: string }
 
+// The I06 RepairSession boundary preview (Lane A's ONE dry-run reader,
+// PhaseRunner#preview_boundary — the frozen cross-lane interface; the doors
+// and the panel consume exactly these keys):
+//   zeros        — the three-zeros sweep's values
+//   zeros_ok     — all three hold
+//   crossed_rules — every stop-rule crossing (value/threshold/operator/mode)
+//   firing_rule  — the first ROUTEABLE hard crossing, nil when none
+//   transition   — the matched phase_transitions row (ordinal/to_phase), nil
+//                  when no row matches the event
+//   verdict      — green ⟺ zeros_ok AND no firing rule AND a matched row
+//   failing      — the failing check's name + its rendered values
+export type BoundaryZeros = {
+  bare_claims: number
+  unreferenced: number
+  dual_arm_claims: number
+}
+export type BoundaryFailingCheck = 'three_zeros' | 'stop_rule' | 'no_transition'
+export type RepairPreview = {
+  zeros: BoundaryZeros
+  zeros_ok: boolean
+  crossed_rules: Array<Record<string, unknown>>
+  firing_rule: Record<string, unknown> | null
+  transition: Record<string, unknown> | null
+  verdict: 'green' | 'red'
+  failing: { check: BoundaryFailingCheck; values: string } | null
+}
+
 // The console's snapshot rail (2026-11-27 UI revamp): server-truth load
 // state — L10 budget derivations + knowledge counts + latest phase. The
 // live stream updates these client-side from the load values.
@@ -166,6 +193,11 @@ export type ConsoleProps = {
   lifecycle: CappedListing<LifecycleEvent>
   mutes: CappedListing<MuteRow>
   session: OperatorSessionRow | null
+  // The I06 RepairSession panel (computed ONLY for an open session — the
+  // panel renders under the console then; the preview DOOR is its live
+  // refresh):
+  session_transcript?: { lines: TranscriptLine[]; omitted: number }
+  repair_preview?: RepairPreview | null
   stream_url: string
   view_url: string
   briefing_url: string
