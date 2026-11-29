@@ -40,7 +40,7 @@ gem "fast-embeddings", "0.1.1"
 # The chat-completions wire (I13: the agent loop's transport — streaming-only,
 # fiber-native). Exact pin 0.11.0: the DR-07 seed passthrough release
 # (`Client#stream … seed:` — the ProviderDesk decorator fills it per request).
-gem "fast-completions", "0.11.0"
+gem "fast-completions", "0.12.0"
 
 # File attachments
 gem "shrine", "3.10.2"
