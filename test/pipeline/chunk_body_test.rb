@@ -10,7 +10,12 @@ require_relative "../support/pipeline_fixtures"
 class ChunkBodyTest < Minitest::Test
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
+  def setup
+    @mock = MockEmbeddingsServer.new.start
+  end
+
   def teardown
+    @mock&.stop
     PipelineFixtures.cleanup(conn, user_id: @user_id) if @user_id
   end
 
@@ -157,5 +162,127 @@ class ChunkBodyTest < Minitest::Test
     assert_equal :noop, again[:status]
     assert_equal rows, conn[:chunks].where(strategy_id: strategy_id).order(:ordinal).all,
                  "the re-enqueue rewrote nothing"
+  end
+
+  # ── the production wiring (plan-20261129T052210Z-chunk-chain ENTRY 1 §2):
+  # the chunk body's completion path mints the chunk-embed job ──────
+
+  def point_chunk_model_at_the_mock
+    PipelineFixtures.register_test_model(conn, @mock)
+    conn[:tool_config].where(key: "tools.chunk_embedding_model").delete
+    conn[:tool_config].insert(key: "tools.chunk_embedding_model",
+                              text_value: PipelineFixtures::MINILM_MODEL_ID,
+                              provenance: "test-minted config data")
+  end
+
+  # The chunk list is deterministic from the snapshot + the strategy ROW —
+  # precomputed to script the mock with EXACTLY the vector count the minted
+  # embed job's single wire call needs.
+  def expected_chunk_count(text)
+    strategy = conn[:chunk_strategies].where(name: "para-800", version: 1).first
+    Kquest::Pipeline::Chunker.call(text,
+      target_bytes: strategy[:target_bytes],
+      overlap_bytes: strategy[:overlap_bytes],
+      paragraph_aligned: strategy[:paragraph_aligned]).size
+  end
+
+  def script_vectors(count)
+    @mock.script([{type: :embeddings,
+      vectors: Array.new(count) { [0.0] + Array.new(PipelineFixtures::MINILM_DIMS - 1, 0.0) },
+      usage: {prompt_tokens: count, total_tokens: count}}])
+  end
+
+  def test_completing_a_chunk_job_mints_the_chunk_embed_job
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    @phase_id = tenancy[:phase_id]
+    strategy_id = PipelineFixtures.mint_strategy(conn, name: "para-800")
+    snapshot = ["mint paragraph one.", "mint paragraph two."]
+      .map { |p| (p + " " + "filler " * 60 + "\n") }
+    register_source(quest_id: tenancy[:quest_id], urn_tag: "mint-embed",
+                    paragraphs: snapshot)
+    point_chunk_model_at_the_mock
+    script_vectors(expected_chunk_count(snapshot.join))
+
+    job_id = mint_chunk_job(strategy_id, tenancy[:quest_id])
+    Kquest::Pipeline::ChunkBody.new(conn: conn).run(conn[:embed_jobs].where(id: job_id).first)
+
+    embed_job = conn[:embed_jobs].where(kind: "embed", target_kind: "chunk",
+                                        strategy_id: strategy_id,
+                                        model_id: PipelineFixtures::MINILM_MODEL_ID).first
+    refute_nil embed_job, "chunk completion minted the chunk-embed job"
+    assert_equal "complete", embed_job[:state]
+    assert_equal "embed:#{PipelineFixtures::MINILM_MODEL_ID}:chunk:#{strategy_id}",
+                 embed_job[:idem_key]
+    assert_equal tenancy[:phase_id], embed_job[:phase_id]
+
+    # A resumed/re-run chunk job re-mints: find_or_create finds the COMPLETE
+    # row — the idem noop, nothing new (J-IDEM holds on every path). The
+    # resume rides the durable cursor at the source boundary (done_items ==
+    # total: every source's range is already written, nothing re-written —
+    # the REPLACE-on-resume never touches chunks that vectors reference).
+    total = conn[:embed_jobs].where(id: job_id).first[:done_items]
+    conn[:embed_jobs].where(id: job_id).update(state: "running", ended_at: nil)
+    Kquest::Pipeline::ChunkBody.new(conn: conn).run(conn[:embed_jobs].where(id: job_id).first)
+    assert_equal total, conn[:embed_jobs].where(id: job_id).first[:done_items]
+    assert_equal 1, conn[:embed_jobs].where(kind: "embed", target_kind: "chunk",
+                                            strategy_id: strategy_id,
+                                            model_id: PipelineFixtures::MINILM_MODEL_ID).count
+  end
+
+  def test_the_phase_resolution_falls_back_to_the_quests_latest_session
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    @phase_id = tenancy[:phase_id]
+    strategy_id = PipelineFixtures.mint_strategy(conn, name: "para-800")
+    snapshot = ["fallback paragraph one."]
+      .map { |p| (p + " " + "filler " * 60 + "\n") }
+    register_source(quest_id: tenancy[:quest_id], urn_tag: "phase-fallback",
+                    paragraphs: snapshot)
+    point_chunk_model_at_the_mock
+    script_vectors(expected_chunk_count(snapshot.join))
+
+    # The chunk job carries NO phase — the quest's LATEST session's phase
+    # (started_at DESC, id DESC) resolves the D10 chain.
+    job_id = PipelineFixtures.mint_embed_job(conn, user_id: @user_id,
+      quest_id: tenancy[:quest_id], phase_id: nil, kind: "chunk",
+      strategy_id: strategy_id, idem_key: "chunk:#{strategy_id}:quest:#{tenancy[:quest_id]}")
+    Kquest::Pipeline::ChunkBody.new(conn: conn).run(conn[:embed_jobs].where(id: job_id).first)
+
+    embed_job = conn[:embed_jobs].where(kind: "embed", target_kind: "chunk",
+                                        strategy_id: strategy_id,
+                                        model_id: PipelineFixtures::MINILM_MODEL_ID).first
+    refute_nil embed_job
+    assert_equal tenancy[:phase_id], embed_job[:phase_id],
+                 "the embed job carries the quest's latest sessioned phase"
+    spend = conn[:usage_events].where(id: embed_job[:usage_event_id]).first
+    assert_equal tenancy[:session_id], spend[:session_id], "the D10 chain is total"
+  end
+
+  def test_a_quest_with_no_sessioned_phase_raises_loud_never_silent
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    @phase_id = tenancy[:phase_id]
+    strategy_id = PipelineFixtures.mint_strategy(conn, name: "para-800")
+    # A SECOND quest of the same user with NO session at all.
+    bare_quest = conn[:quests].insert(user_id: @user_id, topic: "sessionless chunk quest",
+      web_call_budget: 8, token_budget: 1000, spend_budget_usd: 1.0)
+    register_source(quest_id: bare_quest, urn_tag: "no-session",
+                    paragraphs: ["unsponsored paragraph. " * 20 + "\n"])
+
+    job_id = PipelineFixtures.mint_embed_job(conn, user_id: @user_id,
+      quest_id: bare_quest, phase_id: nil, kind: "chunk",
+      strategy_id: strategy_id, idem_key: "chunk:#{strategy_id}:quest:#{bare_quest}")
+
+    error = assert_raises(Kquest::Pipeline::Error) do
+      Kquest::Pipeline::ChunkBody.new(conn: conn).run(conn[:embed_jobs].where(id: job_id).first)
+    end
+    assert_includes error.message, "D10", "the raise names the D10 chain requirement"
+    # Chunks durable, row failed-with-reason-shape (the mint failed BEFORE
+    # mark_complete! — never the complete→failed flip).
+    assert_operator conn[:chunks].where(
+      strategy_id: strategy_id, user_id: @user_id
+    ).count, :>=, 1, "the chunk writes survived the mint failure"
+    assert_equal "running", conn[:embed_jobs].where(id: job_id).first[:state]
   end
 end

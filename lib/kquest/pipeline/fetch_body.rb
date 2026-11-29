@@ -21,6 +21,12 @@ module Kquest
     # (bookkeeping for work that just happened — a failed fetch leaves no
     # row; the caller retries the whole body). No usage row: web-call budget
     # is the web ops' ledger, not token spend.
+    #
+    # The production chain (plan-20261129T052210Z-chunk-chain ENTRY 1 §1):
+    # the SAME transaction also mints the source's CHUNK job (the default
+    # strategy — the sole chunk_strategies row), pushed after the transaction
+    # commits. A fetched source is chunkable the moment the door returns;
+    # zero hand-minted jobs.
     module FetchBody
       module_function
 
@@ -52,11 +58,22 @@ module Kquest
         attempt = 0
         begin
           attempt += 1
-          conn.transaction do
+          result = conn.transaction do
             register(user_id:, url:, title:, role:, snapshot_text:, raw_body:,
                      quest_id:, phase_id:, published_at:, conn:,
                      canonical:, snapshot_sha:, raw_sha:, urn:, idem_key:)
           end
+          # The chunk job is minted INSIDE the ingestion transaction with
+          # `push: false` and pushed ONLY after the transaction commits: a
+          # queue body must never run against an uncommitted row (the Inline
+          # processor runs it in-request under test; the worker dequeues it
+          # in production). The deadlock-retry loop retries the WHOLE body —
+          # a failed attempt's mint rolled back with it, so only a successful
+          # attempt's mint is pushed here.
+          if (chunk_job_id = result.delete(:chunk_job_id))
+            push_chunk_job(chunk_job_id)
+          end
+          result
         rescue Sequel::SerializationFailure
           raise if attempt >= DEADLOCK_RETRY_CAP
           retry
@@ -75,7 +92,15 @@ module Kquest
           register_membership!(conn, quest_id, existing[:id], user_id)
           mint_complete_row!(conn, SecureRandom.uuid, user_id, quest_id, phase_id,
             idem_key, existing[:id]) unless conn[:embed_jobs].where(idem_key: idem_key).first
-          return {source_id: existing[:id], urn: urn, created: false}
+          # The production wiring (plan ENTRY 1 §1) on the DEDUP path too —
+          # BEFORE the early return: a re-stage of a pre-fix source self-heals
+          # through the door (agenda_stage re-staging is legal where
+          # web_fetch's DUPLICATE-FETCH refusal is not); an already-chunked
+          # source's mint is the idem noop (J-IDEM).
+          chunk_job_id = mint_chunk_job!(conn, user_id: user_id, quest_id: quest_id,
+                                         phase_id: phase_id, source_id: existing[:id])
+          return {source_id: existing[:id], urn: urn, created: false,
+                  chunk_job_id: chunk_job_id}
         end
 
         fetch_id = SecureRandom.uuid
@@ -112,7 +137,79 @@ module Kquest
         created = row.fetch(:fetched_at) == fetched_at
         register_membership!(conn, quest_id, source_id, user_id)
         mint_complete_row!(conn, fetch_id, user_id, quest_id, phase_id, idem_key, source_id)
-        {source_id: source_id, urn: urn, created: created}
+        # The production wiring (plan ENTRY 1 §1): the source's chunk job is
+        # minted in the SAME ingestion transaction — a fetched source is
+        # chunkable the moment the door returns; zero hand-minted jobs.
+        chunk_job_id = mint_chunk_job!(conn, user_id: user_id, quest_id: quest_id,
+                                       phase_id: phase_id, source_id: source_id)
+        {source_id: source_id, urn: urn, created: created, chunk_job_id: chunk_job_id}
+      end
+
+      # The chunk-job mint (plan ENTRY 1 §1). `quest_id: nil` mints NOTHING
+      # (documented law): a membership-less source is inert — ChunkBody is
+      # quest-scoped by the membership join; the first quest stage of it
+      # registers membership and mints on the dedup path.
+      #
+      # Conflict tolerance (the landed FetchBody race law, applied to the
+      # new mint): concurrent identical stages race the idem-key
+      # check-then-insert against uq_embed_jobs_idem_active (a PARTIAL
+      # unique index, WHERE state <> 'failed'). The mint rides a SAVEPOINT so
+      # the race's loser degrades to the idem noop — re-select, no push of
+      # its own (the winner's row and push cover it) — NEVER a tool failure:
+      # without the savepoint the UniqueViolation would abort the WHOLE
+      # ingestion transaction. The loser's re-select runs after the winner's
+      # commit (the loser's insert blocked on the winner's in-flight row),
+      # so it observes the row; the loser returns nil — nothing to push.
+
+      def mint_chunk_job!(conn, user_id:, quest_id:, phase_id:, source_id:)
+        return nil unless quest_id
+
+        strategy_id = Enqueue.default_strategy_id(conn)
+        begin
+          result = conn.transaction(savepoint: true) do
+            Enqueue.chunk(strategy_id: strategy_id, quest_id: quest_id, user_id: user_id,
+                          phase_id: phase_id, source_id: source_id, conn: conn, push: false)
+          end
+          result && result.fetch(:id)
+        rescue Sequel::UniqueViolation
+          # The race's loser: the winner's row + push cover it. Re-select for
+          # the record (by columns — the key derivation lives in Enqueue),
+          # push NOTHING of our own.
+          conn[:embed_jobs]
+            .where(kind: "chunk", strategy_id: strategy_id, source_id: source_id)
+            .where(Sequel[:state] =~ %w[pending running complete])
+            .first
+          nil
+        end
+      end
+
+      # The post-commit push. Inside an Async reactor (both tool doors are —
+      # the quest worker drives them) the TEST-env Inline processor's dispatch
+      # parks the CALLER in Async::Idler#wait until the reactor's load drops
+      # below its threshold — and a reactor with a busy polling loop (the
+      # briefing worker's; load pinned at ~0.99) NEVER goes idle, so a
+      # blocking push wedged the door past the tool deadline (the
+      # 2026-11-29 briefing-exchange hang: the tool call never returned, the
+      # await! assertion cancelled the reactor mid-transaction, and the
+      # leaked open transactions deadlocked the teardown). So under a reactor
+      # the push is dispatched as a DETACHED sibling task: the door returns
+      # immediately, the body runs when the reactor has capacity, and a push
+      # that never lands is healed by the Backfill sweep's stale-pending
+      # re-push (Grounds ruling 4) — the at-least-once law holds. Outside a
+      # reactor (the pipeline tests, the plain Sync dispatch) the push runs
+      # synchronously: the door returns with the chain already run.
+      def push_chunk_job(job_id)
+        if Async::Task.current?
+          Async::Task.current.async do
+            Enqueue.push(job_id, status: Enqueue::RESULT_CREATED)
+          rescue StandardError => e
+            Console.logger.error(self, "deferred chunk-job push failed: #{e.class}: #{e.message}")
+          end
+          nil
+        else
+          Enqueue.push(job_id, status: Enqueue::RESULT_CREATED)
+          nil
+        end
       end
 
       def register_membership!(conn, quest_id, source_id, user_id)

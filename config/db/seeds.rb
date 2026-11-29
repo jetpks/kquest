@@ -171,6 +171,9 @@ TOOL_CONFIG_DEFAULTS = {
   "tools.cap_report_section_chars" => [20_000, nil, "I05 DR-09 / fixtures (section-too-large: bodies capped at 20000 chars)"],
   "tools.claim_embedding_model"    => [nil, "92000000-0000-4000-8000-000000000001",
                                        "D4 first model registration + I03 G-REG (the registry is the only model path)"],
+  "tools.chunk_embedding_model"    => [nil, "92000000-0000-4000-8000-000000000001",
+                                       "plan-20261129T052210Z-chunk-chain ENTRY 1 (the chunk-embed mint at chunk " \
+                                       "completion) + I03 G-REG (the registry is the only model path)"],
   "tools.dedup_near_top_k"         => [CALIBRATED_K, nil,
                                        "I05 DR-07 ruling A + I03 DR-15 — CALIBRATED against the real registry model; " \
                                        "run record: script/dedup_calibration/record.md"],

@@ -60,11 +60,60 @@ module Kquest
           replace_source_chunks!(row, source, strategy, text, list, range_end)
         end
 
+        # The chain's second leg (plan-20261129T052210Z-chunk-chain ENTRY 1
+        # §2): the chunk-embed job is minted BEFORE mark_complete! — a mint
+        # failure leaves the row failed-with-reason (chunks durable,
+        # retry-safe; never the complete→failed flip). Idempotence: a
+        # resumed/re-run chunk job re-mints (find_or_create: noop/resume) —
+        # J-IDEM holds on every path.
+        mint_chunk_embed_job!(row)
+
         State.mark_complete!(conn, row, total)
         nil
       end
 
       private
+
+      # The chunk-embed mint so `retrieve` gets vectors. The model is CONFIG
+      # data (G-REG: no model name or uuid literal anywhere in the pipeline);
+      # the mint itself never raises for config reasons — the key has a
+      # frozen DEFAULT_CONFIG fallback, and a missing registry row surfaces
+      # as the insert's FK law, loudly. What may fail later is the embed
+      # body's own failure domain (ledgered, retryable).
+      def mint_chunk_embed_job!(row)
+        Enqueue.embed(
+          model_id: Kquest::Queries.config_value(conn, "tools.chunk_embedding_model"),
+          target_kind: "chunk",
+          strategy_id: row[:strategy_id],
+          quest_id: row[:quest_id],
+          user_id: row[:user_id],
+          phase_id: embed_phase_id(row),
+          conn: conn
+        )
+        nil
+      end
+
+      # The D10 spend chain must be total — EmbedBody's complete_with_spend!
+      # raises without a sessioned phase. The job's own phase when it carries
+      # one; else the quest's LATEST session's phase (started_at DESC, id
+      # DESC — deterministic). Neither exists → LOUD Kquest::Pipeline::Error
+      # naming the D10 chain requirement: a wedged row is human-visible,
+      # never silent. Every production-staged source's quest has ≥1 sessioned
+      # phase (the phase that staged it) — this raise is the
+      # unreachable-by-the-real-door backstop.
+      def embed_phase_id(row)
+        return row[:phase_id] if row[:phase_id]
+
+        session = conn[:sessions]
+          .where(quest_id: row[:quest_id])
+          .order(Sequel.desc(:started_at), Sequel.desc(:id))
+          .first
+        return session.fetch(:phase_id) if session
+
+        raise Error, "chunk job #{row[:id]}: quest #{row[:quest_id]} has no sessioned phase — " \
+                     "the D10 spend chain (user→quest→phase→session) must be total; " \
+                     "refusing to mint the chunk-embed job"
+      end
 
       # Sequel hash-key joins do NOT qualify — explicit Sequel[:table][:col]
       # qualifications throughout (the digest's recorded seam).

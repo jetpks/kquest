@@ -49,7 +49,12 @@ class EnqueueTest < Minitest::Test
     assert conn[:embed_jobs].where(idem_key: "chunk:#{strategy_id}:quest:#{qid}").first
     src_chunk = Kquest::Pipeline::Enqueue.chunk(strategy_id: strategy_id, quest_id: qid, user_id: @user_id,
       source_id: source[:source_id])
-    assert_equal :created, src_chunk[:status]
+    # SUPERVISOR-RULED AMENDMENT 2026-11-29 (chunk-chain I04 wiring): the fetch
+    # door now AUTO-mints the source's chunk job (idem key
+    # `chunk:<strategy>:src:<sid>`) and the Inline processor completes it
+    # in-request — the hand-mint below is the idem noop (J-IDEM), which is the
+    # new law working, not a regression.
+    assert_equal :noop, src_chunk[:status]
     assert conn[:embed_jobs].where(idem_key: "chunk:#{strategy_id}:src:#{source[:source_id]}").first
     # need-family form (frontier_need) via the embed mint:
     need = Kquest::Pipeline::Enqueue.embed(model_id: model, target_kind: "frontier_need", quest_id: qid,
@@ -102,6 +107,50 @@ class EnqueueTest < Minitest::Test
     refute_nil spend
     assert_equal 4, spend[:input_tokens]
     assert_equal 1, @mock.captured_requests.size
+  end
+
+  # The push seam (plan-20261129T052210Z-chunk-chain ENTRY 1 §1): `push:
+  # false` performs the find-or-create and returns WITHOUT queueing — the row
+  # stays pending and nothing consumed it; the caller's later Enqueue.push
+  # runs it. (The fetch door's ingestion transaction mints exactly this way:
+  # the push lands only after the transaction commits.)
+  def test_push_false_mints_without_queueing_and_the_later_push_runs_it
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    strategy_id = PipelineFixtures.mint_strategy(conn)
+    source_id = stage_source_directly(quest_id: tenancy[:quest_id], text: "push seam body. " * 40 + "\n")
+
+    result = Kquest::Pipeline::Enqueue.chunk(strategy_id: strategy_id, quest_id: tenancy[:quest_id],
+      user_id: @user_id, phase_id: tenancy[:phase_id], source_id: source_id,
+      conn: conn, push: false)
+    assert_equal :created, result[:status]
+    assert_equal "pending", conn[:embed_jobs].where(id: result[:id]).first[:state],
+                 "push: false queues NOTHING — the row stays pending"
+    assert_empty conn[:chunks].where(source_id: source_id), "no body ran"
+
+    Kquest::Pipeline::Enqueue.push(result[:id], status: Kquest::Pipeline::Enqueue::RESULT_CREATED)
+    assert_equal "complete", conn[:embed_jobs].where(id: result[:id]).first[:state],
+                 "the caller's later push runs the body"
+    assert_operator conn[:chunks].where(source_id: source_id).count, :>=, 1
+  end
+
+  # A directly staged source (row + blob + membership) — no fetch door, no
+  # auto-mint: the push seam is exercised in isolation.
+  def stage_source_directly(quest_id:, text:)
+    require "digest"
+    require "stringio"
+    urn = "kb:src:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10]
+    sha = Digest::SHA256.hexdigest(text)
+    Kquest::BlobUploader.store(StringIO.new(text), kind: :snapshot, user: @user_id,
+                               source_urn: urn)
+    source_id = conn[:sources].insert(
+      user_id: @user_id, url: "https://fixture.example/#{urn}",
+      canonical_url: "https://fixture.example/#{urn}", urn: urn,
+      title: "Push seam fixture", role: "citable", fetched_at: Time.now.floor(6),
+      snapshot_sha256: sha, raw_sha256: sha, snapshot_byte_count: text.bytesize
+    )
+    conn[:quest_sources].insert(quest_id: quest_id, source_id: source_id, user_id: @user_id)
+    source_id
   end
 
   def vec0

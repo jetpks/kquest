@@ -27,6 +27,7 @@ module Kquest
       "tools.cap_source_list_rows"     => 50,
       "tools.cap_report_section_chars" => 20_000,
       "tools.claim_embedding_model"    => "92000000-0000-4000-8000-000000000001",
+      "tools.chunk_embedding_model"    => "92000000-0000-4000-8000-000000000001",
       "tools.dedup_near_top_k"         => 2,
       "tools.dedup_near_floor"         => 0.8387
     }.freeze

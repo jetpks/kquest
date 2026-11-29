@@ -52,6 +52,23 @@ class SeedContractTest < Minitest::Test
     assert_equal true, row[:paragraph_aligned]
   end
 
+  # The chunk-chain wiring's config leg (plan-20261129T052210Z-chunk-chain
+  # ENTRY 1 §4): the chunk-embed mint's model is CONFIG data — the seeded
+  # tool_config row (the claim-key row's shape: text-value uuid + provenance
+  # naming the plan and G-REG), delete+insert self-healing. The value is the
+  # bge-m3 registry row — the same default the claim key carries; no model
+  # name or uuid literal appears in the pipeline (G-REG).
+  def test_chunk_embedding_model_row_is_pinned
+    row = conn[:tool_config].where(key: "tools.chunk_embedding_model").first
+    refute_nil row, "the tools.chunk_embedding_model seeded row is missing"
+    assert_nil row[:num_value]
+    assert_equal "92000000-0000-4000-8000-000000000001", row[:text_value]
+    assert_includes row[:provenance], "plan-20261129T052210Z-chunk-chain ENTRY 1",
+                    "the provenance names its authoring plan"
+    assert_includes row[:provenance], "G-REG",
+                    "the provenance names the registry-only model path law"
+  end
+
   def test_27_transition_rows_in_file_order
     rows = conn[:phase_transitions].order(:ordinal).to_a
     assert_equal 27, rows.size
