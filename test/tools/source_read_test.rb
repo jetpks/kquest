@@ -72,12 +72,56 @@ class SourceReadTest < Minitest::Test
     end
   end
 
+  # The serve door (I07): a staged, chunkless source SERVES — the seam
+  # constructs the chunks inline, once, on the tool's own connection, with
+  # NO worker running anywhere. The embed stage stays async (a `push: false`
+  # mint that sits pending); the door mints NO chunk job row.
+  def test_serve_door_constructs_chunks_inline_no_worker
+    conn[:tool_config].where(key: "tools.chunk_embedding_model").delete
+    snapshot = (1..40).map { |i| "door line #{i}: parcel text for the inline construction" }
+                      .join("\n") + "\n"
+    source = mint_source(snapshot: snapshot) # C2 — staged, NO chunk rows, NO worker
+
+    text = execute_tool(@tool, src: "C2")
+    assert_includes text, "chunk ", "the answer serves chunk parcels"
+    assert_match(/bytes \[\d+,\d+\)/, text, "parcels carry absolute byte ranges")
+
+    rows = conn[:chunks].where(source_id: source[:id], user_id: @user_id)
+                        .order(:byte_start, :byte_end, :id).to_a
+    assert rows.size >= 1, "the chunk rows EXIST after the serve"
+    assert_equal Kquest::Pipeline::Enqueue.default_strategy_id(conn), rows.first[:strategy_id],
+                 "constructed under the seeded sole strategy"
+
+    refute_empty conn[:serve_receipts].where(user_id: @user_id, source_id: source[:id]).to_a,
+                 "the serve wrote its receipts (the receipts law)"
+
+    embed = conn[:embed_jobs].where(target_kind: "chunk", source_id: source[:id],
+                                    user_id: @user_id).first
+    refute_nil embed, "the per-source chunk-embed job row was minted"
+    assert_equal "pending", embed[:state], "embed stays async — never run in-request"
+    assert_empty conn[:embed_jobs].where(kind: "chunk", user_id: @user_id).to_a,
+                 "the door constructs; it mints NO chunk job row"
+
+    ids = rows.map { |r| r[:id] }
+    execute_tool(@tool, src: "C2")
+    assert_equal ids, conn[:chunks].where(source_id: source[:id], user_id: @user_id)
+                                   .order(:byte_start, :byte_end, :id).map { |r| r[:id] },
+                 "a second read serves the SAME chunk rows (no re-construction; REPLACE determinism)"
+  end
+
+  # Reachability (I07): the staged-chunkless premise is false by
+  # construction — the door CONSTRUCTS — so the frozen terminal fallback is
+  # reached through the construction's own rescue domain: no strategy rows,
+  # the single attempt fails, the seam re-queries empty and raises the
+  # byte-identical frozen line.
   def test_unchunked_source_refusal_byte_matched
     mint_source(snapshot: "no chunk rows for this one\n") # C2
-    assert_refusal("source_read", "unchunked-source", slots: {src: Kquest::Queries.resolve_source(
-      conn, user_id: @user_id, quest_id: @quest_id, ref: "C2"
-    )[:urn]}, planted: ["no chunk parcels yet"]) do
-      execute_tool(@tool, src: "C2")
+    without_chunk_strategies do
+      assert_refusal("source_read", "unchunked-source", slots: {src: Kquest::Queries.resolve_source(
+        conn, user_id: @user_id, quest_id: @quest_id, ref: "C2"
+      )[:urn]}, planted: ["no chunk parcels yet"]) do
+        execute_tool(@tool, src: "C2")
+      end
     end
   end
 

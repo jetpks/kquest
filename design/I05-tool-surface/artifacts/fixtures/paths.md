@@ -12,7 +12,7 @@ refuses nothing but unknown starts and the depth belt.
 ### refusal: unknown-node
 
 ```
-REFUSAL: UNKNOWN-NODE: <id> does not exist in this quest — resolve by K-alias or urn (kb:claim:…); if you meant a claim not yet created: create it first (claim_add), re-submit, or wire later with edge_add
+REFUSAL: UNKNOWN-NODE: %{id} does not exist in this quest — resolve by K-alias or urn (kb:claim:…); if you meant a claim not yet created: create it first (claim_add), re-submit, or wire later with edge_add
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/2026-11-17-arc-decompose-review.md §Q6.1
@@ -20,7 +20,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/2026-11-
 ### refusal: depth-cap
 
 ```
-REFUSAL: DEPTH-CAP: derivation descent stopped at depth 128 — this chain does not bottom out within the budget; walk the tail with node_get/neighbors on the deepest node shown; terminal-only claims close chains
+REFUSAL: DEPTH-CAP: derivation descent stopped at %{depth} — this chain does not bottom out within the budget; walk the tail with node_get/neighbors on the deepest node shown; terminal-only claims close chains
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/tart/lib/tart/tools/graph.rb §PATHS_DEPTH_CAP line 195

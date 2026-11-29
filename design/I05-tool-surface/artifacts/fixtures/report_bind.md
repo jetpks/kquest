@@ -20,7 +20,7 @@ report_bind: version 3 bound — citations=26 ordinals dense footnote block rend
 ### refusal: ordinal-unbound
 
 ```
-REFUSAL: ORDINAL-UNBOUND: citation [^27] does not resolve — the quest's citable corpus holds 26 sources (ordinals 1..26 by staging order) and the import manifest holds 0 more; cite inside that range, or stage the source first (web_fetch save:true) and re-bind
+REFUSAL: ORDINAL-UNBOUND: citation %{ordinal} does not resolve — the quest's citable corpus %{corpus} by staging order) and the import manifest %{imports}; cite inside that range, or stage the source first (web_fetch save:true) and re-bind
 ```
 
 EVIDENCE: design/I02-cross-quest/DESIGN.md §9
@@ -28,7 +28,7 @@ EVIDENCE: design/I02-cross-quest/DESIGN.md §9
 ### refusal: import-unmarked
 
 ```
-REFUSAL: IMPORT-UNMARKED: [^31] resolves to a source outside this quest's corpus — out-of-corpus citations must ride the import manifest (minted by tooling at context assembly, never by the model); own-quest evidence or explicitly marked imports, never silent
+REFUSAL: IMPORT-UNMARKED: %{ordinal} resolves to a source outside this quest's corpus — out-of-corpus citations must ride the import manifest (minted by tooling at context assembly, never by the model); own-quest evidence or explicitly marked imports, never silent
 ```
 
 EVIDENCE: design/I02-cross-quest/DESIGN.md §9

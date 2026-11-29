@@ -21,6 +21,41 @@ module Kquest
 
       attr_reader :conn
 
+      # ── the inline serve-door interface (I07) ──────────────────────────
+      # The serve-side chunking door's ONE construction attempt: chunk ONE
+      # source (the caller's tenancy supplies quest_id + phase_id loudly —
+      # the D10 chain law), write the per-source REPLACE on the CALLER's
+      # connection (nested savepoint under the tool's harness transaction),
+      # mint the per-source chunk-embed job with `push: false` when the list
+      # is non-empty (embed stays async — never run in-request), and return
+      # the list (possibly empty — the caller's refusal domain).
+      def self.construct_source!(conn:, source:, strategy_id:, quest_id:, phase_id:)
+        new(conn: conn).construct_source!(source: source, strategy_id: strategy_id,
+                                           quest_id: quest_id, phase_id: phase_id)
+      end
+
+      def construct_source!(source:, strategy_id:, quest_id:, phase_id:)
+        strategy = conn[:chunk_strategies].where(id: strategy_id).first
+        raise Error, "chunk strategy #{strategy_id} not found" unless strategy
+        unless quest_id && phase_id
+          raise Error, "inline chunk construction requires quest_id and phase_id — the D10 " \
+                       "spend chain (user→quest→phase→session) must be total; refusing to construct"
+        end
+
+        text = ReadSnapshot.call(user_id: source[:user_id], source_urn: source[:urn])
+        list = Chunker.call(text,
+          target_bytes: strategy[:target_bytes],
+          overlap_bytes: strategy[:overlap_bytes],
+          paragraph_aligned: strategy[:paragraph_aligned])
+        write_source_chunks!(source, strategy, text, list)
+        unless list.empty?
+          mint_source_embed!(strategy_id: strategy[:id], quest_id: quest_id,
+                             user_id: source[:user_id], phase_id: phase_id,
+                             source_id: source[:id], push: false)
+        end
+        list
+      end
+
       def run(row)
         strategy = conn[:chunk_strategies].where(id: row[:strategy_id]).first
         raise Error, "chunk strategy #{row[:strategy_id]} not found" unless strategy
@@ -84,29 +119,35 @@ module Kquest
       # What may fail later is the embed body's own failure domain
       # (ledgered, retryable).
       def mint_chunk_embed_jobs!(row, work)
+        mint_source_embed!(strategy_id: row[:strategy_id], quest_id: row[:quest_id],
+                           user_id: row[:user_id], phase_id: embed_phase_id(row),
+                           source_id: row[:source_id] || work.dig(0, 0)&.fetch(:id),
+                           push: true)
+        work.drop(1).each do |source, _text, _list| # quest-scoped: the rest
+          mint_source_embed!(strategy_id: row[:strategy_id], quest_id: row[:quest_id],
+                             user_id: row[:user_id], phase_id: embed_phase_id(row),
+                             source_id: source[:id], push: true)
+        end if row[:source_id].nil?
+        nil
+      end
+
+      # The ONE embed-mint shape (worker path and inline door share it): the
+      # model is CONFIG data (G-REG: no model name or uuid literal anywhere
+      # in the pipeline); `push:` decides the queueing — the worker mints
+      # with the default push, the inline door with `push: false` (never run
+      # the embed body in-request).
+      def mint_source_embed!(strategy_id:, quest_id:, user_id:, phase_id:, source_id:, push:)
         Enqueue.embed(
           model_id: Kquest::Queries.config_value(conn, "tools.chunk_embedding_model"),
           target_kind: "chunk",
-          strategy_id: row[:strategy_id],
-          quest_id: row[:quest_id],
-          user_id: row[:user_id],
-          phase_id: embed_phase_id(row),
-          source_id: row[:source_id] || work.dig(0, 0)&.fetch(:id),
+          strategy_id: strategy_id,
+          quest_id: quest_id,
+          user_id: user_id,
+          phase_id: phase_id,
+          source_id: source_id,
+          push: push,
           conn: conn
         )
-        work.drop(1).each do |source, _text, _list| # quest-scoped: the rest
-          Enqueue.embed(
-            model_id: Kquest::Queries.config_value(conn, "tools.chunk_embedding_model"),
-            target_kind: "chunk",
-            strategy_id: row[:strategy_id],
-            quest_id: row[:quest_id],
-            user_id: row[:user_id],
-            phase_id: embed_phase_id(row),
-            source_id: source[:id],
-            conn: conn
-          )
-        end if row[:source_id].nil?
-        nil
       end
 
       # The D10 spend chain must be total — EmbedBody's complete_with_spend!
@@ -144,7 +185,12 @@ module Kquest
         ds.order(Sequel[:sources][:id]).select_all(:sources)
       end
 
-      def replace_source_chunks!(row, source, strategy, snapshot_text, list, range_end)
+      # The per-source REPLACE write core, shared by the worker path and the
+      # inline door: delete the source's chunks for this strategy, insert
+      # the list fresh, inside ONE transaction (a nested savepoint under a
+      # caller's own transaction). The optional block (the worker's cursor
+      # advance) rides the SAME transaction.
+      def write_source_chunks!(source, strategy, snapshot_text, list)
         conn.transaction do
           # REPLACE semantics on uq_chunks_source_strategy_ordinal: delete
           # the source's chunks for this strategy, insert the list fresh.
@@ -152,7 +198,7 @@ module Kquest
           list.each_with_index do |chunk, i|
             conn[:chunks].insert(
               source_id: source[:id],
-              user_id: row[:user_id],
+              user_id: source[:user_id],
               strategy_id: strategy[:id],
               ordinal: i + 1,
               text: chunk.text,
@@ -161,9 +207,15 @@ module Kquest
               snapshot_byte_count: snapshot_text.bytesize
             )
           end
-          conn[:embed_jobs].where(id: row[:id]).update(done_items: range_end)
+          yield if block_given?
         end
         nil
+      end
+
+      def replace_source_chunks!(row, source, strategy, snapshot_text, list, range_end)
+        write_source_chunks!(source, strategy, snapshot_text, list) do
+          conn[:embed_jobs].where(id: row[:id]).update(done_items: range_end)
+        end
       end
     end
   end

@@ -102,8 +102,14 @@ class ServeReceiptsTest < Minitest::Test
     assert_raises(Kquest::Engine::Error) do
       execute_tool(build_tool("source_read"), src: "C1", chunk: SecureRandom.uuid)
     end
+    # The unchunked leg rides the door's rescue domain (I07): with no
+    # strategy rows the single inline construction attempt fails, the seam
+    # re-queries empty, and the frozen terminal fallback fires — still with
+    # ZERO receipts (refusal-creates-nothing).
     mint_source(snapshot: "unchunked\n") # C2
-    assert_raises(Kquest::Engine::Error) { execute_tool(build_tool("source_read"), src: "C2") }
+    without_chunk_strategies do
+      assert_raises(Kquest::Engine::Error) { execute_tool(build_tool("source_read"), src: "C2") }
+    end
     assert_empty receipts, "refusal-creates-nothing (unknown-source + window-beyond-eof + unchunked-source)"
   end
 

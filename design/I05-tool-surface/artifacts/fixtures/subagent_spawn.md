@@ -17,7 +17,7 @@ subagent_spawn: run=run/7c1d profile=survey band=K1–K199 spawned (detached) �
 ### refusal: profile-unknown
 
 ```
-REFUSAL: PROFILE-UNKNOWN: writer is not a declared profile for this quest — legal profiles: survey (read-only), operator (full surface); profiles are config, named per quest; a survey worker cannot mutate, fetch, or spawn
+REFUSAL: %{named} is not a declared profile for this quest — legal profiles: survey (read-only), operator (full surface); profiles are config, named per quest; a survey worker cannot mutate, fetch, or spawn
 ```
 
 EVIDENCE: design/I04-agent-loop/DECISIONS.md §DR-08
@@ -25,7 +25,7 @@ EVIDENCE: design/I04-agent-loop/DECISIONS.md §DR-08
 ### refusal: band-overlap
 
 ```
-REFUSAL: BAND-OVERLAP: bands must be pairwise disjoint and cover the target range — yours overlaps K150–K199 with a sibling worker; re-partition (the merge detects gaps by band, so coverage must be exact)
+REFUSAL: BAND-OVERLAP: bands must be pairwise disjoint and cover the target range — yours %{overlap} with a sibling worker; re-partition (the merge detects gaps by band, so coverage must be exact)
 ```
 
 EVIDENCE: design/I04-agent-loop/DECISIONS.md §DR-10

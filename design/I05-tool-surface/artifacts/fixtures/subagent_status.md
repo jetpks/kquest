@@ -16,7 +16,7 @@ subagent_status: run/7c1d profile=survey state=running elapsed=212s (poll again;
 ### refusal: unknown-run
 
 ```
-REFUSAL: UNKNOWN-RUN: no run run/9zzz in the registry — spawns return immediately and a missing tool result NEVER implies a dead child; verify by the run id from the spawn answer, and poll again
+REFUSAL: UNKNOWN-RUN: no %{run} in the registry — spawns return immediately and a missing tool result NEVER implies a dead child; verify by the run id from the spawn answer, and poll again
 ```
 
 EVIDENCE: design/I04-agent-loop/artifacts/failure-modes.tsv §FM-20

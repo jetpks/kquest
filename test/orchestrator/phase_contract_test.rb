@@ -22,6 +22,7 @@ class PhaseContractTest < Minitest::Test
     @session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
                                          phase_id: @phase_id, mode: "autonomous",
                                          driver: "orchestrator", model: "engine-test-model")
+    conn[:tool_config].where(key: "phase_task_text.frontier-build").delete
     conn[:tool_config].insert(key: "phase_task_text.frontier-build", num_value: nil,
                               text_value: "Enumerate the topic's clusters.", provenance: "test")
   end

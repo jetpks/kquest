@@ -59,9 +59,11 @@ module ToolRig
 
   # The refusal law (AC3): trigger the class with KNOWN values, byte-compare
   # the produced line against the runtime-parsed frozen line with the SAME
-  # slots substituted, and prove the planted located values actually landed
-  # (breaks the circular registry hole — a pattern that failed to hit would
-  # leave the frozen example values in both sides).
+  # slots substituted, and prove EVERY SLOT VALUE actually renders into the
+  # produced message (the completeness convention — a refusal that swallows
+  # a located value is the tautology class this helper closes), plus the
+  # `planted:` extra pins (breaks the circular registry hole — a token that
+  # failed to hit would leave the frozen example values in both sides).
   def assert_refusal(tool, class_id, slots:, planted: [])
     produced = assert_raises(Kquest::Engine::Error) do
       yield
@@ -70,6 +72,10 @@ module ToolRig
                  "the census-able rule-id token is the error_class (DR-01)"
     assert_equal Kquest::Tools::Texts.refusal(tool, class_id, **slots), produced.message,
                  "byte-matched against the runtime-parsed frozen fixtures/#{tool}.md line"
+    slots.each_value do |value|
+      assert_includes produced.message, value.to_s,
+                      "every slot value renders into the message (T-LOCATE completeness)"
+    end
     planted.each { |value| assert_includes produced.message, value.to_s }
     produced
   end
@@ -178,6 +184,25 @@ module ToolRig
                               provenance: "test-minted config data")
     nil
   end
+
+  # The serve door's reachability shape (I07): the chunk_strategies rows are
+  # emptied — after clearing this tenancy's chunk rows so the
+  # fk_chunks_strategy FK allows it — so the door's single inline
+  # construction attempt fails inside its own rescue domain and the frozen
+  # terminal fallback fires. The saved rows are restored afterwards (the
+  # fetch_body_test zero-rows pattern), so the worker-local state self-heals
+  # regardless of test order.
+  def without_chunk_strategies
+    conn[:chunks].where(user_id: @user_id).delete
+    strategies = []
+    begin
+      strategies = conn[:chunk_strategies].to_a
+      conn[:chunk_strategies].delete
+      yield
+    ensure
+      strategies.each { |row| conn[:chunk_strategies].insert(row) }
+    end
+  end
 end
 
 # The fixture-texts loader's own tests (I14 Part 2 / AC2): the census, the
@@ -223,23 +248,53 @@ class TextsTest < Minitest::Test
   end
 
   def test_byte_match_spot_checks
-    assert_equal frozen_refusal("edge_add", "unknown-node").gsub("<id>", "K9"),
+    # Token-form checks (I07 template law): the frozen line carries %{key}
+    # tokens; the render replaces exactly those tokens — every spot check
+    # names a TOKEN, never a regex over prose.
+    line = frozen_refusal("edge_add", "unknown-node")
+    assert_includes line, "%{id}"
+    assert_equal line.gsub("%{id}") { "K9" },
                  Kquest::Tools::Texts.refusal("edge_add", "unknown-node", id: "K9")
-    assert_equal frozen_refusal("claim_add", "duplicate-label").gsub(/\bK12\b/, "K3"),
-                 Kquest::Tools::Texts.refusal("claim_add", "duplicate-label", existing: "K3")
-    # the ENTRY 2 classes: located ranges + the served-so-far locate
-    assert_equal frozen_refusal("evidence_add", "duplicate-range").sub(/E7 on C13, bytes \d+–\d+/,
-                                                                            "E2 on C5, bytes 40–90"),
-                 Kquest::Tools::Texts.refusal("evidence_add", "duplicate-range",
-                                              located: "E2 on C5, bytes 40–90")
-    assert_equal frozen_refusal("evidence_add", "unread-range")
-                     .sub(/bytes \d+–\d+/, "bytes 4000–4100")
-                     .sub(/served so far: [^;)]*/, "served so far: 3800–4212")
-                     .gsub(/\bC13\b/, "kb:src:2Rf8Yk1mNc"),
-                 Kquest::Tools::Texts.refusal("evidence_add", "unread-range",
-                                              cited: "bytes 4000–4100",
-                                              served: "served so far: 3800–4212",
-                                              src: "kb:src:2Rf8Yk1mNc")
+
+    line = frozen_refusal("web_fetch", "duplicate-fetch")
+    assert_includes line, "%{src}"
+    assert_includes line, "%{title}"
+    assert_equal line.gsub("%{src}") { "C1" }.gsub("%{title}") { "A page" },
+                 Kquest::Tools::Texts.refusal("web_fetch", "duplicate-fetch",
+                                              src: "C1", title: "A page")
+
+    line = frozen_refusal("report_bind", "ordinal-unbound")
+    assert_equal line.gsub("%{ordinal}") { "[^3]" }
+                     .gsub("%{corpus}") { "holds 2 sources (ordinals 1..2" }
+                     .gsub("%{imports}") { "holds 1 more" },
+                 Kquest::Tools::Texts.refusal("report_bind", "ordinal-unbound",
+                                              ordinal: "[^3]",
+                                              corpus: "holds 2 sources (ordinals 1..2",
+                                              imports: "holds 1 more")
+  end
+
+  # The template law's mechanical sweep (I07): EVERY refusal class renders
+  # with a synthetic hash of exactly its own tokens — the render raises
+  # nothing, leaves no %{ residue, and no frozen line carries a % outside a
+  # well-formed %{token} reference (a stray % would break the format render).
+  def test_every_refusal_class_renders_with_synthetic_slots
+    Kquest::Tools::Texts.tool_names.each do |tool|
+      Kquest::Tools::Texts.refusal_classes(tool).each do |class_id|
+        line = Kquest::Tools::Texts.frozen_refusal(tool, class_id)
+        tokens = line.scan(/%\{([a-z_0-9]+)\}/).flatten.map(&:to_sym).uniq
+        synthetic = tokens.to_h { |key| [key, "x-#{key}-x"] }
+        rendered = Kquest::Tools::Texts.refusal(tool, class_id, **synthetic)
+        refute_includes rendered, "%{",
+                        "#{tool}:#{class_id} rendered with %{ residue — a token failed to hit"
+        tokens.each do |key|
+          assert_includes rendered, "x-#{key}-x",
+                          "#{tool}:#{class_id} token #{key} did not render"
+        end
+        residual = line.gsub(/%\{[a-z_0-9]+\}/, "")
+        refute_includes residual, "%",
+                        "#{tool}:#{class_id} carries a literal % outside a %{token} reference"
+      end
+    end
   end
 
   def test_harness_fixture_carries_the_three_landed_texts

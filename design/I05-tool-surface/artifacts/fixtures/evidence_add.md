@@ -17,7 +17,7 @@ are refused.
 ### refusal: duplicate-range
 
 ```
-REFUSAL: DUPLICATE-RANGE: this exact byte range is already cited in this quest (E7 on C13, bytes 17240–17497) — near-duplicate evidence attaches edges to the existing evidence node, never clones a row; canonical: {"src":"C13","byte_start":…,"byte_end":…,"reading":"…","supports":["K1"]}
+REFUSAL: DUPLICATE-RANGE: this exact byte range is already cited in this quest (%{located}) — near-duplicate evidence attaches edges to the existing evidence node, never clones a row; canonical: {"src":"<C-id>","byte_start":…,"byte_end":…,"reading":"…","supports":["K1"]}
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/plan-20261128T2344Z-chunk-parcels.md §the duplicate law
@@ -25,7 +25,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/plan-202611
 ### refusal: invalid-range
 
 ```
-REFUSAL: INVALID-RANGE: byte range 17497..17240 of C13 is not a valid citation — byte_start must be ≥ 0 and precede byte_end, both inside the snapshot (0..41830 bytes), and the range must not split a multibyte character; copy byte_start/byte_end exactly from a served chunk parcel: {"tool":"source_read","src":"C13","chunk":"<chunk id>","limit":5}
+REFUSAL: INVALID-RANGE: %{bad} of %{src} is not a valid citation — byte_start must be ≥ 0 and precede byte_end, both inside the snapshot (%{bounds}), and the range must not split a multibyte character; copy byte_start/byte_end exactly from a served chunk parcel: {"tool":"source_read","src":"%{src}","chunk":"<chunk id>","limit":5}
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/plan-20261128T2344Z-chunk-parcels.md §byte-start & byte-end
@@ -33,7 +33,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/plan-202611
 ### refusal: unread-range
 
 ```
-REFUSAL: UNREAD-RANGE: bytes 4010–4057 of C13 were never served to this quest — a citation covers only bytes a serving tool actually rendered (served so far: 3800–4212); cite inside a served range, or read first: {"tool":"source_read","src":"C13","chunk":"<chunk id>","limit":5} (every served chunk parcel carries the absolute byte range to copy)
+REFUSAL: UNREAD-RANGE: %{cited} of %{src} were never served to this quest — a citation covers only bytes a serving tool actually rendered (%{served}); cite inside a served range, or read first: {"tool":"source_read","src":"%{src}","chunk":"<chunk id>","limit":5} (every served chunk parcel carries the absolute byte range to copy)
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/plan-20261128T2344Z-chunk-parcels.md §read receipts as the anti-hallucination guard
@@ -41,7 +41,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/plan-202611
 ### refusal: fused-shape
 
 ```
-REFUSAL: FUSED-SHAPE: supports_new must be a non-empty array of field objects, e.g. "supports_new":[{"text":"…"}] — a JSON-encoded string is coerced when it parses; this one did not; canonical: {"src":"C13","byte_start":…,"byte_end":…,"reading":"…","supports_new":[{"text":"…"}]}
+REFUSAL: FUSED-SHAPE: supports_new must be a non-empty array of field objects, e.g. "supports_new":[{"text":"…"}] — a JSON-encoded string is coerced when it parses; this one did not; canonical: {"src":"<C-id>","byte_start":…,"byte_end":…,"reading":"…","supports_new":[{"text":"…"}]}
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-20261121T-quest2-failure-taxonomy.md §1 class a

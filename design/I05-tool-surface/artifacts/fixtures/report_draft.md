@@ -14,7 +14,7 @@ section under the write cap.
 ### refusal: section-too-large
 
 ```
-REFUSAL: SECTION-TOO-LARGE: section bodies are capped at 20000 chars — write in SECTIONS: one heading per derivation thread, few long sections beat many small; split this one at its next thread boundary and continue
+REFUSAL: SECTION-TOO-LARGE: section bodies are %{cap} — write in SECTIONS: one heading per derivation thread, few long sections beat many small; split this one at its next thread boundary and continue
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/hermit-kb/quest/skills/quest/SKILL-claim-graph.md §synthesis
@@ -22,7 +22,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/hermit-k
 ### refusal: version-frozen
 
 ```
-REFUSAL: VERSION-FROZEN: version 2 is bound (citations resolved, standing) — bound versions never change; a rework is a NEW synthesis round on a new draft version (report_draft version:"draft"); the chain is the history
+REFUSAL: VERSION-FROZEN: %{version} is bound (citations resolved, standing) — bound versions never change; a rework is a NEW synthesis round on a new draft version (report_draft version:"draft"); the chain is the history
 ```
 
 EVIDENCE: design/I02-cross-quest/DESIGN.md §7
@@ -30,7 +30,7 @@ EVIDENCE: design/I02-cross-quest/DESIGN.md §7
 ### refusal: phase-not-synthesis
 
 ```
-REFUSAL: PHASE-NOT-SYNTHESIS: report versions mint from a synthesis phase — this session binds decompose(1/1), whose kind is not synthesis (fk_report_versions_phase pins the version's synthesis_phase_id to a kind-synthesis phases row); report writes need a synthesis-phase binding — re-open synthesis (the console's re-synthesis door) and draft from that session; a rework is a NEW draft version
+REFUSAL: PHASE-NOT-SYNTHESIS: report versions mint from a synthesis phase — this session binds %{phase}, whose kind is not synthesis (fk_report_versions_phase pins the version's synthesis_phase_id to a kind-synthesis phases row); report writes need a synthesis-phase binding — re-open synthesis (the console's re-synthesis door) and draft from that session; a rework is a NEW draft version
 ```
 
 EVIDENCE: schema-law (fk_report_versions_phase + ck_report_versions_phase_kind)

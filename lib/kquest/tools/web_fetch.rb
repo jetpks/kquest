@@ -34,7 +34,7 @@ module Kquest
                          .index { |r| r[:id] == source[:id] }.to_i + 1).to_s
           refuse("web_fetch", "duplicate-fetch",
                  src: c_id,
-                 title_seg: "\"#{source.fetch(:title)}\" — never re-fetch")
+                 title: source.fetch(:title))
         end
 
         row = WebWire.provider_row(conn)

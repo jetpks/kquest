@@ -13,7 +13,7 @@ tool deadline with a teaching refusal naming what ran and how to narrow.
 ### refusal: unknown-source
 
 ```
-REFUSAL: UNKNOWN-SOURCE: C99 is not in this quest's corpus — resolve by C-id or source urn (kb:src:…); source_list shows the staged corpus; a source saved this session is anchorable immediately (web_fetch save:true registers it)
+REFUSAL: UNKNOWN-SOURCE: %{src} is not in this quest's corpus — resolve by C-id or source urn (kb:src:…); source_list shows the staged corpus; a source saved this session is anchorable immediately (web_fetch save:true registers it)
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/2026-11-17-descent-observation.md §incident B

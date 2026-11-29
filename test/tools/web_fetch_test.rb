@@ -52,7 +52,7 @@ class WebFetchTest < Minitest::Test
     c_id = "C1"
 
     assert_refusal("web_fetch", "duplicate-fetch",
-                   slots: {src: c_id, title_seg: "\"A page\" — never re-fetch"},
+                   slots: {src: c_id, title: "A page"},
                    planted: [c_id]) do
       execute_tool(@tool, url: "https://example.test/page")
     end
