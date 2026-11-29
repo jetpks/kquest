@@ -43,6 +43,20 @@ class EdgeAddTest < Minitest::Test
     end
   end
 
+  def test_dual_arm_refusal_byte_matched
+    # The 2026-11-29 shakedown stop-loud: a derives_from edge onto a
+    # terminal-bearing claim must refuse at write time (the mirror of
+    # claim_set's dual-arm refusal), never reach the phase boundary.
+    conn[:claims].where(id: @from)
+                  .update(terminal_type: "primary-empirical", terminal_basis: "the shakedown stop-loud")
+
+    assert_refusal("edge_add", "dual-arm", slots: {from: "K1"}, planted: ["K1"]) do
+      execute_tool(@tool, from: "K1", to: "K2")
+    end
+    assert conn[:claim_derivations].where(claim_id: @from).empty?,
+           "the refused edge must not write"
+  end
+
   def test_wrong_endpoint_refusal_byte_matched
     assert_refusal("edge_add", "wrong-endpoint", slots: {got: "got evidence"}, planted: []) do
       execute_tool(@tool, from: "K1", to: "E1")

@@ -25,6 +25,14 @@ REFUSAL: DUPLICATE-EDGE: K1 derives_from K37 already exists — derivation lists
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/tart/lib/tart/tools/graph.rb §insert_edge (edge already exists)
 
+### refusal: dual-arm
+
+```
+REFUSAL: DUAL-ARM: K1 carries a typed terminal — a claim TERMINATES or DERIVES, never both; clear the terminal first (claim_set K1 terminal: nil), or wire the edge from a claim that derives from nothing
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/incident-20261129T1130Z-graph-invalid-dual-arm.md §The seam
+
 ### refusal: self-derivation
 
 ```

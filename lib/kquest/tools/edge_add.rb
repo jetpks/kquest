@@ -3,8 +3,9 @@
 module Kquest
   module Tools
     # Ordered typed edge: `derives_from` claim→claim (position = max+1); a
-    # wired claim carries no terminal — clear via node_set first. Evidence
-    # links to claims through node_add label=evidence, never edge_add.
+    # wired claim carries no terminal — clear via claim_set (terminal: nil)
+    # first. Evidence links to claims through node_add label=evidence, never
+    # edge_add.
     class EdgeAdd < Base
       tool_name "edge_add"
 
@@ -35,6 +36,14 @@ module Kquest
 
         refuse("edge_add", "self-derivation",
                alias: claim_alias(from)) if from[:id] == to[:id]
+
+        # The dual-arm law, the edge_add half (the mirror of claim_set's
+        # write-time refusal): a derives_from edge onto a terminal-bearing
+        # claim wrote silently through the 2026-11-29 shakedown and only the
+        # phase boundary's three-zeros sweep refused it — stop-loud, a whole
+        # phase's momentum lost. Refuse at write time, teaching the clear
+        # path (claim_set terminal: nil).
+        refuse("edge_add", "dual-arm", from: claim_alias(from)) if from[:terminal_type]
 
         if conn[:claim_derivations].where(claim_id: from[:id], parent_claim_id: to[:id],
                                           quest_id: quest_id).first

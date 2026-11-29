@@ -145,6 +145,7 @@ module Kquest
         # edge_add
         ["edge_add", "unknown-node"]       => ID_SLOT,
         ["edge_add", "duplicate-edge"]     => [[/\bK1\b/, :from, true], [/\bK37\b/, :to, true]],
+        ["edge_add", "dual-arm"]            => [[/\bK1\b/, :from, true]],
         ["edge_add", "self-derivation"]    => [[/\bK37\b/, :alias, true]],
         ["edge_add", "wrong-endpoint"]     => [[/got evidence/, :got, false]],
         # frontier_add
