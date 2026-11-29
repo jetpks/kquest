@@ -20,8 +20,12 @@ module Kquest
     class RetrieveHybrid
       RRF_K = 60 # the frozen K (I03's D4 ruling)
 
+      # source_id/byte_start/byte_end ride chunk hits (nil elsewhere): the
+      # chunk's absolute snapshot byte coordinates + its source — the serve
+      # receipt's range base (the PREVIEW's byte range) and target. Render
+      # output never changes.
       Hit = Struct.new(:kind, :id, :preview, :urn, :rrf, :dense_rank, :fts_rank, :cos_dist,
-                       keyword_init: true)
+                       :source_id, :byte_start, :byte_end, keyword_init: true)
 
       def initialize(conn:, bridge:)
         @conn = conn
@@ -60,7 +64,8 @@ module Kquest
           rrf = (dr ? 1.0 / (RRF_K + dr) : 0.0) + (fr ? 1.0 / (RRF_K + fr) : 0.0)
           m = meta[key]
           Hit.new(kind: key.first, id: key.last, preview: m[:preview], urn: m[:urn], rrf: rrf,
-                  dense_rank: dr, fts_rank: fr, cos_dist: dr && (1.0 - dense_dist[key]).round(4))
+                  dense_rank: dr, fts_rank: fr, cos_dist: dr && (1.0 - dense_dist[key]).round(4),
+                  source_id: m[:source_id], byte_start: m[:byte_start], byte_end: m[:byte_end])
         end
         # the frozen ORDER BY: rrf DESC, rank-sum ASC, id ASC
         hits.sort_by! { |h| [-h.rrf, (h.dense_rank || 1_000_000) + (h.fts_rank || 1_000_000), h.id] }
@@ -131,9 +136,13 @@ module Kquest
         unless chunk_ids.empty?
           @conn[:chunks].join(:sources, Sequel[:sources][:id] => Sequel[:chunks][:source_id])
                         .where(Sequel[:chunks][:user_id] => user_id, Sequel[:chunks][:id] => chunk_ids)
-                        .select(Sequel[:chunks][:id], Sequel[:chunks][:text], Sequel[:sources][:urn])
+                        .select(Sequel[:chunks][:id], Sequel[:chunks][:text], Sequel[:chunks][:source_id],
+                                Sequel[:chunks][:byte_start], Sequel[:chunks][:byte_end],
+                                Sequel[:sources][:urn])
                         .each do |r|
-            meta[["chunk", r[:id]]] = {preview: r[:text][0, 80], urn: r[:urn]}
+            meta[["chunk", r[:id]]] = {preview: r[:text][0, 80], urn: r[:urn],
+                                       source_id: r[:source_id],
+                                       byte_start: r[:byte_start], byte_end: r[:byte_end]}
           end
         end
         claim_ids = keys.select { |k, _| k == "claim" }.map { |_, id| id }

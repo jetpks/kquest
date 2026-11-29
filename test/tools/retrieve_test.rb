@@ -35,8 +35,8 @@ class RetrieveTest < Minitest::Test
     strategy = PipelineFixtures.mint_strategy(conn)
     chunk_id = conn[:chunks].insert(
       source_id: source[:id], user_id: @user_id, strategy_id: strategy, ordinal: 1,
-      text: "the momentum passage about transaction costs", char_start: 0,
-      char_end: 44, snapshot_char_count: source[:text].length
+      text: "the momentum passage about transaction costs", byte_start: 0,
+      byte_end: 44, snapshot_byte_count: source[:text].bytesize
     )
     vec = Array.new(384, 0.5)
     @mock.script([{type: :embeddings, vectors: [vec]}])

@@ -34,7 +34,7 @@ class SlicesCorpusTest < Minitest::Test
     id = SecureRandom.uuid
     conn[:chunk_strategies].insert(
       id: id, name: "test-strategy", version: 1,
-      target_chars: 100, overlap_chars: 0, paragraph_aligned: false
+      target_bytes: 100, overlap_bytes: 0, paragraph_aligned: false
     )
     found = slice["repos.chunk_strategies_repo"].by_pk(id)
     refute_nil found, "ChunkStrategiesRepo#by_pk did not find the row"

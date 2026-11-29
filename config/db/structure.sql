@@ -82,15 +82,15 @@ CREATE TABLE public.chunk_strategies (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name text NOT NULL,
     version integer NOT NULL,
-    target_chars integer NOT NULL,
-    overlap_chars integer NOT NULL,
+    target_bytes integer NOT NULL,
+    overlap_bytes integer NOT NULL,
     paragraph_aligned boolean NOT NULL,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_chunk_strategies_name CHECK ((name ~ '^[a-z0-9][a-z0-9-]*$'::text)),
-    CONSTRAINT ck_chunk_strategies_overlap CHECK ((overlap_chars >= 0)),
-    CONSTRAINT ck_chunk_strategies_overlap_lt_target CHECK ((overlap_chars < target_chars)),
-    CONSTRAINT ck_chunk_strategies_target CHECK ((target_chars > 0)),
+    CONSTRAINT ck_chunk_strategies_overlap CHECK ((overlap_bytes >= 0)),
+    CONSTRAINT ck_chunk_strategies_overlap_lt_target CHECK ((overlap_bytes < target_bytes)),
+    CONSTRAINT ck_chunk_strategies_target CHECK ((target_bytes > 0)),
     CONSTRAINT ck_chunk_strategies_version CHECK ((version >= 1))
 );
 
@@ -106,17 +106,17 @@ CREATE TABLE public.chunks (
     strategy_id uuid NOT NULL,
     ordinal integer NOT NULL,
     text text NOT NULL,
-    char_start integer NOT NULL,
-    char_end integer NOT NULL,
-    snapshot_char_count integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     search_tsv tsvector GENERATED ALWAYS AS (to_tsvector('english'::regconfig, text)) STORED,
-    CONSTRAINT ck_chunks_len_coherent CHECK ((char_length(text) = (char_end - char_start))),
-    CONSTRAINT ck_chunks_offsets CHECK ((char_end > char_start)),
+    byte_start integer NOT NULL,
+    byte_end integer NOT NULL,
+    snapshot_byte_count integer NOT NULL,
+    CONSTRAINT ck_chunks_len_coherent CHECK ((octet_length(text) = (byte_end - byte_start))),
+    CONSTRAINT ck_chunks_offsets CHECK ((byte_end > byte_start)),
     CONSTRAINT ck_chunks_ordinal CHECK ((ordinal >= 1)),
-    CONSTRAINT ck_chunks_snapshot_chars CHECK ((snapshot_char_count > 0)),
-    CONSTRAINT ck_chunks_span_bounded CHECK ((char_end <= snapshot_char_count)),
-    CONSTRAINT ck_chunks_start CHECK ((char_start >= 0)),
+    CONSTRAINT ck_chunks_snapshot_bytes CHECK ((snapshot_byte_count > 0)),
+    CONSTRAINT ck_chunks_span_bounded CHECK ((byte_end <= snapshot_byte_count)),
+    CONSTRAINT ck_chunks_start CHECK ((byte_start >= 0)),
     CONSTRAINT ck_chunks_text_nonempty CHECK ((char_length(text) > 0))
 );
 
@@ -587,7 +587,7 @@ CREATE TABLE public.quest_lifecycle_events (
     CONSTRAINT ck_quest_lifecycle_archive_counts_pair CHECK (((to_state = 'archived'::text) = ((claims_at_archive IS NOT NULL) AND (evidence_at_archive IS NOT NULL) AND (frontier_open_at_archive IS NOT NULL)))),
     CONSTRAINT ck_quest_lifecycle_archive_fingerprint_pair CHECK (((to_state = 'archived'::text) = (graph_fingerprint IS NOT NULL))),
     CONSTRAINT ck_quest_lifecycle_archive_pair CHECK (((to_state = 'archived'::text) = (verification_phase_id IS NOT NULL))),
-    CONSTRAINT ck_quest_lifecycle_transition CHECK ((((from_state = 'active'::text) AND (to_state = 'paused'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'active'::text)) OR ((from_state = 'active'::text) AND (to_state = 'complete'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'complete'::text)) OR ((from_state = 'active'::text) AND (to_state = 'stopped'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'stopped'::text)) OR ((from_state = 'stopped'::text) AND (to_state = 'active'::text)) OR ((from_state = 'complete'::text) AND (to_state = 'archived'::text)) OR ((from_state = 'stopped'::text) AND (to_state = 'archived'::text))))
+    CONSTRAINT ck_quest_lifecycle_transition CHECK (((((((((((from_state = 'active'::text) AND (to_state = 'paused'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'active'::text))) OR ((from_state = 'active'::text) AND (to_state = 'complete'::text))) OR ((from_state = 'paused'::text) AND (to_state = 'complete'::text))) OR ((from_state = 'active'::text) AND (to_state = 'stopped'::text))) OR ((from_state = 'paused'::text) AND (to_state = 'stopped'::text))) OR ((from_state = 'stopped'::text) AND (to_state = 'active'::text))) OR ((from_state = 'complete'::text) AND (to_state = 'archived'::text))) OR ((from_state = 'stopped'::text) AND (to_state = 'archived'::text))))
 );
 
 
@@ -709,6 +709,24 @@ CREATE TABLE public.schema_migrations (
 
 
 --
+-- Name: serve_receipts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.serve_receipts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    quest_id uuid NOT NULL,
+    session_id uuid NOT NULL,
+    source_id uuid NOT NULL,
+    byte_start integer NOT NULL,
+    byte_end integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_serve_receipts_offsets CHECK ((byte_end > byte_start)),
+    CONSTRAINT ck_serve_receipts_start CHECK ((byte_start >= 0))
+);
+
+
+--
 -- Name: sessions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -753,9 +771,11 @@ CREATE TABLE public.sources (
     raw_blob_key text GENERATED ALWAYS AS (((('blobs/sha256/'::text || substr((raw_sha256)::text, 1, 2)) || '/'::text) || (raw_sha256)::text)) STORED,
     snapshot_char_count integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    snapshot_byte_count integer NOT NULL,
     CONSTRAINT ck_sources_canonical_url CHECK ((canonical_url ~ '^https?://'::text)),
     CONSTRAINT ck_sources_raw_sha CHECK (((raw_sha256)::text ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_sources_role CHECK ((role = ANY (ARRAY['citable'::text, 'agenda'::text]))),
+    CONSTRAINT ck_sources_snapshot_bytes CHECK ((snapshot_byte_count > 0)),
     CONSTRAINT ck_sources_snapshot_chars CHECK ((snapshot_char_count > 0)),
     CONSTRAINT ck_sources_snapshot_sha CHECK (((snapshot_sha256)::text ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_sources_title_nonempty CHECK ((char_length(btrim(title)) > 0)),
@@ -1700,6 +1720,14 @@ ALTER TABLE ONLY public.schema_migrations
 
 
 --
+-- Name: serve_receipts serve_receipts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.serve_receipts
+    ADD CONSTRAINT serve_receipts_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: sessions sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2036,6 +2064,22 @@ ALTER TABLE ONLY public.report_versions
 
 
 --
+-- Name: serve_receipts uq_serve_receipts_id_quest; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.serve_receipts
+    ADD CONSTRAINT uq_serve_receipts_id_quest UNIQUE (id, quest_id);
+
+
+--
+-- Name: serve_receipts uq_serve_receipts_id_user; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.serve_receipts
+    ADD CONSTRAINT uq_serve_receipts_id_user UNIQUE (id, user_id);
+
+
+--
 -- Name: sessions uq_sessions_id_phase; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2057,6 +2101,14 @@ ALTER TABLE ONLY public.sessions
 
 ALTER TABLE ONLY public.sources
     ADD CONSTRAINT uq_sources_id_user UNIQUE (id, user_id);
+
+
+--
+-- Name: sources uq_sources_id_user_bytes; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sources
+    ADD CONSTRAINT uq_sources_id_user_bytes UNIQUE (id, user_id, snapshot_byte_count);
 
 
 --
@@ -2346,6 +2398,20 @@ CREATE INDEX idx_resource_grants_grantee_workspace ON public.resource_grants USI
 
 
 --
+-- Name: idx_serve_receipts_containment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_serve_receipts_containment ON public.serve_receipts USING btree (quest_id, source_id, byte_start, byte_end);
+
+
+--
+-- Name: idx_serve_receipts_session; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_serve_receipts_session ON public.serve_receipts USING btree (session_id);
+
+
+--
 -- Name: idx_sessions_quest_started; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2488,7 +2554,7 @@ ALTER TABLE ONLY public.cap_records
 --
 
 ALTER TABLE ONLY public.chunks
-    ADD CONSTRAINT fk_chunks_source FOREIGN KEY (source_id, user_id, snapshot_char_count) REFERENCES public.sources(id, user_id, snapshot_char_count);
+    ADD CONSTRAINT fk_chunks_source FOREIGN KEY (source_id, user_id, snapshot_byte_count) REFERENCES public.sources(id, user_id, snapshot_byte_count);
 
 
 --
@@ -2948,6 +3014,30 @@ ALTER TABLE ONLY public.resource_grants
 
 
 --
+-- Name: serve_receipts fk_serve_receipts_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.serve_receipts
+    ADD CONSTRAINT fk_serve_receipts_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id);
+
+
+--
+-- Name: serve_receipts fk_serve_receipts_session; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.serve_receipts
+    ADD CONSTRAINT fk_serve_receipts_session FOREIGN KEY (session_id, quest_id) REFERENCES public.sessions(id, quest_id);
+
+
+--
+-- Name: serve_receipts fk_serve_receipts_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.serve_receipts
+    ADD CONSTRAINT fk_serve_receipts_source FOREIGN KEY (source_id, user_id) REFERENCES public.sources(id, user_id);
+
+
+--
 -- Name: sessions fk_sessions_phase; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3066,4 +3156,6 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261124000011_add_cap_records.rb'),
 ('20261125000001_add_briefing_turns.rb'),
 ('20261128000002_agenda_sources_are_citable.rb'),
-('20261128143000_ceiling_tokens_gigatoken.rb');
+('20261128143000_ceiling_tokens_gigatoken.rb'),
+('20261129150000_flip_chunks_to_byte_coordinates.rb'),
+('20261129151000_add_serve_receipts.rb');

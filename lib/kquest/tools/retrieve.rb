@@ -8,6 +8,14 @@ module Kquest
     # G-REG at the tool). The dense leg embeds the query text ONCE via
     # Queries::EmbedBridge; the FTS leg exists where the generated tsvector
     # exists (chunks — claims/needs ride the dense leg only).
+    #
+    # Each CHUNK hit writes ONE serve receipt through
+    # Kquest::Tools::ServeReceipts covering the PREVIEW's byte range only —
+    # [chunk.byte_start, chunk.byte_start + preview.bytesize) — the preview
+    # is the served thing; citing deeper requires a read (supervisor ruling
+    # 1). claim/frontier_need hits serve no source bytes → no receipt. The
+    # write rides the tool's own conn (the harness savepoint): a refusal or
+    # failure writes nothing, and `model-name-refused` precedes any insert.
     class Retrieve < Base
       tool_name "retrieve"
 
@@ -35,10 +43,32 @@ module Kquest
                                                       quest_id: args[:quest],
                                                       query: args[:query], kinds: kinds,
                                                       limit: args[:limit] || 10)
+        record_receipts!(hits)
         hits.map do |h|
           scope = h.urn ? " [#{h.urn}]" : ""
           "[#{h.kind}] #{h.id}#{scope} rrf=#{h.rrf.round(4)} — #{h.preview}"
         end.join("\n")
+      end
+
+      private
+
+      # The chunk-hit receipts: ONE per hit, covering the preview's byte
+      # range only, grouped per source. Quest-scoped to the SESSION's quest
+      # (never the optional `quest` search parameter) and session-stamped.
+      def record_receipts!(hits)
+        hits.select { |h| h.kind == "chunk" && h.source_id && h.byte_start }
+            .group_by(&:source_id)
+            .each do |source_id, chunk_hits|
+          Kquest::Tools::ServeReceipts.record(
+            conn,
+            user_id: session.fetch(:user_id),
+            quest_id: session.fetch(:quest_id),
+            session_id: session.fetch(:id),
+            source_id: source_id,
+            ranges: chunk_hits.map { |h| [h.byte_start, h.byte_start + h.preview.bytesize] }
+          )
+        end
+        nil
       end
     end
   end

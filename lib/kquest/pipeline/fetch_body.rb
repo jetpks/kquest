@@ -102,7 +102,12 @@ module Kquest
           fetched_at: fetched_at,
           snapshot_sha256: snapshot_sha,
           raw_sha256: raw_sha,
-          snapshot_char_count: snapshot_text.length
+          # the byte twin of snapshot_char_count (which SURVIVES — the
+          # evidence-leg FKs pin it until ENTRY 2): the canonical scrubbed
+          # bytes' count, the coordinate base the chunker and the serve
+          # receipts address.
+          snapshot_char_count: snapshot_text.length,
+          snapshot_byte_count: snapshot_text.bytesize
         )
         row = conn[:sources].where(user_id: user_id, urn: urn).first
         source_id = row.fetch(:id)

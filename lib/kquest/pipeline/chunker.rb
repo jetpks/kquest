@@ -2,46 +2,50 @@
 
 module Kquest
   module Pipeline
-    # L1 verbatim chunker: every chunk is `text[char_start...char_end]`
-    # byte-exact (char offsets are CHARACTER offsets — chunks'
-    # ck_chunks_len_coherent compares SQL char_length). Parameters are the
-    # chunk_strategies ROW's data, never code.
+    # L1 verbatim chunker: every chunk is `text.bytes[byte_start...byte_end]`
+    # byte-exact (byte offsets are UTF-8 BYTE offsets into the snapshot —
+    # chunks' ck_chunks_len_coherent compares SQL octet_length). A chunk
+    # boundary NEVER splits a multibyte character: the paragraph strategy is
+    # boundary-aligned by construction (paragraphs end at newlines), and the
+    # window strategy's byte slide adjusts forward to the next character
+    # boundary. Parameters are the chunk_strategies ROW's data, never code.
     #
-    # paragraph_aligned: accumulate whole paragraphs toward target_chars; a
+    # paragraph_aligned: accumulate whole paragraphs toward target_bytes; a
     # paragraph longer than the target stands alone (over-target chunks are
     # legal — the embed admission control is the loud backstop); overlap
     # re-carries trailing paragraphs (paragraph granularity).
     #
-    # not paragraph_aligned: slide character windows of target_chars with
-    # overlap_chars between them.
+    # not paragraph_aligned: slide byte windows of target_bytes with
+    # overlap_bytes between them (boundary-adjusted, so the overlap is at
+    # least overlap_bytes where a slide lands mid-character).
     module Chunker
-      Chunk = Struct.new(:char_start, :char_end, :text, keyword_init: true)
+      Chunk = Struct.new(:byte_start, :byte_end, :text, keyword_init: true)
 
       module_function
 
-      def call(text, target_chars:, overlap_chars:, paragraph_aligned:)
-        raise Error, "target_chars must be positive (got #{target_chars.inspect})" unless target_chars.to_i > 0
+      def call(text, target_bytes:, overlap_bytes:, paragraph_aligned:)
+        raise Error, "target_bytes must be positive (got #{target_bytes.inspect})" unless target_bytes.to_i > 0
 
         if paragraph_aligned
-          paragraph_chunks(text, target_chars.to_i, overlap_chars.to_i)
+          paragraph_chunks(text, target_bytes.to_i, overlap_bytes.to_i)
         else
-          window_chunks(text, target_chars.to_i, overlap_chars.to_i)
+          window_chunks(text, target_bytes.to_i, overlap_bytes.to_i)
         end
       end
 
-      # Paragraph spans as [start, end) character offsets; the separator
-      # newline rides the END of its paragraph so concatenation is verbatim.
+      # Paragraph spans as [start, end) BYTE offsets; the separator newline
+      # rides the END of its paragraph so concatenation is verbatim.
       def paragraph_spans(text)
         spans = []
         pos = 0
         text.each_line("\n") do |line|
-          spans << [pos, pos + line.length]
-          pos += line.length
+          spans << [pos, pos + line.bytesize]
+          pos += line.bytesize
         end
         spans
       end
 
-      def paragraph_chunks(text, target_chars, overlap_chars)
+      def paragraph_chunks(text, target_bytes, overlap_bytes)
         spans = paragraph_spans(text)
         return [] if spans.empty?
 
@@ -59,7 +63,7 @@ module Kquest
             # A paragraph longer than the target stands alone — but only
             # when nothing is carried (after a carry, at least one NEW
             # paragraph joins the chunk: no duplicate standalone emission).
-            break unless size.zero? || size + para_size <= target_chars || (j == i && has_carry)
+            break unless size.zero? || size + para_size <= target_bytes || (j == i && has_carry)
 
             size += para_size
             j += 1
@@ -68,19 +72,19 @@ module Kquest
           chunks << span_chunk(text, spans, start_idx, j - 1)
 
           # Overlap: re-carry trailing paragraphs of the emitted chunk while
-          # they fit in overlap_chars. carry_start tracks the FIRST carried
+          # they fit in overlap_bytes. carry_start tracks the FIRST carried
           # paragraph; the default is no carry (overlap 0, or the last
           # paragraph alone exceeds the overlap budget) — the next chunk
           # then starts at the first uncovered paragraph.
           carry_start = j
           last = j - 1
           last_size = spans[last][1] - spans[last][0]
-          if overlap_chars > 0 && last_size <= overlap_chars
+          if overlap_bytes > 0 && last_size <= overlap_bytes
             carry_start = last
             carry_size = last_size
             while carry_start > start_idx
               k = carry_start - 1
-              break unless carry_size + (spans[k][1] - spans[k][0]) <= overlap_chars
+              break unless carry_size + (spans[k][1] - spans[k][0]) <= overlap_bytes
 
               carry_size += spans[k][1] - spans[k][0]
               carry_start = k
@@ -93,27 +97,39 @@ module Kquest
       end
 
       def span_chunk(text, spans, first, last)
-        char_start = spans[first][0]
-        char_end = spans[last][1]
-        Chunk.new(char_start: char_start, char_end: char_end, text: text[char_start...char_end])
+        byte_start = spans[first][0]
+        byte_end = spans[last][1]
+        Chunk.new(byte_start: byte_start, byte_end: byte_end, text: text.byteslice(byte_start, byte_end - byte_start))
       end
 
-      def window_chunks(text, target_chars, overlap_chars)
-        step = target_chars - overlap_chars
-        raise Error, "overlap_chars (#{overlap_chars}) must be < target_chars (#{target_chars})" if step <= 0
+      def window_chunks(text, target_bytes, overlap_bytes)
+        step = target_bytes - overlap_bytes
+        raise Error, "overlap_bytes (#{overlap_bytes}) must be < target_bytes (#{target_bytes})" if step <= 0
 
+        size = text.bytesize
         chunks = []
         start = 0
-        while start < text.length
-          char_end = [start + target_chars, text.length].min
-          chunks << Chunk.new(char_start: start, char_end: char_end, text: text[start...char_end])
+        while start < size
+          # Slide with step = target − overlap; both edges adjust FORWARD to
+          # the next UTF-8 character boundary (a chunk boundary never splits
+          # a multibyte character — L1-bytes). ASCII inputs adjust by zero,
+          # keeping byte-identical boundaries to the char chunker.
+          stop = char_boundary(text, [start + target_bytes, size].min, size)
+          chunks << Chunk.new(byte_start: start, byte_end: stop, text: text.byteslice(start, stop - start))
           # A window reaching the end of the text ends the slide — a later
           # start would only re-emit a suffix the last window already covers.
-          break if char_end >= text.length
+          break if stop >= size
 
-          start += step
+          start = char_boundary(text, start + step, size)
         end
         chunks
+      end
+
+      # The next character boundary at or after byte offset `off` (a
+      # continuation byte 10xxxxxx means the offset sits INSIDE a character).
+      def char_boundary(text, off, size)
+        off += 1 while off < size && text.getbyte(off).between?(0x80, 0xBF)
+        off
       end
     end
   end

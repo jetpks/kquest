@@ -349,7 +349,7 @@ conn[:chunk_strategies].where(name: "para-800", version: 1).delete
 conn[:chunk_strategies].insert(
   name:              "para-800",
   version:           1,
-  target_chars:      800,
-  overlap_chars:     0,
+  target_bytes:      800,
+  overlap_bytes:     0,
   paragraph_aligned: true
 )
