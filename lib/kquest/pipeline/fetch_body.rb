@@ -198,8 +198,25 @@ module Kquest
       # re-push (Grounds ruling 4) — the at-least-once law holds. Outside a
       # reactor (the pipeline tests, the plain Sync dispatch) the push runs
       # synchronously: the door returns with the chain already run.
+      # THE PUSH SEAM (2026-11-29 live fix, second ruling): the shape is
+      # QUEUE-KINDED, not universal.
+      #   • In-request queues (the test env's Inline processor) dispatch the
+      #     body inside the pushing context — a SYNCHRONOUS push would park
+      #     the tool fiber on the Inline Idler's load gate (the
+      #     briefing-exchange deadlock), so the push detaches as a child
+      #     task: the tool task completes only when the push (and its
+      #     in-request chain) settles — the suite's chain tests rely on it.
+      #   • Redis-backed queues (dev/prod) are a fast producer write with NO
+      #     Idler — push SYNCHRONOUSLY: the write lands before the tool call
+      #     returns and can never be lost to the engine's turn-task teardown
+      #     (live-exposed: a detached child died with the parent stop; the
+      #     minted row sat pending for the 120s stale-pending sweep heal —
+      #     the model's reads hit the unchunked window for two full minutes).
+      #     A transient child was tried and REJECTED: transient children do
+      #     not block the parent from finishing, so the in-request queue's
+      #     materialization window closes before the chain tests can see it.
       def push_chunk_job(job_id)
-        if Async::Task.current?
+        if Async::Task.current? && inline_queue?
           Async::Task.current.async do
             Enqueue.push(job_id, status: Enqueue::RESULT_CREATED)
           rescue StandardError => e
@@ -210,6 +227,13 @@ module Kquest
           Enqueue.push(job_id, status: Enqueue::RESULT_CREATED)
           nil
         end
+      end
+
+      # The test env registers the Inline processor; dev/prod register the
+      # redis producer. The class check is the ONE seam that distinguishes
+      # in-request dispatch from queue dispatch.
+      def inline_queue?
+        Kquest::App["job_queue"].is_a?(Async::Job::Processor::Inline)
       end
 
       def register_membership!(conn, quest_id, source_id, user_id)

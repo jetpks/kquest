@@ -57,6 +57,26 @@ Async do
   end
   sweep_registry.register!
 
+  # THE HEARTBEAT LOOP (2026-11-29 live fix): register! writes the key ONCE
+  # with a 30s TTL — without periodic refresh the key evaporates 30s after
+  # boot and EVERY liveness gate reads false forever while the worker runs
+  # (job_worker_live?): the quest worker's JobSweeper passes then "resumed"
+  # every RUNNING job row — flipping it pending, CLEARING started_at, and
+  # re-enqueueing it — and any body mid-flight died at its completion write
+  # on ck_embed_jobs_run_pair (live-exposed twice: a 60s embed, a 3ms chunk).
+  # The registry's own law: heartbeat every 10s, TTL 3× — this loop IS the
+  # heartbeat the design always required.
+  heartbeat_loop = Async do
+    loop do
+      Async::Task.current.sleep(sweep_registry.heartbeat_s)
+      begin
+        sweep_registry.heartbeat!
+      rescue StandardError => e
+        Console.logger.error(self, "worker heartbeat failed: #{e.class}: #{e.message}")
+      end
+    end
+  end
+
   periodic_sweep = Async do
     loop do
       Async::Task.current.sleep(60)
@@ -82,6 +102,7 @@ Async do
   server.start
   Async::Task.current.sleep
 ensure
+  heartbeat_loop&.stop
   periodic_sweep&.stop
   sweep_registry&.unregister!
 end
