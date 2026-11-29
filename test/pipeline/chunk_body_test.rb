@@ -212,8 +212,14 @@ class ChunkBodyTest < Minitest::Test
                                         model_id: PipelineFixtures::MINILM_MODEL_ID).first
     refute_nil embed_job, "chunk completion minted the chunk-embed job"
     assert_equal "complete", embed_job[:state]
-    assert_equal "embed:#{PipelineFixtures::MINILM_MODEL_ID}:chunk:#{strategy_id}",
+    # PER-SOURCE key (2026-11-29 concurrency fix): the quest-scoped chunk
+    # job minted THIS source's embed — a family row minted once per
+    # (model, strategy) would PIN its idem key forever and never embed a
+    # chunk that lands after it completes.
+    source_id = conn[:sources].where(user_id: tenancy[:user_id]).order(:id).first[:id]
+    assert_equal "embed:#{PipelineFixtures::MINILM_MODEL_ID}:chunk:#{strategy_id}:src:#{source_id}",
                  embed_job[:idem_key]
+    assert_equal source_id, embed_job[:source_id]
     assert_equal tenancy[:phase_id], embed_job[:phase_id]
 
     # A resumed/re-run chunk job re-mints: find_or_create finds the COMPLETE

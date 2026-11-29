@@ -39,7 +39,9 @@ module Kquest
       # → {minted: [job_id…], repushed: [job_id…]}
       def sweep
         strategy_id = Enqueue.default_strategy_id(conn)
-        {minted: mint_unchunked_sources(strategy_id), repushed: repush_stale_pending}
+        {minted: mint_unchunked_sources(strategy_id),
+         embedded: heal_missing_source_embeds(strategy_id),
+         repushed: repush_stale_pending}
       end
 
       private
@@ -69,7 +71,7 @@ module Kquest
             result = Enqueue.chunk(strategy_id: strategy_id, quest_id: quest_id,
                                    user_id: user_id, phase_id: phase_id,
                                    source_id: source_id, conn: conn, push: false)
-          rescue Sequel::UniqueViolation
+          rescue Sequel::UniqueConstraintViolation
             # A concurrent mint won the idem race — the loser skips; the
             # winner's row and push cover it, the next pass heals.
             next
@@ -80,6 +82,58 @@ module Kquest
           minted << result.fetch(:id)
         end
         minted
+      end
+
+      # Embed-heal duty (2026-11-29 concurrency fix): every source that HAS
+      # chunks under the default strategy but NO pending/running/complete
+      # embed row for (model, strategy, source) gets its per-source embed job
+      # minted. This is the class the first live boot wedged into the dev DB
+      # (a family embed double-ran and died failed at 193-of-1664 vectors;
+      # a failed family row re-mints nothing — mints happen only at chunk
+      # completion), and the same class a crashed worker leaves behind.
+      # Idempotent by construction (J-IDEM: an active row mints nothing),
+      # additive-only like every sweep duty.
+      def heal_missing_source_embeds(strategy_id)
+        model_id = Kquest::Queries.config_value(conn, "tools.chunk_embedding_model")
+        # The registry row is resolved ONCE, up front: a config pointing at a
+        # missing row is a GLOBAL misconfiguration — log it loudly and skip
+        # this duty for the pass (never a per-source FK storm, and never an
+        # abort of the mint duty — the boot/periodic rescue owns the log).
+        unless conn[:embedding_models].where(id: model_id).first
+          Console.logger.error(self) { "embed heal skipped: registry model #{model_id} " \
+            "(tools.chunk_embedding_model) has no embedding_models row — mint one" }
+          return []
+        end
+
+        embedded = []
+        each_source_earliest_membership do |source_id, user_id, quest_id|
+          next if conn[:chunks].where(source_id: source_id, strategy_id: strategy_id).empty?
+
+          next if conn[:embed_jobs]
+            .where(kind: "embed", target_kind: "chunk", source_id: source_id,
+                   strategy_id: strategy_id, model_id: model_id)
+            .where(Sequel[:state] =~ %w[pending running complete])
+            .first
+
+          phase_id = latest_sessioned_phase(quest_id)
+          next unless phase_id
+
+          begin
+            result = Enqueue.embed(model_id: model_id, target_kind: "chunk",
+                                   strategy_id: strategy_id, quest_id: quest_id,
+                                   user_id: user_id, phase_id: phase_id,
+                                   source_id: source_id, conn: conn, push: false)
+          rescue Sequel::UniqueConstraintViolation
+            # A concurrent mint won the idem race — the loser skips; the
+            # winner's row and push cover it, the next pass heals.
+            next
+          end
+          next unless result[:status] == Enqueue::RESULT_CREATED
+
+          Enqueue.push(result.fetch(:id), status: Enqueue::RESULT_CREATED)
+          embedded << result.fetch(:id)
+        end
+        embedded
       end
 
       # Every (user, source) pair with a quest membership, resolved to its

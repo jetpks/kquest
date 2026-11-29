@@ -58,4 +58,48 @@ class PipelineQueueTest < Minitest::Test
     assert_equal content.bytesize, reloaded.byte_count
     refute_nil reloaded.processed_at
   end
+
+  # SINGLE-FLIGHT (2026-11-29 concurrency fix, live-exposed at first boot):
+  # the redis processor dequeues every job as an unbounded sibling task, so
+  # a twice-pushed job used to run CONCURRENTLY with itself — two executions
+  # raced one target set and their combined done_items increments blew
+  # ck_embed_jobs_progress. The delegate's semaphore serializes every
+  # embed-pipeline body per process: two jobs dispatched CONCURRENTLY must
+  # not overlap in time (the second's mark_running! lands after the first's
+  # ended_at — the row lifecycle is the witness, no sleeps involved).
+  def test_concurrent_delegate_dispatches_never_overlap
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: tenancy[:quest_id], seq: 1,
+      text: "single-flight claim one")
+    PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: tenancy[:quest_id], seq: 2,
+      text: "single-flight claim two")
+    PipelineFixtures.register_test_model(conn, @mock)
+    @mock.script((1..2).map { |i|
+      {type: :embeddings,
+       vectors: [[0.0] + Array.new(PipelineFixtures::MINILM_DIMS - 1, 0.0),
+                 [0.0] + Array.new(PipelineFixtures::MINILM_DIMS - 1, 0.0)],
+       usage: {prompt_tokens: i, total_tokens: i}}
+    })
+    model = PipelineFixtures::MINILM_MODEL_ID
+    qid = tenancy[:quest_id]
+    ids = %w[a b].map do |tag|
+      PipelineFixtures.mint_embed_job(conn, user_id: @user_id, quest_id: qid,
+        phase_id: tenancy[:phase_id], kind: "embed", model_id: model,
+        target_kind: "claim",
+        idem_key: "embed:#{model}:claim:quest:#{qid}:#{tag}")
+    end
+
+    delegate = Kquest::Jobs::Delegate.new
+    Sync do
+      tasks = ids.map { |id| Async { delegate.call({"embed_job_id" => id}) } }
+      tasks.each(&:wait)
+    end
+
+    rows = ids.map { |id| conn[:embed_jobs].where(id: id).first }
+    rows.each { |r| assert_equal "complete", r[:state] }
+    first, second = rows.sort_by { |r| r[:started_at] }
+    assert_operator second[:started_at], :>=, first[:ended_at],
+                    "the two dispatches never overlapped — the semaphore serialized them"
+  end
 end

@@ -9,6 +9,21 @@ module Kquest
     # no retry machinery — the caller's retry is a NEW job row sharing the
     # idem key. ANY StandardError from a body lands verbatim (truncated) in
     # the row's error_note — the ledger never lies, the cursor is kept.
+    #
+    # SINGLE-FLIGHT lives ONE layer up, in the Delegate (2026-11-29
+    # concurrency fix, live-exposed at first boot): a job pushed more than
+    # once (resumed re-pushes are legal — every chunk completion re-pushes
+    # a pending embed; the stale-pending sweep re-pushes too) used to mean
+    # CONCURRENT duplicate executions — both enumerated the same target
+    # set from cursor 0, both incremented done_items, and the combined
+    # rate blew ck_embed_jobs_progress: the job died failed at done ==
+    # total with partial vectors. The Delegate's semaphore serializes all
+    # queue-body execution in the worker process, so a re-pushed claim
+    # finds the row terminal (complete → noop) or resumes it from the
+    # durable cursor — never races it. An advisory-lock scheme was tried
+    # and REJECTED: the gateway's Sequel connection is POOLED (the lock
+    # and its unlock land on different physical connections — the lock
+    # leaks and every later claim noops forever).
     class Runner
       def initialize(conn: Kquest::App["db.gateway"].connection)
         @conn = conn

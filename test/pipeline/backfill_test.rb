@@ -2,6 +2,7 @@
 
 require_relative "../test_helper"
 require_relative "../support/pipeline_fixtures"
+require_relative "../support/mock_embeddings_server"
 
 # The pre-fix sources' sweep (plan-20261129T052210Z-chunk-chain ENTRY 1 §3):
 # additive-only job-minting for sources with no chunks and no live chunk
@@ -174,6 +175,83 @@ class BackfillTest < Minitest::Test
       # Ordering-hardened restore (the seed-contract delete+insert shape):
       # the ORIGINAL rows, original uuids, before any teardown runs.
       rows.each { |row| conn[:chunk_strategies].insert(row) }
+    end
+  end
+
+  # THE EMBED HEAL (2026-11-29 concurrency fix): the exact wedged shape the
+  # first live boot left in the dev DB — a source WITH chunks, its family
+  # embed dead (failed/absent), nothing ever re-minting it — must be healed
+  # by the sweep, additively, through the running system. The mock-backed
+  # model is config data (register_test_model + a scripted wire reply).
+  def test_embed_heal_mints_for_a_chunked_source_without_an_active_embed_then_idem_noops
+    mock = MockEmbeddingsServer.new.start
+    begin
+      tenancy = PipelineFixtures.mint_tenancy(conn)
+      @user_id = tenancy[:user_id]
+      PipelineFixtures.register_test_model(conn, mock)
+      conn[:tool_config].where(key: "tools.chunk_embedding_model").delete
+      conn[:tool_config].insert(key: "tools.chunk_embedding_model",
+                                text_value: PipelineFixtures::MINILM_MODEL_ID,
+                                provenance: "test-minted config data")
+      source_id = stage_prefix_source(quest_id: tenancy[:quest_id], urn_tag: "backfill-heal",
+                                      text: "heal body. " * 60 + "\n")
+      conn[:chunks].insert(source_id: source_id, user_id: @user_id,
+                            strategy_id: strategy_id, ordinal: 1, text: "heal body.",
+                            byte_start: 0, byte_end: "heal body.".bytesize,
+                            snapshot_byte_count: source_bytesize(source_id))
+      mock.script([{type: :embeddings,
+        vectors: [[0.0] + Array.new(PipelineFixtures::MINILM_DIMS - 1, 0.0)],
+        usage: {prompt_tokens: 1, total_tokens: 1}}])
+
+      result = sweep
+      assert_empty result[:minted], "the source has chunks — the mint duty skips"
+      assert_equal 1, result[:embedded].size, "the heal duty minted the missing source embed"
+      embed = conn[:embed_jobs].where(id: result[:embedded].first).first
+      assert_equal "embed:#{PipelineFixtures::MINILM_MODEL_ID}:chunk:#{strategy_id}:src:#{source_id}",
+                   embed[:idem_key]
+      assert_equal "complete", embed[:state], "the minted embed RAN in-request"
+      assert_equal 1, conn[PipelineFixtures::MINILM_TABLE.to_sym].where(job_id: embed[:id]).count
+
+      # J-IDEM: an ACTIVE row (pending/running/complete) mints nothing new.
+      assert_empty sweep[:embedded], "the complete row pins the key — nothing re-minted"
+
+      # A FAILED row releases the key (the uq partial index) — the next pass
+      # re-mints a fresh row and the chain self-heals (the dev-wedge lesson).
+      conn[:embed_jobs].where(id: embed[:id]).update(state: "failed", error_note: "simulated",
+                                                    usage_event_id: nil, ended_at: Time.now)
+      assert_equal 1, sweep[:embedded].size, "a failed embed row is re-healed"
+    ensure
+      mock.stop
+    end
+  end
+
+  def test_embed_heal_skips_a_source_with_a_pending_embed_row
+    mock = MockEmbeddingsServer.new.start
+    begin
+      tenancy = PipelineFixtures.mint_tenancy(conn)
+      @user_id = tenancy[:user_id]
+      PipelineFixtures.register_test_model(conn, mock)
+      conn[:tool_config].where(key: "tools.chunk_embedding_model").delete
+      conn[:tool_config].insert(key: "tools.chunk_embedding_model",
+                                text_value: PipelineFixtures::MINILM_MODEL_ID,
+                                provenance: "test-minted config data")
+      source_id = stage_prefix_source(quest_id: tenancy[:quest_id], urn_tag: "backfill-heal-pending",
+                                      text: "heal pending body. " * 60 + "\n")
+      conn[:chunks].insert(source_id: source_id, user_id: @user_id,
+                            strategy_id: strategy_id, ordinal: 1, text: "heal pending body.",
+                            byte_start: 0, byte_end: "heal pending body.".bytesize,
+                            snapshot_byte_count: source_bytesize(source_id))
+      PipelineFixtures.mint_embed_job(conn, user_id: @user_id,
+        quest_id: tenancy[:quest_id], phase_id: tenancy[:phase_id], kind: "embed",
+        model_id: PipelineFixtures::MINILM_MODEL_ID, target_kind: "chunk",
+        strategy_id: strategy_id, source_id: source_id,
+        idem_key: "embed:#{PipelineFixtures::MINILM_MODEL_ID}:chunk:#{strategy_id}:src:#{source_id}",
+        state: "pending")
+
+      result = sweep
+      assert_empty result[:embedded], "a source with a live per-source embed is not re-minted"
+    ensure
+      mock.stop
     end
   end
 

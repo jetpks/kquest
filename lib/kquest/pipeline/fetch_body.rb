@@ -171,7 +171,7 @@ module Kquest
                           phase_id: phase_id, source_id: source_id, conn: conn, push: false)
           end
           result && result.fetch(:id)
-        rescue Sequel::UniqueViolation
+        rescue Sequel::UniqueConstraintViolation
           # The race's loser: the winner's row + push cover it. Re-select for
           # the record (by columns — the key derivation lives in Enqueue),
           # push NOTHING of our own.

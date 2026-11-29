@@ -99,13 +99,15 @@ class ProductionChainTest < Minitest::Test
     end
 
     # 3. The chunk-embed job exists and is COMPLETE — minted by the chunk
-    #    body's completion path, key `embed:<model>:chunk:<strategy>`.
+    #    body's completion path, PER-SOURCE key (a family row pins its
+    #    idem key forever and never embeds a later fetch).
     embed_job = conn[:embed_jobs].where(kind: "embed", target_kind: "chunk",
                                         strategy_id: strategy_id).first
     refute_nil embed_job, "chunk completion minted the chunk-embed job"
     assert_equal "complete", embed_job[:state]
-    assert_equal "embed:#{PipelineFixtures::MINILM_MODEL_ID}:chunk:#{strategy_id}",
+    assert_equal "embed:#{PipelineFixtures::MINILM_MODEL_ID}:chunk:#{strategy_id}:src:#{source_id}",
                  embed_job[:idem_key]
+    assert_equal source_id, embed_job[:source_id]
 
     # 4. Vector rows for EVERY chunk, embedded_text byte-equal to chunks.text.
     vectors = conn[PipelineFixtures::MINILM_TABLE.to_sym].where(job_id: embed_job[:id])
@@ -126,6 +128,59 @@ class ProductionChainTest < Minitest::Test
     assert_equal tenancy[:quest_id], spend[:quest_id]
     assert_equal tenancy[:phase_id], spend[:phase_id]
     assert_equal tenancy[:session_id], spend[:session_id]
+  end
+
+  # THE LATE-FETCH REGRESSION (2026-11-29 concurrency fix — the design hole
+  # the live boot exposed): a chunk landing AFTER the quest's first
+  # source-embed completed must still get vectors. The family-shaped idem
+  # key (embed:<model>:chunk:<strategy>) PINS forever on its complete row —
+  # find_or_create no-ops, no new row — so under the family shape every
+  # post-first-fetch source stayed chunked-but-unembedded and `retrieve`
+  # went permanently blind to it. The per-source key makes every fetch's
+  # chain self-contained: its chunk job's completion mints ITS OWN embed.
+  def test_a_late_fetch_still_gets_vectors_after_the_first_source_embed_completed
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    point_chunk_model_at_the_mock
+    strategy_id = PipelineFixtures.mint_strategy(conn)
+    # ONE script queue, TWO replies — mock#script REPLACES the queue (a
+    # second call would strand the first embed on the 1-vector default).
+    count = expected_chunk_count(SNAPSHOT)
+    @mock.script([count, count].map { |n|
+      {type: :embeddings,
+       vectors: Array.new(n) { [0.0] + Array.new(PipelineFixtures::MINILM_DIMS - 1, 0.0) },
+       usage: {prompt_tokens: n, total_tokens: n}}
+    })
+
+    first = Kquest::Pipeline::FetchBody.call(
+      user_id: @user_id, url: "https://fixture.example/late-fetch-first",
+      title: "Late fetch first", role: "citable",
+      snapshot_text: SNAPSHOT, raw_body: "raw:first",
+      quest_id: tenancy[:quest_id], phase_id: tenancy[:phase_id], conn: conn
+    )
+    first_embed = conn[:embed_jobs].where(kind: "embed", target_kind: "chunk",
+      strategy_id: strategy_id, source_id: first.fetch(:source_id)).first
+    assert_equal "complete", first_embed[:state], "the first source's embed completed"
+
+    late = Kquest::Pipeline::FetchBody.call(
+      user_id: @user_id, url: "https://fixture.example/late-fetch-second",
+      title: "Late fetch second", role: "citable",
+      snapshot_text: SNAPSHOT, raw_body: "raw:second",
+      quest_id: tenancy[:quest_id], phase_id: tenancy[:phase_id], conn: conn
+    )
+    late_source_id = late.fetch(:source_id)
+
+    late_embed = conn[:embed_jobs].where(kind: "embed", target_kind: "chunk",
+      strategy_id: strategy_id, source_id: late_source_id).first
+    refute_nil late_embed, "the LATE fetch minted its own per-source embed job"
+    assert_equal "complete", late_embed[:state]
+    assert_equal "embed:#{PipelineFixtures::MINILM_MODEL_ID}:chunk:#{strategy_id}:src:#{late_source_id}",
+                 late_embed[:idem_key]
+    refute_equal first_embed[:id], late_embed[:id], "a fresh row — not the pinned family key"
+
+    late_chunks = conn[:chunks].where(source_id: late_source_id, strategy_id: strategy_id)
+    late_vectors = conn[PipelineFixtures::MINILM_TABLE.to_sym].where(job_id: late_embed[:id])
+    assert_equal late_chunks.count, late_vectors.count, "every LATE chunk got a vector"
   end
 
   # The SAME chain through the TOOL door — web_fetch against the mock web

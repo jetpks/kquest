@@ -61,12 +61,13 @@ module Kquest
         end
 
         # The chain's second leg (plan-20261129T052210Z-chunk-chain ENTRY 1
-        # §2): the chunk-embed job is minted BEFORE mark_complete! — a mint
+        # §2, per-source as of the 2026-11-29 concurrency fix): the
+        # chunk-embed job(s) are minted BEFORE mark_complete! — a mint
         # failure leaves the row failed-with-reason (chunks durable,
         # retry-safe; never the complete→failed flip). Idempotence: a
-        # resumed/re-run chunk job re-mints (find_or_create: noop/resume) —
-        # J-IDEM holds on every path.
-        mint_chunk_embed_job!(row)
+        # resumed/re-run chunk job re-mints (find_or_create: noop/resume,
+        # conflict-tolerant) — J-IDEM holds on every path.
+        mint_chunk_embed_jobs!(row, work)
 
         State.mark_complete!(conn, row, total)
         nil
@@ -74,13 +75,15 @@ module Kquest
 
       private
 
-      # The chunk-embed mint so `retrieve` gets vectors. The model is CONFIG
-      # data (G-REG: no model name or uuid literal anywhere in the pipeline);
-      # the mint itself never raises for config reasons — the key has a
-      # frozen DEFAULT_CONFIG fallback, and a missing registry row surfaces
-      # as the insert's FK law, loudly. What may fail later is the embed
-      # body's own failure domain (ledgered, retryable).
-      def mint_chunk_embed_job!(row)
+      # PER-SOURCE mints: a src-scoped chunk job mints ITS source's embed;
+      # a quest-scoped job (no source_id) mints one embed per source it
+      # chunked. The model is CONFIG data (G-REG: no model name or uuid
+      # literal anywhere in the pipeline); the mint itself never raises for
+      # config reasons — the key has a frozen DEFAULT_CONFIG fallback, and
+      # a missing registry row surfaces as the insert's FK law, loudly.
+      # What may fail later is the embed body's own failure domain
+      # (ledgered, retryable).
+      def mint_chunk_embed_jobs!(row, work)
         Enqueue.embed(
           model_id: Kquest::Queries.config_value(conn, "tools.chunk_embedding_model"),
           target_kind: "chunk",
@@ -88,8 +91,21 @@ module Kquest
           quest_id: row[:quest_id],
           user_id: row[:user_id],
           phase_id: embed_phase_id(row),
+          source_id: row[:source_id] || work.dig(0, 0)&.fetch(:id),
           conn: conn
         )
+        work.drop(1).each do |source, _text, _list| # quest-scoped: the rest
+          Enqueue.embed(
+            model_id: Kquest::Queries.config_value(conn, "tools.chunk_embedding_model"),
+            target_kind: "chunk",
+            strategy_id: row[:strategy_id],
+            quest_id: row[:quest_id],
+            user_id: row[:user_id],
+            phase_id: embed_phase_id(row),
+            source_id: source[:id],
+            conn: conn
+          )
+        end if row[:source_id].nil?
         nil
       end
 

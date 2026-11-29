@@ -153,6 +153,81 @@ class EnqueueTest < Minitest::Test
     source_id
   end
 
+  # PER-SOURCE chunk keys (2026-11-29 concurrency fix): the chain's chunk
+  # leg mints one embed row per (model, strategy, SOURCE); the quest-wide
+  # family key stays reachable for direct mints (source_id: nil).
+  def test_chunk_embed_keys_are_per_source_and_the_family_form_survives
+    @tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = @tenancy[:user_id]
+    strategy_id = PipelineFixtures.mint_strategy(conn)
+    model = PipelineFixtures::MINILM_MODEL_ID
+    source_id = stage_source_directly(quest_id: @tenancy[:quest_id],
+                                      text: "per-source key fixture body. " * 20 + "\n")
+
+    per_source = Kquest::Pipeline::Enqueue.embed(model_id: model, target_kind: "chunk",
+      quest_id: @tenancy[:quest_id], user_id: @user_id, phase_id: @tenancy[:phase_id],
+      strategy_id: strategy_id, source_id: source_id, push: false)
+    assert_equal :created, per_source[:status]
+    row = conn[:embed_jobs].where(id: per_source[:id]).first
+    assert_equal "embed:#{model}:chunk:#{strategy_id}:src:#{source_id}", row[:idem_key]
+    assert_equal source_id, row[:source_id]
+
+    family = Kquest::Pipeline::Enqueue.embed(model_id: model, target_kind: "chunk",
+      quest_id: @tenancy[:quest_id], user_id: @user_id, phase_id: @tenancy[:phase_id],
+      strategy_id: strategy_id, push: false)
+    assert_equal :created, family[:status]
+    frow = conn[:embed_jobs].where(id: family[:id]).first
+    assert_equal "embed:#{model}:chunk:#{strategy_id}", frow[:idem_key]
+    assert_nil frow[:source_id]
+  end
+
+  # THE MINT RACE (2026-11-29 concurrency fix, live-exposed at first boot):
+  # two concurrent mints of one key race find_or_create's check-then-insert
+  # window; the loser's UniqueViolation must ADOPT THE WINNER'S ROW — never
+  # raise into the minting body (a raw escape marked a healthy chunk job
+  # failed). Deterministic: the winner's insert stays UNCOMMITTED (the
+  # loser's find can't see it under READ COMMITTED), the loser's insert
+  # BLOCKS on the uncommitted unique-index entry, and the winner's commit
+  # releases the block straight into the violation.
+  def test_a_concurrent_mint_race_adopts_the_winners_row_instead_of_raising
+    @tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = @tenancy[:user_id]
+    strategy_id = PipelineFixtures.mint_strategy(conn)
+    model = PipelineFixtures::MINILM_MODEL_ID
+    source_id = stage_source_directly(quest_id: @tenancy[:quest_id],
+                                      text: "race fixture body. " * 20 + "\n")
+    key = "embed:#{model}:chunk:#{strategy_id}:src:#{source_id}"
+
+    other = Sequel.connect(ENV["DATABASE_URL"])
+    begin
+      winner_id = nil
+      racer = Thread.new do
+        other.transaction do
+          winner_id = other[:embed_jobs].insert(
+            user_id: @user_id, quest_id: @tenancy[:quest_id],
+            phase_id: @tenancy[:phase_id], kind: "embed", model_id: model,
+            target_kind: "chunk", strategy_id: strategy_id, source_id: source_id,
+            state: "pending", idem_key: key)
+          sleep 0.4 # hold the uncommitted unique-index entry open
+        end # commit — releases the loser's blocked insert into its violation
+      end
+      sleep 0.2 # let the uncommitted insert land before the loser's find
+
+      loser = Kquest::Pipeline::Enqueue.embed(model_id: model, target_kind: "chunk",
+        quest_id: @tenancy[:quest_id], user_id: @user_id, phase_id: @tenancy[:phase_id],
+        strategy_id: strategy_id, source_id: source_id, push: false)
+
+      racer.join
+      assert_equal :resumed, loser[:status], "the loser adopted the winner's pending row"
+      assert_equal winner_id, loser[:id]
+      assert_equal 1, conn[:embed_jobs].where(idem_key: key).count,
+                   "exactly one row — the idem key held under the race"
+    ensure
+      racer&.join
+      other.disconnect
+    end
+  end
+
   def vec0
     @vec0 ||= [0.0] + Array.new(PipelineFixtures::MINILM_DIMS - 1, 0.0)
   end

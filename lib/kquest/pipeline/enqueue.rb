@@ -30,16 +30,31 @@ module Kquest
       # never run against an uncommitted mint (the push lands after the
       # transaction returns — plan-20261129T052210Z-chunk-chain ENTRY 1 §1).
       def embed(model_id:, target_kind:, quest_id:, user_id:, phase_id: nil, strategy_id: nil,
-                push: true, conn: Kquest::App["db.gateway"].connection)
+                source_id: nil, push: true, conn: Kquest::App["db.gateway"].connection)
         key = case target_kind
               when "claim" then "embed:#{model_id}:claim:quest:#{quest_id}"
               when "frontier_need" then "embed:#{model_id}:need:quest:#{quest_id}"
-              when "chunk" then "embed:#{model_id}:chunk:#{strategy_id}"
+              when "chunk"
+                # PER-SOURCE (2026-11-29 concurrency fix): the chain's chunk
+                # leg mints one embed job per (model, strategy, SOURCE) — a
+                # quest-wide family row is minted once per (model, strategy)
+                # forever (a complete row PINS the idem key: find_or_create
+                # no-ops), so any chunk landing after the family row completed
+                # was never embedded — retrieve went permanently blind to
+                # every post-family source. The per-source key makes every
+                # source's embed a fresh row minted by ITS OWN chunk job's
+                # completion, whatever landed before it. The family key stays
+                # reachable for direct/manual quest-wide mints (source_id: nil).
+                if source_id
+                  "embed:#{model_id}:chunk:#{strategy_id}:src:#{source_id}"
+                else
+                  "embed:#{model_id}:chunk:#{strategy_id}"
+                end
               else raise Error, "unknown embed target_kind: #{target_kind.inspect}"
               end
         find_or_create(conn, key, user_id: user_id, quest_id: quest_id, phase_id: phase_id,
                        kind: "embed", model_id: model_id, target_kind: target_kind,
-                       strategy_id: strategy_id, source_id: nil, push: push)
+                       strategy_id: strategy_id, source_id: source_id, push: push)
       end
 
       # `chunk:<strategy>:quest:<qid>` / `chunk:<strategy>:src:<sid>`.
@@ -110,6 +125,25 @@ module Kquest
         return {status: RESULT_CREATED, id: job_id} unless push
 
         push(job_id, status: RESULT_CREATED)
+      rescue Sequel::UniqueConstraintViolation
+        # CONFLICT-TOLERANT (2026-11-29 concurrency fix): two concurrent
+        # mints of the same key race the check-then-insert window; the
+        # loser's UniqueViolation is the idem key WORKING, not a failure —
+        # re-find and adopt the winner's row (noop/resumed), never raise
+        # into the minting body (a raw escape marks a healthy chunk job
+        # failed — live-exposed at first boot). If the re-find still misses,
+        # the row vanished mid-race (impossible against the active-state
+        # filter) — re-raise loudly rather than invent a row.
+        winner = conn[:embed_jobs]
+          .where(idem_key: key)
+          .where(Sequel[:state] =~ %w[pending running complete])
+          .first
+        raise unless winner
+
+        status = winner[:state] == "complete" ? RESULT_NOOP : RESULT_RESUMED
+        return {status: status, id: winner[:id]} unless push
+
+        push(winner[:id], status: status)
       end
 
       def push(job_id, status:)

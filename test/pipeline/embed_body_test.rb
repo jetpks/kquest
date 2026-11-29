@@ -473,4 +473,70 @@ class EmbedBodyTest < Minitest::Test
     spend_b = conn[:usage_events].where(id: row_b[:usage_event_id]).first
     assert_equal quest_b, spend_b[:quest_id]
   end
+
+  # SOURCE-NARROWED enumeration (2026-11-29 concurrency fix): the chain's
+  # per-source embed rows carry source_id — the job enumerates ITS source's
+  # chunks only, never a sibling's, whatever else shares the quest. This is
+  # the shape that makes concurrent per-source embeds safe: no two jobs can
+  # claim the same chunk's cursor arithmetic.
+  def test_a_per_source_embed_row_enumerates_only_its_sources_chunks
+    mint_tenancy!
+    strategy_id = PipelineFixtures.mint_strategy(conn)
+    quest_id = @tenancy[:quest_id]
+
+    mine_snapshot = "mine one. mine two."
+    sibling_snapshot = "sibling paragraph."
+    mine = stage_bare_source(quest_id: quest_id, urn_tag: "narrow-mine",
+                             snapshot: mine_snapshot)
+    sibling = stage_bare_source(quest_id: quest_id, urn_tag: "narrow-sibling",
+                                snapshot: sibling_snapshot)
+    ["mine one.", "mine two."].each_with_index do |text, i|
+      conn[:chunks].insert(source_id: mine[:id], user_id: @user_id,
+        strategy_id: strategy_id, ordinal: i + 1, text: text,
+        byte_start: 0, byte_end: text.bytesize, snapshot_byte_count: mine_snapshot.bytesize)
+    end
+    conn[:chunks].insert(source_id: sibling[:id], user_id: @user_id,
+      strategy_id: strategy_id, ordinal: 1, text: "sibling paragraph.",
+      byte_start: 0, byte_end: "sibling paragraph.".bytesize,
+      snapshot_byte_count: sibling_snapshot.bytesize)
+
+    PipelineFixtures.register_test_model(conn, @mock, batch_max_texts: 64)
+    @mock.script([{type: :embeddings,
+      vectors: [[0.0], [0.0]].map { |v| v + Array.new(PipelineFixtures::MINILM_DIMS - 1, 0.0) },
+      usage: {prompt_tokens: 2, total_tokens: 2}}])
+    job_id = PipelineFixtures.mint_embed_job(conn, user_id: @user_id, quest_id: quest_id,
+      phase_id: @tenancy[:phase_id], kind: "embed", model_id: PipelineFixtures::MINILM_MODEL_ID,
+      target_kind: "chunk", strategy_id: strategy_id, source_id: mine[:id],
+      idem_key: "embed:#{PipelineFixtures::MINILM_MODEL_ID}:chunk:#{strategy_id}:src:#{mine[:id]}")
+
+    assert_equal :complete, runner.call(job_id: job_id)
+
+    requests = @mock.captured_requests
+    assert_equal 1, requests.size
+    assert_equal ["mine one.", "mine two."], requests[0]["input"],
+                 "ONLY the source's own chunks crossed the wire"
+    row = conn[:embed_jobs].where(id: job_id).first
+    assert_equal 2, row[:total_items]
+    mine_vector_chunks = vectors_for(job_id).map { |v| v[:chunk_id] }
+    sibling_chunk = conn[:chunks].where(source_id: sibling[:id]).first[:id]
+    refute_includes mine_vector_chunks, sibling_chunk, "the sibling's chunk was never touched"
+  end
+
+  # A minimal citable source row + quest membership (no fetch door: the
+  # enumeration under test reads chunks, never the snapshot blob). The
+  # chunks FK carries (source_id, user_id, snapshot_byte_count) — the
+  # snapshot byte count must MATCH the source row's.
+  def stage_bare_source(quest_id:, urn_tag:, snapshot:)
+    require "digest"
+    urn = "kb:src:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10]
+    sha = Digest::SHA256.hexdigest(snapshot)
+    id = conn[:sources].insert(
+      user_id: @user_id, url: "https://fixture.example/#{urn_tag}",
+      canonical_url: "https://fixture.example/#{urn_tag}", urn: urn,
+      title: "Bare #{urn_tag}", role: "citable", fetched_at: Time.now.floor(6),
+      snapshot_sha256: sha, raw_sha256: sha, snapshot_byte_count: snapshot.bytesize
+    )
+    conn[:quest_sources].insert(quest_id: quest_id, source_id: id, user_id: @user_id)
+    {id: id}
+  end
 end

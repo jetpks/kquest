@@ -83,6 +83,11 @@ module Kquest
         # two quests enumerates once per quest's job (no duplicate embed
         # work), and a source staged only to the user's OTHER quest never
         # leaks in (DR-06 ruling A: per-quest spend attribution).
+        # SOURCE-NARROWED (2026-11-29 concurrency fix): the chain's per-source
+        # embed rows carry source_id — a job enumerates ITS source's chunks
+        # only, so a source's embed never races a sibling source's chunks
+        # into one runaway cursor. A source_id-less row (direct/manual
+        # quest-wide mint) keeps the quest-narrowed family enumeration.
         ds = conn[:chunks]
           .join(:quest_sources,
                 Sequel[:quest_sources][:source_id] => Sequel[:chunks][:source_id],
@@ -90,6 +95,7 @@ module Kquest
           .where(Sequel[:chunks][:user_id] => row[:user_id])
         ds = ds.where(Sequel[:quest_sources][:quest_id] => row[:quest_id])
         ds = ds.where(Sequel[:chunks][:strategy_id] => row[:strategy_id]) if row[:strategy_id]
+        ds = ds.where(Sequel[:chunks][:source_id] => row[:source_id]) if row[:source_id]
         ds.order(Sequel[:chunks][:source_id], Sequel[:chunks][:ordinal])
           .select(Sequel[:chunks][:id], Sequel[:chunks][:text])
           .map { |r| {id: r[:id], kind: "chunk", text: r[:text]} }
