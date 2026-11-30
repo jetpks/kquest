@@ -120,7 +120,12 @@ module Kquest
       # Closing-phase attribution: a frontier entry belongs to the phase
       # whose session window contains its closed_at (I07 §5's formula).
       def closure_economics(conn, quests)
-        rows = conn.fetch(<<~SQL, "{#{quests.join(',')}}").to_a
+        # The ids ride a PLAIN comma list — never a pg array literal
+        # ("{a,b}"): string_to_array does not strip braces, so a hand-built
+        # literal leaves "{a" unbalanced and the ::uuid[] cast 500s the
+        # fleet page for any user with 2+ quests (a single quest only
+        # survived by PG's brace-lenient balanced-element cast).
+        rows = conn.fetch(<<~SQL, quests.join(',')).to_a
           SELECT p.id AS phase_id, p.quest_id, f.closure_type,
                  coalesce(sum(ue.cost_usd), 0) AS cost, count(f.id) AS closures
           FROM frontier_entries f
