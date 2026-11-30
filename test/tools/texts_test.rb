@@ -214,8 +214,13 @@ class TextsTest < Minitest::Test
 
   DESIGN = File.expand_path("../../design/I05-tool-surface/DESIGN.md", __dir__)
 
-  def test_loader_census_25_tools_51_refusal_sections
+  def test_loader_census_25_tools_52_refusal_sections
     assert_equal 25, Kquest::Tools::Texts.tool_names.size
+    # 51 → 52: the 2026-11-30 claim-text byte cap (the live 2026-11-29
+    # passage-length claim blew PG::ProgramLimitExceeded on
+    # uq_claims_quest_canonical — index row 2752 > btree v4 max 2704);
+    # claim_add gains text-too-long (borrowed by claim_set and the
+    # evidence_add fused leg — the terminal-shape borrow precedent).
     # 50 → 51: the 2026-11-29 retrieval shakedown gave source_grep real Ruby
     # regex semantics (the RE in grep is regular expression — the live
     # agent's alternations silently returned empty under the escape-law) and
@@ -234,7 +239,7 @@ class TextsTest < Minitest::Test
     # count-neutral) + unchunked-source (+1); non-sliced-read/
     # pattern-required re-taught (count-neutral); the other 25 tools
     # unchanged. 49 − 3 + 2 + 1 = 49, +1 dual-arm = 50.
-    assert_equal 51, Kquest::Tools::Texts.tool_names
+    assert_equal 52, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

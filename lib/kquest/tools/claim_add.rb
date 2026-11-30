@@ -39,6 +39,10 @@ module Kquest
         flat, nested, _ = Fields.partition("claim_add", args)
         text = flat[:text] || nested[:text]
         raise ArgumentError, "claim_add requires text" unless text.is_a?(String) && !text.strip.empty?
+        # The byte cap fires before the dedup probe (a passage-length text
+        # wastes a wire call on the embed probe and would blow the canonical
+        # index at the insert — the 2026-11-29 live crash).
+        validate_claim_text!(text)
 
         terminal = flat[:terminal] || nested[:terminal]
         validate_terminal!(terminal)

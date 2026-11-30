@@ -54,6 +54,17 @@ module Kquest
         updates = {}
         notes = []
         if fields.key?(:text) && !fields[:text].nil?
+          # The claim-text byte cap (claim_add's frozen copy — the
+          # terminal-shape borrow precedent: claim_set freezes no second
+          # copy). The index blow reaches this door the same way: text is
+          # stored verbatim (T6) and canonical_text regenerates from it.
+          bytes = fields[:text].to_s.bytesize
+          if bytes > Kquest::Tools::CreationCommon::CLAIM_TEXT_BYTE_CAP
+            raise Kquest::Engine::Error.new(
+              Texts.refusal("claim_add", "text-too-long", bytes: bytes),
+              error_class: "TEXT-TOO-LONG"
+            )
+          end
           updates[:text] = fields[:text]
         end
         if fields.key?(:terminal)

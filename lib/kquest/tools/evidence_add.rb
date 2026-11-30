@@ -87,6 +87,15 @@ module Kquest
         if supports.is_a?(String)
           refuse("evidence_add", "fused-shape")
         end
+        # The fused claims' text cap rides the pre-write validation phase
+        # ("all BEFORE any write" — the codebase's own law for this leg): a
+        # passage-length fused claim blows the canonical index the same way,
+        # and the refusal lands before the evidence row is spent (the harness
+        # savepoint would roll it back anyway — this keeps the rig, the law,
+        # and production agreeing).
+        Array(fused).each do |entry|
+          validate_claim_text!(entry.is_a?(Hash) ? entry["text"] : entry)
+        end
 
         # ── range validity (one frozen class, all failure modes) ──────────
         snapshot = read_snapshot(source)

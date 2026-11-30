@@ -289,6 +289,25 @@ class EvidenceAddTest < Minitest::Test
     refute_nil conn[:evidence].order(:created_at).last
   end
 
+  # The fused leg rides the claim-text byte cap (claim_add's frozen copy,
+  # the terminal-shape borrow precedent): a passage-length fused claim blows
+  # the canonical index the same way, and the refusal rolls back the whole
+  # one-call write (evidence + claims + edges are atomic).
+  def test_fused_claim_text_too_long_refuses_and_nothing_lands
+    byte_start, byte_end = cited_range
+    served_source
+    cap = Kquest::Tools::CreationCommon::CLAIM_TEXT_BYTE_CAP
+    assert_refusal("claim_add", "text-too-long", slots: {bytes: cap + 1}) do
+      execute_tool(build_tool("evidence_add"), src: "C1",
+                   byte_start: byte_start, byte_end: byte_end,
+                   reading: "r", supports_new: [{"text" => "x" * (cap + 1)}])
+    end
+    assert_equal 0, conn[:evidence].where(quest_id: @quest_id).count,
+                 "the fused write is atomic — the evidence row rolls back with the refusal"
+    assert_equal 0, conn[:claims].where(quest_id: @quest_id).count
+    assert_equal 0, conn[:evidence_edges].where(quest_id: @quest_id).count
+  end
+
   def test_fused_shape_refusal_on_garbage_supports_new
     byte_start, byte_end = cited_range
     served_source

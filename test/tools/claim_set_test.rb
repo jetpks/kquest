@@ -22,6 +22,19 @@ class ClaimSetTest < Minitest::Test
     assert_includes answer, "K1 updated"
   end
 
+  # The claim-text byte cap borrows claim_add's frozen copy (the
+  # terminal-shape precedent — claim_set freezes no second copy): text is
+  # stored verbatim (T6) and canonical_text regenerates from it, so a
+  # passage-length rewrite reaches the same index bound.
+  def test_text_too_long_borrows_claim_adds_frozen_refusal
+    cap = Kquest::Tools::CreationCommon::CLAIM_TEXT_BYTE_CAP
+    assert_refusal("claim_add", "text-too-long", slots: {bytes: cap + 1}) do
+      execute_tool(@tool, node: "K1", text: "x" * (cap + 1))
+    end
+    assert_equal "the original claim text", conn[:claims].where(id: @claim).first[:text],
+                 "a refusal updates nothing"
+  end
+
   def test_nested_fields_update_and_the_coercion_write_back
     answer = execute_tool(@tool, node: "K1", fields: {text: "nested update"})
     assert_equal "nested update", conn[:claims].where(id: @claim).first[:text]

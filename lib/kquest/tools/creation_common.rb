@@ -15,6 +15,26 @@ module Kquest
     # byte-citation flip: the anchor is the served byte range, not a
     # reproduced text (evidence_add owns the range + containment laws).
     module CreationCommon
+      # The claim text byte cap (the 2026-11-29 shakedown crash: the model
+      # pasted a passage as the claim text and the insert blew
+      # PG::ProgramLimitExceeded — index row 2752 > btree v4 max 2704 on
+      # uq_claims_quest_canonical; canonical_text is a generated
+      # NFC/whitespace-collapsed copy of text, so the BOUND is bytes, never
+      # chars — char counts lie under multibyte). 2048 leaves generous
+      # headroom under the ~2670-byte canonical index bound (NFC can expand
+      # a little; the whitespace collapse only shrinks). A claim is ONE
+      # ATOMIC STATEMENT — a passage belongs in evidence with a byte-range
+      # citation. ONE frozen copy — claim_add's fixture — borrowed by every
+      # consumer (the terminal-shape precedent: no second frozen copy).
+      CLAIM_TEXT_BYTE_CAP = 2048
+
+      def validate_claim_text!(text)
+        bytes = text.to_s.bytesize
+        if bytes > CLAIM_TEXT_BYTE_CAP
+          refuse("claim_add", "text-too-long", bytes: bytes)
+        end
+      end
+
       # terminal must be an object {"type":T,"basis":"…"} with T one of the
       # three frozen types; nil is legal (an unterminated claim is allowed at
       # creation — the bare note teaches).

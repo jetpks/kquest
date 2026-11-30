@@ -19,6 +19,14 @@ REFUSAL: DUPLICATE-LABEL: a claim with this canonical text already exists in thi
 
 EVIDENCE: schema-law (uq_claims_quest_canonical)
 
+### refusal: text-too-long
+
+```
+REFUSAL: TEXT-TOO-LONG: a claim is one atomic statement, not a passage — the claim text is %{bytes} bytes (cap 2048; the canonical unique index has a hard page-size bound) — split the finding into distinct claims, cite the passage as evidence with a byte range instead, and keep the claim text to the statement itself
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/note-20261130T0130Z-claim-text-byte-cap.md §Diagnosis (the live 2026-11-29 shakedown crash: PG::ProgramLimitExceeded, index row 2752 > btree v4 max 2704 on uq_claims_quest_canonical)
+
 ### refusal: terminal-shape
 
 ```

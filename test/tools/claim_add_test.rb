@@ -63,6 +63,33 @@ class ClaimAddTest < Minitest::Test
     end
   end
 
+  # The claim-text byte cap (the 2026-11-29 live crash: a passage-length
+  # claim text blew PG::ProgramLimitExceeded on uq_claims_quest_canonical —
+  # index row 2752 > btree v4 max 2704 — a raw PG error in the transcript
+  # instead of a teaching refusal). The cap is BYTES (the index bound is
+  # bytes; char counts lie under multibyte) and fires BEFORE the dedup probe
+  # (a passage wastes a wire call on the embed probe).
+  def test_text_too_long_refusal_byte_matched
+    tool = build_tool("claim_add")
+    cap = Kquest::Tools::CreationCommon::CLAIM_TEXT_BYTE_CAP
+    assert_refusal("claim_add", "text-too-long", slots: {bytes: cap + 1}) do
+      execute_tool(tool, text: "x" * (cap + 1))
+    end
+    assert_equal 0, conn[:claims].where(quest_id: @quest_id).count, "a refusal creates nothing"
+    assert_equal 0, conn[:embed_jobs].where(quest_id: @quest_id).count,
+                 "the cap fires before the dedup probe and the embed-job mint — nothing is spent"
+  end
+
+  def test_at_cap_claim_text_creates_cleanly
+    tool = build_tool("claim_add")
+    cap = Kquest::Tools::CreationCommon::CLAIM_TEXT_BYTE_CAP
+    answer = execute_tool(tool, text: "x" * cap)
+    claim = conn[:claims].where(quest_id: @quest_id).first
+    assert claim, "an at-cap claim text is a legal atomic statement — the cap is a passage guard, not a content limit"
+    assert_equal cap, claim[:text].bytesize
+    assert_match(/\AK1 created/, answer)
+  end
+
   # The union's refusal classes die with the label discriminator: the
   # parameters that caused them are absent from the schema, so the call is
   # unrepresentable — a stray parameter (the old label key, a claim-side
