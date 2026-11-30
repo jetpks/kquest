@@ -130,7 +130,7 @@ module Kquest
         # lock (the 2026-11-30 display race: five concurrent evidence_adds
         # in one batch each counted only COMMITTED rows and all reported
         # E158 while the rows saved correctly): batch siblings serialize on
-        # the quests row, so the duplicate-range recheck (check-then-insert
+        # the advisory funnel, so the duplicate-range recheck (check-then-insert
         # atomicity — the loser would blow uq_evidence_quest_range raw),
         # the fused claims' quest_seq, the edge positions, and the E-ordinal
         # dense rank all come out exact. The fused near-dup probe (a WIRE
@@ -205,7 +205,7 @@ module Kquest
         # the fused near-dup probe (the wire call) — OUTSIDE the lock, after
         # the write: the near-note is advisory, exact duplicates of the
         # fused claims were refused above, and a wire call never holds the
-        # quests row.
+        # allocation funnel.
         notes << dedup_note(rendered_candidates(check_dedup_for_fused(fused))) if fused&.any?
         notes.concat(coerced.map { |w| coercion_note(w) })
         notes << overlap_note if overlap_note

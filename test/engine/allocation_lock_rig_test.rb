@@ -16,9 +16,10 @@ require_relative "../tools/texts_test"
 # rescue arms own only CHECK violations), edge_add's derivation position,
 # report_draft's version_seq, and the check-then-insert dedup guards
 # (duplicate-range, duplicate-edge, canonical exact-dedup). The fix:
-# `with_quest_allocation_lock` (tools.rb) — the QUESTS row FOR UPDATE
-# around every write tool's ALLOCATION+WRITE phase (the lattice's own
-# exclusion root, session_supervisor's lattice law; never around wire
+# `with_quest_allocation_lock` (tools.rb) — the transaction-scope advisory
+# funnel (`pg_advisory_xact_lock` keyed on the quest) around every write
+# tool's ALLOCATION+WRITE phase (NEVER a quests-row lock — the TRUE-law
+# lattice, session_supervisor's lattice comment; never around wire
 # probes — the holds are pure-DB, milliseconds).
 #
 # The rig drives the REAL evidence_add + claim_add through the REAL
