@@ -269,12 +269,17 @@ describe('Quests/Console', () => {
 
   // Superseded 2026-11-28: while active, the doors do not render AT ALL
   // (disabled controls taught nothing) — the header's pause door is the
-  // whole active-state set.
-  it('renders no steering doors while active — the header pause door only', () => {
+  // whole active-state set. AMENDED 2026-11-30: the I06 RepairSession open
+  // door (the wiring fix) is a second actionable door while active — the
+  // composed ledgered pause+open; the resume/stop/restart/mute set stays
+  // absent while the quest runs.
+  it('renders only the pause and repair-session doors while active', () => {
     const { container } = renderPage({ quest: { ...base.quest, state: 'active' }, menus: [] })
     const forms = Array.from(container.querySelectorAll('form')).map((f) => f.getAttribute('action'))
     expect(forms).toContain('/quests/q1/pause')
-    expect(forms.filter((a) => a !== '/quests/q1/pause')).toEqual([])
+    expect(forms).toContain('/quests/q1/console/repair-session')
+    expect(forms.filter((a) => a !== '/quests/q1/pause' && a !== '/quests/q1/console/repair-session'))
+      .toEqual([])
   })
 
   // The 2026-11-28 visibility law: only CURRENTLY actionable doors render —
@@ -297,14 +302,42 @@ describe('Quests/Console', () => {
     expect(container.querySelector('[data-testid="stop-form"]')).toBeNull()
   })
 
-  it('renders no doors while active (the header pause is the whole set)', () => {
+  it('renders no disposition doors while active (pause + the composed repair-open only)', () => {
     const { container } = renderPage({ quest: { ...base.quest, state: 'active' } })
     expect(container.querySelector('[data-testid="resume-form"]')).toBeNull()
     expect(container.querySelector('[data-testid="stop-form"]')).toBeNull()
     expect(container.querySelector('[data-testid="restart-form"]')).toBeNull()
     expect(container.querySelector('[data-testid="session-end-form"]')).toBeNull()
     expect(container.querySelector('[data-testid="mute-form"]')).toBeNull()
-    expect(container.textContent).toContain('nothing to steer while the quest runs')
+    // the repair-open door is actionable while active (the composed pause+open)
+    const openForm = container.querySelector('[data-testid="repair-open-form"]')!
+    expect(openForm).not.toBeNull()
+    expect(openForm.getAttribute('action')).toBe('/quests/q1/console/repair-session')
+    expect(openForm.textContent).toContain('PAUSES the quest')
+  })
+
+  // The 2026-11-30 wiring fix (the I06 orphaned door): the RepairSession
+  // open route existed server-side with ZERO frontend callers — the menu
+  // card could only present the option as text. The door renders in the
+  // doors tab whenever no session is open; paused/stopped open directly.
+  it('renders the open-RepairSession door when paused (no session open)', () => {
+    const { container } = renderPage()
+    const openForm = container.querySelector('[data-testid="repair-open-form"]')!
+    expect(openForm).not.toBeNull()
+    expect(openForm.getAttribute('action')).toBe('/quests/q1/console/repair-session')
+    expect(openForm.textContent).toContain('opens directly')
+  })
+
+  it('renders the open-RepairSession door when stopped', () => {
+    const { container } = renderPage({ quest: { ...base.quest, state: 'stopped' } })
+    expect(container.querySelector('[data-testid="repair-open-form"]')).not.toBeNull()
+  })
+
+  it('renders no open-RepairSession door while a session is open (the panel owns the surface)', () => {
+    const { container } = renderPage({
+      session: { id: 'sess-uuid-9abc', model: 'operator', started_at: '', phase_id: 'p1' },
+    })
+    expect(container.querySelector('[data-testid="repair-open-form"]')).toBeNull()
   })
 
   it('renders the ladder evidence beside the routing map with showing-of on truncated listings', () => {
@@ -386,6 +419,18 @@ describe('Quests/Console', () => {
     verdict: 'red' as const,
     failing: { check: 'three_zeros' as const, values: 'bare=0 unreferenced=0 dual_arm=2' },
   }
+
+  it('points the repair-session menu card at the doors tab (the menu presents, the door acts)', () => {
+    const { container } = renderPage({ menus: [{
+      id: 'repair-session',
+      trigger: { state: 'paused', door: 'open the RepairSession' },
+      options: [{ id: 'open-repair-session', label: 'open a RepairSession — the operator\u2019s directed-repair path' }],
+      evidence: { state: 'paused' },
+    }] })
+    const menuCard = container.querySelector('[data-testid="menu-repair-session"]')!
+    expect(menuCard).not.toBeNull()
+    expect(menuCard.textContent).toContain('open it through the Steering doors tab')
+  })
 
   it('renders the RepairSession panel under the console when a session is open', () => {
     const { container } = renderPage({

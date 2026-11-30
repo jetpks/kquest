@@ -863,14 +863,44 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
   const showStop = state === 'paused'
   const showRestart = state === 'stopped'
   const showMute = state === 'paused'
+  // The I06 open door (the 2026-11-30 wiring fix): the RepairSession open
+  // route existed server-side from I06 with ZERO frontend callers — the
+  // menu card could only PRESENT the option (the menu-presents law), so the
+  // operator had no way to open a session from the console at all. The door
+  // renders whenever no session is open (the panel + session-end own the
+  // open case): paused/stopped open DIRECTLY; active composes the ledgered
+  // pause+open (the server door's own shape — a mid-flight attempt commits
+  // the pause and flashes the held-gate re-open path, never a raw 422).
+  const showRepairOpen = !sessionOpen && ['active', 'paused', 'stopped'].includes(state)
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      {!showResume && !showStop && !showRestart && !sessionOpen && (
+      {!showResume && !showStop && !showRestart && !showRepairOpen && !sessionOpen && (
         <p className="text-sm text-muted-foreground md:col-span-2">
-          nothing to steer while the quest runs — the live view and the pause
-          door (top right) are the whole set; pause first, then resume,
-          stop, or restart appear here.
+          nothing to steer — the quest is complete or archived; a finished
+          quest has no doors.
         </p>
+      )}
+      {showRepairOpen && (
+      <Card data-testid="repair-open-card">
+        <CardHeader>
+          <CardTitle className="text-sm">Open a RepairSession (the directed-repair path)</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form data-testid="repair-open-form" method="post"
+                action={`/quests/${questId}/console/repair-session`} className="space-y-2">
+            <input type="hidden" name="_csrf_token" value={csrfToken()} />
+            <p className="text-xs text-muted-foreground">
+              {state === 'active'
+                ? 'this PAUSES the quest and opens the session — one composed, ledgered action; if an attempt is mid-flight the pause lands and the gate opens when it exits.'
+                : 'the session opens directly — the operator holds the write gate; the repair worker serves your turns at the panel above.'}
+            </p>
+            <Button type="submit">
+              Open the RepairSession{state === 'active' ? ' (pauses the quest)' : ''}
+            </Button>
+          </form>
+        </CardContent>
+      </Card>
+
       )}
       {showResume && (
       <Card data-testid="resume-form-card">
@@ -1063,6 +1093,12 @@ function MenuCard({ menu, questId, disabled }: { menu: MenuRow; questId: string;
           <a href={`/quests/${questId}/console`}
              className={disabled ? 'text-muted-foreground' : 'underline'}>
             the restart door is the stopped → active repair precedent
+          </a>
+        )}
+        {menu.id === 'repair-session' && (
+          <a href={`/quests/${questId}/console`}
+             className={disabled ? 'text-muted-foreground' : 'underline'}>
+            open it through the Steering doors tab (no session open)
           </a>
         )}
         {menu.id === 'transcript-ceiling' && (
