@@ -130,10 +130,12 @@ module Kquest
         # lock (the 2026-11-30 display race: five concurrent evidence_adds
         # in one batch each counted only COMMITTED rows and all reported
         # E158 while the rows saved correctly): batch siblings serialize on
-        # the advisory funnel, so the duplicate-range recheck (check-then-insert
-        # atomicity — the loser would blow uq_evidence_quest_range raw),
-        # the fused claims' quest_seq, the edge positions, and the E-ordinal
-        # dense rank all come out exact. The fused near-dup probe (a WIRE
+        # the advisory funnel, so the duplicate-range recheck (belt-and-braces
+        # over the conflict-idempotent insert below — a lost race re-reads the
+        # survivor and refuses in-band, funnel or not, never a raw
+        # uq_evidence_quest_range blow), the fused claims' quest_seq, the edge
+        # positions, and the E-ordinal dense rank all come out exact. The
+        # fused near-dup probe (a WIRE
         # call) never runs inside the lock — it is hoisted below, and its
         # near-note is advisory either way.
         answer_base, overlap_note = with_quest_allocation_lock do
@@ -144,7 +146,7 @@ module Kquest
                    located: "E#{evidence_ordinal(dup)} on #{src_ref}, bytes #{byte_start}–#{byte_end}")
           end
 
-          evidence_id = conn[:evidence].insert(
+          evidence_id = conn[:evidence].insert_conflict(constraint: :uq_evidence_quest_range).insert(
             user_id: user_id, quest_id: quest_id, source_id: source.fetch(:id),
             snapshot_byte_count: byte_count,
             byte_start: byte_start, byte_end: byte_end, reading: reading,
@@ -159,6 +161,17 @@ module Kquest
             # window, the overlap note's lowest-ordinal read) agree.
             created_at: Sequel.lit("clock_timestamp()")
           )
+          # the conflict path (the pre-check above missed — a racing
+          # sibling's row committed after our read): re-read the survivor
+          # and render the SAME frozen refusal the probe path renders,
+          # byte-identical, the located E-ordinal derived from the survivor
+          # row. The downstream write set runs only when the insert landed.
+          if evidence_id.nil?
+            dup = conn[:evidence].where(quest_id: quest_id, source_id: source.fetch(:id),
+                                        byte_start: byte_start, byte_end: byte_end).first
+            refuse("evidence_add", "duplicate-range",
+                   located: "E#{evidence_ordinal(dup)} on #{src_ref}, bytes #{byte_start}–#{byte_end}")
+          end
 
           created = []
           new_claims = Array(fused).map do |entry|

@@ -65,6 +65,25 @@ module Kquest
               error_class: "TEXT-TOO-LONG"
             )
           end
+          # The canonical-collision guard (I09): ON CONFLICT is insert-only —
+          # this is an UPDATE, and storing text regenerates the generated
+          # canonical_text, so a collision with ANOTHER claim's canonical
+          # would blow uq_claims_quest_canonical raw (reachable single-
+          # threaded before I09). The guard runs BEFORE the write (the
+          # file's "all BEFORE any write" law, right after the byte cap),
+          # self-excluded (an unchanged-own-text update still succeeds),
+          # comparing canonicalize(new_text) — the generated column's
+          # mirror. The refusal borrows claim_add's frozen duplicate-label
+          # (the one-copy borrow precedent: text-too-long and terminal-shape
+          # are claim_add's classes this same file already borrows; claim_set
+          # freezes no second copy) — the audit row carries tool claim_set,
+          # error_class DUPLICATE-LABEL, and the claim's own text is
+          # unchanged (a refusal creates nothing).
+          if (dup = conn[:claims].where(quest_id: quest_id,
+                                        canonical_text: canonicalize(fields[:text]))
+                                .exclude(id: node.fetch(:id)).first)
+            refuse("claim_add", "duplicate-label", existing: "K#{dup.fetch(:quest_seq)}")
+          end
           updates[:text] = fields[:text]
         end
         if fields.key?(:terminal)
