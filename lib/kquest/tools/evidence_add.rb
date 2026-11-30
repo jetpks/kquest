@@ -12,7 +12,8 @@ module Kquest
     #
     # The check order, all BEFORE any write (the savepoint law):
     #   resolve source → fused/supports shape → range validity →
-    #   receipt containment → duplicate → write + overlap note.
+    #   receipt containment → duplicate → attach-or-refuse →
+    #   write + overlap note.
     # Range validity: in-snapshot (0 ≤ start < end ≤ snapshot_byte_count)
     # and character-boundary-aligned (since the snapshot is valid UTF-8,
     # the slice's validity IS the alignment — a boundary never splits a
@@ -20,9 +21,13 @@ module Kquest
     # union of this quest's serve_receipts ranges for the source
     # (Kquest::Queries::ServedRanges — multi-receipt coverage is legal,
     # any session counts). Duplicate: exact (quest, source, start, end)
-    # equality names the existing E-alias. Overlapping-but-distinct ranges
-    # ingest with the §3.9 overlap note (a SUCCESS note, never a refusal).
-    # Stray parameters are silently ignored — the schema teaches.
+    # equality names the existing E-alias. An edges-requesting already-cited
+    # call ATTACHES to the existing evidence node — exact and overlapping
+    # ranges alike (the lowest-E-ordinal intersecting row), never a clone:
+    # byte-shaving gains nothing. A no-edges call is the byte-preserved
+    # world: the exact duplicate refuses, and an overlapping-but-distinct
+    # range ingests with the §3.9 overlap note (a SUCCESS note, never a
+    # refusal). Stray parameters are silently ignored — the schema teaches.
     # `terminal` arrives only INSIDE `supports_new` entries (a bare
     # terminal on this call is a stray).
     class EvidenceAdd < Base
@@ -87,6 +92,12 @@ module Kquest
         if supports.is_a?(String)
           refuse("evidence_add", "fused-shape")
         end
+        # The attach predicate (ENTRY 3), computed ONCE before the funnel:
+        # edges are requested iff the call carries `supports` refs or fused
+        # claims (`supports_new`). Every already-cited branch below consumes
+        # it identically — attach when edges are requested, the byte-
+        # preserved refusal/note world when they are not.
+        edges_requested = Array(fused).any? || Array(supports).any?
         # The fused claims' text cap rides the pre-write validation phase
         # ("all BEFORE any write" — the codebase's own law for this leg): a
         # passage-length fused claim blows the canonical index the same way,
@@ -132,7 +143,8 @@ module Kquest
         # E158 while the rows saved correctly): batch siblings serialize on
         # the advisory funnel, so the duplicate-range recheck (belt-and-braces
         # over the conflict-idempotent insert below — a lost race re-reads the
-        # survivor and refuses in-band, funnel or not, never a raw
+        # survivor and refuses in-band, or attaches to that survivor when the
+        # call requests edges; funnel or not, never a raw
         # uq_evidence_quest_range blow), the fused claims' quest_seq, the edge
         # positions, and the E-ordinal dense rank all come out exact. The
         # fused near-dup probe (a WIRE
@@ -140,10 +152,30 @@ module Kquest
         # near-note is advisory either way.
         answer_base, overlap_note = with_quest_allocation_lock do
           # ── duplicate: the uq_evidence_quest_range law, located ─────────
+          # The exact probe read stays byte-identical; the branch is the
+          # attach law: an edges-requesting re-issue ATTACHES to the exact
+          # row (the helper below), and only a no-edges call renders the
+          # frozen duplicate-range refusal.
           if (dup = conn[:evidence].where(quest_id: quest_id, source_id: source.fetch(:id),
                                           byte_start: byte_start, byte_end: byte_end).first)
+            next attach_edges_to!(dup, src_ref, fused, supports) if edges_requested
+
             refuse("evidence_add", "duplicate-range",
                    located: "E#{evidence_ordinal(dup)} on #{src_ref}, bytes #{byte_start}–#{byte_end}")
+          end
+
+          # ── the overlap-attach probe (ENTRY 3, §3.9's own choice) ────────
+          # Runs ONLY when edges are requested — the no-edges world stays
+          # byte-preserved (an overlapping-but-distinct citation with nothing
+          # to attach ingests below with the §3.9 note). A shaved or widened
+          # range carrying edges attaches to the LOWEST-E-ordinal intersecting
+          # row — never inserted, never cloned, so byte-shaving gains nothing.
+          if edges_requested &&
+             (near = conn[:evidence]
+                     .where(quest_id: quest_id, source_id: source.fetch(:id))
+                     .where(Sequel.lit("byte_start < ? AND ? < byte_end", byte_end, byte_start))
+                     .order(:created_at, :id).first)
+            next attach_edges_to!(near, src_ref, fused, supports)
           end
 
           evidence_id = conn[:evidence].insert_conflict(constraint: :uq_evidence_quest_range).insert(
@@ -169,6 +201,11 @@ module Kquest
           if evidence_id.nil?
             dup = conn[:evidence].where(quest_id: quest_id, source_id: source.fetch(:id),
                                         byte_start: byte_start, byte_end: byte_end).first
+            # the survivor is the committed row the arbiter wait resolved —
+            # the SAME outcome class as the probe hit: attach when edges are
+            # requested, the frozen refusal when they are not
+            next attach_edges_to!(dup, src_ref, fused, supports) if edges_requested
+
             refuse("evidence_add", "duplicate-range",
                    located: "E#{evidence_ordinal(dup)} on #{src_ref}, bytes #{byte_start}–#{byte_end}")
           end
@@ -237,6 +274,70 @@ module Kquest
           refuse("evidence_add", "fused-shape")
         end
         fused
+      end
+
+      # The attach mechanics (ENTRY 3): given an ALREADY-CITED evidence row
+      # and an edges-requesting call, attach the call's edges to the EXISTING
+      # node — never insert, never clone. Runs inside the allocation funnel.
+      # Fused claims ride the converted conflict-idempotent claim insert
+      # exactly as the create path's map (a canonical dup still refuses
+      # in-band and the whole call rolls back — the savepoint owns it); wired
+      # refs resolve through the shared claim lookup + compact (a dropped
+      # unknown ref is visible in the answer, the existing law). The
+      # skip-guard IS the duplicate-edge law: no pair arbiter exists on
+      # (evidence_id, claim_id) and schema change is barred, so an existing
+      # supports edge is SKIPPED, never re-minted, and the funnel serializes
+      # the concurrent check-then-insert. Positions are max+1 per evidence
+      # row — the funnel's own allocation family, exactly the create path's
+      # shape. The embed-job mint runs exactly as on the create path
+      # (idempotent by its idem-key law). Returns the funnel block's pair
+      # with NO overlap note: the answer itself names the existing node, and
+      # the E-ordinal is the target row's own.
+      def attach_edges_to!(target, src_ref, fused, supports)
+        target_id = target.fetch(:id)
+        created = []
+        new_claims = Array(fused).map do |entry|
+          terminal = entry.is_a?(Hash) ? entry["terminal"] : nil
+          validate_terminal!(terminal)
+          text = entry.is_a?(Hash) ? entry["text"] : entry
+          cid, seq = create_claim!(text, terminal)
+          created << "K#{seq}"
+          [cid, seq]
+        end
+
+        wired_rows = Array(supports).map { |ref| find_claim(ref.to_s) }.compact
+        landed = []
+        pre_existing = []
+        target_claims = new_claims.map { |cid, _| cid } +
+                        wired_rows.map { |r| r.fetch(:id) }
+        target_claims.each do |cid|
+          if conn[:evidence_edges].where(evidence_id: target_id, claim_id: cid,
+                                         relation: "supports").first
+            pre_existing << cid
+          else
+            position = (conn[:evidence_edges].where(evidence_id: target_id).max(:position) || 0) + 1
+            conn[:evidence_edges].insert(
+              user_id: user_id, quest_id: quest_id, evidence_id: target_id,
+              relation: "supports", claim_id: cid, position: position
+            )
+            landed << cid
+          end
+        end
+        mint_claim_embed_job!
+
+        base = "E#{evidence_ordinal(target)} attached on #{src_ref}" +
+               (created.any? ? " claims #{created.join(',')}" : "")
+        newly = wired_rows.select { |r| landed.include?(r.fetch(:id)) }
+        if newly.any?
+          aliases = newly.map { |r| claim_alias(r) }.join(',')
+          base += " supports #{aliases}"
+        end
+        already = wired_rows.select { |r| pre_existing.include?(r.fetch(:id)) }
+        if already.any?
+          aliases = already.map { |r| claim_alias(r) }.join(',')
+          base += " (already attached: #{aliases})"
+        end
+        [base, nil]
       end
     end
   end
