@@ -125,62 +125,83 @@ module Kquest
                  src: source.fetch(:urn))
         end
 
-        # ── duplicate: the uq_evidence_quest_range law, located ───────────
-        if (dup = conn[:evidence].where(quest_id: quest_id, source_id: source.fetch(:id),
-                                        byte_start: byte_start, byte_end: byte_end).first)
-          refuse("evidence_add", "duplicate-range",
-                 located: "E#{evidence_ordinal(dup)} on #{src_ref}, bytes #{byte_start}–#{byte_end}")
-        end
-
         # ── the write: evidence + fused claims + edges, one call ──────────
-        evidence_id = conn[:evidence].insert(
-          user_id: user_id, quest_id: quest_id, source_id: source.fetch(:id),
-          snapshot_byte_count: byte_count,
-          byte_start: byte_start, byte_end: byte_end, reading: reading,
-          created_session_id: session.fetch(:id)
-        )
+        # The whole allocation+write phase rides the per-quest ALLOCATION
+        # lock (the 2026-11-30 display race: five concurrent evidence_adds
+        # in one batch each counted only COMMITTED rows and all reported
+        # E158 while the rows saved correctly): batch siblings serialize on
+        # the quests row, so the duplicate-range recheck (check-then-insert
+        # atomicity — the loser would blow uq_evidence_quest_range raw),
+        # the fused claims' quest_seq, the edge positions, and the E-ordinal
+        # dense rank all come out exact. The fused near-dup probe (a WIRE
+        # call) never runs inside the lock — it is hoisted below, and its
+        # near-note is advisory either way.
+        answer_base, overlap_note = with_quest_allocation_lock do
+          # ── duplicate: the uq_evidence_quest_range law, located ─────────
+          if (dup = conn[:evidence].where(quest_id: quest_id, source_id: source.fetch(:id),
+                                          byte_start: byte_start, byte_end: byte_end).first)
+            refuse("evidence_add", "duplicate-range",
+                   located: "E#{evidence_ordinal(dup)} on #{src_ref}, bytes #{byte_start}–#{byte_end}")
+          end
 
-        created = []
-        new_claims = Array(fused).map do |entry|
-          terminal = entry.is_a?(Hash) ? entry["terminal"] : nil
-          validate_terminal!(terminal)
-          text = entry.is_a?(Hash) ? entry["text"] : entry
-          cid, seq = create_claim!(text, terminal)
-          created << "K#{seq}"
-          [cid, seq]
-        end
-
-        wired_rows = Array(supports).map { |ref| find_claim(ref.to_s) }.compact
-        target_ids = new_claims.map { |cid, _| cid } + wired_rows.map { |r| r.fetch(:id) }
-        target_ids.each do |cid|
-          position = (conn[:evidence_edges].where(evidence_id: evidence_id).max(:position) || 0) + 1
-          conn[:evidence_edges].insert(
-            user_id: user_id, quest_id: quest_id, evidence_id: evidence_id,
-            relation: "supports", claim_id: cid, position: position
+          evidence_id = conn[:evidence].insert(
+            user_id: user_id, quest_id: quest_id, source_id: source.fetch(:id),
+            snapshot_byte_count: byte_count,
+            byte_start: byte_start, byte_end: byte_end, reading: reading,
+            created_session_id: session.fetch(:id)
           )
-        end
-        mint_claim_embed_job!
 
-        notes = []
-        notes << dedup_note(rendered_candidates(check_dedup_for_fused(fused))) if fused&.any?
-        notes.concat(coerced.map { |w| coercion_note(w) })
-        # the overlap note (§3.9): a SUCCESS note naming the lowest-E-ordinal
-        # intersecting row — a different reading of an overlapping range is
-        # independently citable; exact duplicates were already refused.
-        if (other = conn[:evidence]
-                      .where(quest_id: quest_id, source_id: source.fetch(:id))
-                      .exclude(id: evidence_id)
-                      .where(Sequel.lit("byte_start < ? AND ? < byte_end", byte_end, byte_start))
-                      .order(:created_at, :id).first)
-          notes << Texts.overlap_note(
-            "E#{evidence_ordinal(other)}, bytes #{other.fetch(:byte_start)}–#{other.fetch(:byte_end)}"
-          )
-        end
-        e_id = "E#{evidence_ordinal(conn[:evidence].where(id: evidence_id).first)}"
-        answer = "#{e_id} created on #{src_ref}" +
+          created = []
+          new_claims = Array(fused).map do |entry|
+            terminal = entry.is_a?(Hash) ? entry["terminal"] : nil
+            validate_terminal!(terminal)
+            text = entry.is_a?(Hash) ? entry["text"] : entry
+            cid, seq = create_claim!(text, terminal)
+            created << "K#{seq}"
+            [cid, seq]
+          end
+
+          wired_rows = Array(supports).map { |ref| find_claim(ref.to_s) }.compact
+          target_ids = new_claims.map { |cid, _| cid } + wired_rows.map { |r| r.fetch(:id) }
+          target_ids.each do |cid|
+            position = (conn[:evidence_edges].where(evidence_id: evidence_id).max(:position) || 0) + 1
+            conn[:evidence_edges].insert(
+              user_id: user_id, quest_id: quest_id, evidence_id: evidence_id,
+              relation: "supports", claim_id: cid, position: position
+            )
+          end
+          mint_claim_embed_job!
+
+          # the overlap note (§3.9): a SUCCESS note naming the lowest-E-ordinal
+          # intersecting row — a different reading of an overlapping range is
+          # independently citable; exact duplicates were already refused.
+          overlap =
+            if (other = conn[:evidence]
+                          .where(quest_id: quest_id, source_id: source.fetch(:id))
+                          .exclude(id: evidence_id)
+                          .where(Sequel.lit("byte_start < ? AND ? < byte_end", byte_end, byte_start))
+                          .order(:created_at, :id).first)
+              Texts.overlap_note(
+                "E#{evidence_ordinal(other)}, bytes #{other.fetch(:byte_start)}–#{other.fetch(:byte_end)}"
+              )
+            end
+          e_id = "E#{evidence_ordinal(conn[:evidence].where(id: evidence_id).first)}"
+          base = "#{e_id} created on #{src_ref}" +
                  (created.any? ? " claims #{created.join(',')}" : "") +
                  (wired_rows.any? ? " supports #{wired_rows.map { |r| claim_alias(r) }.join(',')}" : "")
-        notes.empty? ? answer : "#{answer} #{notes.join(' ')}"
+          [base, overlap]
+        end
+
+        notes = []
+        # the fused near-dup probe (the wire call) — OUTSIDE the lock, after
+        # the write: the near-note is advisory, exact duplicates of the
+        # fused claims were refused above, and a wire call never holds the
+        # quests row.
+        notes << dedup_note(rendered_candidates(check_dedup_for_fused(fused))) if fused&.any?
+        notes.concat(coerced.map { |w| coercion_note(w) })
+        notes << overlap_note if overlap_note
+        notes.compact!
+        notes.empty? ? answer_base : "#{answer_base} #{notes.join(' ')}"
       end
 
       private

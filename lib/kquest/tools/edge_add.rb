@@ -45,18 +45,25 @@ module Kquest
         # path (claim_set terminal: nil).
         refuse("edge_add", "dual-arm", from: claim_alias(from)) if from[:terminal_type]
 
-        if conn[:claim_derivations].where(claim_id: from[:id], parent_claim_id: to[:id],
-                                          quest_id: quest_id).first
-          refuse("edge_add", "duplicate-edge",
-                 from: claim_alias(from), to: claim_alias(to))
-        end
+        # The dup-edge recheck + the position allocation ride the per-quest
+        # ALLOCATION lock: two concurrent edge_adds onto the SAME claim raced
+        # the max+1 (the loser blows uq_claim_derivations_positions raw —
+        # the harness rescue arms own only CHECK violations), and the
+        # check-then-insert dup guard raced the same way.
+        with_quest_allocation_lock do
+          if conn[:claim_derivations].where(claim_id: from[:id], parent_claim_id: to[:id],
+                                            quest_id: quest_id).first
+            refuse("edge_add", "duplicate-edge",
+                   from: claim_alias(from), to: claim_alias(to))
+          end
 
-        position = (conn[:claim_derivations].where(claim_id: from[:id]).max(:position) || 0) + 1
-        conn[:claim_derivations].insert(
-          user_id: user_id, quest_id: quest_id, claim_id: from[:id],
-          parent_claim_id: to[:id], position: position
-        )
-        "#{claim_alias(from)} derives_from #{claim_alias(to)} (position #{position})"
+          position = (conn[:claim_derivations].where(claim_id: from[:id]).max(:position) || 0) + 1
+          conn[:claim_derivations].insert(
+            user_id: user_id, quest_id: quest_id, claim_id: from[:id],
+            parent_claim_id: to[:id], position: position
+          )
+          "#{claim_alias(from)} derives_from #{claim_alias(to)} (position #{position})"
+        end
       end
     end
   end

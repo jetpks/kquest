@@ -219,6 +219,31 @@ module Kquest
 
       def claim_alias(row) = "K#{row.fetch(:quest_seq)}"
 
+      # The per-quest ALLOCATION lock (the 2026-11-30 display-race fix): batch
+      # tool calls run as concurrent fibers, each in its own transaction on
+      # its own pooled connection, so every allocate-then-insert pattern
+      # raced across batch siblings — the live E-ordinal race (five
+      # concurrent evidence_adds each counted only COMMITTED rows and all
+      # reported E158 while the rows saved correctly), claims' quest_seq
+      # max+1 (the guard-lock rig's documented residue), edge_add's
+      # derivation position, report_draft's version_seq, and the
+      # check-then-insert dedup guards (duplicate-range, duplicate-edge,
+      # canonical exact-dedup) whose losers blow raw UniqueViolations the
+      # harness's rescue arms do not own. The lock is the QUESTS row — the
+      # lattice's own exclusion root (the launch gate + the steering doors,
+      # session_supervisor's lattice law) — taken FOR UPDATE around the
+      # ALLOCATION+WRITE phase ONLY, never around wire probes (the dedup
+      # embed probe stays outside; the holds are pure-DB, milliseconds).
+      # ONE root, ONE lock, taken first and alone — no ordering divergence
+      # (the 2026-11-29 deadlock ring's own law). The lock composes with
+      # the harness savepoint: it holds to the outer transaction's COMMIT,
+      # so a sibling's count sees this call's rows only after commit — the
+      # ordinals and the allocations come out exact.
+      def with_quest_allocation_lock
+        conn[:quests].where(id: quest_id).for_update.first
+        yield
+      end
+
       # The E-id display ordinal (I14's Grounds ruling — display layer, not
       # schema): dense row_number over the quest's evidence by (created_at, id).
       def evidence_ordinal(row)

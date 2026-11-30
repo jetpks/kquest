@@ -94,6 +94,13 @@ module Kquest
       #   · steering → quests-row FOR UPDATE in the doors (pause/resume/
       #     stop/restart/archive and their console variants each gate on
       #     the quests row inside their own transactions);
+      #   · allocation → quests-row FOR UPDATE around the write tools'
+      #     ALLOCATION+WRITE phases (the 2026-11-30 display-race fix:
+      #     `with_quest_allocation_lock` in tools.rb — claims' quest_seq,
+      #     the evidence E-ordinal, edge positions, report version_seq and
+      #     the check-then-insert dedup guards raced across concurrent batch
+      #     fibers; the SAME root, taken first and alone, never around
+      #     wire probes — millisecond pure-DB holds);
       #   · session rows → detection needs no locks. `live_holder` is a
       #     PLAIN READ: it answers "is a live writer present?", it owns no
       #     mutual exclusion, so it takes no row locks and holds none until

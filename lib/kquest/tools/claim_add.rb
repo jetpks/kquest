@@ -50,20 +50,29 @@ module Kquest
         # The dedup candidate check runs BEFORE the write (R-036/I05 DR-07).
         # An EXACT duplicate in THIS quest refuses (the uq_claims_quest_
         # canonical law — cross-quest exact coexistence is the hub's law);
-        # near-dups NEVER refuse — they surface the frozen note.
-        candidates = check_dedup(text)
-        if candidates[:exact].any? { |r| r.quest_id == quest_id }
-          existing = candidates[:exact].find { |r| r.quest_id == quest_id }
-          refuse("claim_add", "duplicate-label", existing: "K#{existing.quest_seq}")
-        end
+        # near-dups NEVER refuse — they surface the frozen note. The probe
+        # (the near leg's wire call) stays OUTSIDE the allocation lock; the
+        # EXACT leg is re-read UNDER the lock — a batch sibling inserting
+        # the same canonical mid-flight refuses teachably instead of blowing
+        # uq_claims_quest_canonical raw (the check-then-insert race).
+        near = check_dedup(text)[:near]
 
-        _, seq = create_claim!(text, terminal)
-        mint_claim_embed_job!
+        seq = with_quest_allocation_lock do
+          exact = Kquest::Queries::DedupCandidates.new(conn: conn)
+                                        .candidates(user_id: user_id, text: text)[:exact]
+          if exact.any? { |r| r.quest_id == quest_id }
+            existing = exact.find { |r| r.quest_id == quest_id }
+            refuse("claim_add", "duplicate-label", existing: "K#{existing.quest_seq}")
+          end
+          _, created_seq = create_claim!(text, terminal)
+          mint_claim_embed_job!
+          created_seq
+        end
 
         notes = []
         notes << bare_note unless terminal
         notes << unreferenced_note
-        notes.concat(candidate_notes(candidates))
+        notes.concat(candidate_notes(exact: [], near: near))
         notes.concat(coerced.map { |w| coercion_note(w) })
         "K#{seq} created #{notes.join(' ')}".strip
       end

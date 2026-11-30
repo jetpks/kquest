@@ -22,11 +22,13 @@ require_relative "../support/pipeline_fixtures"
 #
 # The calls succeed BY CONSTRUCTION: each fiber writes a pre-allocated
 # DISJOINT byte range of the shared source (uq_evidence_quest_range never
-# collides). A claim_seq = max+1 race is NEVER a success criterion — that is
-# the documented residue, not this rig's business. Deterministic deadlock
-# reproduction is NOT feasible and NOT required: the barrier + real PG waits
-# are the contention; the rig never sleeps to force interleaving and never
-# asserts lock-free-ness by absence of blocking.
+# collides). A claim_seq = max+1 race is NEVER a success criterion — that
+# was the documented residue of the lock-free guard scan; the 2026-11-30
+# allocation-lock fix now owns that family (with_quest_allocation_lock,
+# tools.rb — see the allocation_lock_rig_test.rb sibling). Deterministic
+# deadlock reproduction is NOT feasible and NOT required: the barrier +
+# real PG waits are the contention; the rig never sleeps to force
+# interleaving and never asserts lock-free-ness by absence of blocking.
 #
 # SERIAL-ONLY by the KQUEST_TEST_WORKER marking (lib/tasks/parallel_tests.rake):
 # the rig's four fibers each hold a pooled connection under forced contention

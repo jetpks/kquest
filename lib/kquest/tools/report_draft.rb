@@ -81,19 +81,24 @@ module Kquest
                         "#{phase.fetch(:attempt_no)})")
         end
 
-        seq = (conn[:report_versions].where(quest_id: quest_id).max(:version_seq) || 0) + 1
-        fingerprint = conn[:v_quest_graph_fingerprint].where(quest_id: quest_id).get(:graph_fingerprint)
-        id = SecureRandom.uuid
-        conn[:report_versions].insert(
-          id: id,
-          user_id: user_id, quest_id: quest_id, version_seq: seq,
-          synthesis_phase_id: phase_id, created_session_id: session.fetch(:id),
-          model: session.fetch(:model),
-          body_blob_key: "reports/#{id}/v#{seq}.md",
-          body_sha256: Digest::SHA256.hexdigest(""),
-          quest_fingerprint: fingerprint
-        )
-        conn[:report_versions].where(id: id).first
+        # The version_seq allocation rides the per-quest ALLOCATION lock
+        # (the max+1 raced across concurrent report_draft calls in a batch
+        # — the loser blows the version unique index raw).
+        with_quest_allocation_lock do
+          seq = (conn[:report_versions].where(quest_id: quest_id).max(:version_seq) || 0) + 1
+          fingerprint = conn[:v_quest_graph_fingerprint].where(quest_id: quest_id).get(:graph_fingerprint)
+          id = SecureRandom.uuid
+          conn[:report_versions].insert(
+            id: id,
+            user_id: user_id, quest_id: quest_id, version_seq: seq,
+            synthesis_phase_id: phase_id, created_session_id: session.fetch(:id),
+            model: session.fetch(:model),
+            body_blob_key: "reports/#{id}/v#{seq}.md",
+            body_sha256: Digest::SHA256.hexdigest(""),
+            quest_fingerprint: fingerprint
+          )
+          conn[:report_versions].where(id: id).first
+        end
       end
 
       def refuse_bound(version)
