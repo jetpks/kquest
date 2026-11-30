@@ -4,6 +4,8 @@ require "digest"
 require "gigatoken"
 require "json"
 
+require_relative "inference_busy"
+
 module Kquest
   module Engine
     # The turn cycle (I04 §2.2, R-039/R-040): context assembly hand-off (from
@@ -122,6 +124,7 @@ module Kquest
           @ledger.observe(event)
           tap_live!(event)
         end
+        clear_inference_busy!
         record_request_facts!
         outcome = classify(final)
         persist_turn(final: final, turn: turn, stop_reason: final.stop_reason)
@@ -595,6 +598,14 @@ module Kquest
       # loudly (L2), pause for the operator-visible classes (L3).
       def handle_failure!(error)
         class_name = @governor.class_for(error)
+        # A failure that is NOT the capacity signal ends any open inference-
+        # busy window (I11): the previous burst is over — the registry entry
+        # and the standby marker would otherwise outlive it (a stale
+        # `waiting for inference` marker on a session failing for another
+        # reason is a lie; a leaked registry entry would suspend the
+        # session's subagent deadlines forever). The busy arm itself is
+        # excluded — its own burst is just beginning.
+        clear_inference_busy! unless class_name == :inference_busy
         case class_name
         when :context_length
           # FM-09: shrink + re-issue ONCE (fresh seed), then bank at the
@@ -619,6 +630,28 @@ module Kquest
                                  quest_id: @desk.session.fetch(:quest_id),
                                  note: "terminal failure: #{error.class}: #{error.message.to_s[0, 200]}")
           raise Error, "terminal failure (no retry): #{error.class}: #{error.message}"
+        when :inference_busy
+          # I11 — waiting, not failure: the gateway's `at_capacity` 429 means
+          # another quest holds the inference thread. The busy arm never
+          # raises at a cap (E2), so no bank/rescue wraps this branch — a
+          # raise here would be the FM-03 replay guard firing, a genuine
+          # defect that must surface loudly, not be absorbed. The Hash return
+          # carries `burst_entry` — the alert publishes ONLY on the burst's
+          # first backoff (the NULL→set marker transition), never per retry
+          # (Grounds ruling 2: ten parked quests produce ten alerts, not a
+          # stream). `phases.attempt_no` is never consulted (the FM-01
+          # transport-class precedent carried to its own conclusion).
+          burst = @governor.retry!(class_name, session: @desk.session,
+                                   fingerprint: @last_request_fingerprint.to_s,
+                                   seed: @last_served_seed)
+          if burst.fetch(:burst_entry)
+            cap = Engine.config_value(@config, "engine.inference_busy_backoff_cap_s")
+            publish_alert!("inference capacity is at_capacity — the quest WAITS its turn with " \
+                           "jittered backoff flattened at #{cap}s (waiting, not failing: " \
+                           "never banked, never paused, never a phase attempt burned)", \
+                           predicate: "awaiting-inference", signal: "inference_busy")
+          end
+          :retrying
         else
           begin
             @governor.retry!(class_name, session: @desk.session,
@@ -634,6 +667,24 @@ module Kquest
             raise
           end
         end
+      end
+
+      # The success seam (I11 F3, frozen name): the quest is progressing
+      # again — the standby marker dies, the InferenceBusy registry entry
+      # dies, and the busy burst's bookkeeping resets so the NEXT burst
+      # re-enters at attempt 1 (re-marks, re-alerts). Gated on the registry
+      # (an in-memory Set lookup): a quest that was never busy pays nothing,
+      # and the clear happens exactly once per burst, never a per-turn
+      # marker write. Runs after EVERY successful `@chat.step` and — the
+      # same seam, the same honesty — whenever a failure that is NOT the
+      # capacity signal ends the busy window (see handle_failure!).
+      def clear_inference_busy!
+        session = @desk.session
+        return unless InferenceBusy.busy?(session.fetch(:id))
+
+        @governor.clear_busy!(session.fetch(:id))
+        @supervisor.clear_awaiting_inference!(quest_id: session.fetch(:quest_id))
+        nil
       end
     end
   end

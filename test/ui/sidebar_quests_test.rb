@@ -81,8 +81,11 @@ class SidebarQuestsTest < Minitest::Test
                  "archived excluded from the count; the cap bounds rows only"
     assert(result[:quests].none? { |q| q[:state] == "archived" },
            "archived never rides the rail")
-    assert_equal %i[id topic state].sort, result[:quests].first.keys.sort,
-                 "the navigation shape: exactly id/topic/state"
+    assert_equal %i[id topic state awaiting_inference_since].sort,
+                 result[:quests].first.keys.sort,
+                 "the navigation shape: exactly id/topic/state + the I11 standby marker"
+    assert result[:quests].all? { |q| q.key?(:awaiting_inference_since) },
+           "every rail quest carries the marker key (nil when not parked)"
   end
 
   def test_the_cap_bounds_the_rail

@@ -106,6 +106,49 @@ describe('Dashboard/Index', () => {
     expect(screen_text(container)).not.toContain('Sign in with the GitHub button above')
   })
 
+  // ── I11: the standby marker — an ACTIVE card with the marker renders the
+  // byte-frozen "waiting for inference since X" line; a MARKER, never a
+  // lifecycle state (no new state on the four-states law).
+  it('renders the standby line on an active quest card carrying the marker', () => {
+    const { container } = renderPage(
+      { current_user: { id: 1, username: 'rooty', avatar_url: null } },
+      {
+        quests: {
+          rows: [{
+            id: 'q1', topic: 'the parked quest', state: 'active', provenance_kind: 'fresh',
+            awaiting_inference_since: '2026-11-30 12:00:00 +0000',
+          }],
+          requested: 1, cap: 50, existed: 1,
+        },
+        workspaces: emptyWorkspaces(),
+      },
+    )
+    expect(screen_text(container)).toContain('the parked quest')
+    expect(screen_text(container)).toContain('waiting for inference since')
+  })
+
+  it('renders no standby line without the marker (or on a non-active card)', () => {
+    const { container } = renderPage(
+      { current_user: { id: 1, username: 'rooty', avatar_url: null } },
+      {
+        quests: {
+          rows: [
+            { id: 'q2', topic: 'the running quest', state: 'active', provenance_kind: 'fresh' },
+            {
+              id: 'q3', topic: 'the paused quest', state: 'paused', provenance_kind: 'fresh',
+              awaiting_inference_since: '2026-11-30 12:00:00 +0000',
+            },
+          ],
+          requested: 2, cap: 50, existed: 2,
+        },
+        workspaces: emptyWorkspaces(),
+      },
+    )
+    expect(screen_text(container)).toContain('the running quest')
+    expect(screen_text(container)).toContain('the paused quest')
+    expect(screen_text(container)).not.toContain('waiting for inference since')
+  })
+
   it('surfaces the overhang join and the capped-listing "showing N of M"', () => {
     const { container } = renderPage(
       { current_user: { id: 1, username: 'rooty', avatar_url: null } },

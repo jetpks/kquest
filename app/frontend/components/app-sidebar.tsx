@@ -42,6 +42,14 @@ const STATE_DOT: Record<string, string> = {
   archived: "bg-muted-foreground/40",
 }
 
+// The I11 standby marker's derived line (a MARKER, never a lifecycle state):
+// an active quest parked behind the saturated inference thread renders
+// "waiting for inference since X" — X is the marker's local time. The phrase
+// is byte-frozen; semantic tokens only.
+function standbyLine(since: string): string {
+  return `waiting for inference since ${new Date(since).toLocaleTimeString()}`
+}
+
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { current_user, sidebar_quests } = usePage<SharedProps>().props
   const { url } = usePage()
@@ -108,6 +116,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                       <span className="truncate">{quest.topic}</span>
                     </Link>
                   </SidebarMenuButton>
+                  {quest.state === 'active' && quest.awaiting_inference_since && (
+                    <div className="px-2 text-xs text-muted-foreground">
+                      {standbyLine(quest.awaiting_inference_since)}
+                    </div>
+                  )}
                 </SidebarMenuItem>
               ))}
               {(!sidebar_quests || sidebar_quests.quests.length === 0) && (

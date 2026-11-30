@@ -29,10 +29,11 @@ require "json"
 #                                          (tool_call blocks, finish tool_calls)
 #   {type: :empty}                         (2xx, empty content, no tool calls,
 #                                           finish stop — FM-01's exact signature)
-#   {type: :status, status:, message:, headers: {}}
+#   {type: :status, status:, message:, headers: {}, code:}
 #                                          (a creation failure: 429/5xx/401/403/404/
 #                                           400-context-pattern; optional Retry-After /
-#                                           x-should-retry headers)
+#                                           x-should-retry headers; optional error
+#                                           `code` — the I11 `at_capacity` scripts)
 #   {type: :abort_mid_stream, after: 2}    (200 + SSE blocks, then a TCP abort —
 #                                           the FM-15 salvage; the usage chunk rides
 #                                           BEFORE the abort so the partial carries usage)
@@ -47,6 +48,12 @@ require "json"
 #                                           dropped-chunk counter; the stream completes normally)
 #   {type: :slow_ttfb, delay:}             (a delayed first byte — FM-05's watchdog)
 #   {type: :never_respond}                 (accept + read, never reply — teardown-safe)
+#   {type: :keepalive_comments, comments:, interval:}
+#                                          (I11: the gateway hold's wire shape —
+#                                           SSE headers, then COMMENT-ONLY chunks
+#                                           (`: keepalive` lines) at a set cadence,
+#                                           NO data events; the [DONE] tail rides so
+#                                           the stream ends cleanly)
 # A script-less connection gets a default empty :text reply.
 class MockCompletionsServer
   attr_reader :port, :requests, :request_logs
@@ -145,6 +152,7 @@ class MockCompletionsServer
     spec = @script.shift || {type: :text, content: ""}
     case spec[:type]
     when :status then respond_status(io, spec)
+    when :keepalive_comments then respond_comments(io, spec)
     when :slow_ttfb
       sleep(spec[:delay] || 2)
       respond_stream(io, {type: :text, content: ""})
@@ -164,13 +172,35 @@ class MockCompletionsServer
 
   # A creation failure (non-2xx): the gem maps it through the frozen error
   # taxonomy; the optional headers map lands verbatim (the Retry-After /
-  # x-should-retry triggers).
+  # x-should-retry triggers). I11 (additive): an optional `code:` rides
+  # INSIDE the error payload when present — the gateway's `at_capacity`
+  # scripts; no existing scripted shape moves.
   def respond_status(io, spec)
-    payload = {error: {message: spec[:message] || "provider failure", type: "provider_error"}}.to_json
+    error = {message: spec[:message] || "provider failure", type: "provider_error"}
+    error[:code] = spec[:code] if spec[:code]
+    payload = {error: error}.to_json
     status = spec[:status] || 500
     extra = (spec[:headers] || {}).map { |name, value| "#{name}: #{value}\r\n" }.join
     io.write("HTTP/1.1 #{status} Error\r\nContent-Type: application/json\r\nConnection: close\r\n" \
       "Content-Length: #{payload.bytesize}\r\n#{extra}\r\n#{payload}")
+  end
+
+  # I11 (additive): the held-stream shape — SSE headers, then COMMENT-ONLY
+  # chunks (`: keepalive` lines, the gateway hold's own bytes) at a set
+  # cadence, NO data events. The gem's inactivity watchdog re-arms on every
+  # body chunk (an SSE comment line IS a body chunk even though the parser
+  # drops it structurally), so a stream of these at a sub-window cadence
+  # must outlive any configured inactivity window — the keepalive-pin
+  # script. Ends with the [DONE] tail (a clean close, no failure shape).
+  def respond_comments(io, spec)
+    io.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n" \
+      "Transfer-Encoding: chunked\r\n\r\n")
+    (spec[:comments] || 3).times do
+      sleep(spec[:interval] || 0.2)
+      write_chunk(io, ": keepalive\n\n")
+    end
+    write_chunk(io, "data: [DONE]\n\n")
+    io.write("0\r\n\r\n")
   end
 
   USAGE = {prompt_tokens: 11, completion_tokens: 7, total_tokens: 18}.freeze

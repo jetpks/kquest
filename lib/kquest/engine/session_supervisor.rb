@@ -216,6 +216,10 @@ module Kquest
           end
 
           @conn[:quests].where(id: quest_id).update(state: "paused")
+          # I11 F2: the pause-clears-marker line — a paused quest is never
+          # "awaiting inference"; the marker dies inside the ledgered
+          # transition's transaction, never after it.
+          @conn[:quests].where(id: quest_id).update(awaiting_inference_since: nil)
           @conn[:quest_lifecycle_events].insert(
             user_id: user_id, quest_id: quest_id,
             from_state: "active", to_state: "paused", actor: actor,
@@ -223,6 +227,27 @@ module Kquest
           )
         end
         @pause_requested.delete(quest_id)
+        nil
+      end
+
+      # ── the standby marker (I11 F2) ──────────────────────────────────
+
+      # `quests.awaiting_inference_since` — a nullable timestamptz MARKER,
+      # never a lifecycle state (quests stay `active` while parked; the
+      # launcher's one-worker-per-active-quest law reads `state` and is
+      # untouched). SET only on the NULL→set transition — the burst's first
+      # busy backoff; the boolean return is the transition the driver turns
+      # into the one-per-burst `awaiting-inference` alert.
+      def mark_awaiting_inference!(quest_id:)
+        @conn[:quests].where(id: quest_id, awaiting_inference_since: nil)
+                      .update(awaiting_inference_since: Time.now) == 1
+      end
+
+      # The marker nulled — the next successful step's seam and the ledgered
+      # pause both land here (a paused quest is never awaiting inference;
+      # the stale-marker lie is a defect).
+      def clear_awaiting_inference!(quest_id:)
+        @conn[:quests].where(id: quest_id).update(awaiting_inference_since: nil)
         nil
       end
 

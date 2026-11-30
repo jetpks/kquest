@@ -128,7 +128,7 @@ conn[:embedding_models].insert(
   table_name:      "emb_bge_m3_1024"
 )
 
-# --- engine_config (16 frozen design defaults, I04 §2.5/§7 + DR-09) ---------
+# --- engine_config (18 frozen design defaults, I04 §2.5/§7 + DR-09 + I11) ----
 # {key => [value, provenance, mode]} — mode present ONLY for the read_slice
 # line (I05 DR-04 ruling A: the ONE hard line); every other line advisory.
 ENGINE_CONFIG_DEFAULTS = {
@@ -148,7 +148,8 @@ ENGINE_CONFIG_DEFAULTS = {
   "engine.slow_stall_window_s"           => [1200, "FM-18 (SLOWSTALL alert, StreamWatch)"],
   "engine.unattended_pause_s"            => [3600, "FM-18 (unattended window → pause, never kill)"],
   "engine.read_slice_cap_chars"          => [8000, "FM-22 (ContextBudgeter accounting cap; the read-tool refusal is I05 R-052; mode HARD per I05 DR-04 operator ruling A)", "hard"],
-  "engine.embed_retry_cap"               => [3, "FM-23 (the shared embed retry classes)"]
+  "engine.embed_retry_cap"               => [3, "FM-23 (the shared embed retry classes)"],
+  "engine.inference_busy_backoff_cap_s"  => [180, "I11 inference-multiplex (2026-11-30): the gateway's `at_capacity` 429 means waiting, not failing — busy retries are UNBOUNDED, jittered backoff flattened at this cap (busy_backoff_s = rand · min(cap, 0.5 · 2^attempt)); never banked, never paused, never a phase attempt burned (FM-07 untouched: a bare 429 without the code still pauses at the hosted-quota cap)"]
 }.freeze
 
 conn.transaction do
