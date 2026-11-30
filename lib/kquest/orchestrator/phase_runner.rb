@@ -252,7 +252,13 @@ module Kquest
         begin
           contract = @contract_factory.call(conn: @conn, quest: quest, phase: phase,
                                             session: session, config: config)
-          _ledger, verdict = drive_session(session:, provider_row:, contract:, config:)
+          _ledger, raw_verdict = drive_session(session:, provider_row:, contract:, config:)
+          # The classification runs HERE — where the attempt's phase kind is
+          # known (P-CLASS): the raw loop verdict reaches classify_verdict
+          # unmodified, so a seam double returning :turn_cap flows through
+          # the REAL classifier. Zero delta outside finishers: a work phase's
+          # :turn_cap still classifies :completed (the E-zero-delta law).
+          verdict = classify_verdict(raw_verdict, kind: phase.fetch(:kind))
         ensure
           @supervisor.bank_session!(session_id: session_id)
           @registry&.release_session!(session_id)
@@ -277,6 +283,26 @@ module Kquest
                       note: "the session ended at the engine's turn boundary (#{verdict}) — " \
                             "the quest is paused for the operator (pause-and-present)")
           :paused
+        when :failed
+          # A FINISHER phase's turn cap (the classifier mapped :turn_cap →
+          # :failed): the attempt is EXHAUSTED, never complete — the same
+          # four steps the rescue arm below runs for an honest engine
+          # failure (that arm is the one-writer attempt ledger's source;
+          # this arm ADDS a verdict-shaped entry beside it, never replaces
+          # it). SR-08 owns the escalation at the boundary: under
+          # phase.retry_cap the P-NOREPORT ledgered pause; above it the
+          # four-part PROCESS_STOP — and resume re-runs this row FRESH
+          # (run_next's failed branch), so the capped wedge
+          # (complete-but-unbound) is unreachable.
+          @conn[:phases].where(id: phase.fetch(:id))
+                        .update(attempt_no: Sequel.lit("attempt_no + 1"))
+          mark_phase!(phase, state: "failed",
+                      note: "the session hit its turn cap (turn_cap) — " \
+                            "the attempt is exhausted, not complete; a fresh attempt re-runs " \
+                            "on resume (SR-08 owns the retry escalation)")
+          config = read_config(quest)
+          evaluate_boundary(quest: quest, phase: fresh_phase(phase), config: config,
+                            event: "retry_cap_exhausted")
         end
       rescue Kquest::Engine::Error => e
         # The engine's loud escalation (retry cap exhausted, unshrinkable
@@ -979,7 +1005,9 @@ module Kquest
                                                 tools: tools, chat: build_chat(desk, contract),
                                                 publisher: @publisher)
         verdict = driver.run
-        [ledger, classify_verdict(verdict)]
+        # The RAW loop verdict (the classification is the caller's —
+        # run_phase_attempt classifies with the attempt's phase kind).
+        [ledger, verdict]
       end
 
       # The day-one registered surface: the operator profile's full 24 tools
@@ -1011,12 +1039,31 @@ module Kquest
         chat
       end
 
-      def classify_verdict(verdict)
+      # The verdict mapping (P-CLASS): the phase-kind-aware classifier. A
+      # :turn_cap on a FINISHER phase (the wildcard's own vocabulary —
+      # never a second literal list) maps :failed — the attempt is
+      # exhausted, and a complete-but-unbound finisher is the wedge this
+      # mapping closes; on a work phase it maps :completed (the
+      # byte-for-byte zero-delta law: today's cap-and-continue behavior is
+      # unchanged). :terminal maps :completed for EVERY kind — the
+      # artifact law is the mark_phase! guard's, not the classifier's. The
+      # engine's own pause verdicts pass through; anything else is
+      # :completed exactly as today.
+      def classify_verdict(verdict, kind:)
         case verdict
-        when :terminal, :turn_cap then :completed
+        when :terminal then :completed
+        when :turn_cap
+          finisher_phase?(kind) ? :failed : :completed
         when :budget_paused, :paused, :ceiling_ended then verdict
         else :completed
         end
+      end
+
+      # "Finisher" is the code's own wildcard vocabulary (I06 §2.2's
+      # any-finisher-phase expansion — synthesis, verification): the
+      # predicate reads the WILDCARDS entry, never a second literal list.
+      def finisher_phase?(kind)
+        WILDCARDS.fetch("any-finisher-phase").include?(kind)
       end
 
       # The phase-kind model: `quests.model_config[kind]` names an
@@ -1077,12 +1124,60 @@ module Kquest
         nil
       end
 
+      # The complete guard (the invariant is LAW, not convention): a
+      # FINISHER phase may never be marked complete without its terminal
+      # artifact — the refusal raises BEFORE any write (the row's state is
+      # untouched by the refused call). Kquest::Engine::Error is the ONE
+      # class run_phase_attempt's rescue converts into a failed attempt +
+      # ledgered pause, so a reportless :terminal becomes a RESUMABLE
+      # failed attempt carrying this message in its note — the wedge closes
+      # at the write (an ArgumentError would re-raise out of the batch as
+      # terminal; any other class escapes into QuestWorker#run's unrescued
+      # ring). Non-finisher kinds and every other state pass through
+      # byte-identically.
       def mark_phase!(phase, state:, note: nil)
+        if state == "complete" && finisher_phase?(phase.fetch(:kind)) &&
+           !terminal_artifact?(phase)
+          kind = phase.fetch(:kind)
+          missing = if kind == "synthesis"
+                      "a standing, bound report version"
+                    else
+                      "the verification machinery's landed result"
+                    end
+          raise Kquest::Engine::Error,
+                "mark_phase!: a #{kind} phase " \
+                "may not be marked complete without its terminal artifact " \
+                "(#{missing}) — the attempt is FAILED, never complete: " \
+                "a complete finisher phase never relaunches"
+        end
         updates = {state: state, ended_at: Time.now}
         updates[:result] = Sequel.lit("coalesce(result, '{}'::jsonb) || ?::jsonb",
                                       JSON.generate({"note" => note})) if note
         @conn[:phases].where(id: phase.fetch(:id)).update(**updates)
         nil
+      end
+
+      # The terminal artifact per finisher kind. synthesis := a
+      # report_versions row with standing = true AND bound_at IS NOT NULL
+      # exists for the quest (the citation_coverage? reader's own
+      # precondition — EXISTENCE, never coverage: coverage stays the
+      # boundary's job). verification := the CURRENT row's result jsonb
+      # carries the "verification" key — re-read from the database, never
+      # the stale in-memory hash: run_verification_machinery! lands that
+      # result AFTER the in-memory phase was loaded.
+      def terminal_artifact?(phase)
+        case phase.fetch(:kind)
+        when "synthesis"
+          @conn[:report_versions].where(quest_id: phase.fetch(:quest_id), standing: true)
+                                 .exclude(bound_at: nil).count.positive?
+        when "verification"
+          text = @conn[:phases].where(id: phase.fetch(:id)).get(Sequel.lit("result::text"))
+          return false unless text
+
+          JSON.parse(text).key?("verification")
+        end
+      rescue JSON::ParserError
+        false
       end
 
       def fresh_phase(phase)

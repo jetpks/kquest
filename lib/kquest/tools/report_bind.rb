@@ -105,10 +105,13 @@ module Kquest
       private
 
       def read_body(version)
-        location = Kquest::BlobUploader.location_for(:report, report_version_id: version.fetch(:id))
-        Kquest::BlobUploader.uploaded_file(JSON.generate({"id" => location, "storage" => "store"})).read
-      rescue StandardError
-        ""
+        # The ONE canonical report-body read — Kquest::Pipeline::ReadReport
+        # (invalid bytes raise there too). Loud by construction — nothing is
+        # swallowed here: a draft version row implies a stored body (same
+        # transaction), so a missing blob at bind is corruption and must be
+        # LOUD — never an EMPTY report bound standing (the silent wipe's
+        # cousin at the bind seam).
+        Kquest::Pipeline::ReadReport.call(report_version_id: version.fetch(:id))
       end
     end
   end
