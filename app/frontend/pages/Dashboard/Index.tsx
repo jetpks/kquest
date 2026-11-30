@@ -65,6 +65,14 @@ const HONESTY_LADDER: { band: string; text: string }[] = [
   { band: 'UNTOUCHED', text: 'what stays outside the system\u2019s reach (operator judgement, provider-side behavior, the world)' },
 ]
 
+// The I11 standby marker's derived line (a MARKER, never a lifecycle state):
+// an active quest parked behind the saturated inference thread renders
+// "waiting for inference since X" — X is the marker's local time. The phrase
+// is byte-frozen; semantic tokens only.
+function standbyLine(since: string): string {
+  return `waiting for inference since ${new Date(since).toLocaleTimeString()}`
+}
+
 export default function Index() {
   const { current_user } = usePage<SharedProps>().props
   const props = usePage<DashboardProps>().props
@@ -162,6 +170,11 @@ export default function Index() {
                         {q.web_call_budget !== undefined &&
                           ` · web ${q.web_call_budget} · tokens ${q.token_budget} · $${q.spend_budget_usd}`}
                       </CardDescription>
+                      {q.state === 'active' && q.awaiting_inference_since && (
+                        <CardDescription className="text-xs text-muted-foreground">
+                          {standbyLine(q.awaiting_inference_since)}
+                        </CardDescription>
+                      )}
                     </CardHeader>
                   </Card>
                 ))}

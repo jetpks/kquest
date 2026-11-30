@@ -617,6 +617,7 @@ CREATE TABLE public.quests (
     model_config jsonb DEFAULT '{}'::jsonb NOT NULL,
     process_config jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    awaiting_inference_since timestamp with time zone,
     CONSTRAINT ck_quests_provenance CHECK ((provenance_kind = ANY (ARRAY['fresh'::text, 'from_corpus'::text, 'graph_graft'::text]))),
     CONSTRAINT ck_quests_provenance_pair CHECK (((provenance_kind = 'fresh'::text) = (source_quest_id IS NULL))),
     CONSTRAINT ck_quests_spend_budget CHECK ((spend_budget_usd >= (0)::numeric)),
@@ -3142,4 +3143,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261128143000_ceiling_tokens_gigatoken.rb'),
 ('20261129150000_flip_chunks_to_byte_coordinates.rb'),
 ('20261129151000_add_serve_receipts.rb'),
-('20261130120000_flip_evidence_to_byte_citations.rb');
+('20261130120000_flip_evidence_to_byte_citations.rb'),
+('20261130150000_add_quests_awaiting_inference_since.rb');

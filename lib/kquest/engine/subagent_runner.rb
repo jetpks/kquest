@@ -2,6 +2,8 @@
 
 require "securerandom"
 
+require_relative "inference_busy"
+
 module Kquest
   module Engine
     # Nested restricted-tool loops (I04 §6, R-044): the run registry (engine
@@ -123,14 +125,22 @@ module Kquest
 
       # The run deadline (`engine.subagent_timeout_s`): a past-deadline child
       # is terminated and the run marked deadline_exceeded (E-WEDGE — no
-      # unbounded wait exists in the loop).
+      # unbounded wait exists in the loop). The countdown is SUSPENDING
+      # (I11 G1): it slices toward the deadline and consults
+      # `InferenceBusy.busy?(run.session_id)` each slice — while the child's
+      # session is in an inference-busy backoff the countdown does not
+      # advance (a band survey queued behind busy quests must not die
+      # `deadline_exceeded` en masse); when the registry clears it resumes.
+      # A never-busy child fires EXACTLY as today: the slices sum to the
+      # same `deadline_s` one `sleep` bought.
       def run_child(run, runnable)
         task = Async::Task.current
         fired = false
         timer = task.async do
-          (@deadline_sleeper ? @deadline_sleeper.call(deadline_s) : sleep(deadline_s))
-          fired = true
-          task.cancel
+          suspending_countdown(run) do
+            fired = true
+            task.cancel
+          end
         end
         begin
           runnable.call(run)
@@ -144,6 +154,28 @@ module Kquest
         ensure
           timer.stop
         end
+      end
+
+      # The countdown's slice: small enough to bound the suspension's
+      # detection lag for a short test deadline, capped at one second so a
+      # production-sized deadline (1800 s) costs one wakeup per second, not
+      # one per slice of a fixed sub-second constant.
+      DEADLINE_SLICE_S = 1.0
+
+      # The suspending countdown (I11 G1): slice toward `deadline_s`; a
+      # slice whose CONSULT says busy advances nothing (the sleep already
+      # bought the wall time, the deadline does not consume it). While busy
+      # the timer idles one slice at a time — never blocking the reactor.
+      def suspending_countdown(run)
+        slice = [deadline_s / 10.0, DEADLINE_SLICE_S].min
+        remaining = deadline_s.to_f
+        while remaining.positive?
+          @deadline_sleeper ? @deadline_sleeper.call(slice) : sleep(slice)
+          next if InferenceBusy.busy?(run.session_id)
+
+          remaining -= slice
+        end
+        yield
       end
     end
   end

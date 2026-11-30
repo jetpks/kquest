@@ -2,6 +2,8 @@
 
 require "json"
 
+require_relative "inference_busy"
+
 module Kquest
   module Engine
     # The failure-table executor (I04 §2.5, R-039/R-045): signature → class →
@@ -32,6 +34,11 @@ module Kquest
 
       # class → engine_config cap key. `site: :embed` overrides the cap with
       # `engine.embed_retry_cap` (FM-23's shared-class law).
+      #
+      # `:inference_busy` (I11) is deliberately ABSENT: the gateway's
+      # `at_capacity` 429 means waiting, not failing — its retries are
+      # UNBOUNDED and the cap machinery is never consulted for it (see the
+      # busy arm in `retry!`).
       RETRY_CLASSES = {
         timeout:      "engine.transport_retry_cap",
         connection:   "engine.transport_retry_cap",
@@ -65,11 +72,32 @@ module Kquest
         when Fast::Completions::ContextLengthExceededError then :context_length
         when Fast::Completions::TimeoutError then :timeout
         when Fast::Completions::ConnectionError then :connection
-        when Fast::Completions::RateLimitError then :rate_limit
+        when Fast::Completions::RateLimitError
+          # I11: a 429 whose parsed body carries `error.code == "at_capacity"`
+          # is OUR OWN gateway's capacity signal — waiting, not failing. Every
+          # other 429 (unparseable body, absent code, any other code) stays
+          # the hosted-quota class: FM-07's pause law is byte-preserved
+          # (`PAUSE_ON_EXHAUSTION` still names exactly `:rate_limit`).
+          at_capacity?(error) ? :inference_busy : :rate_limit
         when Fast::Completions::ServerError then :server_error
         when Fast::Completions::StreamError then :stream
         else :terminal
         end
+      end
+
+      # The `at_capacity` match (I11 E1): the parsed error body's
+      # `error.code` — and NOTHING else. `ApiError#body` carries the raw body
+      # String (verified in fast-llm); an unparseable/empty body, an absent
+      # code, or any other code is NOT our capacity signal — a hosted
+      # provider's 429 must keep its FM-07 law, so every non-match returns
+      # false quietly.
+      def at_capacity?(error)
+        return false unless error.is_a?(Fast::Completions::ApiError)
+
+        parsed = JSON.parse(error.body)
+        parsed.is_a?(Hash) && parsed.dig("error", "code") == "at_capacity"
+      rescue JSON::ParserError, TypeError
+        false
       end
 
       # The bound for a class: the engine_config cap, `site: :embed` for the
@@ -94,6 +122,8 @@ module Kquest
         @last_attempt[session.fetch(:id)] = {fingerprint: fingerprint, seed: seed}
 
         @attempts[key] += 1
+        return retry_busy!(key, session) if class_name == :inference_busy
+
         cap = cap_for(class_name, site: site)
         if @attempts[key] > cap
           exhausted!(class_name, session)
@@ -108,6 +138,50 @@ module Kquest
 
       def backoff_s(attempt)
         @random.rand * [MAX_DELAY_S, BASE_DELAY_S * 2**attempt].min
+      end
+
+      # The busy backoff (I11 E3): the governor's own shape with the busy cap
+      # substituted for MAX_DELAY_S — `rand · min(busy_cap, base · 2^attempt)`,
+      # jittered, FOREVER. The cap comes from the twin-seeded
+      # `engine.inference_busy_backoff_cap_s` (default 180 s).
+      def busy_backoff_s(attempt)
+        busy_cap = Engine.config_value(@config, "engine.inference_busy_backoff_cap_s")
+        @random.rand * [busy_cap, BASE_DELAY_S * 2**attempt].min
+      end
+
+      # The busy arm (I11 E2/E4/E5): UNBOUNDED — `exhausted!` is never called,
+      # nothing banks, nothing pauses, nothing raises at a cap. The session is
+      # marked in the `InferenceBusy` registry for the whole backoff window
+      # (the subagent deadline timer's suspension signal), and on BURST ENTRY
+      # (this burst's first backoff) the supervisor's standby marker is set —
+      # the NULL→set transition the driver turns into the one-per-burst
+      # `awaiting-inference` alert. The FM-03 identical-(body, seed) guard ran
+      # above, unchanged: the decorator makes every retry a fresh (body, seed)
+      # structurally.
+      #
+      # The return SHAPE departs from Integer deliberately (E4): every other
+      # class keeps its Integer attempt count; the busy burst returns the Hash
+      # `{attempts:, burst_entry:}` — the driver needs burst_entry to publish
+      # the alert exactly once, and a second Integer-overloading would smuggle
+      # the signal.
+      def retry_busy!(key, session)
+        InferenceBusy.busy!(session.fetch(:id))
+        burst_entry = @attempts[key] == 1
+        if burst_entry && @supervisor
+          @supervisor.mark_awaiting_inference!(quest_id: session.fetch(:quest_id))
+        end
+        @sleeper ? @sleeper.call(busy_backoff_s(@attempts[key])) : sleep(busy_backoff_s(@attempts[key]))
+        {attempts: @attempts[key], burst_entry: burst_entry}
+      end
+
+      # The busy burst's bookkeeping reset (I11 F3): the driver's
+      # `clear_inference_busy!` seam calls this when the session progresses —
+      # the next burst re-enters at attempt 1 (re-marks, re-alerts). The
+      # registry entry dies with it.
+      def clear_busy!(session_id)
+        @attempts.delete_if { |(site, class_name, sid)| class_name == :inference_busy && sid == session_id }
+        InferenceBusy.clear!(session_id)
+        nil
       end
 
       # L2: the session banked at the turn boundary — `ended_at` stamped

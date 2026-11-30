@@ -94,10 +94,11 @@ class ConfigRowsTest < Minitest::Test
   end
 
   def test_no_engine_config_change_and_no_seeded_provider_rows
-    assert_equal 17, conn[:engine_config].count,
+    assert_equal 18, conn[:engine_config].count,
                  "the I13 engine config seeds + the 2026-11-28 transport_drain_s law " \
-                 "(Part 13 frozen at 15; the drain window and the 2026-11-29 FM-27 " \
-                 "tool_leak_teach_cap are the two deliberate additions)"
+                 "(Part 13 frozen at 15; the drain window, the 2026-11-29 FM-27 " \
+                 "tool_leak_teach_cap, and I11's engine.inference_busy_backoff_cap_s " \
+                 "are the three deliberate additions)"
     assert_empty conn[:llm_providers].to_a,
                  "no seeded provider rows (tests + scripts upsert their own — the standing law)"
     assert_empty conn[:web_providers].to_a,

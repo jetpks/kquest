@@ -11,7 +11,7 @@ module Kquest
   # this subsystem: `llm_providers` rows are the only provider path (G-REG).
   module Engine
     # The loop-wide caps/budget lines (I04 §2.5/§7 + DR-09). The FROZEN design
-    # defaults — the same 16 keys config/db/seeds.rb seeds into
+    # defaults — the same 18 keys config/db/seeds.rb seeds into
     # `engine_config`; the DB rows win over these when present, so a mutated
     # seed value heals at the next prepare and a component constructed
     # against an empty table still carries the design law.
@@ -51,7 +51,13 @@ module Kquest
       "engine.slow_stall_window_s"           => 1200,
       "engine.unattended_pause_s"            => 3600,
       "engine.read_slice_cap_chars"          => 8000,
-      "engine.embed_retry_cap"               => 3
+      "engine.embed_retry_cap"               => 3,
+      # I11 inference-multiplex: the gateway's `at_capacity` 429 means
+      # WAITING, not failing — busy retries are UNBOUNDED, their jittered
+      # backoff flattened at this cap; never banked, never paused, never a
+      # phase attempt burned (FM-07 untouched: a bare 429 without the code
+      # still pauses at the hosted-quota cap).
+      "engine.inference_busy_backoff_cap_s"  => 180
     }.freeze
 
     module_function

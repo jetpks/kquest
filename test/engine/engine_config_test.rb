@@ -26,7 +26,8 @@ class EngineConfigTest < Minitest::Test
     "engine.slow_stall_window_s" => 1200,
     "engine.unattended_pause_s" => 3600,
     "engine.read_slice_cap_chars" => 8000,
-    "engine.embed_retry_cap" => 3
+    "engine.embed_retry_cap" => 3,
+    "engine.inference_busy_backoff_cap_s" => 180 # I11 (2026-11-30): the at_capacity 429 means waiting, not failing — the UNBOUNDED busy backoff's cap (the twin-seeded key; SUPERVISOR-RULED bounded amendment, 2026-11-30)
   }.freeze
 
   SURVEY = %w[status mass node_get neighbors search list paths
@@ -50,13 +51,14 @@ class EngineConfigTest < Minitest::Test
     PipelineFixtures.cleanup(conn, user_id: @user_id) if @user_id
   end
 
-  def test_the_17_frozen_keys_are_seeded_with_the_frozen_values
+  def test_the_18_frozen_keys_are_seeded_with_the_frozen_values
     rows = conn[:engine_config].to_a.to_h { |r| [r[:key], Integer(r[:value])] }
     FROZEN_KEYS.each do |key, value|
       assert_equal value, rows[key], "engine_config[#{key}] carries the frozen design default"
     end
     assert_equal FROZEN_KEYS.keys.sort, conn[:engine_config].order(:key).select_map(:key),
-                 "no extra keys beyond the frozen 17 (by-name law)"
+                 "no extra keys beyond the frozen 18 (by-name law; the 18th is I11's " \
+                 "engine.inference_busy_backoff_cap_s — the SUPERVISOR-RULED amendment)"
   end
 
   def test_all_engine_config_lines_are_advisory_by_default

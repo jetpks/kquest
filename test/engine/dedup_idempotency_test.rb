@@ -326,8 +326,9 @@ class DedupIdempotencyTest < Minitest::Test
   # the same body + corpus, so the racing citation inserts degrade to
   # idempotent-legal (the loser's DO NOTHING drops nothing real) and the
   # end state is deterministic — the citation rows land exactly once and
-  # exactly one standing version. TWO deterministic interleavings exist,
-  # both timing-immune, both gated:
+  # exactly one standing version. THREE deterministic interleavings exist,
+  # all timing-immune, all gated (the third is the supervisor-ruled
+  # amendment of 2026-11-30 — the I09 rig ruled only two):
   #   · BOTH SUCCEED — the loser's body read predates the winner's bound-body
   #     blob store: the loser's citation inserts ride the converted arbiter
   #     (no-op on conflict), the standing flip updates the same row, and both
@@ -338,8 +339,20 @@ class DedupIdempotencyTest < Minitest::Test
   #     visible mid-race): the loser's hash scan fires BEFORE any binding
   #     write (the scan's own law) and renders the frozen hash-transcription
   #     refusal byte-identical, creating nothing. In-band, zero raw classes.
-  # Both worlds satisfy the same end-state law; the first store REQUIRES a
-  # successful bind, so at least one fiber succeeds in every interleaving.
+  #   · THE LOSER RAISES OUT-OF-BAND — the loser's body read predates the
+  #     winner's store (the hash scan misses, world-1 shape) BUT the winner's
+  #     bind stamps the draft's `bound_at` BEFORE the loser's draft lookup
+  #     (`report_bind` filters `bound_at: nil` on the session's own drafts):
+  #     the loser finds no draft version to bind and raises
+  #     `ArgumentError: report_bind: no draft version to bind`, which
+  #     ToolHarness#invoke deliberately RE-RAISES (a dispatch-boundary defect
+  #     is terminal) — the rig captures it as a rig_error OUTSIDE the
+  #     harness's own outcome shape. RULED WORLD, not an escape: the message
+  #     is byte-pinned, the raise precedes every loser write (the loser
+  #     created nothing), and the end state satisfies the SAME law as the
+  #     other two worlds.
+  # All three worlds satisfy the same end-state law; the first store REQUIRES
+  # a successful bind, so at least one fiber succeeds in every interleaving.
   def test_racing_report_bind_rebind_is_idempotent_legal_never_raw
     conn[:phases].where(id: @session.fetch(:phase_id)).update(kind: "synthesis")
     body = "cites the first staged source[^1] and the second[^2]."
@@ -363,9 +376,10 @@ class DedupIdempotencyTest < Minitest::Test
     end
 
     # every captured outcome inspected — no escape, zero raw classes, and
-    # every outcome is one of the two deterministic worlds
+    # every outcome is one of the THREE deterministic worlds
     successes = []
     refusals = []
+    escapes = []
     outcomes.each_with_index do |outcome, i|
       case outcome
       when String
@@ -373,37 +387,100 @@ class DedupIdempotencyTest < Minitest::Test
                         "the deterministic binder's set: #{outcome.inspect}"
         successes << outcome
       when Hash
-        assert_equal [:error], outcome.keys,
-                     "fiber #{i} escaped the harness: #{outcome.inspect}"
-        assert_equal Kquest::Tools::Texts.refusal("report_bind", "hash-transcription"),
-                     outcome.fetch(:error),
-                     "the loser's in-band refusal is the frozen line, byte-identical"
-        refusals << outcome
+        if outcome.key?(:rig_error)
+          # The RULED THIRD WORLD (supervisor ruling 2026-11-30): the loser's
+          # draft lookup lost the bound_at race and the harness's
+          # ArgumentError arm re-raised. Ruled, never tolerated: the message
+          # is the exact raise (byte-pinned — anything else is a rig
+          # FINDING), and the raise carried no audit row (it left the
+          # harness's transaction before audit!) and wrote nothing.
+          assert_equal "ArgumentError: report_bind: no draft version to bind",
+                       outcome.fetch(:rig_error),
+                       "fiber #{i} escaped the harness with an UNRULED error: #{outcome.inspect}"
+          escapes << outcome
+        else
+          assert_equal [:error], outcome.keys,
+                       "fiber #{i} escaped the harness: #{outcome.inspect}"
+          assert_equal Kquest::Tools::Texts.refusal("report_bind", "hash-transcription"),
+                       outcome.fetch(:error),
+                       "the loser's in-band refusal is the frozen line, byte-identical"
+          refusals << outcome
+        end
       else
         flunk "fiber #{i} never completed: #{outcome.inspect}"
       end
     end
     refute_empty successes, "the first store requires a successful bind — at least one lands"
-    assert_equal 2, successes.size + refusals.size, "every call completed"
+    assert_equal 2, successes.size + refusals.size + escapes.size, "every call completed"
     assert_equal 1, successes.uniq.size, "the successes render identical bytes"
+    assert_operator escapes.size, :<=, 1,
+                   "at most one fiber can lose the bound_at race (the winner stamps it once)"
 
-    # the citation rows are the deterministic set exactly once (both worlds)
+    # the citation rows are the deterministic set exactly once (ALL THREE
+    # worlds): citations exactly once, exactly one standing version, and the
+    # loser created nothing — one draft version total, two citation rows.
     version = conn[:report_versions].where(quest_id: @quest_id).first
     citations = conn[:report_citations].where(report_version_id: version.fetch(:id)).to_a
     assert_equal [1, 2], citations.map { |c| c[:ordinal] }.sort, "each ordinal exactly once"
+    assert_equal 2, citations.size, "the loser created no citation row of its own"
+    assert_equal 1, conn[:report_versions].where(quest_id: @quest_id).count,
+                 "the loser created no version row of its own"
     assert_equal 1, conn[:report_versions].where(quest_id: @quest_id, standing: true).count,
                  "exactly one standing version"
 
-    # the audit census: one row per call, unique seq (the ledger's
+    # the audit census: one row per COMPLETED call, unique seq (the ledger's
     # savepoint-retry owns the audit seq race — gaps legal), the ok count
-    # matching the success count in whichever world ran
+    # matching the success count in whichever world ran. The ruled third
+    # world's loser lands NO row: its ArgumentError re-raise left the
+    # harness's transaction before audit! (the dispatch-boundary arm).
     rows = audit_rows
-    assert_equal 2, rows.size
+    assert_equal successes.size + refusals.size, rows.size,
+                 "exactly the in-harness calls audited (the ruled escape lands none)"
     assert_equal rows.size, rows.map { |r| r[:seq] }.uniq.size, "unique seq values (gaps legal)"
     assert_equal successes.size, rows.count { |r| r[:ok] },
                  "exactly the successful binds audited ok: #{rows.inspect}"
     refute_raw_outcomes(*outcomes)
 
+    assert_audit_clean(rows)
+  end
+
+  # The ruled third world, DETERMINISTICALLY (supervisor ruling 2026-11-30,
+  # bound 2's "cover the third interleaving totally"): once a bind has
+  # stamped the draft's `bound_at`, a further report_bind call on the same
+  # session finds NO unbound draft — the exact end-state the racing loser's
+  # bound_at-lost lookup lands in — and raises the byte-pinned ArgumentError
+  # OUT of the harness (the dispatch-boundary arm re-raises). The end state
+  # is unchanged: citations exactly once, one standing version, the loser
+  # created nothing, zero raw classes anywhere.
+  def test_report_bind_after_a_completed_bind_raises_the_ruled_third_world_loudly
+    conn[:phases].where(id: @session.fetch(:phase_id)).update(kind: "synthesis")
+    body = "cites the first staged source[^1] and the second[^2]."
+    execute_tool(build_tool("report_draft"), section: "findings/one", body: body)
+    mint_source(snapshot: "a", title: "First", added_at: Time.now - 60)
+    mint_source(snapshot: "b", title: "Second", added_at: Time.now - 30)
+
+    answer = Sync { @harness.invoke(build_tool("report_bind"), audit_name: "report_bind") }
+    assert_includes answer, "citations=2", "the winner bound"
+
+    error = assert_raises(ArgumentError) do
+      Sync { @harness.invoke(build_tool("report_bind"), audit_name: "report_bind") }
+    end
+    assert_equal "report_bind: no draft version to bind", error.message,
+                 "the ruled third world's raise, byte-pinned (the harness re-raises it)"
+
+    # the SAME end-state law the racing amendment asserts
+    version = conn[:report_versions].where(quest_id: @quest_id).first
+    citations = conn[:report_citations].where(report_version_id: version.fetch(:id)).to_a
+    assert_equal [1, 2], citations.map { |c| c[:ordinal] }.sort, "citations exactly once"
+    assert_equal 1, conn[:report_versions].where(quest_id: @quest_id).count,
+                 "the loser created nothing"
+    assert_equal 1, conn[:report_versions].where(quest_id: @quest_id, standing: true).count,
+                 "exactly one standing version"
+
+    rows = audit_rows
+    assert_equal 1, rows.size, "the loser's raise lands no audit row (it left before audit!)"
+    assert_equal 1, rows.count { |r| r[:ok] }
+    refute_raw_outcomes
     assert_audit_clean(rows)
   end
 

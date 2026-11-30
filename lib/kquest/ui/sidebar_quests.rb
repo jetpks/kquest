@@ -29,7 +29,15 @@ module Kquest
           order: [Sequel.asc(state_group), Sequel.desc(:last_activity), :id]
         )
         {
-          quests: listing[:rows].map { |q| {id: q[:id], topic: q[:topic], state: q[:state]} },
+          quests: listing[:rows].map do |q|
+            # I11: the standby marker rides the rail — the quest hash gains
+            # `awaiting_inference_since` (nullable), the derived signal the
+            # component renders as "waiting for inference since X" for an
+            # active quest parked behind the inference thread. A MARKER,
+            # never a lifecycle state: state moves nothing.
+            {id: q[:id], topic: q[:topic], state: q[:state],
+             awaiting_inference_since: q[:awaiting_inference_since]}
+          end,
           total: listing[:requested]
         }
       end

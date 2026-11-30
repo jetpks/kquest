@@ -18,6 +18,10 @@ export type SidebarQuest = {
   id: string
   topic: string
   state: 'active' | 'paused' | 'complete' | 'stopped' | 'archived'
+  // The I11 standby marker (quests.awaiting_inference_since): the derived
+  // "waiting for inference since X" signal — a MARKER, never a lifecycle
+  // state. Absent/null for quests not parked behind the inference thread.
+  awaiting_inference_since?: string | null
 }
 
 export type SidebarQuests = {
@@ -59,6 +63,10 @@ export type QuestRow = {
   state: string
   provenance_kind?: string
   created_at?: string
+  // The I11 standby marker (quests.awaiting_inference_since): the derived
+  // "waiting for inference since X" signal — a MARKER, never a lifecycle
+  // state. Absent/null for quests not parked behind the inference thread.
+  awaiting_inference_since?: string | null
   web_call_budget?: number
   token_budget?: number
   spend_budget_usd?: string
