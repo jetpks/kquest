@@ -129,8 +129,10 @@ class SourceReadTest < Minitest::Test
     big = "x" * 9000
     big_source = mint_source(snapshot: big) # C2
     mint_chunks(big_source, [[0, big.bytesize]]) # one huge chunk
-    conn[:engine_config].insert(key: "engine.read_slice_cap_chars", value: 8000, mode: "hard",
-                                provenance: "test-minted hard line (I05 DR-04 ruling A)")
+    conn[:engine_config].insert_conflict(constraint: :engine_config_pkey).insert(
+      key: "engine.read_slice_cap_chars", value: 8000, mode: "hard",
+      provenance: "test-minted hard line (I05 DR-04 ruling A)"
+    )
     cfg = Kquest::Engine.config(conn)
     tool = build_tool("source_read", config: cfg)
     assert_refusal("source_read", "non-sliced-read",
