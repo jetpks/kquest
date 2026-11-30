@@ -4,9 +4,13 @@ Evidence byte-range citation: a [byte_start, byte_end) range of a saved
 source's immutable snapshot + its reading; the range must be one a serving
 tool actually served to this quest (read receipts — cite what you read);
 `supports_new` fuses the cited evidence + its claims + their edges in ONE
-call (a refusal creates nothing — L1/L5/L6); overlapping-but-distinct ranges
-are independently citable (an overlap note teaches); exact duplicate ranges
-are refused.
+call (a refusal creates nothing — L1/L5/L6); re-issuing an already-cited
+range with `supports` (or `supports_new`) attaches its edges to the existing
+evidence node in ONE call — exact and overlapping ranges attach the same
+way, never a cloned row (byte-shaving gains nothing: a shaved range attaches
+to the node it overlaps); an overlapping-but-distinct citation with nothing
+to attach is independently citable (an overlap note teaches); an exact
+duplicate with nothing to attach is refused.
 
 ### canonical
 
@@ -14,10 +18,14 @@ are refused.
 {"src": "C13", "byte_start": 17240, "byte_end": 17497, "reading": "Investment policy (normal weights and market index returns) explained an average 93.6 percent of the variance in actual plan returns across 91 plans.", "supports_new": [{"text": "Long-term investment policy - normal asset class weights applied to passive benchmark returns - explained an average 93.6 percent of the variance of each plan's total return.", "terminal": {"type": "primary-empirical", "basis": "the study's own data"}}]}
 ```
 
+```json
+{"src": "C13", "byte_start": 17240, "byte_end": 17497, "reading": "Investment policy (normal weights and market index returns) explained an average 93.6 percent of the variance in actual plan returns across 91 plans.", "supports": ["K1"]}
+```
+
 ### refusal: duplicate-range
 
 ```
-REFUSAL: DUPLICATE-RANGE: this exact byte range is already cited in this quest (%{located}) — near-duplicate evidence attaches edges to the existing evidence node, never clones a row; canonical: {"src":"<C-id>","byte_start":…,"byte_end":…,"reading":"…","supports":["K1"]}
+REFUSAL: DUPLICATE-RANGE: this exact byte range is already cited in this quest (%{located}) — re-issue this range with supports (or supports_new) to attach edges to the existing evidence node; an overlapping range attaches the same way, so never shave bytes into a clone row; canonical: {"src":"<C-id>","byte_start":…,"byte_end":…,"reading":"…","supports":["K1"]}
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/plan-20261128T2344Z-chunk-parcels.md §the duplicate law
