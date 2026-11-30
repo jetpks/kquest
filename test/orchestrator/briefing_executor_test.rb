@@ -183,6 +183,49 @@ class BriefingExecutorTest < Minitest::Test
     assert_equal 4, @passes, "one after_turn per exchange turn (per-turn SSE seam)"
   end
 
+  # The 2026-11-30 repair-visibility fix (found live on the greenthreads
+  # quest's RepairSession): the exchange's driver never carried the
+  # publisher, so agent.turn/agent.live never published for ANY interactive
+  # session — the console pane draws only agent.*/phase.state events, so a
+  # live RepairSession showed NOTHING while its tools ran (tool.event /
+  # spend.tick / watcher.bytes all publish — the exchange had the publisher —
+  # but the pane filters them out; the panel's audit-refresh key also rides
+  # agent.turn's stream id, so the boundary preview never refreshed either).
+  # RepairExecutor shares this exchange! — the one wiring covers both shapes.
+  def test_the_exchange_publishes_agent_turn_onto_the_quest_stream
+    redis = OrchestratorFixtures.redis_client
+    prefix = OrchestratorFixtures.redis_prefix
+    publisher = Kquest::Orchestrator::EventPublisher.new(redis: redis, prefix: prefix)
+    executor = Kquest::Orchestrator::BriefingExecutor.new(
+      conn: conn, supervisor: @supervisor, publisher: publisher,
+      contract_factory: ->(args) { Kquest::Orchestrator::BriefingContract.new(**args) }
+    )
+    enqueue("say something the pane can draw", 1)
+    @completions.script([{type: :text, content: "the turn's reply"}])
+
+    entries = Sync do
+      row = executor.consume_next!(quest: quest_row, session: session_row)
+      executor.exchange!(quest: quest_row, session: session_row, row: row)
+      redis.xrange(publisher.quest_key(@quest_id), "-", "+")
+    end
+
+    # async-redis's xrange fields arrive as a FLAT array (f, v, f, v) — pairs
+    fields_for = ->(entry) { entry[1].each_slice(2).to_h }
+    types = entries.map { |e| fields_for.call(e)["type"] }
+    assert_includes types, "agent.turn",
+                    "the exchange's persisted turn publishes onto the quest stream " \
+                    "(the pane's only turn-shaped event — without it the pane is blank)"
+    turn = entries.find { |e| fields_for.call(e)["type"] == "agent.turn" }
+    payload = JSON.parse(fields_for.call(turn).fetch("data"))
+    assert_equal @quest_id, payload.fetch("quest_id")
+    assert_equal @session_id, payload.fetch("session_id")
+    assert payload.fetch("lines").any? { |l| l["kind"] == "assistant" },
+           "the turn's blocks ride the event (the pane's line kinds)"
+  ensure
+    Sync { OrchestratorFixtures.cleanup_redis(redis, prefix) } if redis
+    redis&.close
+  end
+
   def test_error_shape_rides_the_engine_laws_and_the_row_stays_consumed
     enqueue("trigger the loud path", 1)
     @completions.script(Array.new(6, {type: :status, status: 500, message: "provider down"}))

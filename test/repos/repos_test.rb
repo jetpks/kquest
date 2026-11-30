@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../test_helper"
+require_relative "../support/orchestrator_fixtures"
 
 # G2: CRUD round-trips and finders on the surviving repo.
 class ReposTest < Minitest::Test
@@ -8,10 +9,20 @@ class ReposTest < Minitest::Test
     @conn ||= Kquest::App["db.gateway"].connection
   end
 
+  # The GLOBAL-view setup discipline (OrchestratorFixtures.sweep_all — the
+# substrate action tests' own law): this test's view is the whole users
+# table, so its setup sweeps the whole reverse-FK chain, never a bare
+# `users.delete`. The bare delete was a pre-existing isolation defect the
+# 2026-11-30 round-robin grouping shift exposed nondeterministically: a
+# worker-mate's transiently-live quest row (its teardown lands later in
+# the order) made every setup die on fk_quests_user — 1-in-3 seeds RED on
+# worker 7, green on re-run, the classic order-dependent shape. The sweep
+# is robust to ANY leftover, whatever its source (the leaker itself is
+# backlogged for its own diagnosis pass).
   def setup
     Faker::Internet.unique.clear
     Faker::Number.unique.clear
-    conn[:users].delete
+    OrchestratorFixtures.sweep_all(conn)
   end
 
   def users_repo = Kquest::Repos::UsersRepo.new

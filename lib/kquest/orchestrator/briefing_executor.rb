@@ -119,11 +119,21 @@ module Kquest
         contract = @contract_factory.call(conn: @conn, quest: quest, phase: phase,
                                           session: tenancy, config: config, ledger: ledger)
         chat = build_chat(desk, contract)
+        # publisher WIRED (the 2026-11-30 repair-visibility fix): the
+        # exchange's driver never carried the publisher, so agent.turn /
+        # agent.live never published for ANY interactive session — the
+        # operator watched a live RepairSession's tools run in the logs
+        # while the console pane rendered NOTHING (the pane draws only
+        # agent.*/phase.state events; the tool.event/spend.tick/watcher.bytes
+        # the exchange DID publish are filtered out). The autonomous
+        # drive_session driver always had it — this is the interactive gap,
+        # inherited by RepairExecutor through this shared exchange!.
         driver = BriefingDriver.new(after_turn: @after_turn,
                                     conn: @conn, desk: desk, harness: harness, ledger: ledger,
                                     budgeter: budgeter, watch: watch, governor: governor,
                                     supervisor: @supervisor, contract: contract,
-                                    config: config.fetch(:engine), tools: tools, chat: chat)
+                                    config: config.fetch(:engine), tools: tools, chat: chat,
+                                    publisher: @publisher)
         claim!(tenancy.fetch(:id))
         classify(driver.run)
       ensure

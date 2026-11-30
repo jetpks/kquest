@@ -148,7 +148,16 @@ module Kquest
             user_id: user_id, quest_id: quest_id, source_id: source.fetch(:id),
             snapshot_byte_count: byte_count,
             byte_start: byte_start, byte_end: byte_end, reading: reading,
-            created_session_id: session.fetch(:id)
+            created_session_id: session.fetch(:id),
+            # clock_timestamp(), NOT the column's now() default: now() is
+            # TRANSACTION-START time, so a concurrent batch's rows all carry
+            # ~the same created_at and the E-ordinal's (created_at, id) rank
+            # tiebreaks on the RANDOM uuid — duplicate ordinals even under
+            # the allocation lock (the rig caught this). Statement time is
+            # monotonic across the lock-serialized inserts, so the dense
+            # rank == insertion position — and later re-ranks (the agent-log
+            # window, the overlap note's lowest-ordinal read) agree.
+            created_at: Sequel.lit("clock_timestamp()")
           )
 
           created = []

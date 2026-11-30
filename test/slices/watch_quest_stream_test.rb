@@ -2,6 +2,13 @@
 
 require_relative "../actions/action_test_helper"
 require_relative "../support/orchestrator_fixtures"
+# Kquest::SSE loads by PATH (the acronym constant can't ride the app
+# autoloader — lib/kquest/sse.rb's own require note): this file references
+# Kquest::SSE::Fanout at RUNTIME, and a parallel worker whose file set never
+# loads sse_test.rb never loads SSE — the order-dependent NameError the
+# 2026-11-30 gate flake exposed (the carry-forward ledger's ruled fix: add
+# the require, guard the ensure local — ARCHITECT.md carry-forward).
+require_relative "../../lib/kquest/sse"
 require "json"
 
 # The watch slice's quest stream (I08 §3): the GATES run BEFORE any SSE
@@ -168,7 +175,14 @@ class WatchQuestStreamTest < Minitest::Test
     chunks = collect_sse_chunks(body, timeout: 3)
     assert_includes chunks.join, ": ping", "the heartbeat idiom pings on idle"
   ensure
-    fanout_class.send(:remove_const, :HEARTBEAT_SECONDS)
-    fanout_class.const_set(:HEARTBEAT_SECONDS, original)
+    # GUARDED (the carry-forward ledger's masking-bug half): if the body
+    # raised BEFORE the fanout_class assignment (the old order-dependent
+    # NameError), the unguarded local was nil and converted the REAL error
+    # into the masking `NoMethodError: undefined method 'remove_const' for
+    # nil` — the ensure restores only what it actually mutated.
+    if defined?(fanout_class) && fanout_class && defined?(original)
+      fanout_class.send(:remove_const, :HEARTBEAT_SECONDS) if fanout_class.const_defined?(:HEARTBEAT_SECONDS, false)
+      fanout_class.const_set(:HEARTBEAT_SECONDS, original)
+    end
   end
 end
