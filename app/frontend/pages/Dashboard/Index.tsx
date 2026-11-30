@@ -134,7 +134,7 @@ export default function Index() {
                       </summary>
                       <p className="text-xs text-muted-foreground">
                         model_config routes a phase kind to a configured model — keys:
-                        decompose · frontier-build · descent · synthesis · verification
+                        decompose · frontier-build · descent · descent-drain · synthesis · verification
                       </p>
                       <input name="model_config" placeholder='e.g. {"synthesis": "<a configured model id>"}'
                              className="w-full rounded border px-2 py-1 text-sm" />
