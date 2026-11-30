@@ -106,12 +106,14 @@ module Kquest
       end
 
       def read_body(version)
-        # The blob is STORE-located (the uploader's :report layout); the
-        # body_blob_key column carries the CHECK-law bookkeeping form.
-        location = Kquest::BlobUploader.location_for(:report,
-                                                     report_version_id: version.fetch(:id))
-        Kquest::BlobUploader.uploaded_file(JSON.generate({"id" => location, "storage" => "store"})).read
-      rescue StandardError
+        # The ONE canonical report-body read — Kquest::Pipeline::ReadReport
+        # (the snapshot reader's sibling): UTF-8 at the seam, loud over
+        # invalid bytes, missing blob propagates. The ONLY class this tool
+        # swallows is Shrine::FileNotFound → "" — the FIRST-WRITE case (no
+        # blob yet); every other read failure propagates out of execute
+        # (never "", never a success line).
+        Kquest::Pipeline::ReadReport.call(report_version_id: version.fetch(:id))
+      rescue Shrine::FileNotFound
         ""
       end
     end

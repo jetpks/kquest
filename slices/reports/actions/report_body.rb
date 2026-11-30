@@ -25,11 +25,10 @@ module Reports
         version = conn[:report_versions].where(quest_id: quest_id, version_seq: version_seq).first
         return halt_not_found(res) unless version
 
-        body = Kquest::BlobUploader.uploaded_file(
-          JSON.generate({"id" => Kquest::BlobUploader.location_for(
-            :report, report_version_id: version.fetch(:id)
-          ), "storage" => "store"})
-        ).read
+        # The ONE canonical report-body read — Kquest::Pipeline::ReadReport
+        # (a UTF-8-tagged string whose bytes equal the blob's; the door's
+        # missing-blob behavior is unchanged).
+        body = Kquest::Pipeline::ReadReport.call(report_version_id: version.fetch(:id))
 
         res.status = 200
         res.headers["content-type"] = "text/markdown; charset=utf-8"
