@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fast/completions"
+require "zlib"
 
 module Kquest
   # The I05 tool surface (I14): 24 callable tools + the `harness` census
@@ -219,28 +220,59 @@ module Kquest
 
       def claim_alias(row) = "K#{row.fetch(:quest_seq)}"
 
-      # The per-quest ALLOCATION lock (the 2026-11-30 display-race fix): batch
-      # tool calls run as concurrent fibers, each in its own transaction on
-      # its own pooled connection, so every allocate-then-insert pattern
-      # raced across batch siblings — the live E-ordinal race (five
-      # concurrent evidence_adds each counted only COMMITTED rows and all
-      # reported E158 while the rows saved correctly), claims' quest_seq
-      # max+1 (the guard-lock rig's documented residue), edge_add's
-      # derivation position, report_draft's version_seq, and the
-      # check-then-insert dedup guards (duplicate-range, duplicate-edge,
-      # canonical exact-dedup) whose losers blow raw UniqueViolations the
-      # harness's rescue arms do not own. The lock is the QUESTS row — the
-      # lattice's own exclusion root (the launch gate + the steering doors,
-      # session_supervisor's lattice law) — taken FOR UPDATE around the
-      # ALLOCATION+WRITE phase ONLY, never around wire probes (the dedup
-      # embed probe stays outside; the holds are pure-DB, milliseconds).
-      # ONE root, ONE lock, taken first and alone — no ordering divergence
-      # (the 2026-11-29 deadlock ring's own law). The lock composes with
-      # the harness savepoint: it holds to the outer transaction's COMMIT,
-      # so a sibling's count sees this call's rows only after commit — the
-      # ordinals and the allocations come out exact.
+      # The advisory namespace of the per-quest allocation funnel — FROZEN
+      # keying (I08 Grounds ruling 1; 0x6B71, "kq" in ASCII): key1 of the
+      # two-int `pg_advisory_xact_lock` form, key2 being the stable Ruby-side
+      # crc32 of the quest uuid masked to 31 bits (int4) below. Never reuse
+      # this namespace for another advisory consumer.
+      ALLOCATION_LOCK_NAMESPACE = 27_505
+
+      # The per-quest ALLOCATION exclusion (the 2026-11-30 display-race fix,
+      # rebuilt onto the advisory funnel by I08 after the original lock
+      # re-rang the deadlock class it sat inside): batch tool calls run as
+      # concurrent fibers, each in its own transaction on its own pooled
+      # connection, so every allocate-then-insert pattern raced across batch
+      # siblings — the live E-ordinal race (five concurrent evidence_adds
+      # each counted only COMMITTED rows and all reported E158 while the rows
+      # saved correctly), claims' quest_seq max+1 (the guard-lock rig's
+      # documented residue), edge_add's derivation position, report_draft's
+      # version_seq, and the check-then-insert dedup guards (duplicate-range,
+      # duplicate-edge, canonical exact-dedup) whose losers blow raw
+      # UniqueViolations the harness's rescue arms do not own. The exclusion
+      # is the ADVISORY FUNNEL: a transaction-scope Postgres advisory lock
+      # (pg_advisory_xact_lock, the two-int form — ALLOCATION_LOCK_NAMESPACE
+      # + the crc32 key) keyed on the quest, taken inside the harness's
+      # savepoint around the ALLOCATION+WRITE phase ONLY, never around wire
+      # probes (the dedup embed probe stays outside — evidence_add's
+      # hoisting is the precedent; the holds are pure-DB, milliseconds). NO
+      # unlock code: the xact scope releases at the outer COMMIT or ROLLBACK
+      # by itself; a savepoint rollback INSIDE the hold (the in-band refusal
+      # case) releases it early — the IDENTICAL envelope the old quests-row
+      # row lock had, verified side by side on PostgreSQL 18.7 (both release
+      # at the savepoint rollback; both hold to the outer transaction's end
+      # otherwise). The lock is session-reentrant (a same-transaction
+      # re-acquire cannot self-block) and a cross-quest key collision is
+      # harmless overserialization — the colliding writer waits only for the
+      # holder's remaining millisecond hold. A sibling's count sees this
+      # call's rows only after the outer commit, so the ordinals and the
+      # allocations come out exact — the races above are STILL serialized,
+      # byte-for-byte the same observable behavior; ONLY the lock OBJECT
+      # changed. THE TRUE LAW (the digs are incident-20261129T1130Z, §The
+      # deadlock dig, and incident-20261130T0215Z, the ring this lock's own
+      # first shape re-closed):
+      # never hold a lock across anything that can wait on another transaction,
+      # and no domain row is a mutex — a row
+      # that is both data and lock is a lock FK checks, audit writes, and
+      # the database's own tuple-lock queue touch by accident, and the
+      # tuple-lock queue forces weak-mode accessors behind queued FOR UPDATE
+      # waiters regardless of app-level ordering, so the old comment's FALSE
+      # law ("ONE root, ONE lock, taken first and alone ⇒ no ordering
+      # divergence") could not hold. Rejected alternatives, one breath: an
+      # in-process Mutex dies the day a second writer process appears; a
+      # tuple lock on any domain row IS the incident.
       def with_quest_allocation_lock
-        conn[:quests].where(id: quest_id).for_update.first
+        conn["SELECT pg_advisory_xact_lock(?, ?)",
+             ALLOCATION_LOCK_NAMESPACE, Zlib.crc32(quest_id.to_s) & 0x7FFFFFFF].get
         yield
       end
 

@@ -80,11 +80,15 @@ module Kquest
         session_id
       end
 
-      # The lattice law of the 2026-11-29 guard-lock iteration: this is
-      # the exclusion lattice every writer path answers to (the dig is
+      # The lattice law of the 2026-11-29 guard-lock iteration, amended by
+      # I08's write funnel: this is the exclusion lattice every writer path
+      # answers to (the digs are
       # notes/incident-20261129T1130Z-graph-invalid-dual-arm.md, §The
-      # deadlock dig). Every exclusion this subsystem needs is owned by the
-      # QUESTS row; the sessions rows are detection-only:
+      # deadlock dig, and
+      # notes/incident-20261130T0215Z-allocation-lock-deadlock-ring.md — the
+      # quests-row ring the OLD allocation bullet's law re-closed). THE TRUE LAW:
+      # never hold a lock across anything that can wait on another transaction,
+      # and no domain row is a mutex. The lattice:
       #
       #   · session creation → quests-row FOR UPDATE in the launch gate
       #     (`launch` takes the quests row FIRST, then checks + inserts) —
@@ -94,13 +98,24 @@ module Kquest
       #   · steering → quests-row FOR UPDATE in the doors (pause/resume/
       #     stop/restart/archive and their console variants each gate on
       #     the quests row inside their own transactions);
-      #   · allocation → quests-row FOR UPDATE around the write tools'
-      #     ALLOCATION+WRITE phases (the 2026-11-30 display-race fix:
-      #     `with_quest_allocation_lock` in tools.rb — claims' quest_seq,
-      #     the evidence E-ordinal, edge positions, report version_seq and
-      #     the check-then-insert dedup guards raced across concurrent batch
-      #     fibers; the SAME root, taken first and alone, never around
-      #     wire probes — millisecond pure-DB holds);
+      #   · allocation → the transaction-scope advisory funnel
+      #     (`pg_advisory_xact_lock` keyed on the quest,
+      #     `with_quest_allocation_lock` in tools.rb) — NEVER a quests-row
+      #     lock: a row that is both data and lock is a lock FK checks,
+      #     audit writes, and the database's own tuple-lock queue touch by
+      #     accident, and the tuple-lock queue forces weak-mode accessors
+      #     behind queued FOR UPDATE waiters regardless of app-level
+      #     ordering — the FALSE "SAME root, taken first and alone ⇒ no
+      #     deadlock" claim could not hold (both incidents). The funnel
+      #     keeps the write tools' ALLOCATION+WRITE phases serialized
+      #     (claims' quest_seq, the evidence E-ordinal, edge positions,
+      #     report version_seq and the check-then-insert dedup guards —
+      #     they raced across concurrent batch fibers), never around wire
+      #     probes; it releases at the outer COMMIT or ROLLBACK, and a
+      #     savepoint rollback inside the hold (the in-band refusal case)
+      #     releases it early — the identical envelope the old quests-row
+      #     row lock had, verified side by side on PostgreSQL 18.7
+      #     (millisecond pure-DB holds);
       #   · session rows → detection needs no locks. `live_holder` is a
       #     PLAIN READ: it answers "is a live writer present?", it owns no
       #     mutual exclusion, so it takes no row locks and holds none until
