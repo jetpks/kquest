@@ -1,7 +1,10 @@
-# Seed data — idempotent (delete+insert), run by `hanami db prepare` on
-# EVERY prepare (self-healing: the db always mirrors the seed files below,
-# so a mutated seed value is healed at the next prepare and the
-# seed-contract gate bites).
+# Seed data — data-preserving (insert-if-absent / UPDATE-heal), run by
+# `hanami db prepare` on EVERY prepare (self-healing: the db always mirrors
+# the seed files below, so a mutated seed value is healed at the next
+# prepare and the seed-contract gate bites; no seeds statement deletes a
+# row quest data can FK-reference — config rows re-heal by key, the D4
+# model row and the para-800 strategy row heal IN PLACE, and the jobs are
+# never deleted).
 #
 # Contracts carried here:
 #   - The two I06 quest-process TSVs are CONFIG DATA — the LIVE LAW: the
@@ -110,28 +113,39 @@ conn.transaction do
   end
 end
 
-# --- the D4 first model registration (delete+insert by id, self-healing) ----
-# The children first (the 2026-11-28 re-seed fix): a destructive re-seed
-# against a LIVE dev db violates fk_embed_jobs_model when embed_jobs rows
-# reference the model row being deleted — the quest's own embed jobs, the
-# first time a prepare ran with real embed traffic. Delete the referencing
-# jobs first; the model row then drops cleanly.
-conn[:embed_jobs].where(model_id: "92000000-0000-4000-8000-000000000001").delete
-conn[:embedding_models].where(id: "92000000-0000-4000-8000-000000000001").delete
-conn[:embedding_models].insert(
-  id:              "92000000-0000-4000-8000-000000000001",
-  slug:            "bge-m3-1024",
-  wire_name:       "bge-m3",
-  provider:        "openrouter",
-  endpoint:        "https://openrouter.ai/api/v1/embeddings",
-  api_key_ref:     "env:OPENROUTER_API_KEY",
-  dimensions:      1024,
-  metric:          "cosine",
-  batch_max_texts: 64,
-  input_max_chars: 8192,
-  status:          "active",
-  table_name:      "emb_bge_m3_1024"
-)
+# --- the D4 first model registration (insert-if-absent / UPDATE-heal) -------
+# Data-preserving (the 2026-11-30 FK blow): the old delete+insert re-seed
+# raised PG::ForeignKeyViolation against a LIVE db — the quest's own embed
+# jobs and vectors FK-reference this row (fk_embed_jobs_model,
+# fk_emb_bge_m3_1024_job, fk_emb_bge_m3_1024_model), and deleting the
+# referencing jobs first would have destroyed quest data: a seeds block
+# never deletes a row quest data can reference. Orphan job cleanup, if
+# ever needed, is an operator tool that names what it destroys — the jobs
+# are never deleted here. The row is healed IN PLACE: when present, UPDATE
+# the D4 law columns ONLY — never status, retired_at, or registered_at
+# (lifecycle state: the fk_emb_bge_m3_1024_model FK pins status against
+# the live embeddings, ck_emb_bge_m3_1024_status freezes them at
+# 'active'); when absent, INSERT exactly as the seed contract pins.
+conn.transaction do
+  model_id = "92000000-0000-4000-8000-000000000001"
+  law = {
+    slug:            "bge-m3-1024",
+    wire_name:       "bge-m3",
+    provider:        "openrouter",
+    endpoint:        "https://openrouter.ai/api/v1/embeddings",
+    api_key_ref:     "env:OPENROUTER_API_KEY",
+    dimensions:      1024,
+    metric:          "cosine",
+    batch_max_texts: 64,
+    input_max_chars: 8192,
+    table_name:      "emb_bge_m3_1024"
+  }
+  if conn[:embedding_models].where(id: model_id).first
+    conn[:embedding_models].where(id: model_id).update(law)
+  else
+    conn[:embedding_models].insert(law.merge(id: model_id, status: "active"))
+  end
+end
 
 # --- engine_config (18 frozen design defaults, I04 §2.5/§7 + DR-09 + I11) ----
 # {key => [value, provenance, mode]} — mode present ONLY for the read_slice
@@ -363,13 +377,31 @@ conn.transaction do
   end
 end
 
-# --- the para-800 day-one chunk strategy (delete+insert by (name, version)) --
-
-conn[:chunk_strategies].where(name: "para-800", version: 1).delete
-conn[:chunk_strategies].insert(
-  name:              "para-800",
-  version:           1,
-  target_bytes:      800,
-  overlap_bytes:     0,
-  paragraph_aligned: true
-)
+# --- the para-800 day-one chunk strategy (insert-if-absent / UPDATE-heal) ----
+# Data-preserving (the 2026-11-30 FK blow): the old delete+insert re-mint
+# raised PG::ForeignKeyViolation against a LIVE db — fk_chunks_strategy
+# and fk_embed_jobs_strategy reference the row (18,327 chunks and 661
+# embed jobs carry its id on dev), so the row is healed IN PLACE: its id
+# is the quest data's reference, never re-inserted. A seeds block never
+# deletes a row quest data can reference. When present, UPDATE the seed
+# values (target_bytes, overlap_bytes, paragraph_aligned); when absent,
+# INSERT exactly as the seed contract pins.
+conn.transaction do
+  strategy = {
+    name:              "para-800",
+    version:           1,
+    target_bytes:      800,
+    overlap_bytes:     0,
+    paragraph_aligned: true
+  }
+  key = { name: strategy.fetch(:name), version: strategy.fetch(:version) }
+  if conn[:chunk_strategies].where(key).first
+    conn[:chunk_strategies].where(key).update(
+      target_bytes:      strategy.fetch(:target_bytes),
+      overlap_bytes:     strategy.fetch(:overlap_bytes),
+      paragraph_aligned: strategy.fetch(:paragraph_aligned)
+    )
+  else
+    conn[:chunk_strategies].insert(strategy)
+  end
+end
