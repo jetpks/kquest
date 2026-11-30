@@ -4,11 +4,16 @@
 # seed-contract gate bites).
 #
 # Contracts carried here:
-#   - The two I06 quest-process TSVs are CONFIG DATA: the app ships its own
-#     byte-exact copies (config/db/seeds/*.tsv — cmp'd against design/ by
-#     the config-parity gate); the rows land in `phase_transitions` /
-#     `stop_rules` in FILE ORDER, nothing re-encoded, no logic beyond the
-#     header assertion + the insert.
+#   - The two I06 quest-process TSVs are CONFIG DATA — the LIVE LAW: the
+#     app ships its own copies (config/db/seeds/*.tsv) and the runner reads
+#     the SEEDED rows (the seeds loader re-heals them on every `hanami db
+#     prepare`); the `design/I06-quest-process/artifacts/` copies are I06's
+#     FROZEN RECORD, not byte-exact twins — the pre-existing line-3 drift
+#     (the FM-02/DR-06 context_window_fraction flip landed in the seeds
+#     copy, `9999cea`, never in the design copy) is the standing precedent:
+#     the seeds TSVs move, the design artifacts stay at their I06-era bytes;
+#     the rows land in `phase_transitions` / `stop_rules` in FILE ORDER,
+#     nothing re-encoded, no logic beyond the header assertion + the insert.
 #   - The D4 first model registration: bge-m3 via OpenRouter with the I03
 #     fixture's fixed uuid `92000000-0000-4000-8000-000000000001`
 #     (REQUIRED — `emb_bge_m3_1024`'s CHECK literal pins that uuid).
@@ -56,7 +61,7 @@ CALIBRATED_FLOOR = 0.8387
 
 conn = Kquest::App["db.gateway"].connection
 
-# --- phase_transitions (27 rows, file order = ordinal 1..27) -----------------
+# --- phase_transitions (32 rows, file order = ordinal 1..32) -----------------
 transitions_header = %w[from_phase event guard to_phase phase_kind_exit evidence]
 transitions_lines  = File.readlines(File.join(seeds_dir, "transitions.tsv"), chomp: true)
 header = transitions_lines.shift&.split("\t", -1)
@@ -241,8 +246,13 @@ PHASE_TASK_TEXTS = {
      "Take the top open frontier item: resolve its descent need (from the " \
      "saved corpus when the target is already saved, else search and fetch " \
      "it), decompose the target, wire derives_from, type terminals, update " \
-     "the frontier.",
-     "I06 §9.3 (the descent Task line)"],
+     "the frontier." \
+     " If a genuine attempt cannot reach the primary at all, type the target claim as a residual-uncertainty terminal and close its frontier entry as a refusal — an unreachable primary is a recorded uncertainty, never a grind target.",
+     "I06 §9.3 (the descent Task line) — amended 2026-11-30 (endgame-drain): one refusal-teaching sentence — an unreachable-after-genuine-attempt primary closes as a residual-uncertainty terminal + a frontier_close refusal (I06 §4.3, R-064's floor taught at the source)"],
+  "phase_task_text.descent-drain" =>
+    [nil,
+     "ENDGAME DRAIN — the frontier plateaued with open entries remaining: this phase closes the queue, it does not grow it. Work the open frontier STRICTLY in mass order, MULTIPLE entries per session within this context window: a corpus-resolvable entry resolves from the saved corpus and closes internally; a fetch-resolvable entry fetches and closes by fetch. A primary that remains unreachable after a genuine attempt is a residual uncertainty, not a grind target: type the target claim as a residual-uncertainty terminal and close its entry with frontier_close closure_type refusal — never re-pose it. Reseed restraint: frontier_add ONLY for a load-bearing need discovered mid-drain with uncertainty ≥ 4 AND relevance ≥ 5 — never re-pose a closed need, never build the queue. END the phase with a short text summary of what closed and what remains.",
+     "I06 §4.3 (ENDGAME DRAIN, R-064) + notes/plan-20261130T192112Z-endgame-drain.md ENTRY 1 (2026-11-30 operator ruling: a phase KIND; prompt-discipline enforcement only; no queue building)"],
   "phase_task_text.synthesis" =>
     [nil,
      "Write the report FROM THE GRAPH (question-shaped chapters — the facet " \

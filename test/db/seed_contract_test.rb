@@ -69,9 +69,9 @@ class SeedContractTest < Minitest::Test
                     "the provenance names the registry-only model path law"
   end
 
-  def test_27_transition_rows_in_file_order
+  def test_32_transition_rows_in_file_order
     rows = conn[:phase_transitions].order(:ordinal).to_a
-    assert_equal 27, rows.size
+    assert_equal 32, rows.size
     rows.each_with_index do |row, i|
       assert_equal i + 1, row[:ordinal], "ordinal is not the file order at row #{i}"
     end

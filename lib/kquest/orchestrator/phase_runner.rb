@@ -46,15 +46,26 @@ module Kquest
       ROUTE_SEPARATOR = ": ".freeze
 
       # The wildcard expansions (I06 §2.2 rule 2, verbatim vocabulary).
+      # `descent-drain` (I06 §4.3 ENDGAME DRAIN, I12) is a first-class work
+      # phase: the any-phase/any-work-phase rows (budget/cap/retry/stall/
+      # ceiling) fire from it identically to descent; any-finisher-phase
+      # does NOT (drain is a work phase, never a finisher).
       WILDCARDS = {
-        "any-phase" => %w[briefing-init decompose frontier-build descent synthesis verification],
-        "any-work-phase" => %w[decompose frontier-build descent],
+        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain synthesis verification],
+        "any-work-phase" => %w[decompose frontier-build descent descent-drain],
         "any-finisher-phase" => %w[synthesis verification]
       }.freeze
 
-      # The descent stop exits whose FIRING is loud by law (I06 §4: a cut is
-      # provenance, never a silent stop).
-      LOUD_EXITS = %w[mass-decay-primary plateau-cut-backstop drained-exit].freeze
+      # The drain loud law (I06 §4.3 ENDGAME DRAIN, I12 — the dead loud-exits
+      # constant superseded at its own site): the drain firings are LOUD
+      # through the existing four-part stop shape — `drain_loud_firing?`
+      # keys on ROW SHAPE (event + exit label + from/to phases), never on an
+      # ordinal or a label alone. Loud: drain-entry, drained-exit, the
+      # rounds-exhausted drain-cut. Silent (a route is not a stop):
+      # drain-repeat and the decompose counter-exit. The PLAIN descent cuts'
+      # loudness stays UNWIRED here — the zero-delta law (a quest that never
+      # plateaus behaves exactly as today) forbids wiring it in the drain
+      # lane; it is a named carry-forward.
 
       def initialize(conn:, supervisor:, publisher: nil, registry: nil, watcher: nil,
                      contract_factory: nil, stderr: $stderr, after_turn: nil)
@@ -527,7 +538,19 @@ module Kquest
 
       # Dispatch a matched transition row (the table decides; the runner only
       # executes the matched target — read from the row, never a literal).
+      # The drain loud law consults the row shape BEFORE dispatch: a loud
+      # drain firing emits the four-part stop shape through the EXISTING
+      # fire_stop! — the marker lands on the BOUNDARY phase row (the
+      # completed descent row for drain-entry, the completed descent-drain
+      # rows for the two exits) — and then the ordinary dispatch runs
+      # (enter_phase! / the lifecycle targets) exactly as before.
       def fire_transition(quest:, phase:, row:, config:, rule_id: nil, reason: nil)
+        if drain_loud_firing?(row)
+          fire_stop!(quest: quest, phase: phase,
+                     rule_id: drain_trigger_rule_id(config),
+                     reason: drain_loud_reason(quest, row, config),
+                     route_name: row.fetch(:phase_kind_exit), config: config)
+        end
         target = row.fetch(:to_phase)
         case target
         when "quest-done"
@@ -542,6 +565,59 @@ module Kquest
         else
           enter_phase!(quest, row, config)
           :entered
+        end
+      end
+
+      # The drain loud law's predicate (I06 §4.3 ENDGAME DRAIN, I12 — the
+      # FROZEN name): true iff the row is a phase_complete whose exit opens
+      # the drain (drain-entry) or leaves it for synthesis (drained-exit /
+      # the rounds-exhausted drain-cut, both from_phase descent-drain). Keyed
+      # on ROW SHAPE so the PLAIN descent cuts stay byte-preserved (no stop
+      # line, no marker — the zero-delta law) and the silent routes
+      # (drain-repeat, the decompose counter-exit) stay silent: a route is
+      # not a stop.
+      def drain_loud_firing?(row)
+        return false unless row.fetch(:event) == "phase_complete"
+
+        row.fetch(:phase_kind_exit) == "drain-entry" ||
+          (row.fetch(:from_phase) == "descent-drain" && row.fetch(:to_phase) == "synthesis")
+      end
+
+      # The trigger's rule_id is TABLE DATA, never a literal: the live
+      # stop_rules row whose config_key is descent.plateau_range_max (SR-11 —
+      # the plateau backstop IS the drain trigger; the `config_key` literal
+      # is house-legal in the runner, the quest.frontier_build_max /
+      # descent.mass_decay_window precedents). The "SR-11" literal is the
+      # belt-and-braces fallback for a mutated test table lacking the row.
+      def drain_trigger_rule_id(config)
+        row = config.fetch(:stop_rules).find { |r| r.fetch(:config_key) == "descent.plateau_range_max" }
+        row ? row.fetch(:rule_id) : "SR-11"
+      end
+
+      # The frozen drain reason strings (I12 contract C3), values
+      # interpolated from a GuardValues built like enter_phase!'s
+      # mass-floor line; fmt keeps BigDecimal config reads plain-decimal in
+      # the operator-facing line.
+      def drain_loud_reason(quest, row, config)
+        values = GuardValues.new(conn: @conn, quest: quest, phase: nil, config: config,
+                                 session_id: nil, watcher: @watcher)
+        open = fmt(values.value("v_frontier_open"))
+        used = values.value("drain_rounds_used")
+        max = values.value("descent.drain_rounds_max")
+        # A process_config override arrives as BigDecimal — a whole-valued
+        # round cap renders as the plain integer in the operator-facing line
+        # (BigDecimal's to_s("F") would print 1.0; the rounds ledger is an
+        # integer count).
+        max = max.to_i if max.is_a?(BigDecimal) && max.frac.zero?
+        case row.fetch(:phase_kind_exit)
+        when "drain-entry"
+          "plateau at #{open} open frontier entries — entering bounded drain round " \
+            "#{fmt(used + 1)} of #{fmt(max)} (ENDGAME DRAIN, I06 §4.3)"
+        when "drained-exit"
+          "the drain emptied the frontier (open=0) — the designed drained exit"
+        else
+          "drain rounds exhausted (#{fmt(used)} of #{fmt(max)}) with #{open} open frontier " \
+            "entries remaining — cutting to synthesis"
         end
       end
 
@@ -1084,6 +1160,8 @@ module Kquest
         when "v_frontier_mass" then status[:frontier_mass]
         when "fb_eligible" then fb_eligible?
         when "frontier_build_rounds_used" then frontier_build_rounds_used
+        when "drain_rounds_used" then drain_rounds_used
+        when "descent.drain_rounds_max" then config_key("descent.drain_rounds_max") || 3
         when "mass_decay_sustained" then mass_decay_sustained?
         when "running_peak_mass" then running_peak_mass
         when "plateau_flat" then plateau_flat?
@@ -1132,6 +1210,14 @@ module Kquest
 
       def frontier_build_rounds_used
         @conn[:phases].where(quest_id: @quest.fetch(:id), kind: "frontier-build").count
+      end
+
+      # The drain rounds ledger (I06 §4.3 ENDGAME DRAIN, I12): the count of
+      # ALL phases rows of the kind, any state (the frontier_build_rounds_
+      # used pattern — at a boundary the current round is complete and the
+      # next not yet minted, so the count IS rounds used).
+      def drain_rounds_used
+        @conn[:phases].where(quest_id: @quest.fetch(:id), kind: "descent-drain").count
       end
 
       # The mass-decay primary (I06 §4.1): frontier_mass <= cut × running

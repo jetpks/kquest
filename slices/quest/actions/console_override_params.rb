@@ -12,7 +12,7 @@ module Quest
     # duplicated. Behavior byte-preserved: every body is the landed resume
     # door's, verbatim; the frozen resume/restart tests stay green unamended.
     module ConsoleOverrideParams
-      PHASE_KINDS = %w[decompose frontier-build descent synthesis verification].freeze
+      PHASE_KINDS = %w[decompose frontier-build descent descent-drain synthesis verification].freeze
 
       # Raised INSIDE the transaction before any write — the teaching 422.
       class Refusal < StandardError; end

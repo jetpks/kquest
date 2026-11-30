@@ -50,11 +50,11 @@ class SlicesQuestTest < Minitest::Test
   end
 
   # PhaseTransitionsRepo: the ENTRY 4 phase runner's ordered config read —
-  # the seeded rows come back in file order (ordinal 1..27).
+  # the seeded rows come back in file order (ordinal 1..32).
   def test_phase_transitions_repo_reads_seeded_rows_in_file_order
     rows = slice["repos.phase_transitions_repo"]
              .phase_transitions.order(:ordinal).to_a
-    assert_equal 27, rows.size
+    assert_equal 32, rows.size
     assert_equal 1, rows.first.ordinal
     assert_equal "graph_invalid", rows.first.event
   end

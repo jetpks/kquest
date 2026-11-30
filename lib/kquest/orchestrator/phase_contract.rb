@@ -247,6 +247,30 @@ module Kquest
                                           "(u#{r.fetch(:uncertainty)}r#{r.fetch(:relevance)})"
                                         end.join('; ')}"
         end
+        if kind == "descent-drain"
+          # The ENDGAME DRAIN boundary (I06 §4.3, I12): the FULL mass-ordered
+          # open queue (v_frontier_open is already mass-ordered), capped at
+          # the existing ui.listing_cap.frontier with the honest (+N more)
+          # overflow — never silent truncation — and per-item AGE: the count
+          # of completed descent boundaries since the entry opened (the
+          # operator-ruled touch mechanism as a displayed fact: an item that
+          # has survived many descent rounds and whose primary refuses
+          # retrieval is a residual-uncertainty, not a grind target).
+          cap = Kquest::Tools.config_value(tool_config, "ui.listing_cap.frontier")
+          open = @conn[:v_frontier_open].where(quest_id: quest_id).to_a
+          shown = open.first(cap)
+          descent_ends = @conn[:phases].where(quest_id: quest_id, kind: "descent",
+                                              state: "complete")
+                                       .select_map(:ended_at).compact
+          items = shown.map do |r|
+            age = descent_ends.count { |t| t > r.fetch(:opened_at) }
+            "K#{r.fetch(:claim_seq)} #{r.fetch(:need)} " \
+              "(u#{r.fetch(:uncertainty)}r#{r.fetch(:relevance)} age #{age})"
+          end
+          line = "FRONTIER QUEUE (mass order): #{items.join('; ')}"
+          line += " (+#{open.size - shown.size} more)" if open.size > shown.size
+          parts << line
+        end
         markers = carried_stop_markers
         parts << "STOP MARKERS: #{markers.join(' | ')}" unless markers.empty?
         parts.join("\n")
