@@ -66,7 +66,18 @@ module Kquest
           next if conn[:report_citations].where(report_version_id: version[:id],
                                                 ordinal: c[:ordinal]).first
 
-          conn[:report_citations].insert(
+          # ON CONFLICT ON CONSTRAINT uq_report_citations_ordinal DO NOTHING
+          # (I09): a same-batch racing re-bind of the SAME draft version
+          # degrades from a raw unique blow to idempotent-legal — the
+          # deterministic binder produces the same ordinals from the same
+          # body + corpus, so the loser's DO NOTHING drops nothing real and
+          # the standing flip below updates the same row; both calls succeed
+          # with identical results. The per-ordinal pre-check above keeps
+          # single-threaded behavior byte-identical. Residue (documented, no
+          # code change): the partial one-standing unique index stays raw —
+          # racing binds of TWO DIFFERENT draft versions have no refusal
+          # class (the harness's generic arm remains the backstop).
+          conn[:report_citations].insert_conflict(constraint: :uq_report_citations_ordinal).insert(
             user_id: user_id, quest_id: quest_id, report_version_id: version.fetch(:id),
             ordinal: c[:ordinal],
             source_id: c[:imported] ? nil : c[:source_id],

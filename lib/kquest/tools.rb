@@ -235,10 +235,13 @@ module Kquest
       # siblings — the live E-ordinal race (five concurrent evidence_adds
       # each counted only COMMITTED rows and all reported E158 while the rows
       # saved correctly), claims' quest_seq max+1 (the guard-lock rig's
-      # documented residue), edge_add's derivation position, report_draft's
-      # version_seq, and the check-then-insert dedup guards (duplicate-range,
-      # duplicate-edge, canonical exact-dedup) whose losers blow raw
-      # UniqueViolations the harness's rescue arms do not own. The exclusion
+      # documented residue), edge_add's derivation position, and
+      # report_draft's version_seq — since I09 the range and canonical dedup
+      # guards are conflict-idempotent (`ON CONFLICT DO NOTHING` + survivor
+      # re-read: the loser refuses in-band even without the funnel), so the
+      # funnel's OWN remaining duty is this max+1 allocation family plus the
+      # duplicate-edge guard (no arbiter exists on the pair) — those stay
+      # funnel-serialized. The exclusion
       # is the ADVISORY FUNNEL: a transaction-scope Postgres advisory lock
       # (pg_advisory_xact_lock, the two-int form — ALLOCATION_LOCK_NAMESPACE
       # + the crc32 key) keyed on the quest, taken inside the harness's

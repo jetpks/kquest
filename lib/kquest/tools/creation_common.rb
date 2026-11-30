@@ -48,16 +48,36 @@ module Kquest
         end
       end
 
-      # The claim INSERT alone (no dedup — the callers own their dedup laws:
-      # claim_add refuses exact dups, the fused legs only surface the near
-      # note). Returns [claim_id, quest_seq]; urn stamped, never supplied.
+      # The claim INSERT alone — CONFLICT-IDEMPOTENT on the canonical
+      # arbiter (I09): the callers still own their dedup laws (claim_add's
+      # exact pre-check renders first under the funnel, byte-identical to
+      # today; the fused legs carry NO probe), so this insert rides `ON
+      # CONFLICT ON CONSTRAINT uq_claims_quest_canonical DO NOTHING` — the
+      # NAMED arbiter, never bare DO NOTHING (bare would also swallow
+      # uq_claims_quest_seq allocation conflicts and silently drop a claim
+      # the model then cites by K-alias). When the insert returns no row the
+      # loser re-reads the committed survivor (the arbiter wait resolved it —
+      # Read Committed sees it) and refuses claim_add's frozen
+      # duplicate-label with the existing K-alias. The ledger's own law is
+      # the precedent it inverts: "uniqueness is the law, contiguity is not"
+      # (transcript_ledger.rb#record_tool_call!'s savepoint-retry) — but the
+      # domain guards do NOT retry: the conflict IS the dedup law working,
+      # so the loser refuses teachably instead of re-attempting (the in-tree
+      # FetchBody precedent: insert_conflict … do_nothing + re-read,
+      # fetch_body.rb). Returns [claim_id, quest_seq]; urn stamped, never
+      # supplied.
       def create_claim!(text, terminal)
         seq = (conn[:claims].where(quest_id: quest_id).max(:quest_seq) || 0) + 1
-        claim_id = conn[:claims].insert(
+        claim_id = conn[:claims].insert_conflict(constraint: :uq_claims_quest_canonical).insert(
           user_id: user_id, quest_id: quest_id, quest_seq: seq, text: text,
           terminal_type: terminal && terminal["type"], terminal_basis: terminal && terminal["basis"],
           urn: mint_claim_urn(canonicalize(text)), created_session_id: session.fetch(:id)
         )
+        unless claim_id
+          survivor = conn[:claims].where(quest_id: quest_id,
+                                         canonical_text: canonicalize(text)).first
+          refuse("claim_add", "duplicate-label", existing: "K#{survivor.fetch(:quest_seq)}")
+        end
         [claim_id, seq]
       end
 

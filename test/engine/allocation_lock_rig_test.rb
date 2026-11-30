@@ -14,8 +14,10 @@ require_relative "../tools/texts_test"
 # The same race family: claims' quest_seq max+1 (the guard-lock rig's
 # documented residue — uq_claims_quest_seq would blow RAW, the harness's
 # rescue arms own only CHECK violations), edge_add's derivation position,
-# report_draft's version_seq, and the check-then-insert dedup guards
-# (duplicate-range, duplicate-edge, canonical exact-dedup). The fix:
+# and report_draft's version_seq — since I09 the range/canonical dedup
+# guards are conflict-idempotent (ON CONFLICT DO NOTHING + survivor
+# re-read; the duplicate-edge guard and the allocation ordinals stay the
+# funnel's own). The fix:
 # `with_quest_allocation_lock` (tools.rb) — the transaction-scope advisory
 # funnel (`pg_advisory_xact_lock` keyed on the quest) around every write
 # tool's ALLOCATION+WRITE phase (NEVER a quests-row lock — the TRUE-law
