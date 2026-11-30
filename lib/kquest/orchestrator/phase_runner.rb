@@ -985,10 +985,19 @@ module Kquest
       # finished. Marked running at LAUNCH, the ledger projector publishes
       # phase.state(running) and every surface — load-time snapshot or live
       # SSE — heals from the same event. A re-launch also clears a stale
-      # ended_at (the row is running again).
+      # ended_at AND the stale frontier_open/frontier_mass snapshot pair
+      # (the 2026-11-29 resume crash): a failed attempt carries its boundary
+      # parity snapshot (frontier_open=8 frontier_mass=153 on the wedged
+      # quest), and ck_phases_snapshots_only_after_start forbids a snapshot
+      # on a non-terminal row — without the clear, every resume of a
+      # failed-with-snapshot phase blew PG::CheckViolation out of the worker
+      # loop (crash-relaunch cycle). Both columns go together
+      # (ck_phases_mass_pair); the boundary rewrites a fresh pair at the
+      # attempt's end.
       def mark_phase_running!(phase)
         @conn[:phases].where(id: phase.fetch(:id))
-                      .update(state: "running", ended_at: nil)
+                      .update(state: "running", ended_at: nil,
+                              frontier_open: nil, frontier_mass: nil)
         nil
       end
 

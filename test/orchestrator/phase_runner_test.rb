@@ -552,4 +552,29 @@ class PhaseRunnerTest < Minitest::Test
                  "the launch mark flips the terminal 'failed' to 'running'"
     assert_nil row.fetch(:ended_at), "a re-launched phase is not ended"
   end
+
+  # The 2026-11-29 resume crash: a FAILED attempt carries its boundary parity
+  # snapshot (snapshot_parity! writes frontier_open/frontier_mass before the
+  # retry_cap boundary), and ck_phases_snapshots_only_after_start forbids a
+  # snapshot on a non-terminal row — re-launching that row without clearing
+  # the pair blew PG::CheckViolation out of the worker loop, and the wedged
+  # quest crash-cycled on every resume. The launch mark clears the pair.
+  def test_launching_an_attempt_clears_a_stale_frontier_snapshot_from_a_failed_row
+    phase_id = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id,
+                                    kind: "frontier-build",
+                                    round_no: 1, attempt_no: 1, state: "failed",
+                                    started_at: Time.now - 600, ended_at: Time.now - 60,
+                                    frontier_open: 8, frontier_mass: 153)
+    @runner.send(:mark_phase_running!, conn[:phases].where(id: phase_id).first)
+
+    row = conn[:phases].where(id: phase_id).first
+    assert_equal "running", row.fetch(:state),
+                 "the launch mark flips the terminal 'failed' to 'running'"
+    assert_nil row.fetch(:frontier_open),
+               "the stale parity snapshot is cleared on re-launch " \
+               "(ck_phases_snapshots_only_after_start)"
+    assert_nil row.fetch(:frontier_mass),
+               "the snapshot pair clears together (ck_phases_mass_pair)"
+    assert_nil row.fetch(:ended_at), "a re-launched phase is not ended"
+  end
 end
