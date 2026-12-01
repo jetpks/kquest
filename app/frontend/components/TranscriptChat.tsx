@@ -240,11 +240,12 @@ function DelayedScrollToEnd() {
 
 // ONE markdown law for everything the agent writes (2026-12-01): the
 // reply AND the reasoning render as markdown through the typography plugin,
-// with the line-height tightened from the plugin's 1.75 to 1.5 (the
-// operator: "the line height on our rendered markdown is too big").
+// with the line-height taken from the plugin's inherited 1.75 to 1 (the
+// operator: 1.5 was "a bit tighter", 1.0 is the ask) — paragraphs, list
+// items, quotes, headings and inline code alike.
 export function MarkdownText({ body }: { body: string }) {
   return (
-    <div className="prose prose-sm dark:prose-invert max-w-none prose-p:leading-normal prose-li:leading-normal prose-blockquote:leading-normal prose-headings:leading-snug">
+    <div className="prose prose-sm dark:prose-invert max-w-none prose-p:leading-none prose-li:leading-none prose-blockquote:leading-none prose-headings:leading-none prose-code:leading-none">
       <Markdown remarkPlugins={[remarkGfm]}>{body}</Markdown>
     </div>
   )
@@ -273,12 +274,13 @@ function ReasoningRow({ body, live, testId }: { body: string; live: boolean; tes
   )
 }
 
-// A tool row (shadcn Trace, tool pattern): "Running <tool>(<args>)" while
-// the call runs; "Ran <tool>(<args>)" once its result lands, or "Failed
-// <tool>(<args>)" when the result is an error. The input (the call's
-// arguments) and the output render as code blocks, open by default — the
-// operator skim-reads them as they are produced (ruling a). The title
-// truncates to one line; the blocks carry the full (server-clamped) text.
+// A tool row (shadcn Trace, tool pattern): "Running <tool>" while the call
+// runs; "Ran <tool>" once its result lands, or "Failed <tool>" when the
+// result is an error. The input (the call's arguments) and the output
+// render as code blocks, open by default — the operator skim-reads them as
+// they are produced (ruling a). The title carries the tool NAME only: the
+// input block already shows the full arguments (the operator, 2026-12-01).
+// Line-height 1 on the blocks, like the markdown.
 function ToolRow({
   tool,
   input,
@@ -311,7 +313,6 @@ function ToolRow({
             </TraceIcon>
             <TraceTitle>
               {verb} {tool}
-              {input !== undefined ? `(${input})` : ''}
             </TraceTitle>
           </TraceLine>
         </TraceCollapsibleTrigger>
@@ -321,7 +322,7 @@ function ToolRow({
               <CodeBlockHeader>
                 <CodeBlockTitle>input</CodeBlockTitle>
               </CodeBlockHeader>
-              <CodeBlockContent wrap>{input}</CodeBlockContent>
+              <CodeBlockContent wrap className="leading-none">{input}</CodeBlockContent>
             </CodeBlock>
           )}
           {output !== undefined && (
@@ -329,7 +330,7 @@ function ToolRow({
               <CodeBlockHeader>
                 <CodeBlockTitle>{isError ? 'error' : 'output'}</CodeBlockTitle>
               </CodeBlockHeader>
-              <CodeBlockContent wrap>{output}</CodeBlockContent>
+              <CodeBlockContent wrap className="leading-none">{output}</CodeBlockContent>
             </CodeBlock>
           )}
         </TraceCollapsibleContent>

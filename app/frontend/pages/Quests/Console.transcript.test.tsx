@@ -215,7 +215,7 @@ describe('Quests/Console agent card', () => {
       emitAll('agent.live', { session_id: 's1', kind: 'live', delta: [{ type: 'tool_call', tool: '', arguments: '"E1"}', append: true }] })
     })
     await waitFor(() => {
-      expect(view.container.textContent).toContain('Running probe({"node":"E1"})')
+      expect(view.container.textContent).toContain('Running probe')
     })
     expect(view.container.querySelectorAll('[data-testid="live-tool-input"]')).toHaveLength(1)
     expect(view.container.querySelector('[data-testid="live-tool-input"]')?.textContent).toContain('{"node":"E1"}')
@@ -234,7 +234,7 @@ describe('Quests/Console agent card', () => {
       // the persisted turn: a "Thought" row (open), and the call WITH its
       // result in one open tool row — "Ran probe(…)", input + output blocks
       expect(text).toContain('Thought')
-      expect(text).toContain('Ran probe({"node":"E1"})')
+      expect(text).toContain('Ran probe')
       expect(text).toContain('ok')
     })
     // the in-flight rows were superseded; nothing collapsed anywhere — every

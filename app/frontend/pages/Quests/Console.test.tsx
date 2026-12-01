@@ -159,7 +159,7 @@ describe('Quests/Console', () => {
       })
       await waitFor(() => {
         expect(container.querySelector('[data-testid="agent-pane"]')?.textContent)
-          .toContain('Failed node_get({"node":"E1"})')
+          .toContain('Failed node_get')
         expect(container.querySelector('[data-testid="agent-pane"]')?.textContent)
           .toContain('REFUSAL: UNKNOWN-NODE: E1 does not exist')
       })
@@ -188,7 +188,7 @@ describe('Quests/Console', () => {
       })
       const pane = container.querySelector('[data-testid="agent-pane"]')!
       expect(pane.textContent).toContain('the streamed reply')
-      expect(pane.textContent).toContain('Ran web_search(')
+      expect(pane.textContent).toContain('Ran web_search')
       expect(pane.textContent).toContain('fresh context window')
 
       // agent.turn NEVER draws a divider — canonical markers only

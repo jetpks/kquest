@@ -128,7 +128,12 @@ describe('TranscriptChat', () => {
       { kind: 'tool_call', tool: 'node_get', excerpt: '{"node":"E1"}', body: 'THE FULL PAYLOAD BYTES' },
     ]
     const view = mount(withBody)
-    expect(view.container.textContent).toContain('Ran node_get(THE FULL PAYLOAD BYTES)')
+    expect(view.container.textContent).toContain('Ran node_get')
+    // the title is the tool NAME only — the input block carries the arguments
+    expect(view.container.querySelector('[data-slot="trace-title"]')?.textContent?.trim()).toBe('Ran node_get')
+    // line-height 1 on the code blocks, like the markdown
+    expect(view.container.querySelector('[data-slot="code-block-content"]')?.className).toContain('leading-none')
+    expect(view.container.querySelector('[data-slot="code-block-content"]')?.className).not.toContain('leading-relaxed')
     expect(view.container.textContent).toContain('THE FULL PAYLOAD BYTES')
     expect(view.container.textContent).not.toContain('[expand]')
     expect(view.container.querySelector('[data-slot="trace-collapsible-trigger"]')?.getAttribute('aria-expanded')).toBe('true')
@@ -151,7 +156,7 @@ describe('TranscriptChat', () => {
 
   it('renders a tool call without a body as its excerpt in the input block', () => {
     const view = mount([{ kind: 'tool_call', tool: 'web_search', excerpt: '{"query":"decay"}' }])
-    expect(view.container.textContent).toContain('Ran web_search({"query":"decay"})')
+    expect(view.container.textContent).toContain('Ran web_search')
     expect(view.container.querySelector('pre')?.textContent).toContain('{"query":"decay"}')
     expect(view.container.querySelectorAll('[data-slot="code-block"]')).toHaveLength(1)
   })
@@ -161,7 +166,7 @@ describe('TranscriptChat', () => {
       { kind: 'tool_call', tool: 'node_get', excerpt: '{"node":"E1"}' },
       { kind: 'tool_result', tool: 'node_get', excerpt: 'REFUSAL: UNKNOWN-NODE: E1 does not exist', is_error: true },
     ])
-    expect(view.container.textContent).toContain('Failed node_get({"node":"E1"})')
+    expect(view.container.textContent).toContain('Failed node_get')
     expect(view.container.querySelector('[data-slot="trace-line"][data-status="error"]')).not.toBeNull()
     expect(view.container.querySelector('[data-slot="code-block"][data-variant="destructive"]')?.textContent).toContain('REFUSAL: UNKNOWN-NODE')
   })
@@ -191,7 +196,7 @@ describe('TranscriptChat', () => {
     // thinking renders as MARKDOWN like the reply (one law) — never dimmed
     // monospace — and the prose's line-height is tightened (1.5, not 1.75)
     expect(view.container.querySelectorAll('[data-slot="trace-collapsible-content"] .prose')).toHaveLength(2)
-    expect(view.container.querySelector('.prose')?.className).toContain('prose-p:leading-normal')
+    expect(view.container.querySelector('.prose')?.className).toContain('prose-p:leading-none')
     expect(view.container.querySelector('[data-slot="bubble"] .prose')).not.toBeNull()
     expect(view.container.querySelector('[data-slot="trace-line"][data-status="running"]')).not.toBeNull()
     expect(view.container.querySelectorAll('[data-slot="trace-collapsible-trigger"][aria-expanded="true"]')).toHaveLength(2)
@@ -228,7 +233,7 @@ describe('TranscriptChat', () => {
         testId="agent"
       />
     )
-    expect(view.container.textContent).toContain('Running source_read({"src":"C1"})')
+    expect(view.container.textContent).toContain('Running source_read')
     expect(view.container.querySelector('pre')?.textContent).toContain('{"src":"C1"}')
     expect(view.container.textContent).toContain('reading it')
     // the LAST live block is the edge: the text block carries the testid
