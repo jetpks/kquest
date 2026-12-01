@@ -1,0 +1,323 @@
+import { act, fireEvent, render, waitFor, type RenderResult } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ReactNode } from 'react'
+import type { ConsoleProps, SharedProps } from '@/types'
+
+// The agent card's behavior tests through its REAL stream path (I16): the
+// house page-test mocks (@inertiajs/react, AppLayout, a FakeEventSource
+// stubbed onto globalThis.EventSource) + fetch doubles for the agent-log
+// read. The scroll law is exercised through the same jsdom geometry rig as
+// TranscriptChat.test.tsx (the primitive's edge math is rect-based while
+// its scroll target is scrollHeight − clientHeight — BOTH mocked
+// consistently; the rig's scrollTo IS the jsdom polyfill, defined on the
+// rigged viewport element only).
+const props: SharedProps = { current_user: null, flash: {} }
+const pageProps: Record<string, unknown> = {}
+
+vi.mock('@inertiajs/react', () => ({
+  Head: (_props: { title?: string }) => null,
+  Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
+  usePage: () => ({ props: { ...props, ...pageProps } }),
+}))
+
+vi.mock('@/layouts/AppLayout', () => ({
+  default: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}))
+
+import Console from './Console'
+
+// A minimal EventSource double (the Console.test pattern): it records the
+// subscribed URL and lets a test push frames through emit().
+class FakeEventSource {
+  static instances: FakeEventSource[] = []
+  onmessage: ((e: { data: string; lastEventId: string }) => void) | null = null
+  onopen: (() => void) | null = null
+  onerror: (() => void) | null = null
+  url: string
+  constructor(url: string) {
+    this.url = url
+    FakeEventSource.instances.push(this)
+    this.onopen?.()
+  }
+  emit(type: string, payload: Record<string, unknown>) {
+    this.onmessage?.({
+      data: JSON.stringify({ type, ...payload }),
+      lastEventId: `${Date.now()}-0`,
+    })
+  }
+  close() {}
+}
+
+const base: ConsoleProps = {
+  quest: {
+    id: 'q1', topic: 'the steered quest', state: 'paused',
+    web_call_budget: 16, token_budget: 1000000, spend_budget_usd: '1.00',
+    process_config: { keep: 1 }, model_config: { decompose: 'planner-x' },
+  },
+  snapshot: {
+    web_calls_used: 3, web_call_budget: 16,
+    tokens_used: 12000, token_budget: 1000000,
+    spend_used_usd: '0.10', spend_budget_usd: '1.00',
+    claims: 5, evidence: 6, bare_claims: 1, unreferenced: 2,
+    frontier_open: 35, frontier_mass: 12.4, decompose_remaining: 3,
+    phase: { kind: 'decompose', round_no: 2, attempt_no: 1, state: 'complete' },
+  },
+  parity_line:
+    'quest_status: quest=paused phase=- writer=- web_calls=3/16 tokens=12k/1.0M spend_usd=0.10/1.00',
+  menus: [],
+  alert_param: null,
+  ladder_passes: { rows: [], requested: 0, cap: 50, existed: 0 },
+  stop_rules: [],
+  lifecycle: { rows: [], requested: 0, cap: 50, existed: 0 },
+  mutes: { rows: [], requested: 0, cap: 50, existed: 0 },
+  session: null,
+  stream_url: '/quests/q1/stream',
+  view_url: '/quests/q1',
+  briefing_url: '/quests/q1/briefing',
+}
+
+function renderPage(page: Partial<typeof base> = {}) {
+  props.current_user = { id: 1, username: 'rooty', avatar_url: null }
+  Object.keys(pageProps).forEach((k) => delete pageProps[k])
+  Object.assign(pageProps, base, page)
+  return render(<Console />)
+}
+
+// The initial agent-log read: four lines (thinking → assistant → tool_call)
+// with the frozen server vocabularies' global seqs.
+const seedLines = [
+  { kind: 'thinking', body: 'scoping the sweep', seq: 1 },
+  { kind: 'assistant', body: 'The sweep is clean.', seq: 2 },
+  { kind: 'tool_call', tool: 'web_search', excerpt: '{"query":"decay"}', seq: 3 },
+  { kind: 'tool_result', tool: 'web_search', excerpt: '3 results', is_error: false, seq: 4 },
+]
+
+function stubFetchOnce(payload: unknown) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve(payload) }))
+  )
+}
+
+const emitAll = (type: string, payload: Record<string, unknown>) => {
+  for (const s of FakeEventSource.instances) s.emit(type, payload)
+}
+
+// ── the geometry rig (mirrors TranscriptChat.test.tsx) ────────────────────
+
+const ROW_H = 100
+const CLIENT_H = 300
+const rig = { scrollTop: 0 }
+
+const maxScroll = (container: HTMLElement) =>
+  container.querySelectorAll('[data-slot="message-scroller-item"]').length * ROW_H - CLIENT_H
+
+function rigItems(container: HTMLElement) {
+  container.querySelectorAll<HTMLElement>('[data-slot="message-scroller-item"]').forEach((el, i) => {
+    el.getBoundingClientRect = () =>
+      ({
+        top: i * ROW_H - rig.scrollTop,
+        bottom: (i + 1) * ROW_H - rig.scrollTop,
+        left: 0,
+        right: ROW_H,
+        width: ROW_H,
+        height: ROW_H,
+        x: 0,
+        y: i * ROW_H - rig.scrollTop,
+        toJSON: () => ({}),
+      }) as DOMRect
+  })
+}
+
+function installRig(container: HTMLElement) {
+  const viewport = container.querySelector<HTMLElement>('[data-testid="agent-transcript-viewport"]')
+  if (!viewport) throw new Error('geometry rig: no agent viewport rendered')
+  rig.scrollTop = 0
+  Object.defineProperty(viewport, 'clientHeight', { configurable: true, get: () => CLIENT_H })
+  Object.defineProperty(viewport, 'scrollHeight', {
+    configurable: true,
+    get: () =>
+      container.querySelectorAll('[data-slot="message-scroller-item"]').length * ROW_H,
+  })
+  Object.defineProperty(viewport, 'scrollTop', {
+    configurable: true,
+    get: () => rig.scrollTop,
+    set: (v: number) => {
+      rig.scrollTop = v
+    },
+  })
+  ;(viewport as unknown as { scrollTo: (o: { top: number }) => void }).scrollTo = ({ top }) => {
+    rig.scrollTop = top
+  }
+  viewport.getBoundingClientRect = () =>
+    ({
+      top: 0,
+      bottom: CLIENT_H,
+      left: 0,
+      right: ROW_H,
+      width: ROW_H,
+      height: CLIENT_H,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect
+  rigItems(container)
+}
+
+// The primitive holds data-autoscrolling for 180 ms after each programmatic
+// scroll — wait it out before simulating the operator's scroll.
+function pastAutoscrollWindow() {
+  return act(async () => {
+    await new Promise((r) => setTimeout(r, 220))
+  })
+}
+
+// One streamed turn (the agent.turn append path), then wait for the stick.
+async function stickThroughTurn(view: RenderResult, lines: unknown[]) {
+  const viewport = view.container.querySelector('[data-testid="agent-transcript-viewport"]')!
+  await act(async () => {
+    emitAll('agent.turn', { session_id: 's1', lines })
+  })
+  rigItems(view.container)
+  await waitFor(() => expect(viewport.scrollTop).toBe(maxScroll(view.container)))
+  return viewport
+}
+
+describe('Quests/Console agent card', () => {
+  afterEach(() => {
+    FakeEventSource.instances = []
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('resolves a streamed turn — thinking, tool_call, tool_result all visible with nothing collapsed', async () => {
+    // agent.live accumulates the in-flight tail; agent.turn supersedes it
+    // with the persisted blocks + results in conversation order — and the
+    // resolved turn keeps everything expanded (ruling a, by test).
+    stubFetchOnce({ lines: [], live: null, total: 0, has_more: false })
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const view = renderPage()
+    // the initial read settles first (its `live: null` must not clobber the
+    // streamed tail — the stream and the read are concurrent in a real
+    // session too, and the reconciliation replaces the WINDOW, not the tail)
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-testid="agent-transcript-empty"]')).not.toBeNull()
+    })
+    await act(async () => {
+      emitAll('agent.live', { session_id: 's1', body: 'weighing the sweep ' })
+    })
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-testid="live-tail"]')?.textContent).toContain(
+        'weighing the sweep'
+      )
+    })
+    await act(async () => {
+      emitAll('agent.turn', {
+        session_id: 's1',
+        lines: [
+          { kind: 'thinking', body: 'weighing the sweep', seq: 5 },
+          { kind: 'tool_call', tool: 'probe', excerpt: '{"node":"E1"}', seq: 6 },
+          { kind: 'tool_result', tool: 'probe', excerpt: 'ok', is_error: false, seq: 7 },
+        ],
+      })
+    })
+    await waitFor(() => {
+      const text = view.container.textContent ?? ''
+      expect(text).toContain('weighing the sweep')
+      expect(text).toContain('→ probe({"node":"E1"})')
+      expect(text).toContain('← probe: ok')
+    })
+    // the in-flight tail was superseded; nothing collapsed anywhere
+    expect(view.container.querySelector('[data-testid="live-tail"]')).toBeNull()
+    expect(view.container.querySelector('[aria-expanded]')).toBeNull()
+    expect(view.container.querySelector('[data-slot="collapsible-content"]')).toBeNull()
+    expect(view.container.textContent).not.toContain('[expand]')
+  })
+
+  it('renders the initial loading state while the first read is in flight', async () => {
+    // a never-resolving fetch — the read is in flight; the empty line NEVER
+    // renders before the first read settles
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+    const view = renderPage()
+    expect(view.container.querySelector('[data-testid="agent-transcript-loading"]')?.textContent).toContain(
+      'reading the agent log'
+    )
+    expect(view.container.querySelector('[data-testid="agent-transcript-empty"]')).toBeNull()
+    expect(view.container.querySelector('[data-testid="agent-transcript-error"]')).toBeNull()
+  })
+
+  it('renders the lawful error line when the read fails — names the agent log and the next step, never the raw message', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('fetch returned 500'))))
+    const view = renderPage()
+    const line = await waitFor(() => {
+      const el = view.container.querySelector('[data-testid="agent-transcript-error"]')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    expect(line.textContent).toContain('the agent log could not be read')
+    expect(line.textContent).toContain('reload the page')
+    // never raw: the failure's own message never renders
+    expect(view.container.textContent).not.toContain('fetch returned 500')
+    expect(view.container.textContent).not.toContain('Error')
+  })
+
+  it('renders the empty line when the read settles empty', async () => {
+    stubFetchOnce({ lines: [], live: null, total: 0, has_more: false })
+    const view = renderPage()
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-testid="agent-transcript-empty"]')?.textContent).toContain(
+        'no turns yet — the orchestrator has not run a session.'
+      )
+    })
+    expect(view.container.querySelector('[data-testid="agent-transcript-error"]')).toBeNull()
+    expect(view.container.querySelector('[data-testid="agent-transcript-loading"]')).toBeNull()
+  })
+
+  it('sticks, floats, and re-anchors on its live edge through agent.turn appends', async () => {
+    stubFetchOnce({ lines: seedLines, live: null, total: 4, has_more: false })
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const view = renderPage()
+    // the seed read lands; the viewport appears; rig it and engage the
+    // live-edge stick through the append path
+    await waitFor(() => {
+      expect(view.container.querySelector('[data-testid="agent-transcript-viewport"]')).not.toBeNull()
+    })
+    installRig(view.container)
+    const viewport = await stickThroughTurn(view, [
+      { kind: 'tool_call', tool: 'probe', excerpt: '{"node":"E1"}', seq: 5 },
+      { kind: 'tool_result', tool: 'probe', excerpt: 'ok', is_error: false, seq: 6 },
+    ])
+    await pastAutoscrollWindow()
+    // the operator scrolls up — the card floats off its live edge
+    act(() => {
+      viewport.scrollTop = 100
+      fireEvent.scroll(viewport)
+    })
+    await waitFor(() => expect(viewport.getAttribute('data-scrollable')).toContain('end'))
+    const button = view.container.querySelector('[data-slot="message-scroller-button"]')!
+    expect(button.getAttribute('data-active')).toBe('true')
+    // an agent.turn append NEVER yanks a floated view
+    await act(async () => {
+      emitAll('agent.turn', {
+        session_id: 's1',
+        lines: [{ kind: 'assistant', body: 'a later reply', seq: 7 }],
+      })
+    })
+    rigItems(view.container)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    expect(viewport.scrollTop).toBe(100)
+    // catch-up re-anchors: back to the live edge, the button goes inert
+    act(() => {
+      viewport.scrollTop = maxScroll(view.container)
+      fireEvent.scroll(viewport)
+    })
+    await waitFor(() => expect(viewport.getAttribute('data-scrollable')).not.toContain('end'))
+    expect(view.container.querySelector('[data-slot="message-scroller-button"]')!.getAttribute('data-active')).toBe(
+      'false'
+    )
+    // the next streamed turn sticks again
+    await stickThroughTurn(view, [{ kind: 'assistant', body: 'the newest reply', seq: 8 }])
+  })
+})

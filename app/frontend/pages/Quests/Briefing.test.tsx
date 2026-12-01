@@ -106,8 +106,8 @@ describe('Quests/Briefing', () => {
     // the honest omitted count (L15 — never silent truncation)
     expect(chat.textContent).toContain('showing the last 4 of 6 lines')
     // the operator turns are visually distinct (the right-aligned primary bubble)
-    expect(chat.querySelectorAll('.justify-end')).not.toHaveLength(0)
-    expect(chat.querySelectorAll('.justify-start')).not.toHaveLength(0)
+    expect(chat.querySelectorAll('[data-slot="message"][data-align="end"]')).not.toHaveLength(0)
+    expect(chat.querySelectorAll('[data-slot="message"][data-align="start"]')).not.toHaveLength(0)
   })
 
   it('pins the send: Inertia-posts the body to the turns door, scroll preserved, csrf carried', async () => {
