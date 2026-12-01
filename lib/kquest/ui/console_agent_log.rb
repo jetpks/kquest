@@ -19,8 +19,17 @@ module Kquest
     # rendering nicety like BriefingTranscript's excerpt clamp — the blob
     # keeps the verbatim bytes, and the clamp says so.
     module ConsoleAgentLog
-      THINKING_CLAMP = 4_000
-      RESULT_CLAMP = 600
+      # The pane's clamps (2026-12-01, the operator: "it should not expire
+      # off the top"; "we're rendering the full tool input"): a thinking
+      # block keeps its head up to THINKING_CLAMP — a payload bound no real
+      # block reaches, never a display choice; a call's arguments and a
+      # result's content keep 4,000 each (the old 600 truncated the input
+      # the pane shows in full). The blob keeps the verbatim bytes either
+      # way; the clamp says so. LoopDriver's agent.turn publish reads the
+      # same constants, so the stream and the windowed read agree.
+      THINKING_CLAMP = 64_000
+      ARGS_CLAMP = 4_000
+      RESULT_CLAMP = 4_000
 
       module_function
 
@@ -184,7 +193,7 @@ module Kquest
             {kind: "assistant", body: text} unless text.empty?
           when "tool_call"
             {kind: "tool_call", tool: block["name"].to_s,
-             excerpt: JSON.generate(block["arguments"])[0, RESULT_CLAMP]}
+             excerpt: JSON.generate(block["arguments"])[0, ARGS_CLAMP]}
           end
         end
       end

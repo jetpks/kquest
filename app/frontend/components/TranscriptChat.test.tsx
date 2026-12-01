@@ -131,8 +131,8 @@ describe('TranscriptChat', () => {
     expect(view.container.textContent).toContain('Ran node_get')
     // the title is the tool NAME only — the input block carries the arguments
     expect(view.container.querySelector('[data-slot="trace-title"]')?.textContent?.trim()).toBe('Ran node_get')
-    // line-height 1 on the code blocks, like the markdown
-    expect(view.container.querySelector('[data-slot="code-block-content"]')?.className).toContain('leading-none')
+    // line-height 1.16 on the code blocks, like the markdown
+    expect(view.container.querySelector('[data-slot="code-block-content"]')?.className).toContain('leading-[1.16]')
     expect(view.container.querySelector('[data-slot="code-block-content"]')?.className).not.toContain('leading-relaxed')
     expect(view.container.textContent).toContain('THE FULL PAYLOAD BYTES')
     expect(view.container.textContent).not.toContain('[expand]')
@@ -196,7 +196,7 @@ describe('TranscriptChat', () => {
     // thinking renders as MARKDOWN like the reply (one law) — never dimmed
     // monospace — and the prose's line-height is tightened (1.5, not 1.75)
     expect(view.container.querySelectorAll('[data-slot="trace-collapsible-content"] .prose')).toHaveLength(2)
-    expect(view.container.querySelector('.prose')?.className).toContain('prose-p:leading-none')
+    expect(view.container.querySelector('.prose')?.className).toContain('prose-p:leading-[1.16]')
     expect(view.container.querySelector('[data-slot="bubble"] .prose')).not.toBeNull()
     expect(view.container.querySelector('[data-slot="trace-line"][data-status="running"]')).not.toBeNull()
     expect(view.container.querySelectorAll('[data-slot="trace-collapsible-trigger"][aria-expanded="true"]')).toHaveLength(2)

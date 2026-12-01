@@ -263,11 +263,13 @@ export type LiveOp =
   | { type: 'tool_call'; tool: string; arguments: string; append?: boolean }
 export type AgentLive = { kind: 'live'; blocks: LiveBlock[] }
 
-// The live blocks' display clamps (the windowed read's server clamps, kept
-// identical): text blocks keep the NEWEST text (the tail), a call's
-// arguments keep the head.
-export const LIVE_TEXT_CAP = 4_000
-export const LIVE_ARGS_CAP = 600
+// The live blocks' display bounds. Text blocks are NOT clamped: a long
+// thinking block keeps its whole text as it streams (the operator,
+// 2026-12-01: "text falls off the top of long thinking blocks, but it
+// should not expire off the top" — the old 4,000-char tail clamp did
+// exactly that). A call's arguments keep the head up to LIVE_ARGS_CAP — the
+// same bound the server applies to the persisted line.
+export const LIVE_ARGS_CAP = 4_000
 
 export function applyLiveOps(prev: AgentLive | null, ops: LiveOp[]): AgentLive {
   const blocks: LiveBlock[] = prev ? prev.blocks.map((b) => ({ ...b })) : []
@@ -284,9 +286,9 @@ export function applyLiveOps(prev: AgentLive | null, ops: LiveOp[]): AgentLive {
     }
     const l = last()
     if (l && l.type !== 'tool_call' && l.type === op.type) {
-      l.text = (l.text + op.text).slice(-LIVE_TEXT_CAP)
+      l.text = l.text + op.text
     } else {
-      blocks.push(op.type === 'thinking' ? { type: 'thinking', text: op.text.slice(-LIVE_TEXT_CAP) } : { type: 'text', text: op.text.slice(-LIVE_TEXT_CAP) })
+      blocks.push(op.type === 'thinking' ? { type: 'thinking', text: op.text } : { type: 'text', text: op.text })
     }
   }
   return { kind: 'live', blocks }

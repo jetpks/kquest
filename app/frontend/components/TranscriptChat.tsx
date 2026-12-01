@@ -240,12 +240,13 @@ function DelayedScrollToEnd() {
 
 // ONE markdown law for everything the agent writes (2026-12-01): the
 // reply AND the reasoning render as markdown through the typography plugin,
-// with the line-height taken from the plugin's inherited 1.75 to 1 (the
-// operator: 1.5 was "a bit tighter", 1.0 is the ask) — paragraphs, list
-// items, quotes, headings and inline code alike.
+// with the line-height taken from the plugin's inherited 1.75 to 1.16 (the
+// operator: 1.5 was "a bit tighter", 1 "just a little too tight", 1.16 is
+// the number) — paragraphs, list items, quotes, headings and inline code
+// alike.
 export function MarkdownText({ body }: { body: string }) {
   return (
-    <div className="prose prose-sm dark:prose-invert max-w-none prose-p:leading-none prose-li:leading-none prose-blockquote:leading-none prose-headings:leading-none prose-code:leading-none">
+    <div className="prose prose-sm dark:prose-invert max-w-none prose-p:leading-[1.16] prose-li:leading-[1.16] prose-blockquote:leading-[1.16] prose-headings:leading-[1.16] prose-code:leading-[1.16]">
       <Markdown remarkPlugins={[remarkGfm]}>{body}</Markdown>
     </div>
   )
@@ -280,7 +281,7 @@ function ReasoningRow({ body, live, testId }: { body: string; live: boolean; tes
 // render as code blocks, open by default — the operator skim-reads them as
 // they are produced (ruling a). The title carries the tool NAME only: the
 // input block already shows the full arguments (the operator, 2026-12-01).
-// Line-height 1 on the blocks, like the markdown.
+// Line-height 1.16 on the blocks, like the markdown.
 function ToolRow({
   tool,
   input,
@@ -322,7 +323,7 @@ function ToolRow({
               <CodeBlockHeader>
                 <CodeBlockTitle>input</CodeBlockTitle>
               </CodeBlockHeader>
-              <CodeBlockContent wrap className="leading-none">{input}</CodeBlockContent>
+              <CodeBlockContent wrap className="leading-[1.16]">{input}</CodeBlockContent>
             </CodeBlock>
           )}
           {output !== undefined && (
@@ -330,7 +331,7 @@ function ToolRow({
               <CodeBlockHeader>
                 <CodeBlockTitle>{isError ? 'error' : 'output'}</CodeBlockTitle>
               </CodeBlockHeader>
-              <CodeBlockContent wrap className="leading-none">{output}</CodeBlockContent>
+              <CodeBlockContent wrap className="leading-[1.16]">{output}</CodeBlockContent>
             </CodeBlock>
           )}
         </TraceCollapsibleContent>

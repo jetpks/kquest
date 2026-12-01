@@ -232,6 +232,19 @@ describe('Quests/Console', () => {
         expect(tail).toContain('mid-decode thinking…')
         expect(tail.split('mid-decode')).toHaveLength(2) // once, not twice
       })
+      // a LONG thinking block never expires off the top: 6,000 chars in
+      // deltas, the first word still there at the end (the operator,
+      // 2026-12-01 — the old 4,000-char tail clamp dropped it)
+      const words = Array.from({ length: 600 }, (_, i) => `w${i}`)
+      for (const w of words) {
+        emitAll('agent.live', { session_id: 's1', kind: 'live', delta: [{ type: 'thinking', text: `${w} ` }] })
+      }
+      await waitFor(() => {
+        const rows = container.querySelectorAll('[data-testid="live-tail"]')
+        expect(rows[rows.length - 1]?.textContent ?? '').toContain('w599')
+      })
+      const last = container.querySelectorAll('[data-testid="live-tail"]')
+      expect(last[last.length - 1]?.textContent ?? '').toContain('w0 ')
     } finally {
       vi.unstubAllGlobals()
     }

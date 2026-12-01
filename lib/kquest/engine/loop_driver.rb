@@ -5,6 +5,7 @@ require "gigatoken"
 require "json"
 
 require_relative "inference_busy"
+require_relative "../ui/console_agent_log"
 
 module Kquest
   module Engine
@@ -306,13 +307,13 @@ module Kquest
         # (empty skipped), tool_call (name + capped arguments).
         lines = Array(content).filter_map do |block|
           case block[:type]
-          when :thinking then {kind: "thinking", body: block[:thinking].to_s[0, 4_000]}
+          when :thinking then {kind: "thinking", body: block[:thinking].to_s[0, Kquest::Ui::ConsoleAgentLog::THINKING_CLAMP]}
           when :text
             text = block[:text].to_s.strip
             {kind: "assistant", body: text} unless text.empty?
           when :tool_call
             args = block[:arguments].is_a?(Hash) ? JSON.generate(block[:arguments]) : block[:arguments].to_s
-            {kind: "tool_call", tool: block[:name].to_s, excerpt: args[0, 600]}
+            {kind: "tool_call", tool: block[:name].to_s, excerpt: args[0, Kquest::Ui::ConsoleAgentLog::ARGS_CLAMP]}
           end
         end
         # The turn's tool results ride the SAME event, after the blocks —
@@ -339,7 +340,7 @@ module Kquest
                         {}
                       end
           lines << {kind: "tool_result", tool: row[:tool].to_s,
-                    excerpt: rendered["content"].to_s[0, 600],
+                    excerpt: rendered["content"].to_s[0, Kquest::Ui::ConsoleAgentLog::RESULT_CLAMP],
                     is_error: row[:ok] == false || rendered["is_error"] == true}
         end
         @published_tool_seq = result_rows.last[:seq] if result_rows.any?
