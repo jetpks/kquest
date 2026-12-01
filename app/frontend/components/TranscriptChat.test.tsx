@@ -154,11 +154,17 @@ describe('TranscriptChat', () => {
     expect(view.container.querySelectorAll('[data-slot="trace-collapsible"]')).toHaveLength(1)
   })
 
-  it('renders a tool call without a body as its excerpt in the input block', () => {
+  it('renders a tool call without a body as its excerpt in the input block — highlighted as JSON', () => {
     const view = mount([{ kind: 'tool_call', tool: 'web_search', excerpt: '{"query":"decay"}' }])
     expect(view.container.textContent).toContain('Ran web_search')
-    expect(view.container.querySelector('pre')?.textContent).toContain('{"query":"decay"}')
+    const input = view.container.querySelector('pre')!
+    expect(input.textContent).toContain('{"query":"decay"}')
     expect(view.container.querySelectorAll('[data-slot="code-block"]')).toHaveLength(1)
+    // an input IS JSON by construction (the call's arguments): keys on the
+    // ring tone, values plain, punctuation dim
+    expect(input.querySelector('[data-json="key"]')?.textContent).toBe('"query"')
+    expect(input.querySelector('[data-json="str"]')?.textContent).toBe('"decay"')
+    expect(input.querySelector('[data-json="punct"]')?.textContent).toBe('{')
   })
 
   it('renders an error result as "Failed …" on the destructive variant', () => {
@@ -169,6 +175,8 @@ describe('TranscriptChat', () => {
     expect(view.container.textContent).toContain('Failed node_get')
     expect(view.container.querySelector('[data-slot="trace-line"][data-status="error"]')).not.toBeNull()
     expect(view.container.querySelector('[data-slot="code-block"][data-variant="destructive"]')?.textContent).toContain('REFUSAL: UNKNOWN-NODE')
+    // a prose OUTPUT stays plain — only JSON outputs highlight
+    expect(view.container.querySelector('[data-slot="code-block"][data-variant="destructive"] [data-json]')).toBeNull()
   })
 
   it('renders thinking as an open reasoning row — "Thinking" while live, "Thought" once persisted — and the live edge carries the testid', () => {

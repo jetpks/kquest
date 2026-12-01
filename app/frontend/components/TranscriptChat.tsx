@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/trace'
 import { CodeBlock, CodeBlockContent, CodeBlockHeader, CodeBlockTitle } from '@/components/ui/code-block'
 import { cn } from '@/lib/utils'
+import { looksLikeJson, tokenizeJson } from '@/lib/json-tokens'
 import type { AgentLine, AgentLive, LiveBlock, TranscriptLine } from '@/types'
 
 // THE SHARED CHAT BOX (I06 Lane B's one rendering law, re-founded on the
@@ -252,6 +253,57 @@ export function MarkdownText({ body }: { body: string }) {
   )
 }
 
+// JSON highlighting for the tool rows (2026-12-01): keys on the ring tone,
+// numbers on primary, literals muted and italic, strings plain, punctuation
+// dim — semantic tokens only, hierarchy from restraint. `force` for an
+// INPUT (JSON by construction — `JSON.generate(args)`), which highlights
+// even while the arguments stream as partial JSON; an OUTPUT highlights
+// only when it reads as JSON, else renders plain.
+export function JsonCode({ source, force = false }: { source: string; force?: boolean }) {
+  if (!force && !looksLikeJson(source)) return <>{source}</>
+  const tokens = tokenizeJson(source)
+  return (
+    <>
+      {tokens.map((t, i) => {
+        switch (t.type) {
+          case 'key':
+            return (
+              <span key={i} data-json="key" className="text-chart-2">
+                {t.value}
+              </span>
+            )
+          case 'num':
+            return (
+              <span key={i} data-json="num" className="text-primary">
+                {t.value}
+              </span>
+            )
+          case 'lit':
+            return (
+              <span key={i} data-json="lit" className="text-muted-foreground italic">
+                {t.value}
+              </span>
+            )
+          case 'punct':
+            return (
+              <span key={i} data-json="punct" className="text-muted-foreground/70">
+                {t.value}
+              </span>
+            )
+          case 'str':
+            return (
+              <span key={i} data-json="str">
+                {t.value}
+              </span>
+            )
+          default:
+            return <span key={i}>{t.value}</span>
+        }
+      })}
+    </>
+  )
+}
+
 // A reasoning row (shadcn Trace, reasoning pattern): open while it streams
 // — status running, the title shimmers — and open when it has resolved;
 // nothing ever collapses on resolve (ruling a). The reader may close it.
@@ -323,7 +375,9 @@ function ToolRow({
               <CodeBlockHeader>
                 <CodeBlockTitle>input</CodeBlockTitle>
               </CodeBlockHeader>
-              <CodeBlockContent wrap className="leading-[1.16]">{input}</CodeBlockContent>
+              <CodeBlockContent wrap className="leading-[1.16]">
+                <JsonCode source={input} force />
+              </CodeBlockContent>
             </CodeBlock>
           )}
           {output !== undefined && (
@@ -331,7 +385,9 @@ function ToolRow({
               <CodeBlockHeader>
                 <CodeBlockTitle>{isError ? 'error' : 'output'}</CodeBlockTitle>
               </CodeBlockHeader>
-              <CodeBlockContent wrap className="leading-[1.16]">{output}</CodeBlockContent>
+              <CodeBlockContent wrap className="leading-[1.16]">
+                <JsonCode source={output} />
+              </CodeBlockContent>
             </CodeBlock>
           )}
         </TraceCollapsibleContent>
