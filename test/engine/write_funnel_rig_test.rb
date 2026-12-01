@@ -72,6 +72,11 @@ class WriteFunnelRigTest < Minitest::Test
   end
 
   def teardown
+    # The never-raw sweep (I15 G1, BACKLOG H0 — the operator-ruled I15 fold-in):
+    # this teardown predates ToolRig's and never called `super`, so the
+    # suite-wide sweep did not run in this rig. BEFORE the deletes.
+    assert_never_raw_audit(conn[:tool_calls].where(user_id: @user_id, ok: false).to_a) if @user_id
+
     return unless @user_id
 
     # the tenancy's evidence/claims first (fk order — the guard-lock rig's

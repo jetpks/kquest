@@ -3,6 +3,8 @@
 require "digest"
 require "securerandom"
 require "stringio"
+require "uri"
+require "cgi"
 
 module Kquest
   module Pipeline
@@ -48,6 +50,14 @@ module Kquest
                quest_id: nil, phase_id: nil, published_at: nil,
                conn: Kquest::App["db.gateway"].connection)
         raise Error, "unknown source role: #{role.inspect}" unless %w[citable agenda].include?(role)
+
+        # The SYNTHESIZED title (I15 D2, BACKLOG H6 — the 2026-11-30 operator
+        # ruling): a fetch whose title extraction yields empty/blank/nil
+        # saves with the composed `host · basename` form — ONE non-empty
+        # title string for every consumer, so ck_sources_title_nonempty is
+        # unreachable from either door. Applied at the ONE door; the given
+        # (non-blank) title is stored verbatim.
+        title = synthesize_title(url) if title.to_s.strip.empty?
 
         canonical = CanonicalUrl.call(url)
         snapshot_sha = Digest::SHA256.hexdigest(snapshot_text)
@@ -100,7 +110,7 @@ module Kquest
           chunk_job_id = mint_chunk_job!(conn, user_id: user_id, quest_id: quest_id,
                                          phase_id: phase_id, source_id: existing[:id])
           return {source_id: existing[:id], urn: urn, created: false,
-                  chunk_job_id: chunk_job_id}
+                  title: existing[:title], chunk_job_id: chunk_job_id}
         end
 
         fetch_id = SecureRandom.uuid
@@ -142,7 +152,44 @@ module Kquest
         # chunkable the moment the door returns; zero hand-minted jobs.
         chunk_job_id = mint_chunk_job!(conn, user_id: user_id, quest_id: quest_id,
                                        phase_id: phase_id, source_id: source_id)
-        {source_id: source_id, urn: urn, created: created, chunk_job_id: chunk_job_id}
+        {source_id: source_id, urn: urn, created: created, title: title,
+         chunk_job_id: chunk_job_id}
+      end
+
+      # The title composer (I15 D1, BACKLOG H6): pure, module_function —
+      # `host · basename` (the middle dot ` · ` is the frozen joiner), the
+      # host alone when the path has no basename, the basename alone when
+      # the host is blank, and the URL itself (truncated) as the last
+      # resort — ALWAYS a non-blank String ("untitled" at the very floor).
+      def synthesize_title(url)
+        uri = begin
+          URI.parse(url.to_s)
+        rescue URI::InvalidURIError
+          nil
+        end
+        host = uri&.host.to_s.sub(/\Awww\./, "")
+        basename = begin
+          segment = uri&.path.to_s.split("/").reject(&:empty?).last.to_s
+          CGI.unescape(segment)
+        rescue ArgumentError
+          segment
+        end
+        # A decode failure keeps the RAW segment (D1 — the I15 judge-applied
+        # remedy): CGI.unescape does NOT raise on percent-encoded bytes that
+        # are not UTF-8 (legacy Latin-1 URLs) — it returns an invalid-UTF-8
+        # string, and the squeeze below would raise the harness's TERMINAL
+        # ArgumentError on it (no audit row, no tool result). The raw
+        # segment is the honest title; the composer stays total.
+        basename = segment unless basename.to_s.valid_encoding?
+        basename = basename.gsub(/\s+/, " ").strip
+        basename = nil if basename.empty? || basename == "." || basename == ".."
+        basename = basename[0, 120] if basename
+
+        return "#{host} · #{basename}" if !host.empty? && basename
+        return host unless host.empty?
+        return basename if basename
+
+        url.to_s.strip[0, 120].empty? ? "untitled" : url.to_s.strip[0, 120]
       end
 
       # The chunk-job mint (plan ENTRY 1 §1). `quest_id: nil` mints NOTHING

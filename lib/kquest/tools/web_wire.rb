@@ -56,14 +56,30 @@ module Kquest
       end
 
       # The fetch wire: POST {base_url}/contents {urls: [url]} — the reply's
-      # first entry carries the page text.
+      # first entry carries the page text. The reply is CLASSIFIED before the
+      # page is built (I15 B, BACKLOG H9): no usable entry, or an EMPTY-or-
+      # whitespace text, raises the frozen `empty-fetch` refusal — never a
+      # saved 0-byte source, never a raw pipeline error. The wire title
+      # passes through AS-IS (a null title stays nil — FetchBody synthesizes;
+      # the URL fallback is replaced by the synthesized form, I15 D/G4).
       def fetch(row, url:)
         parsed = JSON.parse(post(row, "contents", {"urls" => [url]}))
-        entry = parsed["results"].first
-        raise Kquest::Pipeline::Error, "the fetch wire returned no content for #{url.inspect}" unless entry
+        entries = parsed.is_a?(Hash) ? parsed["results"] : nil
+        entry = entries.is_a?(Array) ? entries.first : nil
+        text = entry.is_a?(Hash) ? entry["text"].to_s : ""
+        empty_fetch!(url, "an empty reply") if entry.nil? || text.strip.empty?
 
-        {"url" => entry["url"] || url, "title" => entry["title"] || url,
-         "text" => entry["text"] || ""}
+        {"url" => entry["url"] || url, "title" => entry["title"], "text" => text}
+      end
+
+      # The frozen `empty-fetch` refusal (I15 B1, BACKLOG H9): the wire's
+      # empty-content classification raises the ONE frozen line teaching the
+      # alternates — both doors (web_fetch, agenda_stage) inherit it.
+      def empty_fetch!(url, reason)
+        raise Kquest::Engine::Error.new(
+          Texts.refusal("web_fetch", "empty-fetch", url: url.inspect, reason: reason),
+          error_class: Texts.error_class("web_fetch", "empty-fetch")
+        )
       end
 
       def post(row, path, body)

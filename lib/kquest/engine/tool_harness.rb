@@ -42,6 +42,53 @@ module Kquest
                            "narrower pattern, fewer rows) and retry; the session is alive and routes " \
                            "around it"
 
+      # The fourth frozen harness text (I15 never-raw, BACKLOG H0): the
+      # never-raw backstop's template — byte-identical to the new `harness.md`
+      # `### refusal: tool-failure` line (the rig byte-compares the constant
+      # against the runtime-parsed fixture). The model sees ONLY this line
+      # for any non-domain exception inside a tool; the raw class stays in
+      # the audit row (the census key stays truthful) and the raw message
+      # with its backtrace reaches the operator log exactly once.
+      TOOL_FAILURE_TEXT = "REFUSAL: TOOL-FAILURE: %{tool} failed inside the tool (%{class}) — an " \
+                          "internal failure, not your arguments: retry the call once, then %{route}"
+
+      # The per-tool route-around table (I15 A2): every frozen tool name
+      # except `harness` itself maps to ITS concrete next step. Any unlisted
+      # name (rig tools, a future tool) takes the default route.
+      TOOL_FAILURE_ROUTES = {
+        "claim_add" => "write the claim with a simpler text or move on and revisit it in a later turn",
+        "evidence_add" => "re-read the passage (source_read or source_grep) and cite the served byte range again",
+        "claim_set" => "read the claim with node_get and set the fields in a later call",
+        "edge_add" => "check both ends with node_get and re-wire in a later call",
+        "frontier_add" => "check the claim with node_get and re-submit",
+        "frontier_close" => "check the claim with node_get and re-submit",
+        "node_get" => "resolve the alias with list or search first",
+        "neighbors" => "walk the node with paths or read it with node_get",
+        "paths" => "walk the neighborhood with neighbors instead",
+        "search" => "fall back to list (the same listing, cursor-paged)",
+        "list" => "fall back to search (the same listing, text-filtered)",
+        "source_list" => "address the source by its urn (kb:src:…) or re-read it later",
+        "source_read" => "locate the passage with source_grep or retrieve, then read its chunk window",
+        "source_grep" => "read the chunk windows with source_read or locate the passage with retrieve",
+        "retrieve" => "locate the passage with source_grep over the staged corpus",
+        "web_search" => "retry with a narrower query or fetch a known URL with web_fetch",
+        "web_fetch" => "try another URL form (the raw or blob page) or web_search for the same target",
+        "report_draft" => "re-open the draft with report_draft (the accumulated sections are durable) and continue",
+        "report_bind" => "re-open the draft with report_draft, then bind again before ending",
+        "status" => "continue the turn — the next status call re-reports the gate",
+        "quest_status" => "continue the turn — the next quest_status call re-orients",
+        "mass" => "read the gate numbers from quest_status",
+        "subagent_spawn" => "do the band inline in this session or spawn again with a narrower band",
+        "subagent_status" => "poll again with subagent_status — a lost child is reported there"
+      }.freeze
+      TOOL_FAILURE_DEFAULT_ROUTE = "route around it with a neighbouring tool and keep going — never guess the missing data"
+
+      # The operator log seam (I15 A5): the default sinks ONE Console line —
+      # subject-then-message, the serve-door precedent's shape; the subject
+      # literal "tool-failure" is the operator's grep key. The constructor
+      # keyword `failure_log:` replaces it in rigs (the recorder seam).
+      DEFAULT_FAILURE_LOG = ->(line) { Console.logger.error("tool-failure", line) }
+
       # The unknown-tool interception sink's dispatch name (the before-hook
       # rewrites the call's name to this; the arguments gain the original
       # name under a reserved key — the assistant history block itself is
@@ -113,7 +160,7 @@ module Kquest
 
       def initialize(conn:, session:, ledger:, config:, write_guard: nil, budgeter: nil,
                      watch: nil, result_cap: DEFAULT_RESULT_CAP_BYTES, deadline_sleeper: nil,
-                     on_result: nil)
+                     failure_log: nil, on_result: nil)
         @conn = conn
         @session = session
         @ledger = ledger
@@ -129,6 +176,7 @@ module Kquest
         @tool_timeout = Engine.config_value(config, "engine.tool_timeout_s")
         @alert_at = Engine.config_value(config, "engine.unknown_tool_alert_at")
         @deadline_sleeper = deadline_sleeper # test injection over Kernel#sleep
+        @failure_log = failure_log # the operator-log recorder seam (I15 A5); nil → Console
         @names = {}
         @unknown_streak = 0
         @alerts = []
@@ -164,6 +212,27 @@ module Kquest
         TOOL_DEADLINE_TEXT.gsub("<tool>", tool_name.to_s)
                           .sub(/elapsed \d+s/, "elapsed #{elapsed_s}s")
                           .sub(/ran: [^)]+\)/, "ran: #{ran})")
+      end
+
+      # The frozen `tool-failure` composer (I15 A3): the frozen template
+      # with the tool, the RAW exception class, and the tool's route-around.
+      def tool_failure_refusal(tool, e)
+        TOOL_FAILURE_TEXT % {tool: tool.to_s,
+                             class: e.class.name.to_s.empty? ? "(anonymous class)" : e.class.name.to_s,
+                             route: TOOL_FAILURE_ROUTES.fetch(tool.to_s, TOOL_FAILURE_DEFAULT_ROUTE)}
+      end
+
+      # The operator log, exactly once per failure (I15 A5): the tool, the
+      # RAW class, the raw message, and the backtrace — ONE String to the
+      # failure_log seam (default: the Console error line). Wrapped: a
+      # logging failure can NEVER mask the frozen outcome or the audit row.
+      def log_tool_failure(tool, e)
+        backtrace = Array(e.backtrace)
+        line = "#{tool} raised #{e.class.name}: #{e.message.to_s}\n" \
+               "#{backtrace.empty? ? "(no backtrace)" : backtrace.join("\n")}"
+        (@failure_log || DEFAULT_FAILURE_LOG).call(line)
+      rescue StandardError
+        nil # a broken log sink never masks the frozen line or the audit
       end
 
       def alerts?
@@ -210,8 +279,20 @@ module Kquest
             error_class = "CONSTRAINT"
             {error: constraint_teaching(e)}
           rescue StandardError => e
-            error_class = e.class.name
-            {error: e.message.to_s} # failure isolation to THIS call
+            # The never-raw backstop (I15 A4, BACKLOG H0 — the 2026-11-30
+            # operator ruling): any non-domain exception becomes ONE frozen
+            # teaching line â the model never sees raw exception text. The
+            # raw message + backtrace reach the operator log exactly once,
+            # and ok: false lands through the unchanged audit! line below.
+            refused = true
+            # The RAW class stays in the census (H0). An ANONYMOUS class has
+            # no name: a nil error_class violates ck_tool_calls_error_shape,
+            # which threw the audit row (and with it the frozen line) out of
+            # invoke — so it lands the census token the composer renders (the
+            # operator-ruled I15 judge remedy).
+            error_class = e.class.name || "(anonymous class)"
+            log_tool_failure(audit_name, e)
+            {error: tool_failure_refusal(audit_name, e)}
           end
           audit!(audit_name, args, raw, ok: !refused && error_class.nil?, error_class: error_class)
           outcome = raw

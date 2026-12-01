@@ -2,9 +2,9 @@
 
 The ToolHarness dispatch contract (I04 §2.4): wraps every registered
 tool with same-transaction audit, per-call deadline, result caps, budget
-guards, and profile restriction. Three harness-level frozen texts:
+guards, and profile restriction. Four harness-level frozen texts:
 unknown-tool (FM-12), the write-guard (FM-16), the tool deadline
-(FM-04).
+(FM-04), tool failure (the I15 never-raw backstop — BACKLOG H0).
 
 ### canonical
 
@@ -35,3 +35,11 @@ REFUSAL: TOOL-DEADLINE: <tool> exceeded tool_timeout_s (elapsed 120s; ran: sourc
 ```
 
 EVIDENCE: design/I04-agent-loop/artifacts/failure-modes.tsv §FM-04
+
+### refusal: tool-failure
+
+```
+REFUSAL: TOOL-FAILURE: %{tool} failed inside the tool (%{class}) — an internal failure, not your arguments: retry the call once, then %{route}
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/architecture/BACKLOG.md §A H0 (the 2026-11-30 operator ruling — the never-raw law made true by construction: the model never sees raw exception text, every frozen failure line names the tool, says the failure is internal, and gives a concrete next step; the raw class stays in the audit and the raw message with its backtrace in the operator log)

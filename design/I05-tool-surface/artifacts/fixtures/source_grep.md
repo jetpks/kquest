@@ -18,6 +18,14 @@ chunk 3f2a9c1e-7b4d-4e18-9f0a-2c8d5b6a1e94 src=C13 bytes [17240,17497)
 <the chunk's text — the passage the byte range addresses; parcels join with one blank line>
 ```
 
+### answer: zero-matches
+
+```text
+source_grep: 0 matches for /%{pattern}/ in %{src} [%{urn}] — nothing was served (no receipt); try alternate forms (a shorter fragment, ignore_case:true, a synonym or spelling), source_read for the surrounding passage, or retrieve for the idea
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/note-20261130T1930Z-chunk-ordinal-race-serve-door.md §Fix direction (the secondary observation — RULED INTO I15 by the operator at plan review 2026-11-30: a frozen explicit zero-match answer, never the silent empty string)
+
 ### refusal: unknown-source
 
 ```

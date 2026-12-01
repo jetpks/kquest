@@ -31,3 +31,11 @@ REFUSAL: DUPLICATE-FETCH: this URL is already saved as %{src} ("%{title}") — n
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/hermit-kb/quest/skills/quest/SKILL-claim-graph.md §the corpus
+
+### refusal: empty-fetch
+
+```
+REFUSAL: EMPTY-FETCH: %{url} returned no content to the fetch wire (%{reason}) — the page is empty, non-HTML (a raw file, a PDF, an API, an image), or behind a JS wall; try another URL form (the raw or blob page on a code host, the direct file URL), or web_search for the same target and fetch a result that loads — never cite an unfetched page
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/architecture/BACKLOG.md §A H9 (the 2026-11-30 census: Kquest::Pipeline::Error "the fetch wire returned no content" — the most frequent raw class, web_fetch and agenda_stage alike — promoted to a frozen refusal teaching the alternates)

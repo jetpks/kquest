@@ -2,6 +2,7 @@
 
 require_relative "../test_helper"
 require_relative "../support/pipeline_fixtures"
+require_relative "../support/never_raw"
 
 # The shared tool-test rig (the per-tool fixture tests include it). The
 # frozen fixture files are the BYTE SOURCE — this rig parses them at runtime
@@ -9,9 +10,19 @@ require_relative "../support/pipeline_fixtures"
 module ToolRig
   FIXTURES_DIR = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures", __dir__)
 
+  # The never-raw law rides EVERY ToolRig rig (I15 G1): this include makes
+  # the teardown sweep + the raw-class predicate available suite-wide.
+  include NeverRaw
+
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def teardown
+    # The never-raw sweep (I15 G1): every not-ok audit row this rig produced
+    # carries a NON-exception error_class — the law holds across EVERY
+    # ToolRig rig in the suite automatically. Runs BEFORE the deletes (a
+    # rig override's `super` reaches this first).
+    assert_never_raw_audit(conn[:tool_calls].where(user_id: @user_id, ok: false).to_a) if @user_id
+
     # The tool tests create evidence/derivations/report rows the pipeline
     # sweep predates — clear them (reverse-FK) before the shared cleanup.
     if @user_id
@@ -214,8 +225,14 @@ class TextsTest < Minitest::Test
 
   DESIGN = File.expand_path("../../design/I05-tool-surface/DESIGN.md", __dir__)
 
-  def test_loader_census_25_tools_57_refusal_sections
+  def test_loader_census_25_tools_59_refusal_sections
     assert_equal 25, Kquest::Tools::Texts.tool_names.size
+    # 57 → 59 (I15 never-raw): two NEW refusal sections — tool-failure
+    # (harness, the I15 never-raw backstop — BACKLOG H0) and empty-fetch
+    # (web_fetch — BACKLOG H9). PLUS the one NEW `### answer:` segment
+    # (source_grep zero-matches — the RULED-IN explicit zero-match answer),
+    # a new section KIND that the census counts separately, never as a
+    # refusal. 57 + 2 = 59.
     # 52 → 57 (I14 addressing-hygiene): five NEW sections — invalid-cursor
     # (list, the ONE cursor law; search/source_list borrow it, no second
     # copy), types-invalid (neighbors), evidence-id (node_get),
@@ -247,7 +264,7 @@ class TextsTest < Minitest::Test
     # count-neutral) + unchunked-source (+1); non-sliced-read/
     # pattern-required re-taught (count-neutral); the other 25 tools
     # unchanged. 49 − 3 + 2 + 1 = 49, +1 dual-arm = 50.
-    assert_equal 57, Kquest::Tools::Texts.tool_names
+    assert_equal 59, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 
@@ -316,8 +333,8 @@ class TextsTest < Minitest::Test
     end
   end
 
-  def test_harness_fixture_carries_the_three_landed_texts
-    assert_equal %w[tool-deadline unknown-tool write-guard], Kquest::Tools::Texts.refusal_classes("harness").sort
+  def test_harness_fixture_carries_the_four_landed_texts
+    assert_equal %w[tool-deadline tool-failure unknown-tool write-guard], Kquest::Tools::Texts.refusal_classes("harness").sort
   end
 
   def test_success_notes_byte_pinned_against_design_39

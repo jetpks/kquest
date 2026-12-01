@@ -84,7 +84,13 @@ module Kquest
                  reason: "matching exceeded the per-chunk time bound (catastrophic backtracking)",
                  timeout: "#{REGEX_TIMEOUT}s")
         end
-        return "" if served.empty?
+        # Zero matches answer EXPLICITLY (I15 E3 — the RULED-IN frozen
+        # answer): a SUCCESS outcome that serves NO bytes and writes NO
+        # receipt (record_receipts! stays below) — the answer teaches, it
+        # never serves; never the silent empty string.
+        return Texts.answer("source_grep", "zero-matches",
+                            pattern: pattern, src: args[:src].to_s,
+                            urn: source.fetch(:urn)) if served.empty?
 
         record_receipts!(source, served.sort.map { |j| c = chunks[j]; [c.fetch(:byte_start), c.fetch(:byte_end)] })
         served.sort.map { |j| parcel(chunks[j], c_id) }.join("\n\n")
