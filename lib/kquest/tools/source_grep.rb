@@ -53,6 +53,10 @@ module Kquest
         refuse("source_grep", "pattern-required") if pattern.strip.empty?
 
         chunks = ServeDoor.ensure_chunks!(conn: conn, session: session, source: source)
+        # The src token: the addressed source's C-id, however the model
+        # addressed it (H7 — the ONE parcel rendering carries it).
+        c_id = Kquest::Queries.source_c_id(conn, user_id: user_id, quest_id: quest_id,
+                                                  source_id: source.fetch(:id))
 
         regex =
           begin
@@ -83,18 +87,10 @@ module Kquest
         return "" if served.empty?
 
         record_receipts!(source, served.sort.map { |j| c = chunks[j]; [c.fetch(:byte_start), c.fetch(:byte_end)] })
-        served.sort.map { |j| parcel(chunks[j]) }.join("\n\n")
+        served.sort.map { |j| parcel(chunks[j], c_id) }.join("\n\n")
       end
 
       private
-
-      # The rendered parcel — the source_read law's exact shape (one frozen
-      # rendering; the tools are the two sides of the same parcel surface;
-      # chomped so parcels join with exactly one blank line).
-      def parcel(chunk)
-        "chunk #{chunk.fetch(:id)} bytes [#{chunk.fetch(:byte_start)},#{chunk.fetch(:byte_end)})\n" \
-          "#{chunk.fetch(:text).chomp}"
-      end
 
       # The receipts (ONE per rendered chunk — grep serves whole chunks),
       # quest-scoped to the SESSION's quest and session-stamped. The write

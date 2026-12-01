@@ -27,8 +27,7 @@ module Kquest
         # The boundary rule parses ONCE at the COMPLEX-TYPE parameters only —
         # a String field value (text) is stored verbatim (T6).
         args[:fields] = Fields.coerce(args[:fields]) if args.key?(:fields)
-        node = find_claim(args[:node].to_s)
-        refuse("claim_set", "unknown-node", id: args[:node].to_s) unless node
+        node = find_node!(args[:node], tool: "claim_set", param: :node)
 
         flat, nested, colliding = Fields.partition("claim_set", args)
         if args.key?(:urn)

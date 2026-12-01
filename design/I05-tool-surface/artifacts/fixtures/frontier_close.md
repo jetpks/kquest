@@ -25,3 +25,11 @@ REFUSAL: CLOSURE-VIOLATION: closing %{alias} would leave it satisfying nothing (
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-20261121T-quest2-failure-taxonomy.md §1 class i
+
+### refusal: unknown-node
+
+```
+REFUSAL: UNKNOWN-NODE: %{id} does not exist in this quest — resolve by K-alias or urn (kb:claim:…); if you meant a claim not yet created: create it first (claim_add), re-submit, or wire later with edge_add
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/2026-11-17-arc-decompose-review.md §Q6.1 (the seventh identical copy — I14 wires frontier_close's raise site, which had no frozen section)

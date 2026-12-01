@@ -15,8 +15,7 @@ module Kquest
       end
 
       def execute(**args)
-        node = find_claim(args[:node].to_s)
-        refuse("paths", "unknown-node", id: args[:node].to_s) unless node
+        node = find_node!(args[:node], tool: "paths", param: :node)
 
         result = Kquest::Queries::DerivationPaths.new(conn: conn)
                                                  .paths(node.fetch(:id), user_id: user_id,

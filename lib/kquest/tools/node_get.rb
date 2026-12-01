@@ -2,7 +2,8 @@
 
 module Kquest
   module Tools
-    # One node by K-alias or urn, with its in/out edges and field values
+    # One CLAIM node by K-alias or urn (evidence E-ordinals are listed,
+    # never resolved here), with its in/out edges and field values
     # (L15: the cold-boot reconstruction's store-backed read).
     class NodeGet < Base
       tool_name "node_get"
@@ -14,8 +15,20 @@ module Kquest
       end
 
       def execute(**args)
-        node = find_claim(args[:node].to_s)
-        refuse("node_get", "unknown-node", id: args[:node].to_s) unless node
+        # The E-id shape is LISTED, never resolved (BACKLOG H10): the live
+        # audit rows passed evidence ordinals to node_get four times —
+        # teach the listing route (with the resume cursor past the asked
+        # ordinal) instead of refusing a truth-adjacent unknown-node.
+        if (m = args[:node].to_s.match(/\AE\d+\z/))
+          n = m[0].delete_prefix("E").to_i
+          route = if n > 1
+                    JSON.generate("label" => "evidence", "after" => "E#{n - 1}")
+                  else
+                    JSON.generate("label" => "evidence")
+                  end
+          refuse("node_get", "evidence-id", id: m[0], route: route)
+        end
+        node = find_node!(args[:node], tool: "node_get", param: :node)
 
         out_edges = conn[:claim_derivations].where(claim_id: node.fetch(:id)).order(:position).to_a
         in_edges = conn[:claim_derivations].where(parent_claim_id: node.fetch(:id)).order(:position).to_a

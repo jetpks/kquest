@@ -32,8 +32,7 @@ module Kquest
       def mutates? = true
 
       def execute(**args)
-        claim = find_claim(args[:claim].to_s)
-        refuse("frontier_add", "unknown-node", id: args[:claim].to_s) unless claim
+        claim = find_node!(args[:claim], tool: "frontier_add", param: :claim)
 
         u = args[:uncertainty]
         r = args[:relevance]

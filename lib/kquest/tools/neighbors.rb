@@ -7,6 +7,10 @@ module Kquest
     class Neighbors < Base
       tool_name "neighbors"
 
+      # The legal relation filter's vocabulary (BACKLOG H4 — the schema's
+      # own enum).
+      LEGAL_RELATION_TYPES = %w[derives_from supports contradicts].freeze
+
       parameters do
         {"type" => "object",
          "properties" => {"node" => {"type" => "string"},
@@ -17,8 +21,18 @@ module Kquest
       end
 
       def execute(**args)
-        node = find_claim(args[:node].to_s)
-        refuse("neighbors", "unknown-node", id: args[:node].to_s) unless node
+        types = args[:types]
+        # The relation filter is validated AT THE BOUNDARY (BACKLOG H4):
+        # when present it must be an Array, NON-empty, and a subset of the
+        # three edge relations — `[]` is a shape error, never "all" (the
+        # live 2026-11-30 census: four raw PG::SyntaxError `IN ()` rows,
+        # every one a legal `types: ["derives_from"]` filter the query
+        # builder turned into an empty IN-list). `types: nil` keeps the
+        # every-edge default.
+        unless types.nil? || legal_relation_filter?(types)
+          refuse("neighbors", "types-invalid", types: types.inspect)
+        end
+        node = find_node!(args[:node], tool: "neighbors", param: :node)
 
         cap = cfg("tools.cap_neighbors")
         rows = Kquest::Queries::Neighborhood.new(conn: conn)
@@ -53,6 +67,12 @@ module Kquest
       end
 
       private
+
+      # `types` is legal when it is an Array, NON-empty, and a subset of
+      # the three edge relations (nil is absent — the every-edge default).
+      def legal_relation_filter?(types)
+        types.is_a?(Array) && !types.empty? && (types - LEGAL_RELATION_TYPES).empty?
+      end
 
       def node_id_last(row) = row.fetch(:node_kind) + "/" + row.fetch(:node_id).to_s[0, 8]
     end

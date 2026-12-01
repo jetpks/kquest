@@ -80,7 +80,7 @@ class ServeReceiptsTest < Minitest::Test
     # The truncated prefix actually rendered: the 8000-char cut lands inside
     # the chunk's text (the parcel header is not snapshot bytes) — the
     # receipt stops at that prefix's last rendered BYTE (I02 ruling 1).
-    header = "chunk #{chunk_id} bytes [0,#{big.bytesize})\n"
+    header = "chunk #{chunk_id} src=C2 bytes [0,#{big.bytesize})\n"
     assert_equal [0, (8000 - header.length) * 3],
                  [rows.first[:byte_start], rows.first[:byte_end]]
   end
@@ -110,7 +110,7 @@ class ServeReceiptsTest < Minitest::Test
     without_chunk_strategies do
       assert_raises(Kquest::Engine::Error) { execute_tool(build_tool("source_read"), src: "C2") }
     end
-    assert_empty receipts, "refusal-creates-nothing (unknown-source + window-beyond-eof + unchunked-source)"
+    assert_empty receipts, "refusal-creates-nothing (unknown-source + mismatched-chunk-owner + unchunked-source)"
   end
 
   # The I02 remedy regression, carried to the chunk surface: `limit` is a

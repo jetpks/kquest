@@ -155,6 +155,16 @@ module Kquest
 
       def mutates? = false
 
+      # The three located `takes` strings of the ONE cursor law (BACKLOG
+      # H3): the frozen invalid-cursor line lives in ONE fixture copy
+      # (fixtures/list.md — search and source_list borrow it through the
+      # same composer), and the listing-specific vocabulary is DATA here.
+      CURSOR_TAKES = {
+        "K" => "K-cursors (K1, K2, … — the claim alias on each line)",
+        "E" => "E-cursors (E1, E2, … — the evidence ordinal on each line)",
+        "C" => "C-cursors (C1, C2, … — the staging ordinal on each line)"
+      }.freeze
+
       private
 
       def user_id = session.fetch(:user_id)
@@ -219,6 +229,31 @@ module Kquest
       end
 
       def claim_alias(row) = "K#{row.fetch(:quest_seq)}"
+
+      # The ONE node-address seam (BACKLOG H10): every claim-ref parameter
+      # resolves here. `find_claim` is unchanged and sound (K0 → nil →
+      # unknown-node); the seam's law is that the id slot is NEVER empty —
+      # a blank/missing ref renders the frozen composed locate naming the
+      # parameter and the top-level shape (the live audit row #6 — the
+      # whole call wrapped as a fields: JSON string — rendered
+      # `UNKNOWN-NODE:  does not exist` with the empty id before this).
+      def find_node!(ref, tool:, param:)
+        ref = ref.to_s.strip
+        row = find_claim(ref)
+        unless row
+          locate = ref.empty? ? blank_param_locate(param) : ref
+          refuse(tool, "unknown-node", id: locate)
+        end
+        row
+      end
+
+      # The composed locate for a MISSING parameter (the id slot is never
+      # empty): names the parameter and the top-level shape the call must
+      # take.
+      def blank_param_locate(param)
+        "(no #{param} in the call — pass the claim alias at the top " \
+        "level, e.g. #{param}:\"K<n>\", never nested under fields:)"
+      end
 
       # The advisory namespace of the per-quest allocation funnel — FROZEN
       # keying (I08 Grounds ruling 1; 0x6B71, "kq" in ASCII): key1 of the
@@ -288,11 +323,64 @@ module Kquest
           .count
       end
 
+      # ── the ONE cursor law (BACKLOG H3) ──────────────────────────────────
+
+      # The cursor validator at every listing's `after:` boundary — ONE law
+      # for list/search/source_list: `after.to_s` must match ^[KEC]\d+$
+      # with the letter EQUAL to the listing's prefix and an ordinal >= 1.
+      # Anything else — the live 2026-11-30 incident's cross-listing letter
+      # (a K-cursor on an evidence listing reached Sequel's offset guard
+      # raw), a bare ordinal, zero, blank — refuses with the frozen
+      # invalid-cursor line. Returns the Integer ordinal; whether it
+      # addresses a row the listing ISSUED is the caller's check, at its
+      # own data (the issued-range law).
+      def cursor_ordinal(after, prefix:)
+        m = after.to_s.match(/\A([KEC])(\d+)\z/)
+        unless m && m[1] == prefix && m[2].to_i >= 1
+          refuse_cursor(after, prefix: prefix)
+        end
+        m[2].to_i
+      end
+
+      # The ONE refusal composer behind invalid-cursor: the frozen line
+      # lives in fixtures/list.md and the class reads `list` even from
+      # search/source_list — the borrow is the design (no second copy
+      # exists in their fixtures).
+      def refuse_cursor(after, prefix:)
+        refuse("list", "invalid-cursor", cursor: after.to_s, takes: CURSOR_TAKES.fetch(prefix))
+      end
+
+      # Below 1 — and any non-Integer (nil, "3") — addresses no row the
+      # evidence listing issued: nil, so Sequel's negative-offset guard is
+      # unreachable from any caller (the listing tools refuse in-band
+      # instead; BACKLOG H3).
       def evidence_by_ordinal(ordinal)
+        return nil unless ordinal.is_a?(Integer) && ordinal >= 1
+
         conn[:evidence]
           .where(user_id: user_id, quest_id: quest_id)
           .order(:created_at, :id)
           .offset(ordinal - 1).limit(1).first
+      end
+
+      # ── the ONE parcel rendering (BACKLOG H7) ────────────────────────────
+
+      # The parcel header: the chunk id (the fetch handle), the chunk's
+      # source C-id (the src token — the source the model re-addresses the
+      # read by), and the ABSOLUTE document byte range (the cite handle).
+      # ONE rendering: BOTH read tools render through it, and the frozen
+      # ```text answer block in source_read.md / source_grep.md is its
+      # byte pin.
+      def parcel_header(chunk, c_id)
+        "chunk #{chunk.fetch(:id)} src=#{c_id} " \
+        "bytes [#{chunk.fetch(:byte_start)},#{chunk.fetch(:byte_end)})"
+      end
+
+      # The rendered parcel: header + the chunk's text chomped, so parcels
+      # join with EXACTLY one blank line whatever trailing newline the
+      # chunk's own bytes carry.
+      def parcel(chunk, c_id)
+        "#{parcel_header(chunk, c_id)}\n#{chunk.fetch(:text).chomp}"
       end
 
       # Mint the quest-salted claim urn (I01 DR-06, the pipeline fixture's

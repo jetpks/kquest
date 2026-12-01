@@ -9,7 +9,12 @@ handle; capped at 8,000 chars of rendered text per call
 ### canonical
 
 ```json
-{"src": "C13", "chunk": "3f2a9c1e-7b4d-4e18-9f0a-2c8d5b6a1e94", "limit": 5}
+{"src": "C13", "chunk": "<chunk id copied from a served parcel header>", "limit": 5}
+```
+
+```text
+chunk 3f2a9c1e-7b4d-4e18-9f0a-2c8d5b6a1e94 src=C13 bytes [17240,17497)
+<the chunk's text — the passage the byte range addresses; parcels join with one blank line>
 ```
 
 ### refusal: non-sliced-read
@@ -28,13 +33,13 @@ REFUSAL: UNKNOWN-SOURCE: %{src} is not in this quest's corpus — resolve by C-i
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/2026-11-17-descent-observation.md §incident B
 
-### refusal: window-beyond-eof
+### refusal: mismatched-chunk-owner
 
 ```
-REFUSAL: WINDOW-BEYOND-EOF: %{id} is not a chunk of %{src} %{count} — resolve the chunk id from a source_grep answer or a retrieve hit, or omit chunk to read from the first parcel
+REFUSAL: MISMATCHED-CHUNK-OWNER: %{id} is not a chunk of %{src} %{count} — %{owner}; resolve the chunk id from a source_grep answer or a retrieve hit for %{src}, or omit chunk to read from the first parcel
 ```
 
-EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-20261121T-quest2-failure-taxonomy.md §non-graph errors
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/note-20261130T0659Z-mismatched-chunk-refusal.md §candidates 1–2 (the 2026-11-30 incident: a C137 chunk id read under C134 — window-beyond-eof renamed, count-neutral)
 
 ### refusal: unchunked-source
 

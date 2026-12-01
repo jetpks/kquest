@@ -38,7 +38,7 @@ class SourceGrepTest < Minitest::Test
   def test_matches_serve_chunk_windows_with_their_byte_ranges
     text = execute_tool(@tool, src: "C1", pattern: "Brinson", context: 1)
     # matches at chunks 9 and 11; context 1 → served 8..12 and 10..12 = merged 8..12
-    assert_includes text, "chunk #{chunk(9)} bytes [#{start_of(9)},#{start_of(10)})\n" \
+    assert_includes text, "chunk #{chunk(9)} src=C1 bytes [#{start_of(9)},#{start_of(10)})\n" \
                           "line 10: the Brinson passage lives here"
     assert_includes text, "chunk #{chunk(11)}", "the second match's window is in the answer"
     assert_equal 5, text.scan(/^chunk /).size, "chunks 8..12 merged into ONE window"
