@@ -253,9 +253,10 @@ export function MarkdownText({ body }: { body: string }) {
   )
 }
 
-// JSON highlighting for the tool rows (2026-12-01): keys on the ring tone,
-// numbers on primary, literals muted and italic, strings plain, punctuation
-// dim — semantic tokens only, hierarchy from restraint. `force` for an
+// JSON highlighting for the tool rows (2026-12-01): keys, numbers,
+// literals and punctuation on the `syntax-*` semantic tokens (bright enough
+// to read on the code block — the operator found the first cut's ring tone
+// and muted/70 "a little too dim"), strings plain. `force` for an
 // INPUT (JSON by construction — `JSON.generate(args)`), which highlights
 // even while the arguments stream as partial JSON; an OUTPUT highlights
 // only when it reads as JSON, else renders plain.
@@ -273,25 +274,25 @@ export function JsonCode({ source, force = false }: { source: string; force?: bo
         switch (t.type) {
           case 'key':
             return (
-              <span key={i} data-json="key" className="text-chart-2">
+              <span key={i} data-json="key" className="text-syntax-key">
                 {t.value}
               </span>
             )
           case 'num':
             return (
-              <span key={i} data-json="num" className="text-primary">
+              <span key={i} data-json="num" className="text-syntax-number">
                 {t.value}
               </span>
             )
           case 'lit':
             return (
-              <span key={i} data-json="lit" className="text-muted-foreground italic">
+              <span key={i} data-json="lit" className="text-syntax-literal italic">
                 {t.value}
               </span>
             )
           case 'punct':
             return (
-              <span key={i} data-json="punct" className="text-muted-foreground/70">
+              <span key={i} data-json="punct" className="text-syntax-punct">
                 {t.value}
               </span>
             )
