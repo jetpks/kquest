@@ -221,11 +221,12 @@ describe('Quests/Console', () => {
         expect(container.querySelectorAll('[data-testid="session-boundary"]')[1]?.textContent)
           .toContain('decompose r3 · attempt 2')
       })
-      // agent.live frames are SNAPSHOTS of the in-flight turn's blocks
-      // (2026-12-01): each replaces the live state — the second frame
-      // carries the whole text so far, never a duplicate of the first
-      emitAll('agent.live', { session_id: 's1', kind: 'live', blocks: [{ type: 'text', text: 'mid-decode ' }] })
-      emitAll('agent.live', { session_id: 's1', kind: 'live', blocks: [{ type: 'text', text: 'mid-decode thinking…' }] })
+      // agent.live frames are PER-DELTA INCREMENTS (2026-12-01: every
+      // engine event passes straight through — no ~1/s coalescing): the
+      // pane ACCUMULATES them into the live blocks — two text deltas land
+      // in ONE block, in order, token by token
+      emitAll('agent.live', { session_id: 's1', kind: 'live', delta: [{ type: 'text', text: 'mid-decode ' }] })
+      emitAll('agent.live', { session_id: 's1', kind: 'live', delta: [{ type: 'text', text: 'thinking…' }] })
       await waitFor(() => {
         const tail = container.querySelector('[data-testid="live-tail"]')?.textContent ?? ''
         expect(tail).toContain('mid-decode thinking…')

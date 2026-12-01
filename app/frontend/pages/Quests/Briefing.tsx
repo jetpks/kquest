@@ -1,8 +1,6 @@
 import { Head, usePage, router } from '@inertiajs/react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import {
   Card,
   CardContent,
@@ -22,7 +20,7 @@ import { InputGroupTextarea } from '@/components/ui/input-group'
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
-import TranscriptChat from '@/components/TranscriptChat'
+import TranscriptChat, { MarkdownText } from '@/components/TranscriptChat'
 import { AgendaRow, BriefingProps, SharedProps } from '@/types'
 
 // THE CHAT (I06 §8 + the §8 amendment / I18 Spec Part 2.5): ONE chat surface
@@ -77,11 +75,7 @@ function AgendaDoc({ questId, doc }: { questId: string; doc: AgendaRow }) {
         <div className="max-h-[28rem] overflow-y-auto rounded-lg border border-border/40 bg-muted/60 p-3 text-sm">
           {content === null && error === null && <p className="text-muted-foreground">reading the snapshot…</p>}
           {error && <p className="text-destructive">{error}</p>}
-          {content !== null && (
-            <div className="prose prose-sm dark:prose-invert max-w-none">
-              <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
-            </div>
-          )}
+          {content !== null && <MarkdownText body={content} />}
         </div>
       </CollapsibleContent>
     </Collapsible>

@@ -162,21 +162,26 @@ class LoopDriverTest < Minitest::Test
                  "the persisted turn carries the pane's line mapping"
     refute_nil turn.fetch("phase_kind"), "the boundary fields ride the turn"
 
-    live = events.find { |t, _| t == "agent.live" }[1]
-    # The live frame is the in-flight turn's BLOCKS snapshot (2026-12-01):
-    # thinking, text and tool_call blocks as the gem grew them — never one
-    # jumbled body — so the pane streams thinking AS THINKING and a call AS
-    # A CALL. Throttled ~1/s; the pane replaces its tail with each frame.
-    # (The publisher double records the Ruby hashes: the frame's top level
-    # is string-keyed like the agent.turn frame, the blocks symbol-keyed
-    # like its lines; the wire JSON-round-trips both.)
-    assert_equal "live", live.fetch("kind")
-    blocks = live.fetch("blocks")
-    call = blocks.find { |b| b[:type] == "tool_call" }
-    assert_equal "calc", call.fetch(:tool), "the call streams AS A CALL, with its name"
-    assert_equal "{}", call.fetch(:arguments), "and its arguments as the gem grew them"
-    refute live.key?("body"), "the jumbled single-body live shape is gone"
-
+    # agent.live is a PER-DELTA PASS-THROUGH (2026-12-01): every gem event
+    # publishes its increment at once as a structured op — no ~1/s
+    # coalescing — so the pane streams thinking AS THINKING and a call AS A
+    # CALL, token by token; the pane accumulates the ops. (The publisher
+    # double records the Ruby hashes: the frame's top level is string-keyed
+    # like the agent.turn frame, the ops symbol-keyed like its lines; the
+    # wire JSON-round-trips both.)
+    lives = events.select { |t, _| t == "agent.live" }.map { |_, d| d }
+    assert lives.size >= 2, "one frame per engine event — the start, the argument delta(s), the text"
+    lives.each do |frame|
+      assert_equal "live", frame.fetch("kind")
+      refute frame.key?("body"), "the jumbled single-body live shape is gone"
+      assert_equal 1, frame.fetch("delta").size, "a delta frame carries exactly its own increment"
+    end
+    ops = lives.flat_map { |f| f.fetch("delta") }
+    start_op = ops.find { |o| o[:type] == "tool_call" && !o[:append] }
+    assert_equal "calc", start_op.fetch(:tool), "the call's START carries its name — it renders as a running tool row before the result"
+    assert(ops.any? { |o| o[:type] == "tool_call" && o[:append] && o[:arguments].include?("{") },
+           "its argument deltas stream as text")
+    assert_equal({type: "text", text: "the streamed turn"}, ops.last, "the text delta streams verbatim, in order")
     # THE ORDERING PIN (the 2026-11-28 live catch): the turn's tool result
     # rides the SAME agent.turn as the blocks, AFTER them — the blob's own
     # order (final, then its tool_result lines), the shape the windowed

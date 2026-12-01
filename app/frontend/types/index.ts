@@ -239,20 +239,58 @@ export type AgentLine =
   | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; seq: number }
   | { kind: 'teaching'; body: string; seq: number }
 
-// The in-flight turn's BLOCKS — the streaming edge (2026-12-01). Each
-// agent.live frame is a SNAPSHOT of the turn as the gem grew it: the
-// thinking block(s), the text block(s) and the tool calls (name + the
-// arguments as streamed) in order — so the pane streams thinking AS
+// The in-flight turn's BLOCKS — the streaming edge (2026-12-01). The pane's
+// live STATE is the turn's blocks in order: thinking, text and tool calls
+// (name + the arguments as streamed) — so the pane streams thinking AS
 // THINKING (an open reasoning row) and a call AS A CALL (a running tool
-// row), never one jumbled tail. A snapshot REPLACES the pane's live state
-// (AGENTS.md: a chunk that is a snapshot may replace); text blocks are
-// tail-clamped server-side (the newest text streams), arguments
-// head-clamped like the persisted tool_call line.
+// row), never one jumbled tail.
+//
+// Each agent.live frame on the wire is a PER-DELTA INCREMENT (the
+// operator's ruling: pass every engine event straight through — the ~1/s
+// coalescing read as a jarring chunk per second): `delta` carries exactly
+// the op that event produced. The pane ACCUMULATES the ops into the blocks
+// (AGENTS.md: increments accumulate). A `tool_call` op with `append: true`
+// extends the last call's arguments; any other op appends to the last block
+// of its type or opens a new one. The windowed read's `live` is the same
+// state as a snapshot (`blocks`) — the truth layer, which may replace.
 export type LiveBlock =
   | { type: 'thinking'; text: string }
   | { type: 'text'; text: string }
   | { type: 'tool_call'; tool: string; arguments: string }
+export type LiveOp =
+  | { type: 'thinking'; text: string }
+  | { type: 'text'; text: string }
+  | { type: 'tool_call'; tool: string; arguments: string; append?: boolean }
 export type AgentLive = { kind: 'live'; blocks: LiveBlock[] }
+
+// The live blocks' display clamps (the windowed read's server clamps, kept
+// identical): text blocks keep the NEWEST text (the tail), a call's
+// arguments keep the head.
+export const LIVE_TEXT_CAP = 4_000
+export const LIVE_ARGS_CAP = 600
+
+export function applyLiveOps(prev: AgentLive | null, ops: LiveOp[]): AgentLive {
+  const blocks: LiveBlock[] = prev ? prev.blocks.map((b) => ({ ...b })) : []
+  const last = () => blocks[blocks.length - 1]
+  for (const op of ops) {
+    if (op.type === 'tool_call') {
+      const l = last()
+      if (op.append && l && l.type === 'tool_call') {
+        l.arguments = (l.arguments + op.arguments).slice(0, LIVE_ARGS_CAP)
+      } else {
+        blocks.push({ type: 'tool_call', tool: op.tool, arguments: op.arguments.slice(0, LIVE_ARGS_CAP) })
+      }
+      continue
+    }
+    const l = last()
+    if (l && l.type !== 'tool_call' && l.type === op.type) {
+      l.text = (l.text + op.text).slice(-LIVE_TEXT_CAP)
+    } else {
+      blocks.push(op.type === 'thinking' ? { type: 'thinking', text: op.text.slice(-LIVE_TEXT_CAP) } : { type: 'text', text: op.text.slice(-LIVE_TEXT_CAP) })
+    }
+  }
+  return { kind: 'live', blocks }
+}
 
 // A still-`enqueued` operator turn (the open session's service order — the
 // worker consumes ORDER BY seq).

@@ -57,13 +57,6 @@ module Kquest
         @leak_teaches = 0
         @last_request_fingerprint = nil
         @last_served_seed = nil
-        # The 2026-11-28 streaming pane: the in-flight turn's live SNAPSHOT
-        # (the gem's partial message, republished onto the quest stream as
-        # agent.live, throttled ~1/s) + its clock. A snapshot, never an
-        # increment: the pane replaces its live tail with each frame
-        # (AGENTS.md "a chunk that is a snapshot may replace").
-        @live_partial = nil
-        @live_last_publish = 0.0
         # FM-02 bookkeeping: the one-per-band ops signal + the one-per-session
         # warn note (warn is pressure, not a stop — it never ends anything)
         @ceiling_signal_band = nil
@@ -257,88 +250,54 @@ module Kquest
       end
 
       # ── the streaming pane's events (the 2026-11-28 SSE ask: the pane
-      # rides the quest stream — agent.live carries the in-flight turn's
-      # BLOCKS (throttled, ~1/s): thinking, text and tool_call blocks as the
-      # gem grew them, so the pane streams thinking AS THINKING (an open
-      # reasoning row) and a tool call AS A CALL (running, with its
-      # arguments) instead of one jumbled tail — the 2026-12-01 operator
-      # ruling that tool calls and thinking are first-class items rendered
-      # on the shadcn trace family. agent.turn carries the persisted turn's
-      # blocks AND its tool results, in the conversation's own order.
-      # Payload shapes are the pane's own kinds (ConsoleAgentLog.live_tail
-      # serves the same shape from the ledger's delta lines); the pane
-      # assigns local seqs (the server's global seq assignment is a stable
-      # prefix, so the orders agree).
+      # rides the quest stream). agent.live is a PER-DELTA PASS-THROUGH
+      # (2026-12-01, the operator's ruling: "streaming straight through to
+      # the frontend exactly when and where we get it from the engine" —
+      # the old ~1/s throttle coalesced tokens into a jarring chunk per
+      # second): every gem event publishes its INCREMENT at once, as a
+      # structured op — a thinking delta, a text delta, a tool call's start
+      # (its name) and its argument deltas — so the pane streams thinking
+      # AS THINKING (an open reasoning row) and a call AS A CALL (running,
+      # arguments growing), and the reader follows token by token. The pane
+      # ACCUMULATES the ops (AGENTS.md: increments accumulate; the
+      # persisted turn and the windowed read are the truth layer). The
+      # transport is pass-through end to end (XADD per event → XREAD BLOCK 0
+      # fanout → per-entry SSE write), so nothing else buffers. agent.turn
+      # carries the persisted turn's blocks AND its tool results, in the
+      # conversation's own order, and clears the pane's live state.
       def tap_live!(event)
+        op = live_op(event)
+        return nil unless op
+        @publisher&.publish_quest(@desk.session.fetch(:quest_id), "agent.live",
+                                  {"quest_id" => @desk.session.fetch(:quest_id).to_s,
+                                   "session_id" => @desk.session.fetch(:id).to_s,
+                                   "phase_id" => @desk.session.fetch(:phase_id).to_s,
+                                   "kind" => "live",
+                                   "delta" => [op]})
+        nil
+      end
+
+      # One gem event → one live op (the pane's LiveOp shape), or nil for
+      # events the pane does not render. `append: true` extends the last
+      # block of that type; otherwise the pane opens a new block.
+      def live_op(event)
         case event.type
-        when :thinking_delta, :text_delta, :tool_call_start, :tool_call_delta, :tool_call_end
-          @live_partial = event.partial
-          maybe_publish_live!
+        when :thinking_delta
+          {type: "thinking", text: event.delta.to_s}
+        when :text_delta
+          {type: "text", text: event.delta.to_s}
+        when :tool_call_start
+          block = Array(event.partial&.content)[event.content_index.to_i] || {}
+          {type: "tool_call", tool: block[:name].to_s, arguments: ""}
+        when :tool_call_delta
+          {type: "tool_call", tool: "", arguments: event.delta.to_s, append: true}
         end
-        nil
-      end
-
-      LIVE_PUBLISH_MIN_S = 1.0
-      LIVE_TEXT_CAP = 4_000
-      LIVE_ARGS_CAP = 600
-
-      # The tail clamp: body[-CAP, CAP] is NIL for bodies shorter than the
-      # cap (a negative index past the start) — clamp, never slice blind.
-      # The live tail keeps the NEWEST text (what streams now); the
-      # persisted line keeps the head (its own clamp).
-      def live_clamp(body)
-        body.length > LIVE_TEXT_CAP ? body[-LIVE_TEXT_CAP, LIVE_TEXT_CAP] : body
-      end
-
-      # The gem's partial message → the pane's live blocks. The arguments
-      # render as the gem grew them (the streaming parse's Hash, or the raw
-      # string when it has not parsed) — the same JSON rendering the
-      # persisted tool_call line uses.
-      def live_blocks(partial)
-        Array(partial&.content).filter_map do |block|
-          case block[:type]
-          when :thinking
-            text = block[:thinking].to_s
-            {type: "thinking", text: live_clamp(text)} unless text.empty?
-          when :text
-            text = block[:text].to_s
-            {type: "text", text: live_clamp(text)} unless text.empty?
-          when :tool_call
-            args = if block[:arguments].is_a?(Hash)
-                     JSON.generate(block[:arguments])
-                   else
-                     block[:arguments].to_s
-                   end
-            {type: "tool_call", tool: block[:name].to_s, arguments: args[0, LIVE_ARGS_CAP]}
-          end
-        end
-      end
-
-      def maybe_publish_live!
-        return unless @publisher && @live_partial
-
-        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        return if now - @live_last_publish < LIVE_PUBLISH_MIN_S
-
-        @live_last_publish = now
-        session = @desk.session
-        blocks = live_blocks(@live_partial)
-        return if blocks.empty?
-
-        @publisher.publish_quest(session.fetch(:quest_id), "agent.live",
-                                 {"quest_id" => session.fetch(:quest_id).to_s,
-                                  "session_id" => session.fetch(:id).to_s,
-                                  "phase_id" => session.fetch(:phase_id).to_s,
-                                  "kind" => "live",
-                                  "blocks" => blocks})
-        nil
       end
 
       def publish_agent_turn!(final:)
         return unless @publisher
 
         session = @desk.session
-        @live_partial = nil
         phase = @conn[:phases].where(id: session.fetch(:phase_id)).first
         # append_turn's own coercion: the gem's live Message → to_h (symbol keys)
         content = final.respond_to?(:to_h) ? final.to_h[:content] : nil

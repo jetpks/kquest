@@ -34,7 +34,7 @@ import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
 import RepairSessionPanel from '@/components/RepairSessionPanel'
 import { AgentTranscript } from '@/components/TranscriptChat'
-import { AgentLine, AgentLive, ConsoleProps, LiveBlock, MenuRow } from '@/types'
+import { AgentLine, AgentLive, applyLiveOps, ConsoleProps, LiveBlock, LiveOp, MenuRow } from '@/types'
 
 // THE STEERING CONSOLE (I08 §4 row 6 / I08 §5 / I17 Part 1 / 2026-11-27 UI
 // revamp) — mission control, not a listing page. The operator's glance, top
@@ -132,18 +132,20 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
         }
         if (!parsed.type.startsWith('agent.')) return
         if (parsed.type === 'agent.live') {
-          // Each agent.live is a SNAPSHOT of the in-flight turn's blocks
-          // (thinking / text / tool_call, as the gem grew them — 2026-12-01):
-          // REPLACE the live state with it, never accumulate (AGENTS.md: a
-          // chunk that is a snapshot may replace). The server clamps each
-          // block; agent.turn resets it (the persisted turn supersedes the
-          // stream). A legacy single-body frame (an older server still
-          // running) reads as one text block.
-          const blocks = Array.isArray(parsed.blocks) ? (parsed.blocks as LiveBlock[]) : []
-          if (blocks.length > 0) {
-            setLive({ kind: 'live', blocks })
+          // Each agent.live is a PER-DELTA INCREMENT (2026-12-01: every
+          // engine event passes straight through — no ~1/s coalescing):
+          // ACCUMULATE its op(s) into the live blocks, never replace
+          // (AGENTS.md: increments accumulate). A `blocks` frame is a
+          // snapshot and may replace; a legacy single-body frame reads as
+          // one text op. agent.turn resets the live state (the persisted
+          // turn supersedes the stream).
+          const delta = Array.isArray(parsed.delta) ? (parsed.delta as LiveOp[]) : []
+          if (delta.length > 0) {
+            setLive((prev) => applyLiveOps(prev, delta))
+          } else if (Array.isArray(parsed.blocks)) {
+            setLive({ kind: 'live', blocks: parsed.blocks as LiveBlock[] })
           } else if (typeof parsed.body === 'string' && parsed.body.length > 0) {
-            setLive({ kind: 'live', blocks: [{ type: 'text', text: parsed.body }] })
+            setLive((prev) => applyLiveOps(prev, [{ type: 'text', text: String(parsed.body) }]))
           }
         } else if (parsed.type === 'agent.turn') {
           setLive(null)

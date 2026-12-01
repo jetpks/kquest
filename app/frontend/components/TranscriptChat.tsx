@@ -1,16 +1,17 @@
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { useEffect, useRef, type UIEvent } from 'react'
-import { BrainIcon, CircleAlertIcon, LoaderCircleIcon, TerminalIcon } from 'lucide-react'
+import { useEffect, useRef, useState, type UIEvent } from 'react'
+import { ArrowDownIcon, BrainIcon, CircleAlertIcon, LoaderCircleIcon, TerminalIcon } from 'lucide-react'
 import {
   MessageScroller,
-  MessageScrollerButton,
   MessageScrollerContent,
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
   useMessageScroller,
+  useMessageScrollerScrollable,
 } from '@/components/ui/message-scroller'
+import { Button } from '@/components/ui/button'
 import { Message } from '@/components/ui/message'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import {
@@ -189,14 +190,71 @@ function FollowScroller({
           ))}
         </MessageScrollerContent>
       </MessageScrollerViewport>
-      <MessageScrollerButton direction="end" />
+      <DelayedScrollToEnd />
     </MessageScroller>
+  )
+}
+
+// The catch-up affordance, with the operator's delay (2026-12-01): the
+// primitive's edge state flickers "end scrollable" for a frame on every
+// append while the view is pinned — the follow scroll lands a frame later —
+// and the vendored button flashed on each one. This button APPEARS only
+// after the view has been away from the edge continuously for a second;
+// it hides the moment the view is back. Same shell as the vendored one.
+const SCROLL_BUTTON_DELAY_MS = 1_000
+function DelayedScrollToEnd() {
+  const { scrollToEnd } = useMessageScroller()
+  const { end } = useMessageScrollerScrollable()
+  const [active, setActive] = useState(false)
+  useEffect(() => {
+    if (!end) {
+      setActive(false)
+      return
+    }
+    const timer = setTimeout(() => setActive(true), SCROLL_BUTTON_DELAY_MS)
+    return () => clearTimeout(timer)
+  }, [end])
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      size="icon-sm"
+      data-slot="message-scroller-button"
+      data-direction="end"
+      data-active={active}
+      aria-label="Scroll to end"
+      inert={!active}
+      tabIndex={active ? 0 : -1}
+      onClick={(e) => {
+        e.currentTarget.blur()
+        scrollToEnd({ behavior: 'smooth' })
+      }}
+      className={cn(
+        'absolute inset-s-1/2 -translate-x-1/2 transition-[translate,scale,opacity] duration-200 data-[active=false]:pointer-events-none data-[active=false]:scale-95 data-[active=false]:opacity-0 data-[active=false]:duration-400 data-[active=false]:ease-[cubic-bezier(0.7,0,0.84,0)] data-[active=true]:translate-y-0 data-[active=true]:scale-100 data-[active=true]:opacity-100 data-[active=true]:ease-[cubic-bezier(0.23,1,0.32,1)] data-[direction=end]:bottom-4 data-[direction=end]:data-[active=false]:translate-y-full rtl:translate-x-1/2'
+      )}
+    >
+      <ArrowDownIcon />
+    </Button>
+  )
+}
+
+// ONE markdown law for everything the agent writes (2026-12-01): the
+// reply AND the reasoning render as markdown through the typography plugin,
+// with the line-height tightened from the plugin's 1.75 to 1.5 (the
+// operator: "the line height on our rendered markdown is too big").
+export function MarkdownText({ body }: { body: string }) {
+  return (
+    <div className="prose prose-sm dark:prose-invert max-w-none prose-p:leading-normal prose-li:leading-normal prose-blockquote:leading-normal prose-headings:leading-snug">
+      <Markdown remarkPlugins={[remarkGfm]}>{body}</Markdown>
+    </div>
   )
 }
 
 // A reasoning row (shadcn Trace, reasoning pattern): open while it streams
 // — status running, the title shimmers — and open when it has resolved;
 // nothing ever collapses on resolve (ruling a). The reader may close it.
+// The thinking renders as markdown, exactly like the reply (never dimmed
+// monospace — the operator, 2026-12-01).
 function ReasoningRow({ body, live, testId }: { body: string; live: boolean; testId?: string }) {
   return (
     <Trace>
@@ -207,8 +265,8 @@ function ReasoningRow({ body, live, testId }: { body: string; live: boolean; tes
             <TraceTitle>{live ? 'Thinking' : 'Thought'}</TraceTitle>
           </TraceLine>
         </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent className="font-mono text-xs whitespace-pre-wrap" data-testid={testId}>
-          {body}
+        <TraceCollapsibleContent className="text-foreground" data-testid={testId}>
+          <MarkdownText body={body} />
         </TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
@@ -301,9 +359,7 @@ function ChatRow({ item }: { item: ChatItem }) {
         <Message align="start" data-testid={item.edge ? 'live-tail' : undefined}>
           <Bubble variant="muted">
             <BubbleContent>
-              <div className="prose prose-sm dark:prose-invert max-w-none">
-                <Markdown remarkPlugins={[remarkGfm]}>{item.body}</Markdown>
-              </div>
+              <MarkdownText body={item.body} />
               {item.edge && (
                 <span className="inline-block size-1.5 animate-pulse rounded-full bg-chart-3 align-middle" />
               )}

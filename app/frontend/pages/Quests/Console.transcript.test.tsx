@@ -198,7 +198,7 @@ describe('Quests/Console agent card', () => {
     // the live frame is the in-flight turn's BLOCKS snapshot: a thinking
     // block streams AS THINKING — an open "Thinking" row (status running)
     await act(async () => {
-      emitAll('agent.live', { session_id: 's1', kind: 'live', blocks: [{ type: 'thinking', text: 'weighing the sweep' }] })
+      emitAll('agent.live', { session_id: 's1', kind: 'live', delta: [{ type: 'thinking', text: 'weighing the sweep' }] })
     })
     await waitFor(() => {
       expect(view.container.textContent).toContain('Thinking')
@@ -207,16 +207,17 @@ describe('Quests/Console agent card', () => {
     // the next snapshot: the thinking block and a call that has started —
     // a running tool row with its arguments; the edge (the last block)
     // moves to the call
+    // the call arrives as its START op, then its argument deltas
+    // (`append: true`) — ONE call block, arguments growing in place
     await act(async () => {
-      emitAll('agent.live', {
-        session_id: 's1',
-        kind: 'live',
-        blocks: [{ type: 'thinking', text: 'weighing the sweep' }, { type: 'tool_call', tool: 'probe', arguments: '{"node":"E1"}' }],
-      })
+      emitAll('agent.live', { session_id: 's1', kind: 'live', delta: [{ type: 'tool_call', tool: 'probe', arguments: '' }] })
+      emitAll('agent.live', { session_id: 's1', kind: 'live', delta: [{ type: 'tool_call', tool: '', arguments: '{"node":', append: true }] })
+      emitAll('agent.live', { session_id: 's1', kind: 'live', delta: [{ type: 'tool_call', tool: '', arguments: '"E1"}', append: true }] })
     })
     await waitFor(() => {
       expect(view.container.textContent).toContain('Running probe({"node":"E1"})')
     })
+    expect(view.container.querySelectorAll('[data-testid="live-tool-input"]')).toHaveLength(1)
     expect(view.container.querySelector('[data-testid="live-tool-input"]')?.textContent).toContain('{"node":"E1"}')
     await act(async () => {
       emitAll('agent.turn', {
@@ -312,7 +313,7 @@ describe('Quests/Console agent card', () => {
     })
     await waitFor(() => expect(viewport.getAttribute('data-scrollable')).toContain('end'))
     const button = view.container.querySelector('[data-slot="message-scroller-button"]')!
-    expect(button.getAttribute('data-active')).toBe('true')
+    await waitFor(() => expect(button.getAttribute('data-active')).toBe('true'), { timeout: 2000 })
     // an agent.turn append NEVER yanks a floated view
     await act(async () => {
       emitAll('agent.turn', {

@@ -188,6 +188,11 @@ describe('TranscriptChat', () => {
     expect(view.container.textContent).toContain('The sweep is clean.')
     const tail = view.container.querySelector('[data-testid="live-tail"]')
     expect(tail?.textContent).toBe('mid-decode…')
+    // thinking renders as MARKDOWN like the reply (one law) — never dimmed
+    // monospace — and the prose's line-height is tightened (1.5, not 1.75)
+    expect(view.container.querySelectorAll('[data-slot="trace-collapsible-content"] .prose')).toHaveLength(2)
+    expect(view.container.querySelector('.prose')?.className).toContain('prose-p:leading-normal')
+    expect(view.container.querySelector('[data-slot="bubble"] .prose')).not.toBeNull()
     expect(view.container.querySelector('[data-slot="trace-line"][data-status="running"]')).not.toBeNull()
     expect(view.container.querySelectorAll('[data-slot="trace-collapsible-trigger"][aria-expanded="true"]')).toHaveLength(2)
     expect(view.container.querySelector('[data-slot="bubble"][data-variant="muted"]')).not.toBeNull()
@@ -255,12 +260,16 @@ describe('TranscriptChat', () => {
       viewport.scrollTop = floated
       fireEvent.scroll(viewport)
     })
-    // floated: end is scrollable on root AND viewport, the button is active
+    // floated: end is scrollable on root AND viewport at once; the
+    // catch-up button appears only after a sustained second away from the
+    // edge (the operator's delay — no flash on every append while pinned)
     const root = view.container.querySelector('[data-slot="message-scroller"]')!
     await waitFor(() => expect(viewport.getAttribute('data-scrollable')).toContain('end'))
     expect(root.getAttribute('data-scrollable')).toContain('end')
     const button = view.container.querySelector('[data-slot="message-scroller-button"]')!
-    expect(button.getAttribute('data-active')).toBe('true')
+    expect(button.getAttribute('data-active')).toBe('false')
+    expect(button.hasAttribute('inert')).toBe(true)
+    await waitFor(() => expect(button.getAttribute('data-active')).toBe('true'), { timeout: 2000 })
     expect(button.hasAttribute('inert')).toBe(false)
     // an append — including the operator's own turn — never yanks a floated view
     act(() => {
@@ -371,6 +380,7 @@ describe('TranscriptChat', () => {
     })
     await waitFor(() => expect(viewport.getAttribute('data-scrollable')).toContain('end'))
     const button = view.container.querySelector('[data-slot="message-scroller-button"]')!
+    await waitFor(() => expect(button.getAttribute('data-active')).toBe('true'), { timeout: 2000 })
     act(() => {
       fireEvent.click(button)
     })
@@ -378,6 +388,22 @@ describe('TranscriptChat', () => {
     // (the rig's scrollTo never dispatches a scroll event — the primitive's
     // edge state commits on the next frame; await it rather than read it)
     await waitFor(() => expect(viewport.getAttribute('data-scrollable')).not.toContain('end'))
+  })
+
+  it('never flashes the catch-up button while pinned — appends keep it inert', async () => {
+    // The primitive's edge state flickers "end scrollable" for a frame on
+    // every append while pinned; the button must not appear for a frame
+    // (the operator: "it flashes the scroll to bottom button").
+    const view = mountRigged(baseLines)
+    const button = view.container.querySelector('[data-slot="message-scroller-button"]')!
+    await stickTo(view, [...baseLines, { kind: 'final', body: 'one' }])
+    await stickTo(view, [...baseLines, { kind: 'final', body: 'one' }, { kind: 'final', body: 'two' }])
+    await stickTo(view, [...baseLines, { kind: 'final', body: 'one' }, { kind: 'final', body: 'two' }, { kind: 'final', body: 'three' }])
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    expect(button.getAttribute('data-active')).toBe('false')
+    expect(button.hasAttribute('inert')).toBe(true)
   })
 
   it('renders the empty state outside the scroller under the -empty testid', () => {
