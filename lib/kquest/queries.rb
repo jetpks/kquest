@@ -42,14 +42,34 @@ module Kquest
     end
 
     # Resolve a source by C-id ("C13") or urn ("kb:src:…") within the
-    # quest's staging corpus. Returns the sources row or nil.
+    # quest's staging corpus. Returns the sources row or nil. The C branch
+    # guards the ordinal (BACKLOG H3's C0 hole): `C0`/`C00` address no row
+    # the staging index issued — nil, so every caller's existing
+    # `unknown-source` refusal fires (source_read/source_grep own copies;
+    # evidence_add borrows source_read's) — never the wrap-to-the-last-
+    # source resolution a negative index silently produced.
     def resolve_source(conn, user_id:, quest_id:, ref:)
       index = source_index(conn, user_id: user_id, quest_id: quest_id)
       if ref.match(/\AC\d+\z/)
-        index[ref.delete_prefix("C").to_i - 1]
+        ordinal = ref.delete_prefix("C").to_i
+        return nil if ordinal < 1
+
+        index[ordinal - 1]
       else
         index.find { |r| r[:urn] == ref }
       end
+    end
+
+    # The ONE C-id derivation (BACKLOG H7): the source's 1-based position
+    # in the quest's staging index (the same (added_at, source_id) order
+    # source_list renders), as "C<n>" — or nil when the source is not
+    # staged in THIS quest (the chunk-owner locate's staged-elsewhere
+    # branch keys on that nil). `web_fetch`'s two inlined derivations are
+    # I15's file; they may adopt this.
+    def source_c_id(conn, user_id:, quest_id:, source_id:)
+      position = source_index(conn, user_id: user_id, quest_id: quest_id)
+                       .index { |r| r[:id] == source_id }
+      position && "C#{position + 1}"
     end
   end
 end

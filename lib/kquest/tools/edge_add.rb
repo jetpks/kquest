@@ -22,8 +22,7 @@ module Kquest
       def mutates? = true
 
       def execute(**args)
-        from = find_claim(args[:from].to_s)
-        refuse("edge_add", "unknown-node", id: args[:from].to_s) unless from
+        from = find_node!(args[:from], tool: "edge_add", param: :from)
 
         # An evidence (E-id) or source target is the wrong-endpoint class: the
         # evidence-links-via-node_add recipe, not unknown-node.
@@ -31,8 +30,7 @@ module Kquest
           refuse("edge_add", "wrong-endpoint", got: "got evidence")
         end
 
-        to = find_claim(args[:to].to_s)
-        refuse("edge_add", "unknown-node", id: args[:to].to_s) unless to
+        to = find_node!(args[:to], tool: "edge_add", param: :to)
 
         refuse("edge_add", "self-derivation",
                alias: claim_alias(from)) if from[:id] == to[:id]

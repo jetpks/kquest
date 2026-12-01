@@ -38,9 +38,9 @@ class SourceReadTest < Minitest::Test
     text = execute_tool(@tool, src: "C1", chunk: chunk_id(1), limit: 2)
     lines = @snapshot.lines
     expected =
-      "chunk #{chunk_id(1)} bytes [#{chunk_start(1)},#{chunk_end(1)})\n" \
+      "chunk #{chunk_id(1)} src=C1 bytes [#{chunk_start(1)},#{chunk_end(1)})\n" \
       "#{lines[1].chomp}\n\n" \
-      "chunk #{chunk_id(2)} bytes [#{chunk_start(2)},#{chunk_end(2)})\n" \
+      "chunk #{chunk_id(2)} src=C1 bytes [#{chunk_start(2)},#{chunk_end(2)})\n" \
       "#{lines[2].chomp}"
     assert_equal expected, text, "parcels join with exactly one blank line"
   end
@@ -51,7 +51,7 @@ class SourceReadTest < Minitest::Test
 
   def test_omitted_chunk_reads_from_the_first_parcel
     text = execute_tool(@tool, src: "C1", limit: 1)
-    assert text.start_with?("chunk #{chunk_id(0)} bytes [0,")
+    assert text.start_with?("chunk #{chunk_id(0)} src=C1 bytes [0,")
   end
 
   def test_default_limit_is_5_chunks_and_truncates_silently_at_the_last_chunk
@@ -61,13 +61,14 @@ class SourceReadTest < Minitest::Test
     assert_equal 3, full.scan(/^chunk \h{8}-\h{4}/).size, "the window truncates at the source's last chunk"
   end
 
-  def test_window_beyond_eof_refusal_byte_matched
+  def test_mismatched_chunk_owner_refusal_byte_matched
     absent = SecureRandom.uuid
-    assert_refusal("source_read", "window-beyond-eof",
+    assert_refusal("source_read", "mismatched-chunk-owner",
                    slots: {id: "chunk #{absent}",
                            count: "(#{CHUNKS} chunks)",
-                           src: @source[:urn]},
-                   planted: ["is not a chunk of"]) do
+                           src: @source[:urn],
+                           owner: @tool.send(:chunk_owner, absent)},
+                   planted: ["is not a chunk of", "no chunk row owns this id"]) do
       execute_tool(@tool, src: "C1", chunk: absent)
     end
   end
@@ -152,7 +153,7 @@ class SourceReadTest < Minitest::Test
     text = execute_tool(tool, src: "C2")
     assert_includes text, Kquest::Tools::Texts.cap_note(n: 8000, last_id: chunk.to_s),
                     "last_id = the last served chunk id"
-    assert text.start_with?("chunk #{chunk} bytes [0,#{big.bytesize})\n"),
+    assert text.start_with?("chunk #{chunk} src=C2 bytes [0,#{big.bytesize})\n"),
            "the truncated answer still renders the parcel header"
   end
 

@@ -214,8 +214,15 @@ class TextsTest < Minitest::Test
 
   DESIGN = File.expand_path("../../design/I05-tool-surface/DESIGN.md", __dir__)
 
-  def test_loader_census_25_tools_52_refusal_sections
+  def test_loader_census_25_tools_57_refusal_sections
     assert_equal 25, Kquest::Tools::Texts.tool_names.size
+    # 52 → 57 (I14 addressing-hygiene): five NEW sections — invalid-cursor
+    # (list, the ONE cursor law; search/source_list borrow it, no second
+    # copy), types-invalid (neighbors), evidence-id (node_get),
+    # unknown-node (frontier_close — the SEVENTH byte-identical copy; its
+    # raise site had no frozen section), quest-param-refused (retrieve);
+    # source_read's window-beyond-eof → mismatched-chunk-owner is the ONE
+    # declared rename (count-neutral). 52 + 5 = 57.
     # 51 → 52: the 2026-11-30 claim-text byte cap (the live 2026-11-29
     # passage-length claim blew PG::ProgramLimitExceeded on
     # uq_claims_quest_canonical — index row 2752 > btree v4 max 2704);
@@ -235,11 +242,12 @@ class TextsTest < Minitest::Test
     # (unanchored-span, span-beyond-snapshot, span-offset-mismatch) and
     # gains unread-range + invalid-range (−3 +2); duplicate-span →
     # duplicate-range (a successor, count-neutral); source_read loses
-    # offset-beyond-eof and gains window-beyond-eof (a successor,
+    # offset-beyond-eof and gains the renamed mismatched-chunk-owner
+    # (a successor,
     # count-neutral) + unchunked-source (+1); non-sliced-read/
     # pattern-required re-taught (count-neutral); the other 25 tools
     # unchanged. 49 − 3 + 2 + 1 = 49, +1 dual-arm = 50.
-    assert_equal 52, Kquest::Tools::Texts.tool_names
+    assert_equal 57, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

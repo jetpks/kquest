@@ -19,8 +19,7 @@ module Kquest
       def mutates? = true
 
       def execute(**args)
-        claim = find_claim(args[:claim].to_s)
-        refuse("frontier_close", "unknown-node", id: args[:claim].to_s) unless claim
+        claim = find_node!(args[:claim], tool: "frontier_close", param: :claim)
 
         open = conn[:frontier_entries].where(quest_id: quest_id, claim_id: claim[:id],
                                              state: "open").first

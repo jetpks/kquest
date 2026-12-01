@@ -14,7 +14,7 @@ module Kquest
       def execute(**args)
         cap = cfg("tools.cap_source_list_rows")
         index = Kquest::Queries.source_index(conn, user_id: user_id, quest_id: quest_id)
-        start = args[:after] ? args[:after].delete_prefix("C").to_i : 0
+        start = args[:after] ? issued_staging_ordinal(args[:after], index.size) : 0
         rows = index[start, cap + 1] || []
 
         chunk_state = chunk_state(rows)
@@ -31,6 +31,16 @@ module Kquest
       end
 
       private
+
+      # The staging cursor's ISSUED-RANGE law (BACKLOG H3): a well-formed
+      # C-cursor past the corpus index refuses with the SAME invalid-cursor
+      # line — never the `no sources staged` empty answer, never a silent
+      # re-page from the start.
+      def issued_staging_ordinal(after, size)
+        ordinal = cursor_ordinal(after, prefix: "C")
+        refuse_cursor(after, prefix: "C") if ordinal > size
+        ordinal
+      end
 
       # The chunk/embed state per source: the chunk rows for the day-one
       # strategy + whether vectors exist for them (the embed leg's state).

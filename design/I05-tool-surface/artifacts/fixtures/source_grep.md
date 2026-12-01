@@ -13,6 +13,11 @@ narrow.
 {"src": "C13", "pattern": "atomis[mc]|holis[mc]", "ignore_case": true, "context": 2}
 ```
 
+```text
+chunk 3f2a9c1e-7b4d-4e18-9f0a-2c8d5b6a1e94 src=C13 bytes [17240,17497)
+<the chunk's text — the passage the byte range addresses; parcels join with one blank line>
+```
+
 ### refusal: unknown-source
 
 ```

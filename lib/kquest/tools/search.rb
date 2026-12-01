@@ -53,7 +53,7 @@ module Kquest
           ds = conn[:claims].where(quest_id: quest_id, user_id: user_id)
                             .where(Sequel.lit("text LIKE ?", "%#{text}%"))
                             .order(:quest_seq)
-          ds = ds.where(Sequel.lit("quest_seq > ?", after.delete_prefix("K").to_i)) if after
+          ds = ds.where(Sequel.lit("quest_seq > ?", issued_claim_ordinal(after))) if after
           ds
         else
           ds = conn[:evidence].where(quest_id: quest_id, user_id: user_id)
@@ -64,10 +64,22 @@ module Kquest
         end
       end
 
-      def after_cursor(after)
-        row = evidence_by_ordinal(after.delete_prefix("E").to_i)
-        raise ArgumentError, "unknown after cursor: #{after}" unless row
+      # The claim cursor's ISSUED-RANGE law (BACKLOG H3): a well-formed
+      # K-cursor past the quest's last quest_seq refuses with the SAME
+      # invalid-cursor line — never a silent empty page.
+      def issued_claim_ordinal(after)
+        ordinal = cursor_ordinal(after, prefix: "K")
+        max_seq = conn[:claims].where(quest_id: quest_id, user_id: user_id).max(:quest_seq) || 0
+        refuse_cursor(after, prefix: "K") if ordinal > max_seq
+        ordinal
+      end
 
+      # The evidence cursor resolves through the display ordinal; an
+      # E-cursor that addresses no issued row is the SAME in-band refusal
+      # (the terminal ArgumentError arm is gone — BACKLOG H3).
+      def after_cursor(after)
+        row = evidence_by_ordinal(cursor_ordinal(after, prefix: "E"))
+        refuse_cursor(after, prefix: "E") unless row
         [row.fetch(:created_at), row.fetch(:id)]
       end
 

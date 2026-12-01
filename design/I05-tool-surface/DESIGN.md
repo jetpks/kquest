@@ -108,8 +108,13 @@ session subagent_status
 All tools are tenancy-scoped by construction (I01 DR-01: every domain row
 carries user_id; the session binds user/quest; no tool takes a user
 parameter). All tools are quest-scoped for graph/corpus/report reads and
-writes; `retrieve` is user-scoped (per-user retrieval legs, I03 H-SCOPE)
-with optional quest scoping. Every mutating tool runs its mutation + the
+writes; `retrieve` is user- AND quest-scoped by default — the session's
+quest on every leg (I03 family a2 / fusion c; the 2026-11-30 ruling,
+BACKLOG H8: per-quest K/C/E ordinals and session-quest receipts make a
+foreign hit uncitable); a cross-quest sweep is the explicit opt-in
+`cross_quest: true`, whose foreign hits name their quest of origin; the
+uuid-shaped `quest` parameter is retired (refused
+`quest-param-refused`). Every mutating tool runs its mutation + the
 `tool_calls` audit row + the transcript append in ONE transaction (DR-10;
 I01 §3.15, I04 E-AUDIT).
 
@@ -281,6 +286,12 @@ adopted as contract (frozen texts; the implementation arc tests them):
 - **cap-continuation note** on every capped listing:
   `(capped at <n> rows — resume with after:"<last-id>"; ordering is principled, never shuffled)`
   (L15: "what the agent never saw" is measurable, never silent).
+  A cursor is an id copied from the listing's own lines or cap note —
+  the letter names the listing (K claims, E evidence, C sources), the
+  ordinal counts from 1 and addresses an issued row; anything else
+  refuses `invalid-cursor` (ONE frozen copy in `list.md`; `search` and
+  `source_list` borrow it) — never a re-page from the start, never a
+  wrapped tail, never a raw engine error (BACKLOG H3).
 - **overlap note** on an overlapping-but-distinct citation ingesting:
   `(overlaps <E>, bytes <s>–<e> — a different reading of an overlapping range is independently citable; exact duplicate ranges are refused)`
   (ENTRY 2, the dedup-note precedent — the duplicate law refuses exact
@@ -405,8 +416,16 @@ retry, including a curly-vs-straight-quote catch" — descent-observation
   C-id or `kb:src:` urn.
 - **duplicate-label**: NAMES the existing claim (`K<n>`) — locate is
   dedup: the model attaches evidence instead of re-adding.
-- **invalid-range / window-beyond-eof**: name the snapshot's actual
-  bounds (or the source's chunk count) and the legal range.
+- **invalid-range**: name the snapshot's actual bounds (or the source's
+  chunk count) and the legal range.
+- **mismatched-chunk-owner**: the truth-named rename of the chunk-window
+  misnomer — the refusal names the chunk's TRUE owner (its real source
+  and C-id when staged here, with the re-address recipe; `a source
+  staged in another quest`; `no chunk row owns this id` for a stale,
+  altered, example, or non-id value — a non-id value never reaches a
+  uuid cast), and every served parcel header now carries the src token:
+  `chunk <uuid> src=<C-id> bytes [s,e)` — ONE rendering in BOTH read
+  tools.
 
 ## 7. Corpus, web, and budget at the boundary (R-052)
 

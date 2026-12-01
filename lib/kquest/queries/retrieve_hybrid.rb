@@ -22,10 +22,12 @@ module Kquest
 
       # source_id/byte_start/byte_end ride chunk hits (nil elsewhere): the
       # chunk's absolute snapshot byte coordinates + its source — the serve
-      # receipt's range base (the PREVIEW's byte range) and target. Render
-      # output never changes.
+      # receipt's range base (the PREVIEW's byte range) and target. `quests`
+      # rides every hit when asked (H8 provenance): the hit's staging/
+      # owning quest ids, for the cross-quest render's foreign token.
+      # Render output never changes on the default path.
       Hit = Struct.new(:kind, :id, :preview, :urn, :rrf, :dense_rank, :fts_rank, :cos_dist,
-                       :source_id, :byte_start, :byte_end, keyword_init: true)
+                       :source_id, :byte_start, :byte_end, :quests, keyword_init: true)
 
       def initialize(conn:, bridge:)
         @conn = conn
@@ -34,8 +36,13 @@ module Kquest
 
       # Returns the fused hits ordered by (rrf desc, rank-sum asc, id asc) —
       # the frozen ordering — capped by the caller. The query text is
-      # embedded ONCE (one wire call per search).
-      def search(user_id:, quest_id: nil, query:, kinds: %w[chunk claim frontier_need], limit: 10)
+      # embedded ONCE (one wire call per search). H8: the quest scope is a
+      # parameter of EVERY leg (the session's quest by default;
+      # cross_quest: true lifts it — the opt-in sweep), and the hit
+      # provenance (`quests`) resolves only on that opt-in path.
+      def search(user_id:, quest_id:, cross_quest: false,
+                 query:, kinds: %w[chunk claim frontier_need], limit: 10)
+        quest_id = nil if cross_quest
         vector = @bridge.vector_for(query)
         literal = @bridge.vector_literal(vector)
         table = @bridge.table
@@ -55,7 +62,7 @@ module Kquest
         end
 
         all_keys = dense_rank.keys | fts_rank.keys
-        meta = hit_meta(user_id, all_keys)
+        meta = hit_meta(user_id, all_keys, quests: cross_quest)
 
         hits = all_keys.map do |key|
           dr = dense_rank[key]
@@ -65,7 +72,8 @@ module Kquest
           m = meta[key]
           Hit.new(kind: key.first, id: key.last, preview: m[:preview], urn: m[:urn], rrf: rrf,
                   dense_rank: dr, fts_rank: fr, cos_dist: dr && (1.0 - dense_dist[key]).round(4),
-                  source_id: m[:source_id], byte_start: m[:byte_start], byte_end: m[:byte_end])
+                  source_id: m[:source_id], byte_start: m[:byte_start], byte_end: m[:byte_end],
+                  quests: m[:quests] || [])
         end
         # the frozen ORDER BY: rrf DESC, rank-sum ASC, id ASC
         hits.sort_by! { |h| [-h.rrf, (h.dense_rank || 1_000_000) + (h.fts_rank || 1_000_000), h.id] }
@@ -79,12 +87,25 @@ module Kquest
       # id tiebreak). The query vector rides in as a parameterized literal.
       def dense_leg(user_id, quest_id, literal, table, kinds)
         quest_filter = ->(tbl) { quest_id ? "AND #{tbl}.quest_id = :quest_id" : "" }
+        # the chunk dense arm's quest filter (the frozen I03 family-a2 shape
+        # — H8): chunks stage per quest through quest_sources, so the leg
+        # exists-scopes to THIS quest's staging; the claim/need arms carry
+        # their own tables' quest_id columns. cross_quest passes quest_id
+        # nil and both filters render empty.
+        chunk_quest_filter =
+          if quest_id
+            "AND EXISTS (SELECT 1 FROM quest_sources qs WHERE " \
+            "qs.source_id = ch.source_id AND qs.quest_id = :quest_id)"
+          else
+            ""
+          end
         arms = []
         arms << <<~SQL if kinds.include?("chunk")
           SELECT 'chunk' AS kind, ch.id AS id, (e.embedding <=> :literal::vector) AS cos_dist
           FROM #{table} e
           JOIN chunks ch ON ch.id = e.chunk_id
           WHERE e.user_id = :user_id AND e.target_kind = 'chunk'
+            #{chunk_quest_filter}
         SQL
         arms << <<~SQL if kinds.include?("claim")
           SELECT 'claim' AS kind, cl.id AS id, (e.embedding <=> :literal::vector) AS cos_dist
@@ -130,7 +151,7 @@ module Kquest
         SQL
       end
 
-      def hit_meta(user_id, keys)
+      def hit_meta(user_id, keys, quests: false)
         meta = {}
         chunk_ids = keys.select { |k, _| k == "chunk" }.map { |_, id| id }
         unless chunk_ids.empty?
@@ -159,7 +180,38 @@ module Kquest
             meta[["frontier_need", r[:id]]] = {preview: r[:need][0, 80], urn: nil}
           end
         end
+        attach_quests!(meta) if quests
         meta
+      end
+
+      # The provenance pass (H8): each hit's staging/owning quests — a
+      # claim's own quest_id, a need's own quest_id, a chunk's EVERY
+      # quest_sources row staging its source. The cross-quest render names
+      # a foreign hit's quest of origin from it; the default path never
+      # resolves it (quests: false).
+      def attach_quests!(meta)
+        claim_ids = meta.keys.select { |k, _| k == "claim" }.map { |_, id| id }
+        claim_quests = claim_ids.empty? ? {} : @conn[:claims].where(id: claim_ids)
+                                                             .select(:id, :quest_id)
+                                                             .to_h { |r| [r[:id], [r[:quest_id]]] }
+        need_ids = meta.keys.select { |k, _| k == "frontier_need" }.map { |_, id| id }
+        need_quests = need_ids.empty? ? {} : @conn[:frontier_entries].where(id: need_ids)
+                                                                     .select(:id, :quest_id)
+                                                                     .to_h { |r| [r[:id], [r[:quest_id]]] }
+        source_ids = meta.values.filter_map { |m| m[:source_id] }.uniq
+        staged = source_ids.empty? ? {} : @conn[:quest_sources]
+                                              .where(source_id: source_ids)
+                                              .select(:source_id, :quest_id).to_a
+                                              .group_by { |r| r[:source_id] }
+                                              .transform_values { |rows| rows.map { |r| r[:quest_id] } }
+        meta.each do |key, m|
+          m[:quests] =
+            case key.first
+            when "claim" then claim_quests.fetch(key.last, [])
+            when "frontier_need" then need_quests.fetch(key.last, [])
+            else staged.fetch(m[:source_id], [])
+            end
+        end
       end
     end
   end
