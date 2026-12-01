@@ -227,6 +227,21 @@ export type TranscriptLine =
   | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; body?: string }
   | { kind: 'salvage'; body: string; marked: boolean }
 
+// The agent pane's line shape (lib/kquest/ui/console_agent_log.rb): every
+// line carries a stable global seq — the pane's identity, its scroll-up
+// cursor, and its GC boundary. ONE definition, shared by the Console page
+// and the chat module's agent entry (the one-rendering-law's type half).
+export type AgentLine =
+  | { kind: 'session'; label: string; started_at: string; seq: number }
+  | { kind: 'thinking'; body: string; seq: number }
+  | { kind: 'assistant'; body: string; seq: number }
+  | { kind: 'tool_call'; tool: string; excerpt: string; seq: number }
+  | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; seq: number }
+  | { kind: 'teaching'; body: string; seq: number }
+
+// The in-flight turn's aggregated deltas — the streaming tail.
+export type AgentLive = { kind: 'live'; body: string }
+
 // A still-`enqueued` operator turn (the open session's service order — the
 // worker consumes ORDER BY seq).
 export type QueuedTurn = { id: string; seq: number; body: string; created_at: string }

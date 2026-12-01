@@ -33,7 +33,8 @@ import { useQuestStream } from '@/lib/use-quest-stream'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
 import RepairSessionPanel from '@/components/RepairSessionPanel'
-import { ConsoleProps, MenuRow } from '@/types'
+import { AgentTranscript } from '@/components/TranscriptChat'
+import { AgentLine, AgentLive, ConsoleProps, MenuRow } from '@/types'
 
 // THE STEERING CONSOLE (I08 §4 row 6 / I08 §5 / I17 Part 1 / 2026-11-27 UI
 // revamp) — mission control, not a listing page. The operator's glance, top
@@ -52,20 +53,10 @@ import { ConsoleProps, MenuRow } from '@/types'
 // door while the quest runs. The UI never spawns workers and never runs LLM
 // turns.
 
-// The agent pane's line shape (lib/kquest/ui/console_agent_log.rb): every
-// line carries a stable global seq — the pane's identity, its scroll-up
-// cursor, and its GC boundary.
-type AgentLine =
-  | { kind: 'session'; label: string; started_at: string; seq: number }
-  | { kind: 'thinking'; body: string; seq: number }
-  | { kind: 'assistant'; body: string; seq: number }
-  | { kind: 'tool_call'; tool: string; excerpt: string; seq: number }
-  | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; seq: number }
-  | { kind: 'teaching'; body: string; seq: number }
-
-// The in-flight turn's aggregated deltas — the streaming tail.
-type AgentLive = { kind: 'live'; body: string }
-
+// The agent pane's line shape (lib/kquest/ui/console_agent_log.rb) and the
+// in-flight tail ride the shared vocabulary in types/index.ts — ONE
+// definition, the chat module's agent entry consumes the same shape. The
+// page-local fetch envelope stays here (only the pane reads it).
 type AgentPage = {
   lines?: AgentLine[]
   live?: AgentLive | null
@@ -101,14 +92,16 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
   const [loadingUp, setLoadingUp] = useState(false)
   const [failed, setFailed] = useState(false)
   const [streamed, setStreamed] = useState(false)
-  const paneRef = useRef<HTMLDivElement>(null)
-  const stickRef = useRef(true)
+  // The four-states law (I16): an initial-loading flag — true until the
+  // FIRST read settles, so the empty line never renders while the initial
+  // read is in flight. The shared box renders the state lines outside the
+  // scroller; the pane hands the state it owns, never a client-side guess.
+  const [loading, setLoading] = useState(true)
   const seqRef = useRef(0)
   // the last-drawn launch identity (phase_id:attempt_no) — the projector
   // re-publishes phase.state(running) on frontier changes while a phase
   // runs; a marker draws once per LAUNCH, deduped by its own identity
   const lastLaunchRef = useRef<string | null>(null)
-  const anchorRef = useRef<{ top: number; height: number } | null>(null)
 
   // ── the stream: the pane's own EventSource, the agent cadence only ──
   useEffect(() => {
@@ -190,6 +183,7 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`fetch ${r.status}`))))
         .then((d: AgentPage) => {
           if (!alive) return
+          setLoading(false)
           setLive(d.live ?? null)
           setFailed(false)
           const fresh = d.lines ?? []
@@ -211,7 +205,10 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
           setHasMore(d.has_more ?? false)
         })
         .catch(() => {
-          if (alive) setFailed(true)
+          if (alive) {
+            setFailed(true)
+            setLoading(false)
+          }
         })
     load()
     // The safety net (the 2026-11-28 streaming law): no 4s polling — the
@@ -225,10 +222,8 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
   }, [questId, expandedUp])
 
   const loadUp = () => {
-    const el = paneRef.current
     const oldest = lines[0]?.seq
-    if (!el || oldest === undefined || loadingUp || !hasMore) return
-    anchorRef.current = { top: el.scrollTop, height: el.scrollHeight }
+    if (oldest === undefined || loadingUp || !hasMore) return
     setLoadingUp(true)
     fetch(`/quests/${questId}/console/agent-log?before=${oldest}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`fetch ${r.status}`))))
@@ -247,21 +242,6 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
       .finally(() => setLoadingUp(false))
   }
 
-  // Scroll-anchor: after a prepend, keep the viewport where it was — the
-  // content grew above it.
-  const lineCount = lines.length
-  const liveLength = live ? live.body.length : 0
-  const wasLoadingUp = loadingUp
-  useEffect(() => {
-    const el = paneRef.current
-    const anchor = anchorRef.current
-    if (el && anchor && wasLoadingUp) {
-      el.scrollTop = el.scrollHeight - anchor.height + anchor.top
-      anchorRef.current = null
-    }
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight
-  }, [lineCount, liveLength, wasLoadingUp])
-
   return (
     <Card data-testid="agent-pane">
       <CardHeader>
@@ -277,80 +257,22 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div
-          ref={paneRef}
-          onScroll={() => {
-            const el = paneRef.current
-            if (el) {
-              stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-              if (el.scrollTop < 60) loadUp()
-            }
+        {loadingUp && (
+          <p className="pb-2 text-xs text-muted-foreground">loading earlier turns…</p>
+        )}
+        <AgentTranscript
+          lines={lines}
+          live={live}
+          loadingText={loading ? 'reading the agent log…' : undefined}
+          errorText={failed ? 'the agent log could not be read — reload the page to try again' : undefined}
+          emptyText="no turns yet — the orchestrator has not run a session."
+          className="max-h-[36rem]"
+          testId="agent-transcript"
+          onScroll={(e) => {
+            const el = e.currentTarget
+            if (el.scrollTop < 60) loadUp()
           }}
-          className="max-h-[36rem] space-y-2 overflow-y-auto rounded-lg p-1"
-        >
-          {loadingUp && (
-            <p className="text-xs text-muted-foreground">loading earlier turns…</p>
-          )}
-          {failed && lines.length === 0 && (
-            <p className="text-sm text-destructive">the agent log could not be read</p>
-          )}
-          {!failed && lines.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              no turns yet — the orchestrator has not run a session.
-            </p>
-          )}
-          {lines.map((line) => {
-            if (line.kind === 'session') {
-              return (
-                <p key={line.seq} data-testid="session-boundary"
-                   className="flex items-baseline gap-2 pt-2 font-mono text-[11px] text-primary/80">
-                  <span className="h-px flex-1 bg-primary/20" />
-                  {line.label} · {line.started_at} — fresh context window
-                  <span className="h-px flex-1 bg-primary/20" />
-                </p>
-              )
-            }
-            if (line.kind === 'thinking') {
-              return (
-                <p key={line.seq} className="rounded-lg border border-border/40 bg-muted/30 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
-                  {line.body}
-                </p>
-              )
-            }
-            if (line.kind === 'assistant') {
-              return (
-                <p key={line.seq} className="text-sm whitespace-pre-wrap">{line.body}</p>
-              )
-            }
-            if (line.kind === 'tool_call') {
-              return (
-                <p key={line.seq} className="font-mono text-xs text-muted-foreground">
-                  → {line.tool}({line.excerpt})
-                </p>
-              )
-            }
-            if (line.kind === 'teaching') {
-              return (
-                <p key={line.seq} data-testid="teaching-line"
-                   className="rounded-lg border border-chart-3/30 bg-muted/20 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
-                  <span className="font-mono text-[10px] uppercase tracking-wide text-chart-3">taught</span>{' '}
-                  {line.body}
-                </p>
-              )
-            }
-            return (
-              <p key={line.seq} className={`font-mono text-xs ${line.is_error ? 'text-destructive' : 'text-muted-foreground'}`}>
-                ← {line.tool}{line.is_error ? ' (error)' : ''}: {line.excerpt}
-              </p>
-            )
-          })}
-          {live && (
-            <p data-testid="live-tail" className="rounded-lg border border-dashed border-border/60 bg-muted/20 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
-              <span className="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-chart-3 align-middle" />
-              {live.body}
-            </p>
-          )}
-        </div>
+        />
         {total > 0 && (
           <p className="pt-2 text-xs text-muted-foreground">
             showing the last {lines.length} of {total} lines.
