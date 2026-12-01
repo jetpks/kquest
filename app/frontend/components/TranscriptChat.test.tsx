@@ -165,6 +165,10 @@ describe('TranscriptChat', () => {
     expect(input.querySelector('[data-json="key"]')?.textContent).toBe('"query"')
     expect(input.querySelector('[data-json="str"]')?.textContent).toBe('"decay"')
     expect(input.querySelector('[data-json="punct"]')?.textContent).toBe('{')
+    // ONE child of the grid-laid `<code>` — loose token spans would each
+    // take a row (every token on its own line)
+    expect(input.querySelector('code')?.children).toHaveLength(1)
+    expect(input.querySelector('code > [data-json="root"]')?.textContent).toBe('{"query":"decay"}')
   })
 
   it('renders an error result as "Failed …" on the destructive variant', () => {

@@ -262,8 +262,13 @@ export function MarkdownText({ body }: { body: string }) {
 export function JsonCode({ source, force = false }: { source: string; force?: boolean }) {
   if (!force && !looksLikeJson(source)) return <>{source}</>
   const tokens = tokenizeJson(source)
+  // ONE child of the code element: the vendored CodeBlockContent lays its
+  // `<code>` out as a grid (one CodeBlockLine per row), so loose token
+  // spans would each take a row — every token on its own line (the
+  // operator, 2026-12-01). One wrapper span = one grid item; the tokens
+  // flow inline inside it and wrap with the block.
   return (
-    <>
+    <span data-json="root">
       {tokens.map((t, i) => {
         switch (t.type) {
           case 'key':
@@ -300,7 +305,7 @@ export function JsonCode({ source, force = false }: { source: string; force?: bo
             return <span key={i}>{t.value}</span>
         }
       })}
-    </>
+    </span>
   )
 }
 
