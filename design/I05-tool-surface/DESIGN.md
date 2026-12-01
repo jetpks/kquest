@@ -141,7 +141,7 @@ I01 §3.15, I04 E-AUDIT).
 | retrieval | retrieve | hybrid dense+FTS search (RRF, K=60) over chunks/claims/needs; NO model parameter, ever | R-054, I03 G-REG |
 | report | report_draft | structured sectioned authoring on the session's draft version; inline ordinals `[^n]` only | R-053, I02 §7 |
 | report | report_bind | the deterministic binding pass + body hash scan + standing flip (finalization) | R-053, I02 §9 |
-| session | harness | the ToolHarness dispatch contract: unknown-tool, write-guard, tool deadline (I04 FM-12/FM-16/FM-04 texts frozen HERE) | I04 |
+| session | harness | the ToolHarness dispatch contract: unknown-tool, write-guard, tool deadline, tool failure (I04 FM-12/FM-16/FM-04 texts + the I15 never-raw backstop frozen HERE) | I04 |
 | session | quest_status | quest/phase/writer/budget lines — the agent's self-orientation + budget visibility | L9, R-051 |
 | session | subagent_spawn | spawn a profile-restricted child run over a disjoint band; returns immediately | I04 DR-08/DR-10 |
 | session | subagent_status | poll a run by id against the run registry | I04 FM-20 |
@@ -292,6 +292,7 @@ adopted as contract (frozen texts; the implementation arc tests them):
   refuses `invalid-cursor` (ONE frozen copy in `list.md`; `search` and
   `source_list` borrow it) — never a re-page from the start, never a
   wrapped tail, never a raw engine error (BACKLOG H3).
+- **zero-match answer** on a grep with no matches (a frozen ANSWER segment — `source_grep.md`'s `### answer: zero-matches` section): `source_grep: 0 matches for /<pattern>/ in <src> [<urn>] — nothing was served (no receipt); try alternate forms …` (§7.3).
 - **overlap note** on an overlapping-but-distinct citation ingesting:
   `(overlaps <E>, bytes <s>–<e> — a different reading of an overlapping range is independently citable; exact duplicate ranges are refused)`
   (ENTRY 2, the dedup-note precedent — the duplicate law refuses exact
@@ -426,6 +427,8 @@ retry, including a curly-vs-straight-quote catch" — descent-observation
   uuid cast), and every served parcel header now carries the src token:
   `chunk <uuid> src=<C-id> bytes [s,e)` — ONE rendering in BOTH read
   tools.
+- **tool-failure**: the harness's never-raw backstop (BACKLOG H0) — any non-domain exception inside a tool becomes ONE frozen line naming the tool, the exception class, "an internal failure, not your arguments", and a concrete next step (retry once, then the per-tool route-around from a frozen table); the raw class stays in the audit row, the raw message and backtrace go to the operator log — the model never sees raw exception text
+- **empty-fetch**: a fetch whose reply carries no content (an empty reply — a PDF, a raw file, an API, a JS-walled page) refuses with the alternates named (another URL form, the blob page, web_search) — never a saved empty page, never a raw pipeline error
 
 ## 7. Corpus, web, and budget at the boundary (R-052)
 
@@ -457,7 +460,8 @@ model's belief that a later session could anchor was FALSE
 (`2026-11-17-descent-observation.md` §incident B). kquest removes the
 hand-registration shape entirely: the agent never writes corpus state;
 fetch+save IS the registration. `duplicate-fetch` refuses re-fetching a
-saved URL (fetch-once per user, D3) and teaches `source_read`.
+saved URL (fetch-once per user, D3) and teaches `source_read`. A fetch
+whose page yields no title (raw files, code, many APIs) saves with the SYNTHESIZED title `<host> · <basename>` — the title stays one non-empty string for every consumer, `ck_sources_title_nonempty` is unreachable from the doors, and the `duplicate-fetch` refusal quotes the synthesized title as-is (BACKLOG H6). A reply with no content refuses `empty-fetch` with the alternates named (BACKLOG H9).
 
 ### 7.3 Sliced reads + grep (the 78% lesson)
 
@@ -473,7 +477,7 @@ the context problem; corpus ingestion via full-file `read`s is".
 grep tool class B wedge is why grep carries a deadline and the
 pattern-required teaching). Retrieval-first: `retrieve` before any read
 (I04 §7; the agent never names an embedding model — R-054, fixture
-`model-name-refused`).
+`model-name-refused`). A grep with zero matches answers EXPLICITLY (the frozen `source_grep` zero-match answer — nothing served, no receipt, alternate forms named) — never the silent empty string (the 2026-11-30 ruling).
 
 ## 8. Subagent restricted-tool profiles (I04 DR-08's normative shape)
 
@@ -520,6 +524,7 @@ I03 §11 catalog (T- prefix).
 | T-PROFILE | subagent surfaces are named profile restrictions; no recursion | LOOP+TOOL: registration IS the restriction (harness) | §8; DR-06 |
 | T-BUDGET | web calls counted at the tool; advisory lines teach (frozen echo), hard lines refuse at the tool/turn boundary | TOOL (web echo/refusal) + LOOP (turn boundaries) | §7.1; I04 DR-09/FM-17 |
 | T-AUDIT | every tool call lands a verbatim tool_calls row in the SAME transaction as the mutation; refusals included | TOOL: harness wraps execute | DR-10; I01 §3.15; I04 E-AUDIT |
+| T-NOTRAW | the model never sees raw exception text: every non-domain exception inside a tool becomes the frozen `tool-failure` backstop (internal, not the arguments; retry once + the per-tool route-around); the raw class stays in the audit, the raw message + backtrace in the operator log; model-addressable causes get their OWN frozen refusal (`empty-fetch`), silent answers are ruled out (the zero-match answer) | TOOL: harness rescue arm + the specific refusal/answer fixtures | BACKLOG H0/H9; §6; I15 |
 
 ## 10. Traceability — R-047–R-055 (machine-checked by check-coverage.sh)
 

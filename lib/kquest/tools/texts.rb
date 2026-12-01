@@ -15,6 +15,8 @@ module Kquest
     #   Texts.answer_block(tool)          → the canonical section's ```text block (the frozen answer shape)
     #   Texts.refusal(tool, class, **slots) → the frozen REFUSAL: line, slot-substituted
     #   Texts.error_class(tool, class)    → the census-able rule-id token (DR-01)
+    #   Texts.answer_segment(tool, segment_id) → the frozen `### answer:` template
+    #   Texts.answer(tool, segment_id, **slots) → the answer template, slot-substituted
     #
     # The template law (frozen text, located values — T-LOCATE/DR-01): the
     # frozen REFUSAL: lines are TEMPLATES. A token is a Ruby named reference
@@ -27,9 +29,10 @@ module Kquest
     # tokens in any frozen line — a loader test enforces this (a stray `%`
     # would break the format render).
     #
-    # `harness.md`'s three texts keep their landed I13 producers (the
+    # `harness.md`'s texts keep their landed I13/I15 producers (the
     # ToolHarness constants); the loader reads that file too so the census
-    # (25 tools / 49 refusal sections) parses 1:1 with check-fixtures.sh.
+    # (25 tools / 59 refusal sections + 1 answer segment) parses 1:1 with
+    # check-fixtures.sh.
     module Texts
       FIXTURES_DIR = File.expand_path("../../../design/I05-tool-surface/artifacts/fixtures", __dir__)
 
@@ -60,10 +63,18 @@ module Kquest
       end
 
       def parse_fixture(tool)
-        text = File.read(fixture_path(tool))
+        path = fixture_path(tool)
+        # An unknown TOOL is a wiring defect, loud and typed (the
+        # frozen_refusal KeyError precedent — I15 G4(5) pins it: an
+        # agenda_stage lookup raises KeyError, never a silent nil, never a
+        # bare Errno::ENOENT).
+        raise KeyError, "no fixture file for #{tool.inspect} (fixtures/#{tool}.md)" unless File.file?(path)
+
+        text = File.read(path)
         canonicals = []
         answer = nil
         refusals = {}
+        answers = {}
 
         canonical = text.split(/^### canonical\n/).fetch(1, nil)
         if canonical
@@ -85,7 +96,18 @@ module Kquest
           refusals[class_id.strip] = line
         end
 
-        {canonicals: canonicals, answer: answer, refusals: refusals}
+        # The NEW frozen section kind (I15 E1/E2 — the RULED-IN zero-match
+        # answer): exactly ONE ```text block per section (the template) —
+        # a section without one is a wiring defect, raised loudly.
+        text.scan(/^### answer: ([^\n]+)\n(.*?)(?=^### |^## |\z)/m) do |segment_id, section|
+          # the FIRST ```text block body (the fence is exactly ```text)
+          body = section[/^```text\n(.*?)^```$/m, 1]
+          raise "fixture #{tool}.md answer #{segment_id}: no ```text block" unless body
+
+          answers[segment_id.strip] = body.strip
+        end
+
+        {canonicals: canonicals, answer: answer, refusals: refusals, answers: answers}
       end
 
       def tool_names = TOOL_NAMES
@@ -131,6 +153,23 @@ module Kquest
         parsed(tool).fetch(:refusals).fetch(class_id) do
           raise KeyError, "no frozen refusal class #{class_id.inspect} in fixtures/#{tool}.md"
         end
+      end
+
+      # ── the `### answer:` segments (I15 E2 — the RULED-IN zero-match
+      #    answer; the same one-frozen-rendering law as the refusals) ────
+
+      # The frozen ANSWER template (an unknown tool/segment raises KeyError
+      # loudly — the frozen_refusal precedent; no second copy exists).
+      def answer_segment(tool, segment_id)
+        parsed(tool).fetch(:answers).fetch(segment_id) do
+          raise KeyError, "no frozen answer segment #{segment_id.inspect} in fixtures/#{tool}.md"
+        end
+      end
+
+      # The plain format render (the template law: `frozen_segment % slots`
+      # — the native KeyError on a missing slot, extra keys ignored).
+      def answer(tool, segment_id, **slots)
+        answer_segment(tool, segment_id) % slots
       end
 
       # ── the §3.9 SUCCESS-NOTE texts (pinned constants — NOT fixture

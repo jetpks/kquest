@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "zlib"
+
 module Kquest
   module Pipeline
     # The chunk body: the quest's staged sources (sources ⟕ quest_sources,
@@ -15,6 +17,27 @@ module Kquest
     # byte-identical coordinates (verified on fresh ingest — the backfill
     # was ruled moot on the wiped DB).
     class ChunkBody
+      # The per-source BUILD lock namespace (I15 C1, BACKLOG H5): a lock
+      # object NO other machinery touches — one off the funnel's
+      # ALLOCATION_LOCK_NAMESPACE (27_505, Kquest::Tools::Base), never a
+      # domain row, never held across a wire probe — the door holds it
+      # across the snapshot read, the chunking, and the writes ONLY.
+      SOURCE_BUILD_LOCK_NAMESPACE = 27_506
+
+      # The funnel's shape under its OWN namespace (tools.rb's
+      # with_quest_allocation_lock precedent): a transaction-scope advisory
+      # lock keyed on the source id. Released by the enclosing COMMIT — or
+      # by a ROLLBACK TO SAVEPOINT taken above it (BACKLOG P4; on the door's
+      # refusal path nothing was written, so the early release is harmless).
+      # NO unlock code — the funnel's law. Under the Async reactor a blocked
+      # acquire YIELDS the fiber (pg's async_* are Fiber-scheduler
+      # compatible) — waiting never pins a pool connection's thread.
+      def self.with_build_lock(conn, source_id)
+        conn["SELECT pg_advisory_xact_lock(?, ?)",
+             SOURCE_BUILD_LOCK_NAMESPACE, Zlib.crc32(source_id.to_s) & 0x7FFFFFFF].get
+        yield
+      end
+
       def initialize(conn: Kquest::App["db.gateway"].connection)
         @conn = conn
       end
@@ -190,26 +213,62 @@ module Kquest
       # the list fresh, inside ONE transaction (a nested savepoint under a
       # caller's own transaction). The optional block (the worker's cursor
       # advance) rides the SAME transaction.
+      #
+      # Single-flight + idempotent (I15 C3, BACKLOG H5): the per-source
+      # advisory build lock is the transaction's FIRST statement — the
+      # worker's REPLACE holds it to its own commit, and the door's
+      # savepoint path re-acquires it reentrantly (an xact lock is
+      # session-scoped). The committed rows ALREADY EQUAL the deterministic
+      # list → nothing is written (the worker's late chunk job no longer
+      # rewrites what the door built; a RESUME over partial rows never
+      # matches and still replaces whole) but the block still yields (the
+      # cursor advance).
       def write_source_chunks!(source, strategy, snapshot_text, list)
         conn.transaction do
-          # REPLACE semantics on uq_chunks_source_strategy_ordinal: delete
-          # the source's chunks for this strategy, insert the list fresh.
-          conn[:chunks].where(source_id: source[:id], strategy_id: strategy[:id]).delete
-          list.each_with_index do |chunk, i|
-            conn[:chunks].insert(
-              source_id: source[:id],
-              user_id: source[:user_id],
-              strategy_id: strategy[:id],
-              ordinal: i + 1,
-              text: chunk.text,
-              byte_start: chunk.byte_start,
-              byte_end: chunk.byte_end,
-              snapshot_byte_count: snapshot_text.bytesize
-            )
+          self.class.with_build_lock(conn, source[:id]) do
+            next if source_rows_match?(source, strategy, list)
+
+            # REPLACE semantics on uq_chunks_source_strategy_ordinal: delete
+            # the source's chunks for this strategy, insert the list fresh.
+            conn[:chunks].where(source_id: source[:id], strategy_id: strategy[:id]).delete
+            list.each_with_index do |chunk, i|
+              conn[:chunks].insert(
+                source_id: source[:id],
+                user_id: source[:user_id],
+                strategy_id: strategy[:id],
+                ordinal: i + 1,
+                text: chunk.text,
+                byte_start: chunk.byte_start,
+                byte_end: chunk.byte_end,
+                snapshot_byte_count: snapshot_text.bytesize
+              )
+            end
           end
           yield if block_given?
         end
         nil
+      end
+
+      # The idempotence predicate (I15 C3): TRUE when the source's rows for
+      # the strategy carry the list's count AND the same
+      # (ordinal, byte_start, byte_end) per ordinal — the deterministic
+      # list's own coordinates. Text is deliberately NOT compared: the
+      # coordinates ARE the deterministic identity (the same snapshot +
+      # strategy ROW regenerate byte-identical coordinates), and the
+      # incident's double construction minted fresh ids for identical
+      # coordinates — the skip is what keeps the served ids stable.
+      def source_rows_match?(source, strategy, list)
+        rows = conn[:chunks]
+                 .where(source_id: source[:id], strategy_id: strategy[:id])
+                 .order(:ordinal)
+                 .select(:ordinal, :byte_start, :byte_end).to_a
+        return false unless rows.size == list.size
+
+        rows.each_with_index.all? do |row, i|
+          row[:ordinal] == i + 1 &&
+            row[:byte_start] == list[i].byte_start &&
+            row[:byte_end] == list[i].byte_end
+        end
       end
 
       def replace_source_chunks!(row, source, strategy, snapshot_text, list, range_end)

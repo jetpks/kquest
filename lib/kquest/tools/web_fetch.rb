@@ -51,7 +51,7 @@ module Kquest
         index = Kquest::Queries.source_index(conn, user_id: user_id, quest_id: quest_id)
         c_id = "C" + (index.index { |r| r[:id] == result[:source_id] }.to_i + 1).to_s
 
-        "web_fetch: saved #{c_id} [#{result[:urn]}] \"#{page['title']}\" " \
+        "web_fetch: saved #{c_id} [#{result[:urn]}] \"#{result.fetch(:title)}\" " \
           "#{page['text'].bytesize} bytes — anchorable now (evidence_add src:\"#{c_id}\" " \
           "cites byte ranges copied from a served chunk parcel) " \
           "#{budget_echo}"

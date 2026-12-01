@@ -59,8 +59,14 @@ class SourceGrepTest < Minitest::Test
     assert_equal 2, text.scan(/^chunk /).size, "no context: only the matching chunks serve"
   end
 
-  def test_zero_matches_serve_the_empty_answer
-    assert_equal "", execute_tool(@tool, src: "C1", pattern: "no-such-pattern-anywhere")
+  def test_zero_matches_answer_explicitly
+    # The RULED-IN frozen answer (I15 E, the zero-match law): an explicit
+    # success-side teaching answer — never the silent empty string; it
+    # serves no bytes and writes no receipt.
+    assert_equal Kquest::Tools::Texts.answer("source_grep", "zero-matches",
+                                             pattern: "no-such-pattern-anywhere",
+                                             src: "C1", urn: @source[:urn]),
+                 execute_tool(@tool, src: "C1", pattern: "no-such-pattern-anywhere")
   end
 
   def test_unknown_source_refusal_byte_matched

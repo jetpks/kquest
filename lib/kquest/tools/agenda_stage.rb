@@ -68,7 +68,7 @@ module Kquest
           quest_id: quest_id, phase_id: phase_id
         )
         idem = result.fetch(:created) ? "" : " (already staged — membership registered)"
-        "agenda_stage: staged #{result.fetch(:urn)} \"#{title}\" #{page['text'].length} chars" \
+        "agenda_stage: staged #{result.fetch(:urn)} \"#{result.fetch(:title)}\" #{page['text'].length} chars" \
           "#{idem} — agenda sources are readable direction and citable corpus members " \
           "(mine them for needs; anchor to the primaries wherever they live)\n" \
           "preview: #{page['text'][0, 200]}\n" \

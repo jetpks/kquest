@@ -488,10 +488,13 @@ class DedupIdempotencyTest < Minitest::Test
 
   # The zero-raw-class law over the captured outcomes: no serialization
   # failure, deadlock, or unique violation anywhere in what the fibers
-  # captured.
+  # captured — EXTENDED by the I15 never-raw law (G1): the generic
+  # TOOL-FAILURE backstop is likewise absent (a rig that owns its seams
+  # never sees it). Nothing weakened: the I09 pin stands unchanged.
   def refute_raw_outcomes(*outcomes)
     refute_match(/SerializationFailure|TRDeadlockDetected|UniqueViolation/i,
                  JSON.generate(outcomes))
+    assert_never_raw_outcomes(*outcomes)
   end
 
   # The session's audit rows for these calls.
@@ -501,7 +504,9 @@ class DedupIdempotencyTest < Minitest::Test
 
   # The zero-raw-class law: no serialization failure, deadlock, or unique
   # violation class anywhere in the audit rows — a raw class here is a rig
-  # FINDING about the conversion, never a tolerance to loosen.
+  # FINDING about the conversion, never a tolerance to loosen. EXTENDED by
+  # the I15 never-raw law (G1): every not-ok row's error_class must also be
+  # neither a resolvable exception class nor a :: path. Nothing weakened.
   def assert_audit_clean(rows)
     assert_equal rows.size, rows.map { |r| r[:seq] }.uniq.size,
                  "every audit row landed with a unique seq (gaps legal — the ledger's law)"
@@ -511,5 +516,6 @@ class DedupIdempotencyTest < Minitest::Test
     end
     refute_match(/SerializationFailure|TRDeadlockDetected|UniqueViolation/i,
                  JSON.generate(rows))
+    assert_never_raw_audit(rows)
   end
 end
