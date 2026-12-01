@@ -164,14 +164,6 @@ function installRig(container: HTMLElement) {
   rigItems(container)
 }
 
-// The primitive holds data-autoscrolling for 180 ms after each programmatic
-// scroll — wait it out before simulating the operator's scroll.
-function pastAutoscrollWindow() {
-  return act(async () => {
-    await new Promise((r) => setTimeout(r, 220))
-  })
-}
-
 // One streamed turn (the agent.turn append path), then wait for the stick.
 async function stickThroughTurn(view: RenderResult, lines: unknown[]) {
   const viewport = view.container.querySelector('[data-testid="agent-transcript-viewport"]')!
@@ -203,14 +195,29 @@ describe('Quests/Console agent card', () => {
     await waitFor(() => {
       expect(view.container.querySelector('[data-testid="agent-transcript-empty"]')).not.toBeNull()
     })
+    // the live frame is the in-flight turn's BLOCKS snapshot: a thinking
+    // block streams AS THINKING — an open "Thinking" row (status running)
     await act(async () => {
-      emitAll('agent.live', { session_id: 's1', body: 'weighing the sweep ' })
+      emitAll('agent.live', { session_id: 's1', kind: 'live', blocks: [{ type: 'thinking', text: 'weighing the sweep' }] })
     })
     await waitFor(() => {
-      expect(view.container.querySelector('[data-testid="live-tail"]')?.textContent).toContain(
-        'weighing the sweep'
-      )
+      expect(view.container.textContent).toContain('Thinking')
     })
+    expect(view.container.querySelector('[data-testid="live-tail"]')?.textContent).toContain('weighing the sweep')
+    // the next snapshot: the thinking block and a call that has started —
+    // a running tool row with its arguments; the edge (the last block)
+    // moves to the call
+    await act(async () => {
+      emitAll('agent.live', {
+        session_id: 's1',
+        kind: 'live',
+        blocks: [{ type: 'thinking', text: 'weighing the sweep' }, { type: 'tool_call', tool: 'probe', arguments: '{"node":"E1"}' }],
+      })
+    })
+    await waitFor(() => {
+      expect(view.container.textContent).toContain('Running probe({"node":"E1"})')
+    })
+    expect(view.container.querySelector('[data-testid="live-tool-input"]')?.textContent).toContain('{"node":"E1"}')
     await act(async () => {
       emitAll('agent.turn', {
         session_id: 's1',
@@ -223,14 +230,20 @@ describe('Quests/Console agent card', () => {
     })
     await waitFor(() => {
       const text = view.container.textContent ?? ''
-      expect(text).toContain('weighing the sweep')
-      expect(text).toContain('→ probe({"node":"E1"})')
-      expect(text).toContain('← probe: ok')
+      // the persisted turn: a "Thought" row (open), and the call WITH its
+      // result in one open tool row — "Ran probe(…)", input + output blocks
+      expect(text).toContain('Thought')
+      expect(text).toContain('Ran probe({"node":"E1"})')
+      expect(text).toContain('ok')
     })
-    // the in-flight tail was superseded; nothing collapsed anywhere
+    // the in-flight rows were superseded; nothing collapsed anywhere — every
+    // trace row is open, its content in the DOM (ruling a)
     expect(view.container.querySelector('[data-testid="live-tail"]')).toBeNull()
-    expect(view.container.querySelector('[aria-expanded]')).toBeNull()
-    expect(view.container.querySelector('[data-slot="collapsible-content"]')).toBeNull()
+    expect(view.container.textContent).not.toContain('Thinking')
+    expect(view.container.textContent).not.toContain('Running probe')
+    const triggers = view.container.querySelectorAll('[data-slot="trace-collapsible-trigger"]')
+    expect(triggers.length).toBeGreaterThanOrEqual(2)
+    triggers.forEach((t) => expect(t.getAttribute('aria-expanded')).toBe('true'))
     expect(view.container.textContent).not.toContain('[expand]')
   })
 
@@ -283,14 +296,18 @@ describe('Quests/Console agent card', () => {
       expect(view.container.querySelector('[data-testid="agent-transcript-viewport"]')).not.toBeNull()
     })
     installRig(view.container)
+    // (a call and its result are ONE tool row — the seed's 4 lines are 3
+    // items; this turn appends a paired row and a reply → 5 items)
     const viewport = await stickThroughTurn(view, [
       { kind: 'tool_call', tool: 'probe', excerpt: '{"node":"E1"}', seq: 5 },
       { kind: 'tool_result', tool: 'probe', excerpt: 'ok', is_error: false, seq: 6 },
+      { kind: 'assistant', body: 'a reply', seq: 7 },
     ])
-    await pastAutoscrollWindow()
-    // the operator scrolls up — the card floats off its live edge
+    expect(view.container.querySelectorAll('[data-slot="message-scroller-item"]')).toHaveLength(5)
+    // the operator scrolls up — ANY amount, no window to wait out — and
+    // the card floats off its live edge
     act(() => {
-      viewport.scrollTop = 100
+      viewport.scrollTop = 80
       fireEvent.scroll(viewport)
     })
     await waitFor(() => expect(viewport.getAttribute('data-scrollable')).toContain('end'))
@@ -300,14 +317,14 @@ describe('Quests/Console agent card', () => {
     await act(async () => {
       emitAll('agent.turn', {
         session_id: 's1',
-        lines: [{ kind: 'assistant', body: 'a later reply', seq: 7 }],
+        lines: [{ kind: 'assistant', body: 'a later reply', seq: 8 }],
       })
     })
     rigItems(view.container)
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30))
     })
-    expect(viewport.scrollTop).toBe(100)
+    expect(viewport.scrollTop).toBe(80)
     // catch-up re-anchors: back to the live edge, the button goes inert
     act(() => {
       viewport.scrollTop = maxScroll(view.container)
@@ -318,6 +335,6 @@ describe('Quests/Console agent card', () => {
       'false'
     )
     // the next streamed turn sticks again
-    await stickThroughTurn(view, [{ kind: 'assistant', body: 'the newest reply', seq: 8 }])
+    await stickThroughTurn(view, [{ kind: 'assistant', body: 'the newest reply', seq: 9 }])
   })
 })

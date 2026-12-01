@@ -1,13 +1,15 @@
 import { act, fireEvent, render, waitFor, type RenderResult } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import TranscriptChat, { AgentTranscript } from './TranscriptChat'
 import type { TranscriptLine } from '@/types'
 
-// The shared box's own behavior tests (I16): ruling (a) — tool payloads and
-// thinking text render expanded, nothing ever collapses — and ruling (b) —
-// the live-edge anchor law (stick / float / re-anchor / button catch-up) —
-// plus the outside-the-scroller states. The scroll law is exercised through
-// a jsdom geometry rig (the primitive's edge math is rect-based while its
+// The shared box's own behavior tests (I16, corrected 2026-12-01): ruling
+// (a) — tool payloads and thinking text render on the shadcn trace family,
+// open, and nothing ever collapses on resolve — and ruling (b) — the
+// live-edge follow law owned by the box (stick / float on ANY upward scroll
+// / re-anchor / button catch-up; no 180 ms window, no 80 px band) — plus
+// the outside-the-scroller states. The scroll law is exercised through a
+// jsdom geometry rig (the primitive's edge math is rect-based while its
 // scroll target is scrollHeight − clientHeight — BOTH mocked consistently;
 // jsdom has no Element.prototype.scrollTo, so the rig's scrollTo IS the
 // polyfill, defined on the rigged viewport element only).
@@ -78,15 +80,6 @@ function installRig(container: HTMLElement) {
   rigItems(container)
 }
 
-// The primitive holds data-autoscrolling for 180 ms after each programmatic
-// scroll and IGNORES a scroll-up inside that window — wait it out before
-// simulating the operator's scroll.
-function pastAutoscrollWindow() {
-  return act(async () => {
-    await new Promise((r) => setTimeout(r, 220))
-  })
-}
-
 function chat(container: HTMLElement) {
   return container.querySelector('[data-testid="chat-transcript-box"]')
 }
@@ -126,19 +119,20 @@ async function stickTo(view: RenderResult, lines: TranscriptLine[]) {
 }
 
 describe('TranscriptChat', () => {
-  it('renders a tool_call line with a server body expanded — it stays expanded, and an appended tool_result changes nothing about it', () => {
+  it('renders a tool_call line as an open tool row — input as a code block, and the result lands in the same row, still open', () => {
     // Ruling (a): the payload bound is the server's (the 16k clamp notes
-    // itself) — the body renders in full, with no toggle and no collapsed
-    // region in the DOM, before AND after a result lands.
+    // itself) — the input renders in full in an open tool row, with no
+    // collapsed region in the DOM, before AND after the result lands; the
+    // result joins the SAME row as its output block (the pairing law).
     const withBody: TranscriptLine[] = [
       { kind: 'tool_call', tool: 'node_get', excerpt: '{"node":"E1"}', body: 'THE FULL PAYLOAD BYTES' },
     ]
     const view = mount(withBody)
+    expect(view.container.textContent).toContain('Ran node_get(THE FULL PAYLOAD BYTES)')
     expect(view.container.textContent).toContain('THE FULL PAYLOAD BYTES')
-    expect(view.container.textContent).toContain('→ node_get({"node":"E1"})')
     expect(view.container.textContent).not.toContain('[expand]')
-    expect(view.container.querySelector('[aria-expanded]')).toBeNull()
-    expect(view.container.querySelector('[data-slot="collapsible-content"]')).toBeNull()
+    expect(view.container.querySelector('[data-slot="trace-collapsible-trigger"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(view.container.querySelector('[data-slot="code-block"] pre')?.textContent).toContain('THE FULL PAYLOAD BYTES')
     act(() => {
       view.rerender(
         <TranscriptChat
@@ -149,37 +143,54 @@ describe('TranscriptChat', () => {
       )
     })
     expect(view.container.textContent).toContain('THE FULL PAYLOAD BYTES')
-    expect(view.container.querySelector('[aria-expanded]')).toBeNull()
-    expect(view.container.querySelector('[data-slot="collapsible-content"]')).toBeNull()
+    expect(view.container.textContent).toContain('ok')
+    expect(view.container.querySelectorAll('[data-slot="code-block"]')).toHaveLength(2)
+    expect(view.container.querySelector('[data-slot="trace-collapsible-trigger"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(view.container.querySelectorAll('[data-slot="trace-collapsible"]')).toHaveLength(1)
   })
 
-  it('renders a tool line without a body as the excerpt only', () => {
+  it('renders a tool call without a body as its excerpt in the input block', () => {
     const view = mount([{ kind: 'tool_call', tool: 'web_search', excerpt: '{"query":"decay"}' }])
-    expect(view.container.textContent).toContain('→ web_search({"query":"decay"})')
-    expect(view.container.querySelector('pre')).toBeNull()
+    expect(view.container.textContent).toContain('Ran web_search({"query":"decay"})')
+    expect(view.container.querySelector('pre')?.textContent).toContain('{"query":"decay"}')
+    expect(view.container.querySelectorAll('[data-slot="code-block"]')).toHaveLength(1)
   })
 
-  it('renders thinking and the live tail expanded and distinct from final/assistant text', () => {
-    // The agent vocabulary through AgentTranscript: the thinking bubble is
-    // neither the operator's default nor the agent's muted variant, and the
-    // in-flight tail is the pulsing live line — all expanded, no toggle.
+  it('renders an error result as "Failed …" on the destructive variant', () => {
+    const view = mount([
+      { kind: 'tool_call', tool: 'node_get', excerpt: '{"node":"E1"}' },
+      { kind: 'tool_result', tool: 'node_get', excerpt: 'REFUSAL: UNKNOWN-NODE: E1 does not exist', is_error: true },
+    ])
+    expect(view.container.textContent).toContain('Failed node_get({"node":"E1"})')
+    expect(view.container.querySelector('[data-slot="trace-line"][data-status="error"]')).not.toBeNull()
+    expect(view.container.querySelector('[data-slot="code-block"][data-variant="destructive"]')?.textContent).toContain('REFUSAL: UNKNOWN-NODE')
+  })
+
+  it('renders thinking as an open reasoning row — "Thinking" while live, "Thought" once persisted — and the live edge carries the testid', () => {
+    // The agent vocabulary through AgentTranscript on the shadcn trace
+    // family: a persisted thinking line is a "Thought" row, open; the
+    // in-flight turn's thinking block is a "Thinking" row (status running),
+    // open — nothing collapses; the live edge (the last live block) carries
+    // the live-tail testid.
     const view = render(
       <AgentTranscript
         lines={[
           { kind: 'thinking', body: 'weighing the sweep', seq: 1 },
           { kind: 'assistant', body: 'The sweep is clean.', seq: 2 },
         ]}
-        live={{ kind: 'live', body: 'mid-decode…' }}
+        live={{ kind: 'live', blocks: [{ type: 'thinking', text: 'mid-decode…' }] }}
         testId="agent"
       />
     )
+    const titles = Array.from(view.container.querySelectorAll('[data-slot="trace-title"]')).map((t) => t.textContent)
+    expect(titles).toEqual(['Thought', 'Thinking'])
     expect(view.container.textContent).toContain('weighing the sweep')
     expect(view.container.textContent).toContain('The sweep is clean.')
-    expect(view.container.textContent).toContain('mid-decode…')
-    expect(view.container.querySelector('[data-testid="live-tail"]')).not.toBeNull()
-    expect(view.container.querySelector('[data-slot="bubble"][data-variant="tinted"]')).not.toBeNull()
+    const tail = view.container.querySelector('[data-testid="live-tail"]')
+    expect(tail?.textContent).toBe('mid-decode…')
+    expect(view.container.querySelector('[data-slot="trace-line"][data-status="running"]')).not.toBeNull()
+    expect(view.container.querySelectorAll('[data-slot="trace-collapsible-trigger"][aria-expanded="true"]')).toHaveLength(2)
     expect(view.container.querySelector('[data-slot="bubble"][data-variant="muted"]')).not.toBeNull()
-    expect(view.container.querySelector('[aria-expanded]')).toBeNull()
     // The transcript side of the same law: operator right on the default
     // bubble, final left on the muted one.
     const brief = mount([
@@ -198,6 +209,27 @@ describe('TranscriptChat', () => {
     ).not.toBeNull()
   })
 
+  it('streams a live tool call as a running tool row with its arguments, and a live text block as the bubble in progress', () => {
+    const view = render(
+      <AgentTranscript
+        lines={[]}
+        live={{
+          kind: 'live',
+          blocks: [
+            { type: 'tool_call', tool: 'source_read', arguments: '{"src":"C1"}' },
+            { type: 'text', text: 'reading it' },
+          ],
+        }}
+        testId="agent"
+      />
+    )
+    expect(view.container.textContent).toContain('Running source_read({"src":"C1"})')
+    expect(view.container.querySelector('pre')?.textContent).toContain('{"src":"C1"}')
+    expect(view.container.textContent).toContain('reading it')
+    // the LAST live block is the edge: the text block carries the testid
+    expect(view.container.querySelector('[data-testid="live-tail"]')?.textContent).toContain('reading it')
+  })
+
   it('sticks to the live bottom under appended content', async () => {
     const view = mountRigged(baseLines)
     const viewport = view.container.querySelector('[data-slot="message-scroller-viewport"]')!
@@ -212,13 +244,15 @@ describe('TranscriptChat', () => {
     ])
   })
 
-  it('floats after a scroll-up — an appended operator turn and final leave the scroll position unchanged', async () => {
+  it('floats after ANY scroll-up — even a small one near the edge, with no window to wait out — and an appended operator turn and final leave the position unchanged', async () => {
     const view = mountRigged(baseLines)
     const viewport = await stickTo(view, [...baseLines, { kind: 'operator', body: 'again' }, { kind: 'final', body: 'first reply' }])
-    await pastAutoscrollWindow()
-    // the operator scrolls up (outside the 180 ms autoscrolling window)
+    // the operator scrolls up a LITTLE (30 px — inside the old 80 px band,
+    // and immediately after a follow scroll, inside the old 180 ms window):
+    // the view floats right away
+    const floated = maxScroll(view.container) - 30
     act(() => {
-      viewport.scrollTop = 100
+      viewport.scrollTop = floated
       fireEvent.scroll(viewport)
     })
     // floated: end is scrollable on root AND viewport, the button is active
@@ -248,13 +282,58 @@ describe('TranscriptChat', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30))
     })
-    expect(viewport.scrollTop).toBe(100)
+    expect(viewport.scrollTop).toBe(floated)
+  })
+
+  it('follows content growth inside an item (the resize path) only while following', async () => {
+    // A growing live block resizes the content without appending an item:
+    // the box's own observer follows the edge while following, and does
+    // nothing while floated. jsdom has no ResizeObserver — the rig captures
+    // the box's callback and fires it by hand.
+    let resize: (() => void) | undefined
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          resize = cb
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    try {
+      const view = mountRigged(baseLines)
+      const viewport = view.container.querySelector('[data-slot="message-scroller-viewport"]')!
+      await stickTo(view, [...baseLines, { kind: 'final', body: 'grown' }])
+      expect(resize).toBeDefined()
+      // floated: the growth callback must not scroll
+      act(() => {
+        viewport.scrollTop = 100
+        fireEvent.scroll(viewport)
+      })
+      act(() => {
+        resize!()
+      })
+      expect(viewport.scrollTop).toBe(100)
+      // back at the edge: the growth callback follows
+      act(() => {
+        viewport.scrollTop = maxScroll(view.container)
+        fireEvent.scroll(viewport)
+      })
+      rig.scrollTop = maxScroll(view.container) - 20 // the content grew under the view
+      act(() => {
+        resize!()
+      })
+      expect(viewport.scrollTop).toBe(maxScroll(view.container))
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('re-anchors on catch-up — the next append sticks and the button goes inert again', async () => {
     const view = mountRigged(baseLines)
     const viewport = await stickTo(view, [...baseLines, { kind: 'operator', body: 'again' }, { kind: 'final', body: 'again again' }])
-    await pastAutoscrollWindow()
     act(() => {
       viewport.scrollTop = 100
       fireEvent.scroll(viewport)
@@ -286,7 +365,6 @@ describe('TranscriptChat', () => {
   it('catches the view up through the scroll-to-end button click', async () => {
     const view = mountRigged(baseLines)
     const viewport = await stickTo(view, [...baseLines, { kind: 'operator', body: 'again' }, { kind: 'final', body: 'again again' }])
-    await pastAutoscrollWindow()
     act(() => {
       viewport.scrollTop = 100
       fireEvent.scroll(viewport)
@@ -297,7 +375,9 @@ describe('TranscriptChat', () => {
       fireEvent.click(button)
     })
     await waitFor(() => expect(viewport.scrollTop).toBe(maxScroll(view.container)))
-    expect(viewport.getAttribute('data-scrollable')).not.toContain('end')
+    // (the rig's scrollTo never dispatches a scroll event — the primitive's
+    // edge state commits on the next frame; await it rather than read it)
+    await waitFor(() => expect(viewport.getAttribute('data-scrollable')).not.toContain('end'))
   })
 
   it('renders the empty state outside the scroller under the -empty testid', () => {

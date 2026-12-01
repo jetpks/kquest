@@ -85,24 +85,60 @@ module Kquest
       end
 
       # The live tail: the LATEST session's blob lines AFTER its last
-      # final — the in-flight turn's thinking/text deltas, aggregated so
-      # the pane streams between finals (poll granularity) instead of
-      # snapping in only when a turn completes. Nil when nothing is in
-      # flight.
-      LIVE_CLAMP = 2_000
+      # final — the in-flight turn's blocks, rebuilt from its delta lines
+      # (thinking_delta / text_delta / tool_call_start|end) in the SAME shape
+      # the stream's agent.live carries (LoopDriver#live_blocks): thinking,
+      # text and tool_call blocks, so the pane streams thinking AS THINKING
+      # and a call AS A CALL on first read too, not only once the stream
+      # lands. Text blocks tail-clamp (the newest text streams; the same
+      # clamp the driver applies), arguments head-clamp like the persisted
+      # tool_call line. Nil when nothing is in flight.
+      LIVE_TEXT_CAP = 4_000
+      LIVE_ARGS_CAP = 600
 
       def live_tail(parsed_lines)
         last_final = parsed_lines.rindex { |l| l["type"] == "final" }
         tail = parsed_lines[(last_final ? last_final + 1 : 0)..] || []
-        body = tail.filter_map do |l|
+        blocks = []
+        tail.each do |l|
           case l["type"]
-          when "thinking_delta" then l["thinking"].to_s
-          when "text_delta" then l["text"].to_s
+          when "thinking_delta", "text_delta"
+            kind = l["type"] == "thinking_delta" ? "thinking" : "text"
+            text = (l["thinking"] || l["text"]).to_s
+            last = blocks.last
+            if last && last["type"] == kind
+              last["text"] = last["text"] + text
+            else
+              blocks << {"type" => kind, "text" => text}
+            end
+          when "tool_call_start"
+            # The start event carries no tool_call payload (the ledger
+            # buffers nil): a placeholder the end event fills.
+            blocks << {"type" => "tool_call", "tool" => "", "arguments" => ""}
+          when "tool_call_end"
+            call = l["tool_call"] || {}
+            args = call["arguments"].is_a?(Hash) ? JSON.generate(call["arguments"]) : call["arguments"].to_s
+            last = blocks.last
+            if last && last["type"] == "tool_call" && last["tool"].empty?
+              last["tool"] = call["name"].to_s
+              last["arguments"] = args[0, LIVE_ARGS_CAP]
+            else
+              blocks << {"type" => "tool_call", "tool" => call["name"].to_s, "arguments" => args[0, LIVE_ARGS_CAP]}
+            end
           end
-        end.join.strip
-        return nil if body.empty?
+        end
+        blocks = blocks.filter_map do |b|
+          if b["type"] == "tool_call"
+            b unless b["tool"].empty?
+          else
+            text = b["text"].strip
+            b["text"] = text.length > LIVE_TEXT_CAP ? text[-LIVE_TEXT_CAP, LIVE_TEXT_CAP] : text
+            b unless text.empty?
+          end
+        end
+        return nil if blocks.empty?
 
-        {"kind" => "live", "body" => body[0, LIVE_CLAMP]}
+        {"kind" => "live", "blocks" => blocks}
       end
 
       def read_blob(location)

@@ -159,11 +159,15 @@ describe('Quests/Console', () => {
       })
       await waitFor(() => {
         expect(container.querySelector('[data-testid="agent-pane"]')?.textContent)
-          .toContain('← node_get (error): REFUSAL: UNKNOWN-NODE: E1 does not exist')
+          .toContain('Failed node_get({"node":"E1"})')
+        expect(container.querySelector('[data-testid="agent-pane"]')?.textContent)
+          .toContain('REFUSAL: UNKNOWN-NODE: E1 does not exist')
       })
-      const paneText = container.querySelector('[data-testid="agent-pane"]')!.textContent!
-      expect(paneText.indexOf('→ node_get(')).toBeLessThan(paneText.indexOf('← node_get (error):')),
-        'the call renders BEFORE its result — conversation order'
+      // the call and its result are ONE tool row: the input block before
+      // the output block — conversation order (2026-12-01 trace family)
+      const row = container.querySelector('[data-testid="agent-pane"]')!
+      expect(row.querySelectorAll('[data-slot="code-block"]')).toHaveLength(2)
+      expect(row.querySelector('[data-slot="code-block"][data-variant="destructive"]')?.textContent).toContain('REFUSAL: UNKNOWN-NODE')
 
       // the canonical marker: phase.state(running) draws the divider
       emitAll('phase.state', {
@@ -184,7 +188,7 @@ describe('Quests/Console', () => {
       })
       const pane = container.querySelector('[data-testid="agent-pane"]')!
       expect(pane.textContent).toContain('the streamed reply')
-      expect(pane.textContent).toContain('→ web_search(')
+      expect(pane.textContent).toContain('Ran web_search(')
       expect(pane.textContent).toContain('fresh context window')
 
       // agent.turn NEVER draws a divider — canonical markers only
@@ -217,13 +221,15 @@ describe('Quests/Console', () => {
         expect(container.querySelectorAll('[data-testid="session-boundary"]')[1]?.textContent)
           .toContain('decompose r3 · attempt 2')
       })
-      emitAll('agent.live', { session_id: 's1', body: 'mid-decode ' })
-      emitAll('agent.live', { session_id: 's1', body: 'thinking…' })
+      // agent.live frames are SNAPSHOTS of the in-flight turn's blocks
+      // (2026-12-01): each replaces the live state — the second frame
+      // carries the whole text so far, never a duplicate of the first
+      emitAll('agent.live', { session_id: 's1', kind: 'live', blocks: [{ type: 'text', text: 'mid-decode ' }] })
+      emitAll('agent.live', { session_id: 's1', kind: 'live', blocks: [{ type: 'text', text: 'mid-decode thinking…' }] })
       await waitFor(() => {
-        // chunks are INCREMENTS (the server's buffer clears per publish):
-        // the tail accumulates both, never replaces with the last chunk
-        expect(container.querySelector('[data-testid="live-tail"]')?.textContent)
-          .toContain('mid-decode thinking…')
+        const tail = container.querySelector('[data-testid="live-tail"]')?.textContent ?? ''
+        expect(tail).toContain('mid-decode thinking…')
+        expect(tail.split('mid-decode')).toHaveLength(2) // once, not twice
       })
     } finally {
       vi.unstubAllGlobals()

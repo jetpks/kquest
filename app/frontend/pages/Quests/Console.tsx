@@ -34,7 +34,7 @@ import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
 import RepairSessionPanel from '@/components/RepairSessionPanel'
 import { AgentTranscript } from '@/components/TranscriptChat'
-import { AgentLine, AgentLive, ConsoleProps, MenuRow } from '@/types'
+import { AgentLine, AgentLive, ConsoleProps, LiveBlock, MenuRow } from '@/types'
 
 // THE STEERING CONSOLE (I08 §4 row 6 / I08 §5 / I17 Part 1 / 2026-11-27 UI
 // revamp) — mission control, not a listing page. The operator's glance, top
@@ -132,16 +132,19 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
         }
         if (!parsed.type.startsWith('agent.')) return
         if (parsed.type === 'agent.live') {
-          // Each agent.live carries only the deltas SINCE the last publish
-          // (the server's buffer clears per publish — increments, never
-          // snapshots): ACCUMULATE into the in-flight tail, never replace.
-          // The displayed tail caps like the server's own clamp; agent.turn
-          // resets it (the persisted turn supersedes the stream).
-          const chunk = String(parsed.body ?? '')
-          setLive((prev) => ({
-            kind: 'live',
-            body: ((prev?.body ?? '') + chunk).slice(-4_000),
-          }))
+          // Each agent.live is a SNAPSHOT of the in-flight turn's blocks
+          // (thinking / text / tool_call, as the gem grew them — 2026-12-01):
+          // REPLACE the live state with it, never accumulate (AGENTS.md: a
+          // chunk that is a snapshot may replace). The server clamps each
+          // block; agent.turn resets it (the persisted turn supersedes the
+          // stream). A legacy single-body frame (an older server still
+          // running) reads as one text block.
+          const blocks = Array.isArray(parsed.blocks) ? (parsed.blocks as LiveBlock[]) : []
+          if (blocks.length > 0) {
+            setLive({ kind: 'live', blocks })
+          } else if (typeof parsed.body === 'string' && parsed.body.length > 0) {
+            setLive({ kind: 'live', blocks: [{ type: 'text', text: parsed.body }] })
+          }
         } else if (parsed.type === 'agent.turn') {
           setLive(null)
           const nextSeq = () => ++seqRef.current

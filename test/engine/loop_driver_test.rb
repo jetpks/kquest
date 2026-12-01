@@ -163,8 +163,19 @@ class LoopDriverTest < Minitest::Test
     refute_nil turn.fetch("phase_kind"), "the boundary fields ride the turn"
 
     live = events.find { |t, _| t == "agent.live" }[1]
-    assert_match(/the streamed turn|tool/i, live.fetch("body").to_s,
-                 "the in-flight deltas streamed (throttled, the pane's live tail)")
+    # The live frame is the in-flight turn's BLOCKS snapshot (2026-12-01):
+    # thinking, text and tool_call blocks as the gem grew them — never one
+    # jumbled body — so the pane streams thinking AS THINKING and a call AS
+    # A CALL. Throttled ~1/s; the pane replaces its tail with each frame.
+    # (The publisher double records the Ruby hashes: the frame's top level
+    # is string-keyed like the agent.turn frame, the blocks symbol-keyed
+    # like its lines; the wire JSON-round-trips both.)
+    assert_equal "live", live.fetch("kind")
+    blocks = live.fetch("blocks")
+    call = blocks.find { |b| b[:type] == "tool_call" }
+    assert_equal "calc", call.fetch(:tool), "the call streams AS A CALL, with its name"
+    assert_equal "{}", call.fetch(:arguments), "and its arguments as the gem grew them"
+    refute live.key?("body"), "the jumbled single-body live shape is gone"
 
     # THE ORDERING PIN (the 2026-11-28 live catch): the turn's tool result
     # rides the SAME agent.turn as the blocks, AFTER them — the blob's own

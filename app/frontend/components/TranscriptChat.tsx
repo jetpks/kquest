@@ -1,6 +1,7 @@
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import type { UIEvent } from 'react'
+import { useEffect, useRef, type UIEvent } from 'react'
+import { BrainIcon, CircleAlertIcon, LoaderCircleIcon, TerminalIcon } from 'lucide-react'
 import {
   MessageScroller,
   MessageScrollerButton,
@@ -8,56 +9,89 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
 } from '@/components/ui/message-scroller'
 import { Message } from '@/components/ui/message'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
+import {
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from '@/components/ui/trace'
+import { CodeBlock, CodeBlockContent, CodeBlockHeader, CodeBlockTitle } from '@/components/ui/code-block'
 import { cn } from '@/lib/utils'
-import type { AgentLine, AgentLive, TranscriptLine } from '@/types'
+import type { AgentLine, AgentLive, LiveBlock, TranscriptLine } from '@/types'
 
 // THE SHARED CHAT BOX (I06 Lane B's one rendering law, re-founded on the
-// vendored shadcn Chat family — I16): ONE rendering path (ChatView) renders
-// EVERY chat surface — the briefing/repair transcript through the default
-// export, the console's agent card through AgentTranscript. The box owns
-// the scroll law end to end: the vendored headless scroller is the ONE
-// anchor (live-edge stick → float on scroll-up → re-anchor on catch-up)
-// and the ONE prepend restore; the consumers' hand-rolled sticks and
-// anchors are gone. NO collapse anywhere (ruling a: tool payloads and
-// thinking text render expanded, first-class) and NO message anchoring
-// (ruling b: appended lines — including the operator's own turn — never
-// yank a floated view). The line shapes are the server vocabularies' frozen
-// page lines (lib/kquest/ui/briefing_transcript.rb, console_agent_log.rb —
-// read, never detected client-side).
+// vendored shadcn Chat family — I16, corrected 2026-12-01): ONE rendering
+// path (ChatView) renders EVERY chat surface — the briefing/repair
+// transcript through the default export, the console's agent card through
+// AgentTranscript.
+//
+// The agent's WORK renders on the shadcn trace family (2026-12-01, the
+// operator's ruling that tool calls and thinking are first-class items):
+// a thinking block is a reasoning row (open while it streams, shimmering
+// "Thinking" — and STAYS OPEN when it resolves to "Thought"; the reader
+// may close it, nothing ever closes itself), and a tool call is a tool row
+// — "Running source_read(…)" with its arguments while it runs, then
+// "Ran …" with input and output as code blocks, open by default; an error
+// result reads "Failed …" on the destructive variant. The server-side
+// line vocabularies (lib/kquest/ui/briefing_transcript.rb,
+// console_agent_log.rb) are frozen and READ, never detected client-side;
+// the stream's agent.live frame is the in-flight turn's BLOCKS snapshot
+// (thinking / text / tool_call), so thinking streams AS THINKING.
+//
+// The scroll law is the operator's (ruling b), owned by this box: the view
+// follows the live bottom while the reader is at it; ANY upward scroll
+// floats the view where the reader left it (no tolerance band, no
+// "autoscrolling" window — the vendored primitive's own follow law floats
+// only on a wheel event outside its 180 ms window and snaps back inside an
+// 80 px band, which is the behavior the operator rejected); scrolling back
+// to the bottom re-anchors, and the vendored arrow button is the catch-up
+// affordance. Appended lines — including the operator's own turn — never
+// yank a floated view.
 
 // The box's presentation items: both server vocabularies map onto THIS one
-// shape (keyed by index for the transcript, by seq for the agent log), and
-// ChatView is the only renderer of it.
+// shape (keyed by index for the transcript, by seq for the agent log, by
+// position for the live blocks), and ChatView is the only renderer of it.
 export type ChatItem =
   | { kind: 'operator'; id: string; body: string }
-  // the agent's prose (the transcript's `final`, the log's `assistant`) —
-  // markdown through the one agent-text law
-  | { kind: 'agent'; id: string; body: string }
-  | { kind: 'thinking'; id: string; body: string }
-  | { kind: 'tool_call'; id: string; tool: string; excerpt: string; body?: string }
+  // the agent's prose (the transcript's `final`, the log's `assistant`, the
+  // live text block) — markdown through the one agent-text law; `live`
+  // marks the in-flight edge (the pulsing dot)
+  | { kind: 'agent'; id: string; body: string; live?: boolean; edge?: boolean }
+  // a reasoning row — `live` while the block streams ("Thinking")
+  | { kind: 'thinking'; id: string; body: string; live?: boolean; edge?: boolean }
+  // a tool row: the call (its name + input) paired with its result when
+  // one has arrived (output, is_error); `live` while the call runs
   | {
-      kind: 'tool_result'
+      kind: 'tool_call'
       id: string
       tool: string
-      excerpt: string
-      is_error: boolean
-      body?: string
+      input?: string
+      output?: string
+      is_error?: boolean
+      live?: boolean
+      edge?: boolean
     }
+  // a result with no call to pair with (renders as an output-only tool row)
+  | { kind: 'tool_result'; id: string; tool: string; excerpt: string; is_error: boolean; body?: string }
   | { kind: 'teaching'; id: string; body: string }
   | { kind: 'session'; id: string; label: string; started_at: string }
   | { kind: 'salvage'; id: string; body: string }
-  | { kind: 'live'; id: string; body: string }
 
-// ONE rendering path. The provider runs the live-edge contract (ruling b):
-// autoScroll + end-default + the frozen 80 px "near the bottom" tolerance
-// (today's law on both panes), and NO item ever opts into message anchoring
-// — a scroll-up floats, catch-up re-anchors, and the vendored arrow button
-// is the catch-up affordance. The empty state NEVER renders inside the
-// scroller (an empty scroller stays data-pending-scroll — invisible); the
-// callers render it as a sibling.
+// "At the bottom" for the follow law: within this many pixels of the live
+// edge. Small on purpose — the ruling floats on ANY upward scroll; reaching
+// the edge re-anchors (a scroll to the end lands exactly on it).
+const NEAR_BOTTOM_PX = 4
+
+// The provider runs the structure (items, the end-default on first mount,
+// the prepend restore, the catch-up button) with the primitive's OWN
+// follow law OFF; FollowScroller owns the law.
 function ChatView({
   items,
   className,
@@ -70,31 +104,184 @@ function ChatView({
   onScroll?: (event: UIEvent<HTMLDivElement>) => void
 }) {
   return (
-    <MessageScrollerProvider autoScroll defaultScrollPosition="end" scrollEdgeThreshold={80}>
-      <MessageScroller className={cn('p-1', className)}>
-        <MessageScrollerViewport
-          onScroll={onScroll}
-          data-testid={testId ? `${testId}-viewport` : undefined}
-        >
-          <MessageScrollerContent className="gap-2">
-            {items.map((item) => (
-              <MessageScrollerItem key={item.id} messageId={item.id}>
-                <ChatRow item={item} />
-              </MessageScrollerItem>
-            ))}
-          </MessageScrollerContent>
-        </MessageScrollerViewport>
-        <MessageScrollerButton direction="end" />
-      </MessageScroller>
+    <MessageScrollerProvider autoScroll={false} defaultScrollPosition="end">
+      <FollowScroller items={items} className={className} testId={testId} onScroll={onScroll} />
     </MessageScrollerProvider>
   )
 }
 
-// One item, one row. The frozen glyphs and testids are the consumer tests'
-// pins: `→ tool(excerpt)` / `← tool (error): excerpt` for tool lines, the
-// ` · ` + ` — fresh context window` divider, `taught`, the salvaged partial,
-// the pulsing live tail. Tool/teaching/session/salvage/live rows are NOT
-// bubbles; operator/final/assistant/thinking are.
+function FollowScroller({
+  items,
+  className,
+  testId,
+  onScroll,
+}: {
+  items: ChatItem[]
+  className?: string
+  testId?: string
+  onScroll?: (event: UIEvent<HTMLDivElement>) => void
+}) {
+  const { scrollToEnd } = useMessageScroller()
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const following = useRef(true)
+  // Where the box last put the view (its own follow scrolls), or null until
+  // the first scroll event lands. The reader "moved up" when the view sits
+  // ABOVE that position — never inferred from the previous event, which our
+  // own programmatic scrolls do not produce in time.
+  const anchoredTop = useRef<number | null>(null)
+
+  const isAtBottom = (el: HTMLElement) =>
+    el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX
+
+  // Every scroll event — the reader's or ours: landing at the live edge
+  // re-anchors; sitting ABOVE where the box last put the view floats it; any
+  // other position (below it — a prepend restore, a smooth catch-up in
+  // flight — or the same position with the content grown under it, the
+  // classic stick-to-bottom race) keeps the current state.
+  const handleScroll = (event: UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget
+    if (isAtBottom(el)) {
+      following.current = true
+    } else if (anchoredTop.current === null || el.scrollTop < anchoredTop.current - 1) {
+      following.current = false
+    }
+    anchoredTop.current = el.scrollTop
+    onScroll?.(event)
+  }
+
+  // Content growth — appended lines (child-list mutations) AND a growing
+  // live block (resize) — follows the live edge only while following; a
+  // floated view is left where it is. Two observers, one law: mutations
+  // for the appends (the path every environment has), resize for the
+  // in-place growth a mutation never reports.
+  useEffect(() => {
+    const content = contentRef.current
+    const viewport = viewportRef.current
+    if (!content || !viewport) return
+    const follow = () => {
+      if (!following.current) return
+      scrollToEnd({ behavior: 'auto' })
+      anchoredTop.current = viewport.scrollTop
+    }
+    const mutations = typeof MutationObserver === 'undefined' ? null : new MutationObserver(follow)
+    mutations?.observe(content, { childList: true })
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(follow)
+    resize?.observe(content)
+    return () => {
+      mutations?.disconnect()
+      resize?.disconnect()
+    }
+  }, [scrollToEnd])
+
+  return (
+    <MessageScroller className={cn('p-1', className)}>
+      <MessageScrollerViewport
+        ref={viewportRef}
+        onScroll={handleScroll}
+        data-testid={testId ? `${testId}-viewport` : undefined}
+      >
+        <MessageScrollerContent ref={contentRef} className="gap-2">
+          {items.map((item) => (
+            <MessageScrollerItem key={item.id} messageId={item.id}>
+              <ChatRow item={item} />
+            </MessageScrollerItem>
+          ))}
+        </MessageScrollerContent>
+      </MessageScrollerViewport>
+      <MessageScrollerButton direction="end" />
+    </MessageScroller>
+  )
+}
+
+// A reasoning row (shadcn Trace, reasoning pattern): open while it streams
+// — status running, the title shimmers — and open when it has resolved;
+// nothing ever collapses on resolve (ruling a). The reader may close it.
+function ReasoningRow({ body, live, testId }: { body: string; live: boolean; testId?: string }) {
+  return (
+    <Trace>
+      <TraceCollapsible defaultOpen>
+        <TraceCollapsibleTrigger>
+          <TraceLine status={live ? 'running' : undefined}>
+            <TraceIcon>{live ? <LoaderCircleIcon className="animate-spin" /> : <BrainIcon />}</TraceIcon>
+            <TraceTitle>{live ? 'Thinking' : 'Thought'}</TraceTitle>
+          </TraceLine>
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent className="font-mono text-xs whitespace-pre-wrap" data-testid={testId}>
+          {body}
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </Trace>
+  )
+}
+
+// A tool row (shadcn Trace, tool pattern): "Running <tool>(<args>)" while
+// the call runs; "Ran <tool>(<args>)" once its result lands, or "Failed
+// <tool>(<args>)" when the result is an error. The input (the call's
+// arguments) and the output render as code blocks, open by default — the
+// operator skim-reads them as they are produced (ruling a). The title
+// truncates to one line; the blocks carry the full (server-clamped) text.
+function ToolRow({
+  tool,
+  input,
+  output,
+  isError,
+  live,
+  testId,
+}: {
+  tool: string
+  input?: string
+  output?: string
+  isError?: boolean
+  live?: boolean
+  testId?: string
+}) {
+  const verb = live ? 'Running' : isError ? 'Failed' : 'Ran'
+  return (
+    <Trace>
+      <TraceCollapsible defaultOpen>
+        <TraceCollapsibleTrigger>
+          <TraceLine status={live ? 'running' : isError ? 'error' : undefined}>
+            <TraceIcon>
+              {live ? (
+                <LoaderCircleIcon className="animate-spin" />
+              ) : isError ? (
+                <CircleAlertIcon />
+              ) : (
+                <TerminalIcon />
+              )}
+            </TraceIcon>
+            <TraceTitle>
+              {verb} {tool}
+              {input !== undefined ? `(${input})` : ''}
+            </TraceTitle>
+          </TraceLine>
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent className="space-y-2">
+          {input !== undefined && (
+            <CodeBlock size="sm" data-testid={testId}>
+              <CodeBlockHeader>
+                <CodeBlockTitle>input</CodeBlockTitle>
+              </CodeBlockHeader>
+              <CodeBlockContent wrap>{input}</CodeBlockContent>
+            </CodeBlock>
+          )}
+          {output !== undefined && (
+            <CodeBlock size="sm" variant={isError ? 'destructive' : 'default'}>
+              <CodeBlockHeader>
+                <CodeBlockTitle>{isError ? 'error' : 'output'}</CodeBlockTitle>
+              </CodeBlockHeader>
+              <CodeBlockContent wrap>{output}</CodeBlockContent>
+            </CodeBlock>
+          )}
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </Trace>
+  )
+}
+
+// One item, one row. The consumer tests' pins: the ` · ` + ` — fresh
+// context window` divider, `taught`, the salvaged partial, the live testids.
 function ChatRow({ item }: { item: ChatItem }) {
   switch (item.kind) {
     case 'operator':
@@ -108,57 +295,37 @@ function ChatRow({ item }: { item: ChatItem }) {
     case 'agent':
       // The agent's markdown, rendered (2026-11-27): prose through the
       // typography plugin (dark-aware), GFM for tables/strikethrough — one
-      // agent-text law for the briefing's finals AND the log's assistants.
+      // agent-text law for the briefing's finals, the log's assistants AND
+      // the live text block (the pulsing dot marks the in-flight edge).
       return (
-        <Message align="start">
+        <Message align="start" data-testid={item.edge ? 'live-tail' : undefined}>
           <Bubble variant="muted">
             <BubbleContent>
               <div className="prose prose-sm dark:prose-invert max-w-none">
                 <Markdown remarkPlugins={[remarkGfm]}>{item.body}</Markdown>
               </div>
+              {item.edge && (
+                <span className="inline-block size-1.5 animate-pulse rounded-full bg-chart-3 align-middle" />
+              )}
             </BubbleContent>
           </Bubble>
         </Message>
       )
     case 'thinking':
-      // Ruling (a): thinking text is first-class — expanded, visually
-      // distinct from both parties' text (the tinted bubble, mono).
-      return (
-        <Message align="start">
-          <Bubble variant="tinted" className="max-w-full">
-            <BubbleContent className="gap-1">
-              <p className="font-mono text-[10px] uppercase tracking-wide text-chart-3">thinking</p>
-              <p className="font-mono text-xs whitespace-pre-wrap text-muted-foreground">
-                {item.body}
-              </p>
-            </BubbleContent>
-          </Bubble>
-        </Message>
-      )
+      return <ReasoningRow body={item.body} live={item.live === true} testId={item.edge ? 'live-tail' : undefined} />
     case 'tool_call':
-      // The excerpt always shows; the server `body` (the server's own clamp)
-      // renders in full, expanded, no toggle.
       return (
-        <div className="min-w-0">
-          <p className="font-mono text-xs break-all text-muted-foreground">→ {item.tool}({item.excerpt})</p>
-          {item.body !== undefined && (
-            <pre className="mt-1 overflow-x-auto rounded-lg bg-muted/60 p-2 font-mono text-xs break-words whitespace-pre-wrap">
-              {item.body}
-            </pre>
-          )}
-        </div>
+        <ToolRow
+          tool={item.tool}
+          input={item.input}
+          output={item.output}
+          isError={item.is_error}
+          live={item.live}
+          testId={item.edge ? 'live-tool-input' : undefined}
+        />
       )
     case 'tool_result':
-      return (
-        <div className="min-w-0">
-          <p className={cn('font-mono text-xs break-all', item.is_error ? 'text-destructive' : 'text-muted-foreground')}>← {item.tool}{item.is_error ? ' (error)' : ''}: {item.excerpt}</p>
-          {item.body !== undefined && (
-            <pre className="mt-1 overflow-x-auto rounded-lg bg-muted/60 p-2 font-mono text-xs break-words whitespace-pre-wrap">
-              {item.body}
-            </pre>
-          )}
-        </div>
-      )
+      return <ToolRow tool={item.tool} output={item.body ?? item.excerpt} isError={item.is_error} />
     case 'teaching':
       // FM-27: the engine's kept-tool-call corrective — what the model was
       // taught, in stream order (the chart-3 accent).
@@ -190,24 +357,35 @@ function ChatRow({ item }: { item: ChatItem }) {
           [salvaged partial — audit only] {item.body}
         </p>
       )
-    case 'live':
-      // The in-flight turn's accumulated tail (increments, server-clamped).
-      return (
-        <p
-          data-testid="live-tail"
-          className="rounded-lg border border-dashed border-border/60 bg-muted/20 p-2 text-xs whitespace-pre-wrap text-muted-foreground"
-        >
-          <span className="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-chart-3 align-middle" />
-          {item.body}
-        </p>
-      )
   }
+}
+
+// The pairing law for both vocabularies: a tool_call renders AT ITS
+// POSITION with its input and absorbs the result that answers it — the
+// first result still unassigned when it arrives (results follow their calls
+// in conversation order; a call naming the result's tool is preferred).
+// A result that arrives with no call open renders standalone (output only).
+type Pairable = { kind: string; tool?: string }
+function pairToolResults(lines: Pairable[]): { resultFor: Map<number, number>; absorbed: Set<number> } {
+  const resultFor = new Map<number, number>()
+  const absorbed = new Set<number>()
+  const open: number[] = []
+  lines.forEach((line, i) => {
+    if (line.kind === 'tool_call') open.push(i)
+    else if (line.kind === 'tool_result' && open.length > 0) {
+      const match = open.find((c) => lines[c].tool === line.tool) ?? open[0]
+      open.splice(open.indexOf(match), 1)
+      resultFor.set(match, i)
+      absorbed.add(i)
+    }
+  })
+  return { resultFor, absorbed }
 }
 
 // The briefing/repair transcript (lib/kquest/ui/briefing_transcript.rb's
 // page lines, keyed by index). The empty state and the honest omitted count
 // render OUTSIDE the scroller (L15 — never silent truncation); the box owns
-// the anchor, so the caller hands no refs and no scroll handlers.
+// the follow law, so the caller hands no refs and no scroll handlers.
 export default function TranscriptChat({
   lines,
   omitted,
@@ -232,7 +410,7 @@ export default function TranscriptChat({
   }
   return (
     <>
-      <ChatView items={lines.map(toChatItem)} className={className} testId={testId} onScroll={onScroll} />
+      <ChatView items={toChatItems(lines)} className={className} testId={testId} onScroll={onScroll} />
       {omitted > 0 && (
         <p className="text-xs text-muted-foreground">
           showing the last {lines.length} of {lines.length + omitted} lines.
@@ -242,34 +420,57 @@ export default function TranscriptChat({
   )
 }
 
-function toChatItem(line: TranscriptLine, i: number): ChatItem {
-  const id = String(i)
-  switch (line.kind) {
-    case 'operator':
-      return { kind: 'operator', id, body: line.body }
-    case 'final':
-      return { kind: 'agent', id, body: line.body }
-    case 'tool_call':
-      return { kind: 'tool_call', id, tool: line.tool, excerpt: line.excerpt, body: line.body }
-    case 'tool_result':
-      return {
-        kind: 'tool_result',
-        id,
-        tool: line.tool,
-        excerpt: line.excerpt,
-        is_error: line.is_error,
-        body: line.body,
+function toChatItems(lines: TranscriptLine[]): ChatItem[] {
+  const items: ChatItem[] = []
+  const { resultFor, absorbed } = pairToolResults(lines)
+  lines.forEach((line, i) => {
+    if (absorbed.has(i)) return
+    const id = String(i)
+    switch (line.kind) {
+      case 'operator':
+        items.push({ kind: 'operator', id, body: line.body })
+        break
+      case 'final':
+        items.push({ kind: 'agent', id, body: line.body })
+        break
+      case 'tool_call': {
+        const r = resultFor.has(i) ? lines[resultFor.get(i)!] : undefined
+        items.push({
+          kind: 'tool_call',
+          id,
+          tool: line.tool,
+          input: line.body ?? line.excerpt,
+          output: r && r.kind === 'tool_result' ? r.body ?? r.excerpt : undefined,
+          is_error: r && r.kind === 'tool_result' ? r.is_error : undefined,
+        })
+        break
       }
-    case 'salvage':
-      return { kind: 'salvage', id, body: line.body }
-  }
+      case 'tool_result':
+        items.push({
+          kind: 'tool_result',
+          id,
+          tool: line.tool,
+          excerpt: line.excerpt,
+          is_error: line.is_error,
+          body: line.body,
+        })
+        break
+      case 'salvage':
+        items.push({ kind: 'salvage', id, body: line.body })
+        break
+    }
+  })
+  return items
 }
 
 // The console's agent card (lib/kquest/ui/console_agent_log.rb's page lines,
-// keyed by their global seq) with the in-flight `live` tail as the LAST item.
-// With no lines the precedence is error > loading > empty — the caller
-// passes the state it owns (failed / first-read-in-flight), the box renders
-// it OUTSIDE the scroller: the four states, each named, never raw.
+// keyed by their global seq) with the in-flight turn's BLOCKS as the live
+// items after them — a thinking block a reasoning row ("Thinking"), a text
+// block the agent bubble in progress, a tool_call block a running tool row.
+// The LAST live block is the live edge and carries the `live-tail` testid.
+// With no lines and nothing live the precedence is error > loading > empty —
+// the caller passes the state it owns (failed / first-read-in-flight), the
+// box renders it OUTSIDE the scroller: the four states, each named, never raw.
 export function AgentTranscript({
   lines,
   live,
@@ -314,25 +515,61 @@ export function AgentTranscript({
     }
     return null
   }
-  const items = lines.map(toAgentItem)
-  if (live) items.push({ kind: 'live', id: 'live', body: live.body })
+  const items = toAgentItems(lines, live)
   return <ChatView items={items} className={className} testId={testId} onScroll={onScroll} />
 }
 
-function toAgentItem(line: AgentLine): ChatItem {
-  const id = String(line.seq)
-  switch (line.kind) {
-    case 'session':
-      return { kind: 'session', id, label: line.label, started_at: line.started_at }
-    case 'thinking':
-      return { kind: 'thinking', id, body: line.body }
-    case 'assistant':
-      return { kind: 'agent', id, body: line.body }
-    case 'tool_call':
-      return { kind: 'tool_call', id, tool: line.tool, excerpt: line.excerpt }
-    case 'tool_result':
-      return { kind: 'tool_result', id, tool: line.tool, excerpt: line.excerpt, is_error: line.is_error }
-    case 'teaching':
-      return { kind: 'teaching', id, body: line.body }
-  }
+function toAgentItems(lines: AgentLine[], live: AgentLive | null): ChatItem[] {
+  const items: ChatItem[] = []
+  const { resultFor, absorbed } = pairToolResults(lines)
+  lines.forEach((line, i) => {
+    if (absorbed.has(i)) return
+    const id = String(line.seq)
+    switch (line.kind) {
+      case 'session':
+        items.push({ kind: 'session', id, label: line.label, started_at: line.started_at })
+        break
+      case 'thinking':
+        items.push({ kind: 'thinking', id, body: line.body })
+        break
+      case 'assistant':
+        items.push({ kind: 'agent', id, body: line.body })
+        break
+      case 'tool_call': {
+        const r = resultFor.has(i) ? lines[resultFor.get(i)!] : undefined
+        items.push({
+          kind: 'tool_call',
+          id,
+          tool: line.tool,
+          input: line.excerpt,
+          output: r && r.kind === 'tool_result' ? r.excerpt : undefined,
+          is_error: r && r.kind === 'tool_result' ? r.is_error : undefined,
+        })
+        break
+      }
+      case 'tool_result':
+        items.push({ kind: 'tool_result', id, tool: line.tool, excerpt: line.excerpt, is_error: line.is_error })
+        break
+      case 'teaching':
+        items.push({ kind: 'teaching', id, body: line.body })
+        break
+    }
+  })
+  const blocks = live?.blocks ?? []
+  const edge = blocks.length - 1
+  blocks.forEach((block: LiveBlock, i) => {
+    const id = `live:${i}`
+    switch (block.type) {
+      case 'thinking':
+        items.push({ kind: 'thinking', id, body: block.text, live: true, edge: i === edge })
+        break
+      case 'text':
+        items.push({ kind: 'agent', id, body: block.text, live: true, edge: i === edge })
+        break
+      case 'tool_call':
+        items.push({ kind: 'tool_call', id, tool: block.tool, input: block.arguments, live: true, edge: i === edge })
+        break
+    }
+  })
+  return items
 }

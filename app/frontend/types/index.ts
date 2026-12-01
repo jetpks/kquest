@@ -221,8 +221,8 @@ export type TranscriptLine =
   | { kind: 'final'; body: string }
   // `body` rides ONLY when the payload exceeded the excerpt clamp
   // (server law: absent = excerpt IS the whole payload) — the chat renders
-  // a Collapsible expand for the clamped ones. The blob keeps verbatim
-  // bytes either way; the clamp notes itself when it fires.
+  // it as the tool row's input/output code block, expanded. The blob keeps
+  // verbatim bytes either way; the clamp notes itself when it fires.
   | { kind: 'tool_call'; tool: string; excerpt: string; body?: string }
   | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; body?: string }
   | { kind: 'salvage'; body: string; marked: boolean }
@@ -239,8 +239,20 @@ export type AgentLine =
   | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; seq: number }
   | { kind: 'teaching'; body: string; seq: number }
 
-// The in-flight turn's aggregated deltas — the streaming tail.
-export type AgentLive = { kind: 'live'; body: string }
+// The in-flight turn's BLOCKS — the streaming edge (2026-12-01). Each
+// agent.live frame is a SNAPSHOT of the turn as the gem grew it: the
+// thinking block(s), the text block(s) and the tool calls (name + the
+// arguments as streamed) in order — so the pane streams thinking AS
+// THINKING (an open reasoning row) and a call AS A CALL (a running tool
+// row), never one jumbled tail. A snapshot REPLACES the pane's live state
+// (AGENTS.md: a chunk that is a snapshot may replace); text blocks are
+// tail-clamped server-side (the newest text streams), arguments
+// head-clamped like the persisted tool_call line.
+export type LiveBlock =
+  | { type: 'thinking'; text: string }
+  | { type: 'text'; text: string }
+  | { type: 'tool_call'; tool: string; arguments: string }
+export type AgentLive = { kind: 'live'; blocks: LiveBlock[] }
 
 // A still-`enqueued` operator turn (the open session's service order — the
 // worker consumes ORDER BY seq).
