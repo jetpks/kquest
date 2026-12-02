@@ -1,0 +1,93 @@
+# frozen_string_literal: true
+
+module Kquest
+  module Queries
+    # THE MAP — the frontier read the restructured console shows (stage 1
+    # step (3) of the quest restructure; space note
+    # `notes/plan-20261202T021930Z-quest-restructure.md` §12).
+    #
+    # The frontier is the MAP (stored, nothing owed); the queue is DERIVED
+    # from the skeleton. This query reads both halves at once:
+    #
+    #   split    — the open needs by adjacency: on-path (filed beside a
+    #              chapter, `frontier_entries.chapter_id` set) vs filed (no
+    #              chapter). The headline signal.
+    #   chapters — the skeleton in order, each with its claim ROLLUP over
+    #              `chapter_claims` × `v_path_status` (linked / intended /
+    #              terminal / path_closed / open) and its on-path needs.
+    #              `open` is the chapter's share of the derived queue:
+    #              claims under it that neither terminate nor close by
+    #              derivation.
+    #
+    # A chapter with no linked claims yet is honest about it (zeros) — that
+    # is the state before triage populates `chapter_claims`.
+    class ChapterMap
+      def initialize(conn:)
+        @conn = conn
+      end
+
+      def map(quest_id:)
+        chapters = @conn[:chapters].where(quest_id: quest_id).order(:position).to_a
+        rollups = rollups(quest_id)
+        needs = on_path_needs(quest_id)
+        open_total = @conn[:frontier_entries].where(quest_id: quest_id, state: "open").count
+        on_path_total = needs.values.map(&:size).sum
+
+        {
+          split: {open: open_total, on_path: on_path_total, filed: open_total - on_path_total},
+          chapters: chapters.map do |ch|
+            r = rollups.fetch(ch[:id], EMPTY_ROLLUP)
+            {id: ch[:id], position: ch[:position], title: ch[:title], intent: ch[:intent],
+             state: ch[:state], source: ch[:source],
+             claims: r[:claims], intended: r[:intended], terminal: r[:terminal],
+             path_closed: r[:path_closed], open: r[:open],
+             on_path_needs: needs.fetch(ch[:id], [])}
+          end
+        }
+      end
+
+      EMPTY_ROLLUP = {claims: 0, intended: 0, terminal: 0, path_closed: 0, open: 0}.freeze
+
+      private
+
+      # Per-chapter claim rollup over the mapping × the closure view. A claim
+      # linked twice to one chapter is impossible (uq pair); linked to two
+      # chapters it counts once in each — its role is question-relative.
+      def rollups(quest_id)
+        rows = @conn[:chapter_claims]
+                 .where(Sequel[:chapter_claims][:quest_id] => quest_id)
+                 .join(:v_path_status, claim_id: :claim_id)
+                 .group(:chapter_id)
+                 .select(:chapter_id,
+                         Sequel.lit("count(*) AS claims"),
+                         Sequel.lit("count(*) FILTER (WHERE role = 'intended') AS intended"),
+                         Sequel.lit("count(*) FILTER (WHERE v_path_status.has_terminal) AS terminal"),
+                         Sequel.lit("count(*) FILTER (WHERE v_path_status.path_closed) AS path_closed"),
+                         Sequel.lit("count(*) FILTER (WHERE NOT v_path_status.has_terminal " \
+                                    "AND NOT v_path_status.path_closed) AS open"))
+                 .to_a
+        rows.to_h { |r| [r[:chapter_id], {claims: r[:claims], intended: r[:intended],
+                                           terminal: r[:terminal], path_closed: r[:path_closed],
+                                           open: r[:open]}] }
+      end
+
+      # Open needs by the chapter they are filed beside, in mass order (the
+      # v_frontier_open order) — the same row shape the inspector's listing
+      # carries, so the page renders one entry type.
+      def on_path_needs(quest_id)
+        rows = @conn[:v_frontier_open]
+                 .where(Sequel[:v_frontier_open][:quest_id] => quest_id)
+                 .join(:frontier_entries, id: :entry_id)
+                 .where { Sequel[:frontier_entries][:chapter_id] !~ nil }
+                 .select(Sequel[:v_frontier_open][:entry_id], Sequel[:v_frontier_open][:claim_seq],
+                         Sequel[:v_frontier_open][:need], Sequel[:v_frontier_open][:uncertainty],
+                         Sequel[:v_frontier_open][:relevance], Sequel[:v_frontier_open][:mass],
+                         Sequel[:frontier_entries][:chapter_id])
+                 .order(Sequel.desc(:mass), :entry_id)
+                 .to_a
+        rows.group_by { |r| r[:chapter_id] }
+            .transform_values { |rs| rs.map { |r| r.slice(:entry_id, :claim_seq, :need, :uncertainty, :relevance, :mass) } }
+      end
+    end
+  end
+end

@@ -16,7 +16,7 @@ vi.mock('@/layouts/AppLayout', () => ({
   default: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 
-import Index from './Index'
+import Index, { fileableChapters } from './Index'
 
 const base = {
   listing: {
@@ -30,7 +30,7 @@ const base = {
   filters: {},
 }
 
-function renderPage(page: Partial<typeof base> = {}) {
+function renderPage(page: Record<string, unknown> = {}) {
   Object.keys(pageProps).forEach((k) => delete pageProps[k])
   Object.assign(pageProps, base, page)
   return render(<Index />)
@@ -66,5 +66,126 @@ describe('Frontier/Index', () => {
     const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))
     expect(hrefs).toContain('/quests//frontier.csv')
     expect(hrefs.some((h) => h?.includes('sort=age'))).toBe(true)
+  })
+})
+
+describe('Frontier/Index — the map (stage 1 step 3)', () => {
+  const chapters = [
+    { id: 'c1', position: 1, title: 'Which fields study text-as-evidence', intent: 'the whole question', state: 'active', source: 'topic_questions[0]',
+      claims: 3, intended: 1, terminal: 2, path_closed: 1, open: 0,
+      on_path_needs: [{ entry_id: 'e9', claim_seq: 9, need: 'an adjacent question', uncertainty: 3, relevance: 4, mass: 12 }] },
+    { id: 'c2', position: 2, title: 'The two proof structures', intent: null, state: 'further_work', source: 'operator',
+      claims: 0, intended: 0, terminal: 0, path_closed: 0, open: 0, on_path_needs: [] },
+    { id: 'c3', position: 3, title: 'A retired one', intent: null, state: 'retired', source: 'operator',
+      claims: 2, intended: 2, terminal: 0, path_closed: 0, open: 2, on_path_needs: [] },
+  ]
+  const split = { open: 56, on_path: 1, filed: 55 }
+  const listing = (row: Record<string, unknown>) => ({ rows: [row], requested: 1, cap: 50, existed: 1 })
+  const beside = (c: HTMLDivElement) => ({
+    trigger: c.querySelector('[role="combobox"]')!.textContent ?? '',
+    value: (c.querySelector('[data-testid="file-beside-value"]') as HTMLInputElement).value,
+    submit: c.querySelector('button[type="submit"]') as HTMLButtonElement,
+    unfile: c.querySelector('[data-testid="unfile"]'),
+  })
+
+  it('renders the split: open · on-path · filed', () => {
+    const { container } = renderPage({ split, chapters })
+    const t = container.querySelector('[data-testid="map-split"]')!.textContent ?? ''
+    expect(t).toContain('56 open')
+    expect(t).toContain('1 on-path')
+    expect(t).toContain('55 filed')
+  })
+
+  it('shows the empty-queue hint only while nothing is on-path', () => {
+    const withHint = renderPage({ split: { open: 56, on_path: 0, filed: 56 }, chapters })
+    expect(withHint.container.querySelector('[data-testid="split-hint"]')).not.toBeNull()
+    withHint.unmount()
+    const without = renderPage({ split, chapters })
+    expect(without.container.querySelector('[data-testid="split-hint"]')).toBeNull()
+  })
+
+  it('renders the skeleton in order with each rollup, honest zeros, and state badges', () => {
+    const { container } = renderPage({ split, chapters })
+    const cards = container.querySelectorAll('[data-testid="chapter"]')
+    expect(cards.length).toBe(3)
+    expect(cards[0].textContent).toContain('1.')
+    expect(cards[0].textContent).toContain('Which fields study text-as-evidence')
+    expect(cards[0].querySelector('[data-testid="chapter-rollup"]')!.textContent)
+      .toContain('3 linked · 1 intended · 2 terminal · 1 closed by derivation · 0 open · 1 on-path')
+    expect(cards[0].getAttribute('data-state')).toBe('active')
+    expect(cards[0].querySelector('[data-testid="chapter-state"]')).toBeNull()
+    expect(cards[1].querySelector('[data-testid="chapter-rollup"]')!.textContent).toContain('no claims linked yet')
+    expect(cards[1].querySelector('[data-testid="chapter-state"]')!.textContent).toBe('further work')
+    expect(cards[0].textContent).toContain('the whole question')
+  })
+
+  it("lists a chapter's on-path needs beside it, each with a move/unfile control on that chapter", () => {
+    const { container } = renderPage({ split, chapters })
+    const needs = container.querySelector('[data-testid="chapter"] [data-testid="chapter-needs"]')!
+    expect(needs.textContent).toContain('K9')
+    expect(needs.textContent).toContain('an adjacent question')
+    const fb = needs.querySelector('[data-testid="file-beside"]') as HTMLDivElement
+    const b = beside(fb)
+    expect(fb.getAttribute('data-current')).toBe('c1')
+    expect(b.trigger).toContain('1. Which fields study text-as-evidence')
+    expect(b.value).toBe('c1')
+    expect(b.submit.textContent).toBe('move')
+    expect(b.submit.disabled).toBe(false)
+    expect(b.unfile).not.toBeNull()
+  })
+
+  it('renders the skeleton empty state when there are no chapters', () => {
+    const { container } = renderPage({ chapters: [], split: { open: 3, on_path: 0, filed: 3 } })
+    expect(container.querySelector('[data-testid="skeleton-empty"]')!.textContent).toContain('No chapters yet')
+  })
+
+  it('a filed entry: the Select is at its placeholder, nothing to submit, no unfile', () => {
+    const { container } = renderPage({ split, chapters, listing: listing(
+      { entry_id: 'e1', claim_seq: 1, need: 'a filed need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '', chapter_id: null }) })
+    const entry = container.querySelector('[data-testid="entry"]')!
+    expect(entry.getAttribute('data-chapter-id')).toBeNull()
+    const fb = entry.querySelector('[data-testid="file-beside"]') as HTMLDivElement
+    const b = beside(fb)
+    expect(b.trigger).toContain('file beside…')
+    expect(b.value).toBe('')
+    expect(b.submit.textContent).toBe('file')
+    expect(b.submit.disabled).toBe(true)
+    expect(b.unfile).toBeNull()
+    expect(fb.querySelector('form')!.getAttribute('action')).toBe('/quests//frontier/e1/chapter')
+    expect(fb.querySelector('input[name="_csrf_token"]')).not.toBeNull()
+  })
+
+  it('an entry beside a chapter: the Select names it, move is enabled, unfile posts an empty chapter_id', () => {
+    const { container } = renderPage({ split, chapters, listing: listing(
+      { entry_id: 'e1', claim_seq: 1, need: 'an adjacent need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '', chapter_id: 'c1' }) })
+    const entry = container.querySelector('[data-testid="entry"]')!
+    expect(entry.getAttribute('data-chapter-id')).toBe('c1')
+    const fb = entry.querySelector('[data-testid="file-beside"]') as HTMLDivElement
+    expect(fb.getAttribute('data-current')).toBe('c1')
+    const b = beside(fb)
+    expect(b.trigger).toContain('1. Which fields study text-as-evidence')
+    expect(b.value).toBe('c1')
+    expect(b.submit.textContent).toBe('move')
+    expect(b.submit.disabled).toBe(false)
+    const unfile = b.unfile as HTMLFormElement
+    expect(unfile.getAttribute('action')).toBe('/quests//frontier/e1/chapter')
+    expect((unfile.querySelector('input[name="chapter_id"]') as HTMLInputElement).value).toBe('')
+    expect(unfile.querySelector('input[name="_csrf_token"]')).not.toBeNull()
+  })
+
+  it('offers only non-retired chapters to file beside', () => {
+    expect(fileableChapters(chapters as never).map((c) => c.id)).toEqual(['c1', 'c2'])
+  })
+
+  it('renders the entries empty state under a filter', () => {
+    const { container } = renderPage({ split, chapters, listing: { rows: [], requested: 0, cap: 50, existed: 0 } })
+    expect(container.querySelector('[data-testid="entries-empty"]')!.textContent).toContain('Nothing here')
+  })
+
+  it('keeps the where filter on the sort links', () => {
+    const { container } = renderPage({ split, chapters, filters: { where: 'filed' } })
+    const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))
+    expect(hrefs).toContain('/quests//frontier?sort=age&where=filed')
+    expect(hrefs).toContain('/quests//frontier?where=onpath')
   })
 })
