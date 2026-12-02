@@ -584,7 +584,7 @@ CREATE TABLE public.quest_lifecycle_events (
     CONSTRAINT ck_quest_lifecycle_archive_counts_pair CHECK (((to_state = 'archived'::text) = ((claims_at_archive IS NOT NULL) AND (evidence_at_archive IS NOT NULL) AND (frontier_open_at_archive IS NOT NULL)))),
     CONSTRAINT ck_quest_lifecycle_archive_fingerprint_pair CHECK (((to_state = 'archived'::text) = (graph_fingerprint IS NOT NULL))),
     CONSTRAINT ck_quest_lifecycle_archive_pair CHECK (((to_state = 'archived'::text) = (verification_phase_id IS NOT NULL))),
-    CONSTRAINT ck_quest_lifecycle_transition CHECK (((((((((((from_state = 'active'::text) AND (to_state = 'paused'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'active'::text))) OR ((from_state = 'active'::text) AND (to_state = 'complete'::text))) OR ((from_state = 'paused'::text) AND (to_state = 'complete'::text))) OR ((from_state = 'active'::text) AND (to_state = 'stopped'::text))) OR ((from_state = 'paused'::text) AND (to_state = 'stopped'::text))) OR ((from_state = 'stopped'::text) AND (to_state = 'active'::text))) OR ((from_state = 'complete'::text) AND (to_state = 'archived'::text))) OR ((from_state = 'stopped'::text) AND (to_state = 'archived'::text))))
+    CONSTRAINT ck_quest_lifecycle_transition CHECK ((((from_state = 'active'::text) AND (to_state = 'paused'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'active'::text)) OR ((from_state = 'active'::text) AND (to_state = 'complete'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'complete'::text)) OR ((from_state = 'active'::text) AND (to_state = 'stopped'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'stopped'::text)) OR ((from_state = 'stopped'::text) AND (to_state = 'active'::text)) OR ((from_state = 'complete'::text) AND (to_state = 'archived'::text)) OR ((from_state = 'stopped'::text) AND (to_state = 'archived'::text))))
 );
 
 
@@ -1386,6 +1386,67 @@ CREATE VIEW public.v_frontier_mass AS
     COALESCE(sum(mass), (0)::bigint) AS mass
    FROM public.v_frontier_open
   GROUP BY quest_id;
+
+
+--
+-- Name: v_path_status; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_path_status AS
+ WITH RECURSIVE walk(root_id, node_id, terminal_type) AS (
+         SELECT c_1.id,
+            d.parent_claim_id,
+            p.terminal_type
+           FROM ((public.claims c_1
+             JOIN public.claim_derivations d ON ((d.claim_id = c_1.id)))
+             JOIN public.claims p ON ((p.id = d.parent_claim_id)))
+        UNION
+         SELECT w.root_id,
+            d.parent_claim_id,
+            p.terminal_type
+           FROM ((walk w
+             JOIN public.claim_derivations d ON ((d.claim_id = w.node_id)))
+             JOIN public.claims p ON ((p.id = d.parent_claim_id)))
+        ), leaves AS (
+         SELECT w.root_id,
+            w.node_id,
+                CASE
+                    WHEN (w.terminal_type IS NOT NULL) THEN 'terminal'::text
+                    WHEN (EXISTS ( SELECT 1
+                       FROM public.frontier_entries f
+                      WHERE ((f.claim_id = w.node_id) AND (f.state = 'open'::text)))) THEN 'pending'::text
+                    ELSE 'dangling'::text
+                END AS kind
+           FROM walk w
+          WHERE (NOT (EXISTS ( SELECT 1
+                   FROM public.claim_derivations d2
+                  WHERE (d2.claim_id = w.node_id))))
+        ), tallied AS (
+         SELECT l.root_id,
+            count(*) AS leaf_count,
+            count(*) FILTER (WHERE (l.kind = 'terminal'::text)) AS terminal_leaf_count,
+            count(*) FILTER (WHERE (l.kind = 'dangling'::text)) AS dangling_count,
+            count(*) FILTER (WHERE (l.kind = 'pending'::text)) AS pending_count
+           FROM leaves l
+          GROUP BY l.root_id
+        ), roots AS (
+         SELECT DISTINCT walk.root_id
+           FROM walk
+        )
+ SELECT c.quest_id,
+    c.id AS claim_id,
+    c.quest_seq,
+    (c.terminal_type IS NOT NULL) AS has_terminal,
+    ((c.terminal_type IS NULL) AND (r.root_id IS NOT NULL)) AS derived_arm,
+    COALESCE(t.leaf_count, (0)::bigint) AS leaf_count,
+    COALESCE(t.terminal_leaf_count, (0)::bigint) AS terminal_leaf_count,
+    COALESCE(t.dangling_count, (0)::bigint) AS dangling_count,
+    COALESCE(t.pending_count, (0)::bigint) AS pending_count,
+    ((c.terminal_type IS NULL) AND (r.root_id IS NOT NULL) AND (COALESCE(t.leaf_count, (0)::bigint) = 0)) AS cyclic,
+    ((c.terminal_type IS NULL) AND (r.root_id IS NOT NULL) AND (COALESCE(t.leaf_count, (0)::bigint) > 0) AND (t.leaf_count = t.terminal_leaf_count)) AS path_closed
+   FROM ((public.claims c
+     LEFT JOIN roots r ON ((r.root_id = c.id)))
+     LEFT JOIN tallied t ON ((t.root_id = c.id)));
 
 
 --
@@ -3145,4 +3206,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261129151000_add_serve_receipts.rb'),
 ('20261130120000_flip_evidence_to_byte_citations.rb'),
 ('20261130150000_add_quests_awaiting_inference_since.rb'),
-('20261130190000_add_descent_drain_phase_kind.rb');
+('20261130190000_add_descent_drain_phase_kind.rb'),
+('20261202030000_add_v_path_status_view.rb');
