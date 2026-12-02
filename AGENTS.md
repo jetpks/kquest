@@ -72,6 +72,10 @@ it is wrong regardless of how clean the code is.
   land in `app/frontend/components/ui/` — the `@/*` alias lives in the ROOT
   `tsconfig.json`; a literal `@/` directory at the repo root means alias
   resolution broke.
+- **When a control has a shadcn primitive, add it** (operator, 2026-12-02:
+  *"usually worth it, but not required"*). A hand-rolled substitute — a row of
+  buttons standing in for a `Select`, say — is the exception, not the default;
+  reach for it only when the primitive genuinely doesn't fit.
 - Flash surfaces as **toasts** (sonner, wired in `AppLayout`); pages never
   render `flash` themselves.
 - Interaction affordances tell the truth: click-only controls get
