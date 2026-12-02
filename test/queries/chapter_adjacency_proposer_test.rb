@@ -77,8 +77,8 @@ class ChapterAdjacencyProposerTest < Minitest::Test
     p, = proposer([])
     ids = p.open_needs(quest_id: @quest_id).map { |n| n[:entry_id] }.sort # the chunk order is mass desc, entry_id
     good = ->(slice) { JSON.generate(slice.map { |id| row(id, 1, "hinges") }) }
-    # chunk 1 (all 4) → garbage; halves (2 + 2) → good each
-    responses = ["not json at all",
+    # chunk 1 (all 4) → a TRUNCATED array (has '[', never closes); halves (2 + 2) → good each
+    responses = ['[{"entry_id": "' + ids[0].to_s + '", "chapter": ',
                  -> { good.call(ids[0, 2]) },
                  -> { good.call(ids[2, 2]) }]
     p, = proposer(responses)
@@ -90,14 +90,37 @@ class ChapterAdjacencyProposerTest < Minitest::Test
     assert_equal 1, splits
   end
 
-  def test_a_single_need_that_never_parses_is_recorded_not_raised
+  def test_a_single_need_whose_array_never_parses_is_recorded_not_raised
     e1, = needs(1)
-    p, = proposer(["garbage", JSON.generate("still not an array")])
+    p, = proposer(['[{"entry_id": "', '[{ "chapter": }]'])
     out = p.proposals(quest_id: @quest_id)
     assert_equal 1, out.size
     assert_nil out.first[:chapter_id]
     assert_match(/no parseable output/, out.first[:reason])
     assert_equal [[e1, :unparseable]], p.last_rejected
+  end
+
+  # The 2026-12-02 lesson: a model that decides "none" answers in PROSE. That
+  # is a verdict for the whole slice, not a parse failure — it must not halve
+  # (a silent halving cascade looked like runaway thinking until
+  # sig_generation_stops showed zero 'length' stops).
+  def test_a_prose_none_reply_is_a_verdict_not_a_halving
+    e1, e2 = needs(2)
+    p, calls = proposer(["None of these bear on any chapter; they stay filed."])
+    splits = 0
+    p.on_split = ->(_n) { splits += 1 }
+    out = p.proposals(quest_id: @quest_id)
+    assert_equal 1, calls.size, "one call, no cascade"
+    assert_equal 0, splits
+    assert_equal [e1, e2].sort, out.map { |r| r[:entry_id] }.sort
+    assert out.all? { |r| r[:chapter_id].nil? && r[:reason] == "no proposal" }
+    assert_equal [[e1, :none_named], [e2, :none_named]], p.last_rejected.sort
+  end
+
+  def test_an_array_wrapped_in_an_object_or_followed_by_prose_parses
+    e1, = needs(1)
+    p, = proposer(['Sure! {"links": ' + JSON.generate([row(e1, 1, "hinges")]) + "} hope that helps"])
+    assert_equal @c1, p.proposals(quest_id: @quest_id).first[:chapter_id]
   end
 
   def test_apply_writes_model_filings_with_their_reason_and_clears_when_filed

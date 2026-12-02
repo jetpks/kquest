@@ -53,6 +53,20 @@ export type ChapterRollup = {
   path_closed: number
   open: number
   on_path_needs: Pick<FrontierEntry, 'entry_id' | 'claim_seq' | 'need' | 'uncertainty' | 'relevance' | 'mass' | 'chapter_set_by' | 'chapter_reason'>[]
+  links?: ChapterLink[]
+}
+
+export type ChapterLink = {
+  link_id: string
+  claim_id: string
+  claim_seq: number
+  text: string
+  role: 'intended' | 'supporting'
+  set_by: 'model' | 'operator' | null
+  reason: string | null
+  cosine: number | null
+  has_terminal: boolean | null
+  path_closed: boolean | null
 }
 
 export type FrontierProps = {
@@ -123,6 +137,31 @@ export default function Index() {
                         {' · '}
                         {ch.on_path_needs.length} on-path
                       </p>
+                      {(ch.links ?? []).length > 0 && (
+                        <details className="text-xs" data-testid="chapter-links">
+                          <summary className="cursor-pointer select-none text-muted-foreground">
+                            {ch.links!.length} linked claim{ch.links!.length === 1 ? '' : 's'} — review
+                          </summary>
+                          <ul className="mt-1 space-y-1 border-l border-border pl-3">
+                            {ch.links!.map((l) => (
+                              <li key={l.link_id} className="flex flex-wrap items-baseline gap-2" data-testid="chapter-link" data-set-by={l.set_by ?? undefined}>
+                                <span className="font-mono text-muted-foreground">K{l.claim_seq}</span>
+                                <span className="flex-1">{l.text}</span>
+                                {l.cosine !== null && <span className="font-mono text-muted-foreground" title="cosine distance to the chapter's intent">cos {l.cosine.toFixed(2)}</span>}
+                                {l.has_terminal ? <span className="text-muted-foreground">terminal</span>
+                                  : l.path_closed ? <span className="text-muted-foreground">closed by derivation</span>
+                                  : <Badge variant="secondary" data-testid="link-open">open</Badge>}
+                                {l.set_by === 'model' && <Badge variant="secondary">proposed</Badge>}
+                                {l.reason && <span className="w-full text-muted-foreground" data-testid="link-reason">{l.reason}</span>}
+                                <form method="post" action={`/quests/${questId}/chapter_claims/${l.link_id}/unlink`} className="inline" data-testid="unlink">
+                                  <input type="hidden" name="_csrf_token" value={csrfToken()} />
+                                  <Button type="submit" size="xs" variant="ghost">unlink</Button>
+                                </form>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
                       {ch.intent && (
                         <details className="text-xs text-muted-foreground">
                           <summary className="cursor-pointer select-none">intent</summary>

@@ -265,4 +265,55 @@ class GraphFrontierIndexTest < Minitest::Test
   ensure
     OrchestratorFixtures.cleanup(conn, user_id: other[:user_id]) if other
   end
+
+  # ---- step (5): the claim↔chapter links and their review door -----------------
+
+  def link(chapter_id, seq, set_by: "model", reason: "report §N", cosine: 0.3)
+    claim = PipelineFixtures.mint_claim(conn, user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], seq: seq,
+                                        text: "claim #{seq}")
+    id = conn[:chapter_claims].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], chapter_id: chapter_id,
+                                      claim_id: claim, role: "supporting", set_by: set_by, reason: reason, cosine: cosine)
+    conn[:chapter_claims].where(id: id).first[:id]
+  end
+
+  def test_the_page_carries_each_chapters_linked_claims_with_provenance_and_closure
+    c1, = seed_chapters("first")
+    l = link(c1, 1, set_by: "model", reason: "report §1 footnote cites K1", cosine: 0.27)
+    _, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier")
+    ch = parse_json(body)["props"]["chapters"].first
+    assert_equal 1, ch["claims"]
+    assert_equal 1, ch["links"].size
+    row = ch["links"].first
+    assert_equal l, row["link_id"]
+    assert_equal 1, row["claim_seq"]
+    assert_equal "model", row["set_by"]
+    assert_equal "report §1 footnote cites K1", row["reason"]
+    assert_equal 0.27, row["cosine"]
+    assert_equal false, row["has_terminal"], "a bare claim is open"
+    assert_equal false, row["path_closed"]
+  end
+
+  def test_unlink_removes_the_link_and_leaves_the_claim_and_the_chapter
+    c1, = seed_chapters("first")
+    l = link(c1, 1)
+    status, headers, = post("/quests/#{@tenancy[:quest_id]}/chapter_claims/#{l}/unlink")
+    assert_equal 302, status
+    assert_match %r{/frontier}, headers["location"].to_s
+    assert_equal 0, conn[:chapter_claims].where(id: l).count
+    assert_equal 1, conn[:claims].where(quest_id: @tenancy[:quest_id]).count, "the claim stays"
+    assert_equal 1, conn[:chapters].where(quest_id: @tenancy[:quest_id]).count
+  end
+
+  def test_unlink_is_owner_only_and_404s_an_unknown_link
+    c1, = seed_chapters("first")
+    l = link(c1, 1)
+    other = OrchestratorFixtures.mint_tenancy(conn)
+    status, = post("/quests/#{other[:quest_id]}/chapter_claims/#{l}/unlink")
+    assert_equal 404, status, "not the owner's quest"
+    status, = post("/quests/#{@tenancy[:quest_id]}/chapter_claims/00000000-0000-0000-0000-000000000000/unlink")
+    assert_equal 404, status, "unknown link"
+    assert_equal 1, conn[:chapter_claims].where(id: l).count, "nothing removed"
+  ensure
+    OrchestratorFixtures.cleanup(conn, user_id: other[:user_id]) if other
+  end
 end
