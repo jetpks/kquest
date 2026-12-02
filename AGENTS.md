@@ -11,21 +11,24 @@ workflow.
 Run all of these before calling work done — backend and frontend both gate:
 
 ```
-bundle exec rake test      # Ruby suite — PARALLEL workers, each against its
-                           # own fresh clone of kquest_test (25s wall ≈ 8 workers;
-                           # PARALLEL_WORKERS=1..8 to pin; needs `hanami db prepare`
-                           # once so the clone template exists)
-bundle exec rake test:serial  # the single-process suite (CI/debug/one-file)
+bundle exec rake test:serial  # THE Ruby gate (operator ruling 2026-12-02: serial is
+                             # the default; the parallel runner is optional, see below)
 npm run check              # tsc over both tsconfigs
 npm test                   # vitest (frontend component tests)
 npm run build              # production vite build sanity
 ```
 
-The parallel gate is hermetic per worker: worker DBs are `kquest_p<N>_test`
-clones (dropped after the run), each redis-db-isolated, and the run census
-must equal the serial suite's run count — a shared test file spread across
-workers re-runs its tests (the `texts_test` cluster binds as one unit), so
-any census drift means the grouping broke. Never `rake test` while another
+**Serial is the default Ruby gate.** Operator ruling, 2026-12-02: *"parallel tests were a
+mistake for this project… default to just running the serial tests."* The parallel runner
+(`bundle exec rake test`, 8 clones of `kquest_test`) still exists and CI may still call it,
+but it is not the gate a change must pass to be called done; a parallel-only failure is a
+runner problem, not a change problem, unless the serial suite fails too.
+
+For reference, the parallel runner's shape: worker DBs are `kquest_p<N>_test` clones (dropped
+after the run), each redis-db-isolated, with a run census equal to the serial suite's; a clone
+inherits the template's leftovers, so it `TRUNCATEs users CASCADE` first — which means a test
+that strands a *second* tenancy (a bare `mint_tenancy` whose user is never cleaned) passes in
+parallel and fails `StructsTest` in serial's own worker order. Never `rake test` while another
 `rake test` runs — the clone names collide.
 
 ## kquest is mission control, not CRUD
