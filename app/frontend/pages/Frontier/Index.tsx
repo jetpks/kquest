@@ -34,6 +34,8 @@ export type FrontierEntry = {
   mass: number
   opened_at: string
   chapter_id?: string | null
+  chapter_set_by?: 'model' | 'operator' | null
+  chapter_reason?: string | null
   closed_at?: string | null
   closure_type?: string | null
 }
@@ -50,7 +52,7 @@ export type ChapterRollup = {
   terminal: number
   path_closed: number
   open: number
-  on_path_needs: Pick<FrontierEntry, 'entry_id' | 'claim_seq' | 'need' | 'uncertainty' | 'relevance' | 'mass'>[]
+  on_path_needs: Pick<FrontierEntry, 'entry_id' | 'claim_seq' | 'need' | 'uncertainty' | 'relevance' | 'mass' | 'chapter_set_by' | 'chapter_reason'>[]
 }
 
 export type FrontierProps = {
@@ -133,7 +135,8 @@ export default function Index() {
                             <li key={n.entry_id} className="flex items-baseline gap-2">
                               <span className="font-mono text-muted-foreground">K{n.claim_seq}</span>
                               <span className="flex-1">{n.need}</span>
-                              <FileBeside questId={questId} entryId={n.entry_id} chapters={chapters} current={ch.id} />
+                              <FileBeside questId={questId} entryId={n.entry_id} chapters={chapters} current={ch.id}
+                                        setBy={n.chapter_set_by} reason={n.chapter_reason} />
                             </li>
                           ))}
                         </ul>
@@ -208,7 +211,8 @@ export default function Index() {
                       {e.closed_at && <span className="text-muted-foreground">closed ({e.closure_type})</span>}
                     </div>
                     {!e.closed_at && (
-                      <FileBeside questId={questId} entryId={e.entry_id} chapters={chapters} current={e.chapter_id ?? null} />
+                      <FileBeside questId={questId} entryId={e.entry_id} chapters={chapters} current={e.chapter_id ?? null}
+                                        setBy={e.chapter_set_by} reason={e.chapter_reason} />
                     )}
                   </CardContent>
                 </Card>
@@ -232,16 +236,22 @@ export function fileableChapters(chapters: ChapterRollup[]) {
 // posting an empty chapter_id). `current` is the chapter it sits beside now,
 // or null when filed. Two doors, not one button with two meanings — an
 // unfile is its own act with its own confirmation in the flash.
-function FileBeside({ questId, entryId, chapters, current }: {
+// `setBy` is the filing's provenance: a MODEL proposal carries its reason and
+// a "proposed" marker so review is a glance; an operator filing carries none
+// (the override IS the reason).
+function FileBeside({ questId, entryId, chapters, current, setBy, reason }: {
   questId: string
   entryId: string
   chapters: ChapterRollup[]
   current: string | null
+  setBy?: FrontierEntry['chapter_set_by'] | null
+  reason?: string | null
 }) {
   const [value, setValue] = useState(current ?? '')
   const action = `/quests/${questId}/frontier/${entryId}/chapter`
   return (
-    <div className="flex flex-wrap items-center gap-2" data-testid="file-beside" data-current={current ?? undefined}>
+    <div className="flex flex-wrap items-center gap-2" data-testid="file-beside" data-current={current ?? undefined}
+         data-set-by={setBy ?? undefined}>
       <form method="post" action={action} className="inline-flex items-center gap-1">
         <input type="hidden" name="_csrf_token" value={csrfToken()} />
         <input type="hidden" name="chapter_id" value={value} data-testid="file-beside-value" />
@@ -265,6 +275,12 @@ function FileBeside({ questId, entryId, chapters, current }: {
           <input type="hidden" name="chapter_id" value="" />
           <Button type="submit" size="xs" variant="ghost">unfile</Button>
         </form>
+      )}
+      {current && setBy === 'model' && (
+        <Badge variant="secondary" data-testid="proposed-badge">proposed</Badge>
+      )}
+      {current && reason && (
+        <p className="w-full text-xs text-muted-foreground" data-testid="file-reason">{reason}</p>
       )}
     </div>
   )

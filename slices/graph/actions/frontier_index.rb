@@ -89,7 +89,8 @@ module Graph
                .where(Sequel[:v_frontier_open][:quest_id] => quest_id)
                .left_join(:frontier_entries, id: :entry_id)
                .select_all(:v_frontier_open)
-               .select_more(Sequel[:frontier_entries][:chapter_id])
+               .select_more(Sequel[:frontier_entries][:chapter_id], Sequel[:frontier_entries][:chapter_set_by],
+                            Sequel[:frontier_entries][:chapter_reason])
         case params[:where]&.to_s
         when "filed" then ds.where(Sequel[:frontier_entries][:chapter_id] => nil)
         when "onpath" then ds.where { Sequel[:frontier_entries][:chapter_id] !~ nil }

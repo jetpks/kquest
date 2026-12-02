@@ -36,7 +36,8 @@ class ChapterMapTest < Minitest::Test
   def need(claim_id, chapter_id: nil, uncertainty: 4, relevance: 4)
     conn[:frontier_entries].insert(user_id: @user_id, quest_id: @quest_id, claim_id: claim_id,
                                    need: "need #{claim_id[0, 8]} #{rand(1_000_000)}", uncertainty: uncertainty, relevance: relevance,
-                                   state: "open", spawned_by_phase_id: @session[:phase_id], chapter_id: chapter_id)
+                                   state: "open", spawned_by_phase_id: @session[:phase_id], chapter_id: chapter_id,
+                                   chapter_set_by: chapter_id ? "operator" : nil)
     conn[:frontier_entries].where(quest_id: @quest_id, claim_id: claim_id).first[:id]
   end
 
@@ -57,7 +58,8 @@ class ChapterMapTest < Minitest::Test
     need(k2, chapter_id: nil, uncertainty: 3)
     conn[:frontier_entries].insert(user_id: @user_id, quest_id: @quest_id, claim_id: k3, need: "a closed one",
                                    uncertainty: 1, relevance: 1, state: "closed", closed_at: Time.now,
-                                   closure_type: "fetch", spawned_by_phase_id: @session[:phase_id], chapter_id: c)
+                                   closure_type: "fetch", spawned_by_phase_id: @session[:phase_id], chapter_id: c,
+                                   chapter_set_by: "operator")
     m = @map.map(quest_id: @quest_id)
     assert_equal({open: 2, on_path: 1, filed: 1}, m[:split], "closed entries are not on the map")
   end
@@ -99,7 +101,7 @@ class ChapterMapTest < Minitest::Test
     need(k3, chapter_id: c2)
     m = @map.map(quest_id: @quest_id)
     assert_equal [25, 4], m[:chapters][0][:on_path_needs].map { |n| n[:mass] }
-    assert_equal %i[claim_seq entry_id mass need relevance uncertainty], m[:chapters][0][:on_path_needs].first.keys.sort
+    assert_equal %i[chapter_reason chapter_set_by claim_seq entry_id mass need relevance uncertainty], m[:chapters][0][:on_path_needs].first.keys.sort
     assert_equal 1, m[:chapters][1][:on_path_needs].size
     assert_equal({open: 3, on_path: 3, filed: 0}, m[:split])
   end

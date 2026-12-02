@@ -146,7 +146,7 @@ class GraphFrontierIndexTest < Minitest::Test
     c1, = seed_chapters("first", "second")
     mint_frontier(need: "beside one")
     mint_frontier(need: "filed one", seq: 2)
-    conn[:frontier_entries].where(id: entry_for("beside one")).update(chapter_id: c1)
+    conn[:frontier_entries].where(id: entry_for("beside one")).update(chapter_id: c1, chapter_set_by: "operator")
     _, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier")
     props = parse_json(body)["props"]
     assert_equal({"open" => 2, "on_path" => 1, "filed" => 1}, props["split"])
@@ -157,13 +157,18 @@ class GraphFrontierIndexTest < Minitest::Test
     assert_equal 0, chs.first["claims"], "honest zeros before triage links any claim"
     by_need = props["listing"]["rows"].to_h { |r| [r["need"], r["chapter_id"]] }
     assert_equal({"beside one" => c1, "filed one" => nil}, by_need, "each row carries its adjacency")
+    beside_row = props["listing"]["rows"].find { |r| r["need"] == "beside one" }
+    assert_equal "operator", beside_row["chapter_set_by"], "rows carry the filing's provenance"
+    assert beside_row.key?("chapter_reason")
+    assert_equal "operator", props["chapters"].first["on_path_needs"].first["chapter_set_by"],
+                 "the skeleton's on-path needs carry it too"
   end
 
   def test_where_filters_the_map_by_adjacency
     c1, = seed_chapters("first")
     mint_frontier(need: "beside one")
     mint_frontier(need: "filed one", seq: 2)
-    conn[:frontier_entries].where(id: entry_for("beside one")).update(chapter_id: c1)
+    conn[:frontier_entries].where(id: entry_for("beside one")).update(chapter_id: c1, chapter_set_by: "operator")
     _, _, b1 = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier", params: {where: "filed"})
     assert_equal ["filed one"], parse_json(b1)["props"]["listing"]["rows"].map { |r| r["need"] }
     _, _, b2 = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier", params: {where: "onpath"})
@@ -177,7 +182,7 @@ class GraphFrontierIndexTest < Minitest::Test
     c1, = seed_chapters("first")
     mint_frontier(need: "beside one", uncertainty: 2, relevance: 2)
     mint_frontier(need: "filed one", seq: 2, uncertainty: 5, relevance: 5)
-    conn[:frontier_entries].where(id: entry_for("beside one")).update(chapter_id: c1)
+    conn[:frontier_entries].where(id: entry_for("beside one")).update(chapter_id: c1, chapter_set_by: "operator")
     _, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier",
                              params: {sort: "uncertainty", where: "onpath", age_days: "30"})
     assert_equal [], parse_json(body)["props"]["listing"]["rows"],
@@ -199,17 +204,37 @@ class GraphFrontierIndexTest < Minitest::Test
     status, headers, = post("/quests/#{@tenancy[:quest_id]}/frontier/#{entry}/chapter", params: {chapter_id: c1})
     assert_equal 302, status
     assert_match %r{/frontier}, headers["location"].to_s
-    assert_equal c1, conn[:frontier_entries].where(id: entry).first[:chapter_id]
+    row = conn[:frontier_entries].where(id: entry).first
+    assert_equal c1, row[:chapter_id]
+    assert_equal "operator", row[:chapter_set_by], "the door writes operator provenance"
+    assert_nil row[:chapter_reason]
+  end
+
+  def test_an_operator_override_replaces_a_model_filing_and_clears_its_reason
+    c1, c2 = seed_chapters("first", "second")
+    mint_frontier(need: "a model filing")
+    entry = entry_for("a model filing")
+    conn[:frontier_entries].where(id: entry).update(chapter_id: c1, chapter_set_by: "model",
+                                                    chapter_reason: "the model's reason")
+    status, = post("/quests/#{@tenancy[:quest_id]}/frontier/#{entry}/chapter", params: {chapter_id: c2})
+    assert_equal 302, status
+    row = conn[:frontier_entries].where(id: entry).first
+    assert_equal c2, row[:chapter_id]
+    assert_equal "operator", row[:chapter_set_by], "the override is the reason"
+    assert_nil row[:chapter_reason]
   end
 
   def test_unfiling_clears_the_adjacency
     c1, = seed_chapters("first")
     mint_frontier(need: "beside")
     entry = entry_for("beside")
-    conn[:frontier_entries].where(id: entry).update(chapter_id: c1)
+    conn[:frontier_entries].where(id: entry).update(chapter_id: c1, chapter_set_by: "operator")
     status, = post("/quests/#{@tenancy[:quest_id]}/frontier/#{entry}/chapter", params: {chapter_id: ""})
     assert_equal 302, status
-    assert_nil conn[:frontier_entries].where(id: entry).first[:chapter_id]
+    row = conn[:frontier_entries].where(id: entry).first
+    assert_nil row[:chapter_id]
+    assert_nil row[:chapter_set_by], "unfiled: no chapter, no provenance (the CHECK)"
+    assert_nil row[:chapter_reason]
   end
 
   def test_filing_beside_a_chapter_in_another_quest_is_422_and_lands_nothing

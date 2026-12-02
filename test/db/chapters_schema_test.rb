@@ -115,7 +115,8 @@ class ChaptersSchemaTest < Minitest::Test
   def frontier(claim_id, chapter_id: nil, need: "a question")
     conn[:frontier_entries].insert(user_id: @user_id, quest_id: @quest_id, claim_id: claim_id,
                                    need: need, uncertainty: 3, relevance: 3, state: "open",
-                                   spawned_by_phase_id: @session[:phase_id], chapter_id: chapter_id)
+                                   spawned_by_phase_id: @session[:phase_id], chapter_id: chapter_id,
+                                   chapter_set_by: chapter_id ? "operator" : nil)
     conn[:frontier_entries].where(quest_id: @quest_id, claim_id: claim_id).first[:id]
   end
 

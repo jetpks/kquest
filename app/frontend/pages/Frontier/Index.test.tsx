@@ -173,6 +173,23 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
     expect(unfile.querySelector('input[name="_csrf_token"]')).not.toBeNull()
   })
 
+  it('a MODEL filing shows its reason and a proposed badge; an OPERATOR filing shows neither', () => {
+    const mk = (setBy: string | null, reason: string | null) => renderPage({ split, chapters, listing: listing(
+      { entry_id: 'e1', claim_seq: 1, need: 'a filed need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '',
+        chapter_id: 'c1', chapter_set_by: setBy, chapter_reason: reason }) })
+    const m = mk('model', "ch. 1's answer hinges on this")
+    const fb = m.container.querySelector('[data-testid="entry"] [data-testid="file-beside"]') as HTMLDivElement
+    expect(fb.getAttribute('data-set-by')).toBe('model')
+    expect(fb.querySelector('[data-testid="proposed-badge"]')!.textContent).toBe('proposed')
+    expect(fb.querySelector('[data-testid="file-reason"]')!.textContent).toBe("ch. 1's answer hinges on this")
+    m.unmount()
+    const o = mk('operator', null)
+    const fbo = o.container.querySelector('[data-testid="entry"] [data-testid="file-beside"]') as HTMLDivElement
+    expect(fbo.getAttribute('data-set-by')).toBe('operator')
+    expect(fbo.querySelector('[data-testid="proposed-badge"]')).toBeNull()
+    expect(fbo.querySelector('[data-testid="file-reason"]')).toBeNull()
+  })
+
   it('offers only non-retired chapters to file beside', () => {
     expect(fileableChapters(chapters as never).map((c) => c.id)).toEqual(['c1', 'c2'])
   })
