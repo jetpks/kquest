@@ -134,6 +134,34 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
     expect(b.unfile).not.toBeNull()
   })
 
+  it("lists a chapter's linked claims with provenance, closure, reason, and an unlink door", () => {
+    const links = [
+      { link_id: 'L1', claim_id: 'k1', claim_seq: 4, text: 'the chain figure is legitimate only where…', role: 'supporting', set_by: 'model',
+        reason: 'report §2 footnote cites K4', cosine: 0.266, has_terminal: true, path_closed: false },
+      { link_id: 'L2', claim_id: 'k2', claim_seq: 9, text: 'testimony vs argument asymmetry', role: 'supporting', set_by: 'model',
+        reason: 'report §3', cosine: 0.31, has_terminal: false, path_closed: false },
+      { link_id: 'L3', claim_id: 'k3', claim_seq: 11, text: 'transmission vs generation', role: 'intended', set_by: 'operator',
+        reason: null, cosine: null, has_terminal: false, path_closed: true },
+    ]
+    const ch = [{ ...chapters[0], claims: 3, intended: 1, terminal: 1, path_closed: 1, open: 1, on_path_needs: [], links }]
+    const { container } = renderPage({ split, chapters: ch })
+    const list = container.querySelector('[data-testid="chapter-links"]')!
+    expect(list.textContent).toContain('3 linked claims — review')
+    const rows = list.querySelectorAll('[data-testid="chapter-link"]')
+    expect(rows.length).toBe(3)
+    expect(rows[0].textContent).toContain('K4')
+    expect(rows[0].textContent).toContain('cos 0.27')
+    expect(rows[0].textContent).toContain('terminal')
+    expect(rows[0].textContent).toContain('proposed')
+    expect(rows[0].querySelector('[data-testid="link-reason"]')!.textContent).toBe('report §2 footnote cites K4')
+    expect(rows[0].getAttribute('data-set-by')).toBe('model')
+    expect(rows[0].querySelector('[data-testid="unlink"] form, form[data-testid="unlink"]')!.getAttribute('action')).toBe('/quests//chapter_claims/L1/unlink')
+    expect(rows[1].querySelector('[data-testid="link-open"]')).not.toBeNull()
+    expect(rows[2].textContent).toContain('closed by derivation')
+    expect(rows[2].textContent).not.toContain('proposed')
+    expect(rows[2].textContent).not.toContain('cos')
+  })
+
   it('renders the skeleton empty state when there are no chapters', () => {
     const { container } = renderPage({ chapters: [], split: { open: 3, on_path: 0, filed: 3 } })
     expect(container.querySelector('[data-testid="skeleton-empty"]')!.textContent).toContain('No chapters yet')

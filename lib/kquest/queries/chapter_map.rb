@@ -33,6 +33,7 @@ module Kquest
         open_total = @conn[:frontier_entries].where(quest_id: quest_id, state: "open").count
         on_path_total = needs.values.map(&:size).sum
 
+        links = linked_claims(quest_id)
         {
           split: {open: open_total, on_path: on_path_total, filed: open_total - on_path_total},
           chapters: chapters.map do |ch|
@@ -41,7 +42,8 @@ module Kquest
              state: ch[:state], source: ch[:source],
              claims: r[:claims], intended: r[:intended], terminal: r[:terminal],
              path_closed: r[:path_closed], open: r[:open],
-             on_path_needs: needs.fetch(ch[:id], [])}
+             on_path_needs: needs.fetch(ch[:id], []),
+             links: links.fetch(ch[:id], [])}
           end
         }
       end
@@ -69,6 +71,27 @@ module Kquest
         rows.to_h { |r| [r[:chapter_id], {claims: r[:claims], intended: r[:intended],
                                            terminal: r[:terminal], path_closed: r[:path_closed],
                                            open: r[:open]}] }
+      end
+
+      # The chapter↔claim links with their provenance and closure, nearest
+      # cosine first — the review surface for the model's (or the report's)
+      # proposals. A claim linked to two chapters appears under each.
+      def linked_claims(quest_id)
+        l = Sequel[:chapter_claims]
+        rows = @conn[:chapter_claims]
+                 .where(l[:quest_id] => quest_id)
+                 .join(:claims, id: l[:claim_id])
+                 .left_join(:v_path_status, Sequel[:v_path_status][:claim_id] => l[:claim_id])
+                 .select(l[:id], l[:chapter_id], l[:claim_id], l[:role], l[:set_by], l[:reason], l[:cosine],
+                         Sequel[:claims][:quest_seq], Sequel[:claims][:text],
+                         Sequel[:v_path_status][:has_terminal], Sequel[:v_path_status][:path_closed])
+                 .order(Sequel.asc(l[:cosine]), Sequel[:claims][:quest_seq])
+                 .to_a
+        rows.group_by { |r| r[:chapter_id] }
+            .transform_values { |rs| rs.map { |r| {link_id: r[:id], claim_id: r[:claim_id], claim_seq: r[:quest_seq],
+                                                   text: r[:text].to_s.strip[0, 220], role: r[:role], set_by: r[:set_by],
+                                                   reason: r[:reason], cosine: r[:cosine]&.to_f&.round(3),
+                                                   has_terminal: r[:has_terminal], path_closed: r[:path_closed]} } }
       end
 
       # Open needs by the chapter they are filed beside, in mass order (the

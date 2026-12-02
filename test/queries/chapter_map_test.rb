@@ -106,6 +106,23 @@ class ChapterMapTest < Minitest::Test
     assert_equal({open: 3, on_path: 3, filed: 0}, m[:split])
   end
 
+  def test_links_are_carried_per_chapter_with_provenance_and_closure_nearest_cosine_first
+    c1 = chapter(1)
+    t = claim(1, "terminal", terminal: T)
+    syn = claim(2, "closed synthesis", derives_from: [t])
+    bare = claim(3, "bare")
+    conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: c1, claim_id: syn, role: "supporting", set_by: "model", reason: "report §1", cosine: 0.5)
+    conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: c1, claim_id: t, role: "supporting", set_by: "model", reason: "report §1", cosine: 0.2)
+    conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: c1, claim_id: bare, role: "intended", set_by: "operator", reason: nil, cosine: nil)
+    links = @map.map(quest_id: @quest_id)[:chapters].first[:links]
+    assert_equal [1, 2, 3], links.map { |l| l[:claim_seq] }, "nearest cosine first, NULL cosine last"
+    assert_equal [true, false, false], links.map { |l| l[:has_terminal] }, "only the terminal claim is terminal; the synthesis is closed by derivation"
+    assert_equal [false, true, false], links.map { |l| l[:path_closed] }
+    assert_equal %w[model model operator], links.map { |l| l[:set_by] }
+    assert_equal "intended", links.last[:role]
+    assert_equal 0.2, links.first[:cosine]
+  end
+
   def test_the_map_is_scoped_to_its_quest
     chapter(1)
     other = PipelineFixtures.mint_tenancy(conn)
