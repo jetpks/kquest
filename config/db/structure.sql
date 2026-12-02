@@ -75,6 +75,45 @@ CREATE TABLE public.cap_records (
 
 
 --
+-- Name: chapter_claims; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chapter_claims (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    quest_id uuid NOT NULL,
+    chapter_id uuid NOT NULL,
+    claim_id uuid NOT NULL,
+    role text DEFAULT 'supporting'::text NOT NULL,
+    "position" integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_chapter_claims_position CHECK (("position" >= 1)),
+    CONSTRAINT ck_chapter_claims_role CHECK ((role = ANY (ARRAY['intended'::text, 'supporting'::text])))
+);
+
+
+--
+-- Name: chapters; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chapters (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    quest_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    title text NOT NULL,
+    intent text,
+    state text DEFAULT 'active'::text NOT NULL,
+    source text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_chapters_position CHECK (("position" >= 1)),
+    CONSTRAINT ck_chapters_state CHECK ((state = ANY (ARRAY['active'::text, 'further_work'::text, 'retired'::text]))),
+    CONSTRAINT ck_chapters_title CHECK ((char_length(btrim(title)) > 0))
+);
+
+
+--
 -- Name: chunk_strategies; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -436,6 +475,7 @@ CREATE TABLE public.frontier_entries (
     closure_type text,
     opened_at timestamp with time zone DEFAULT now() NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    chapter_id uuid,
     CONSTRAINT ck_frontier_closure_pair CHECK ((((state = 'open'::text) AND (closed_at IS NULL) AND (closure_type IS NULL)) OR ((state = 'closed'::text) AND (closed_at IS NOT NULL) AND (closure_type IS NOT NULL)))),
     CONSTRAINT ck_frontier_closure_type CHECK ((closure_type = ANY (ARRAY['fetch'::text, 'internal'::text, 'refusal'::text]))),
     CONSTRAINT ck_frontier_need_nonempty CHECK ((char_length(btrim(need)) > 0)),
@@ -1557,6 +1597,22 @@ ALTER TABLE ONLY public.cap_records
 
 
 --
+-- Name: chapter_claims chapter_claims_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_claims
+    ADD CONSTRAINT chapter_claims_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: chapters chapters_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapters
+    ADD CONSTRAINT chapters_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: chunk_strategies chunk_strategies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1834,6 +1890,38 @@ ALTER TABLE ONLY public.tool_config
 
 ALTER TABLE ONLY public.briefing_turns
     ADD CONSTRAINT uq_briefing_turns_session_seq UNIQUE (session_id, seq);
+
+
+--
+-- Name: chapter_claims uq_chapter_claims_pair; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_claims
+    ADD CONSTRAINT uq_chapter_claims_pair UNIQUE (chapter_id, claim_id);
+
+
+--
+-- Name: chapters uq_chapters_id_quest; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapters
+    ADD CONSTRAINT uq_chapters_id_quest UNIQUE (id, quest_id);
+
+
+--
+-- Name: chapters uq_chapters_id_user; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapters
+    ADD CONSTRAINT uq_chapters_id_user UNIQUE (id, user_id);
+
+
+--
+-- Name: chapters uq_chapters_quest_position; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapters
+    ADD CONSTRAINT uq_chapters_quest_position UNIQUE (quest_id, "position");
 
 
 --
@@ -2595,6 +2683,38 @@ ALTER TABLE ONLY public.cap_records
 
 
 --
+-- Name: chapter_claims fk_chapter_claims_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_claims
+    ADD CONSTRAINT fk_chapter_claims_chapter FOREIGN KEY (chapter_id, quest_id) REFERENCES public.chapters(id, quest_id);
+
+
+--
+-- Name: chapter_claims fk_chapter_claims_claim; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_claims
+    ADD CONSTRAINT fk_chapter_claims_claim FOREIGN KEY (claim_id, quest_id) REFERENCES public.claims(id, quest_id);
+
+
+--
+-- Name: chapter_claims fk_chapter_claims_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_claims
+    ADD CONSTRAINT fk_chapter_claims_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id);
+
+
+--
+-- Name: chapters fk_chapters_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapters
+    ADD CONSTRAINT fk_chapters_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id);
+
+
+--
 -- Name: chunks fk_chunks_source; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2888,6 +3008,14 @@ ALTER TABLE ONLY public.evidence
 
 ALTER TABLE ONLY public.frontier_entries
     ADD CONSTRAINT fk_frontier_claim FOREIGN KEY (claim_id, quest_id) REFERENCES public.claims(id, quest_id);
+
+
+--
+-- Name: frontier_entries fk_frontier_entries_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.frontier_entries
+    ADD CONSTRAINT fk_frontier_entries_chapter FOREIGN KEY (chapter_id, quest_id) REFERENCES public.chapters(id, quest_id);
 
 
 --
@@ -3207,4 +3335,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261130120000_flip_evidence_to_byte_citations.rb'),
 ('20261130150000_add_quests_awaiting_inference_since.rb'),
 ('20261130190000_add_descent_drain_phase_kind.rb'),
-('20261202030000_add_v_path_status_view.rb');
+('20261202030000_add_v_path_status_view.rb'),
+('20261202040000_add_chapters.rb');
