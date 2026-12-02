@@ -127,4 +127,117 @@ class GraphFrontierIndexTest < Minitest::Test
   ensure
     OrchestratorFixtures.cleanup(conn, user_id: other[:user_id]) if other
   end
+
+  # ---- the map (stage 1 step (3) of the quest restructure) -------------------
+
+  def seed_chapters(*titles)
+    titles.each_with_index do |t, i|
+      conn[:chapters].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                             position: i + 1, title: t, state: "active", source: "test")
+    end
+    conn[:chapters].where(quest_id: @tenancy[:quest_id]).order(:position).select_map(:id)
+  end
+
+  def entry_for(need)
+    conn[:frontier_entries].where(quest_id: @tenancy[:quest_id], need: need).first[:id]
+  end
+
+  def test_the_page_carries_the_skeleton_and_the_split
+    c1, = seed_chapters("first", "second")
+    mint_frontier(need: "beside one")
+    mint_frontier(need: "filed one", seq: 2)
+    conn[:frontier_entries].where(id: entry_for("beside one")).update(chapter_id: c1)
+    _, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier")
+    props = parse_json(body)["props"]
+    assert_equal({"open" => 2, "on_path" => 1, "filed" => 1}, props["split"])
+    chs = props["chapters"]
+    assert_equal %w[first second], chs.map { |c| c["title"] }
+    assert_equal [1, 2], chs.map { |c| c["position"] }
+    assert_equal ["beside one"], chs.first["on_path_needs"].map { |n| n["need"] }
+    assert_equal 0, chs.first["claims"], "honest zeros before triage links any claim"
+    by_need = props["listing"]["rows"].to_h { |r| [r["need"], r["chapter_id"]] }
+    assert_equal({"beside one" => c1, "filed one" => nil}, by_need, "each row carries its adjacency")
+  end
+
+  def test_where_filters_the_map_by_adjacency
+    c1, = seed_chapters("first")
+    mint_frontier(need: "beside one")
+    mint_frontier(need: "filed one", seq: 2)
+    conn[:frontier_entries].where(id: entry_for("beside one")).update(chapter_id: c1)
+    _, _, b1 = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier", params: {where: "filed"})
+    assert_equal ["filed one"], parse_json(b1)["props"]["listing"]["rows"].map { |r| r["need"] }
+    _, _, b2 = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier", params: {where: "onpath"})
+    assert_equal ["beside one"], parse_json(b2)["props"]["listing"]["rows"].map { |r| r["need"] }
+    _, _, b3 = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier")
+    assert_equal 2, parse_json(b3)["props"]["listing"]["rows"].size, "default: the whole map"
+    assert_equal "filed", parse_json(inertia_get("/quests/#{@tenancy[:quest_id]}/frontier", params: {where: "filed"})[2])["props"]["filters"]["where"]
+  end
+
+  def test_the_qualified_order_and_age_filter_hold_on_the_joined_map
+    c1, = seed_chapters("first")
+    mint_frontier(need: "beside one", uncertainty: 2, relevance: 2)
+    mint_frontier(need: "filed one", seq: 2, uncertainty: 5, relevance: 5)
+    conn[:frontier_entries].where(id: entry_for("beside one")).update(chapter_id: c1)
+    _, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier",
+                             params: {sort: "uncertainty", where: "onpath", age_days: "30"})
+    assert_equal [], parse_json(body)["props"]["listing"]["rows"],
+                 "age_days=30 means OLDER than 30 days — fresh rows are excluded; the join's " \
+                 "qualified opened_at answers without an ambiguous-column 500"
+    _, _, fresh = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier",
+                              params: {sort: "uncertainty", where: "onpath"})
+    assert_equal ["beside one"], parse_json(fresh)["props"]["listing"]["rows"].map { |r| r["need"] },
+                 "sort + where together on the join"
+    _, _, body2 = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier", params: {sort: "age"})
+    assert_equal ["filed one", "beside one"], parse_json(body2)["props"]["listing"]["rows"].map { |r| r["need"] },
+                 "age = opened_at DESC: the later-minted row first"
+  end
+
+  def test_filing_an_entry_beside_a_chapter
+    c1, = seed_chapters("first")
+    mint_frontier(need: "a filed one")
+    entry = entry_for("a filed one")
+    status, headers, = post("/quests/#{@tenancy[:quest_id]}/frontier/#{entry}/chapter", params: {chapter_id: c1})
+    assert_equal 302, status
+    assert_match %r{/frontier}, headers["location"].to_s
+    assert_equal c1, conn[:frontier_entries].where(id: entry).first[:chapter_id]
+  end
+
+  def test_unfiling_clears_the_adjacency
+    c1, = seed_chapters("first")
+    mint_frontier(need: "beside")
+    entry = entry_for("beside")
+    conn[:frontier_entries].where(id: entry).update(chapter_id: c1)
+    status, = post("/quests/#{@tenancy[:quest_id]}/frontier/#{entry}/chapter", params: {chapter_id: ""})
+    assert_equal 302, status
+    assert_nil conn[:frontier_entries].where(id: entry).first[:chapter_id]
+  end
+
+  def test_filing_beside_a_chapter_in_another_quest_is_422_and_lands_nothing
+    seed_chapters("first")
+    mint_frontier(need: "a filed one")
+    entry = entry_for("a filed one")
+    other = OrchestratorFixtures.mint_tenancy(conn)
+    foreign = conn[:chapters].insert(user_id: other[:user_id], quest_id: other[:quest_id],
+                                     position: 1, title: "elsewhere")
+    status, = post("/quests/#{@tenancy[:quest_id]}/frontier/#{entry}/chapter", params: {chapter_id: foreign})
+    assert_equal 422, status
+    assert_nil conn[:frontier_entries].where(id: entry).first[:chapter_id]
+  ensure
+    OrchestratorFixtures.cleanup(conn, user_id: other[:user_id]) if other
+  end
+
+  def test_filing_is_owner_only_and_404s_an_unknown_entry
+    seed_chapters("first")
+    mint_frontier(need: "a filed one")
+    entry = entry_for("a filed one")
+    other = OrchestratorFixtures.mint_tenancy(conn)
+    status, = post("/quests/#{other[:quest_id]}/frontier/#{entry}/chapter", params: {chapter_id: ""})
+    assert_equal 404, status, "not the owner's quest"
+    status, = post("/quests/#{@tenancy[:quest_id]}/frontier/00000000-0000-0000-0000-000000000000/chapter",
+                   params: {chapter_id: ""})
+    assert_equal 404, status, "unknown entry"
+    assert_nil conn[:frontier_entries].where(id: entry).first[:chapter_id]
+  ensure
+    OrchestratorFixtures.cleanup(conn, user_id: other[:user_id]) if other
+  end
 end

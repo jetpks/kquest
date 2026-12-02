@@ -16,6 +16,7 @@ module Graph
     get "/quests/:quest_id/graph/evidence/:evidence_id/span", to: "evidence_span"
 
     post "/quests/:quest_id/frontier/add",                            to: "frontier_add"
+    post "/quests/:quest_id/frontier/:entry_id/chapter",               to: "frontier_assign_chapter"
     post "/quests/:quest_id/graph/conflicts",                         to: "conflicts_create"
     post "/quests/:quest_id/graph/conflicts/:conflict_id/hypothesis", to: "conflict_hypothesis"
   end

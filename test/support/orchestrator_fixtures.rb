@@ -136,6 +136,8 @@ module OrchestratorFixtures
     conn[:quest_sources].delete
     conn[:sources].delete
     conn[:frontier_entries].delete
+    conn[:chapter_claims].delete
+    conn[:chapters].delete
     conn[:claims].delete
     conn[:sessions].delete
     conn[:phases].delete
@@ -172,6 +174,8 @@ module OrchestratorFixtures
     conn[:quest_sources].where(user_id: user_id).delete
     conn[:sources].where(user_id: user_id).delete
     conn[:frontier_entries].where(user_id: user_id).delete
+    conn[:chapter_claims].where(user_id: user_id).delete
+    conn[:chapters].where(user_id: user_id).delete
     conn[:claims].where(user_id: user_id).delete
     conn[:sessions].where(user_id: user_id).delete
     conn[:phases].where(user_id: user_id).delete

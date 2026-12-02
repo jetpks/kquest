@@ -1,16 +1,30 @@
+import { useState } from 'react'
 import { Head, usePage } from '@inertiajs/react'
 import { Card, CardContent } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
 import { CappedListing, OverhangRow, SharedProps } from '@/types'
 
-// The FRONTIER INSPECTOR (I08 §4 row 3 / I16 Part 5): the open/total + mass
-// fuse reading, closure classes, aging bands, the OVERHANG BADGE, server-side
-// filter/sort (mass decile / age / state), ALL CAPPED with "showing N of M".
-// The I17 addition (additive — the landed read render is byte-preserved):
-// the hand-add form (I17 Part 4 — session-bearing through the LANDED
-// frontier_add tool; the tool's refusals apply verbatim, teaching).
+// THE MAP (stage 1 step (3) of the quest restructure; space note
+// notes/plan-20261202T021930Z-quest-restructure.md §12). The frontier is the
+// MAP — stored, honest about the field's open questions, nothing on it owed.
+// The queue is DERIVED from the skeleton. This page shows both halves:
+//
+//   the split   — N open needs: A on-path (filed beside a chapter) · B filed.
+//   the skeleton— the chapters in order, each with its claim rollup over
+//                 chapter_claims × v_path_status and its on-path needs.
+//   the map     — the needs themselves (the landed inspector listing, now
+//                 carrying each entry's adjacency), with the ONE safe
+//                 intervention: file an entry beside a chapter, or unfile it.
+//
+// The landed inspector surfaces (mass fuse, hand-add, filters, aging, closure,
+// CSV, OVERHANG BADGE) ride unchanged — additive. The I17 hand-add is
+// session-bearing through the frontier_add tool; the file/unfile door is a
+// direct operator edit of adjacency (reversible, owed nothing).
 export type FrontierEntry = {
   entry_id: string
   claim_seq: number
@@ -19,8 +33,24 @@ export type FrontierEntry = {
   relevance: number
   mass: number
   opened_at: string
+  chapter_id?: string | null
   closed_at?: string | null
   closure_type?: string | null
+}
+
+export type ChapterRollup = {
+  id: string
+  position: number
+  title: string
+  intent: string | null
+  state: 'active' | 'further_work' | 'retired'
+  source: string | null
+  claims: number
+  intended: number
+  terminal: number
+  path_closed: number
+  open: number
+  on_path_needs: Pick<FrontierEntry, 'entry_id' | 'claim_seq' | 'need' | 'uncertainty' | 'relevance' | 'mass'>[]
 }
 
 export type FrontierProps = {
@@ -29,19 +59,92 @@ export type FrontierProps = {
   closure_classes: { state: string; closure_type: string | null; n: number }[]
   aging_bands: Record<string, number>
   overhang?: OverhangRow
-  filters: { sort?: string; state?: string; mass_decile?: string; age_days?: string }
+  filters: { sort?: string; state?: string; where?: string; mass_decile?: string; age_days?: string }
+  chapters?: ChapterRollup[]
+  split?: { open: number; on_path: number; filed: number }
 }
 
 export default function Index() {
   usePage<SharedProps>().props
   const p = usePage<FrontierProps>().props
   const questId = location.pathname.split('/')[2] || ''
+  const chapters = p.chapters ?? []
+  const split = p.split ?? { open: 0, on_path: 0, filed: 0 }
 
   return (
     <AppLayout>
       <Head title="Frontier" />
-      <div className="mx-auto max-w-4xl space-y-4 p-6">
-        <h1 className="text-xl font-semibold">Frontier inspector</h1>
+      <div className="mx-auto max-w-4xl space-y-5 p-6">
+        <header className="space-y-1">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">the map</p>
+          <h1 className="font-heading text-2xl">Frontier</h1>
+          <p className="text-sm text-muted-foreground">
+            the field&apos;s open questions. Nothing here is owed — the queue is derived from the skeleton below.
+          </p>
+        </header>
+
+        <section data-testid="map-split" className="flex flex-wrap items-baseline gap-3 text-sm">
+          <span className="font-medium">{split.open} open</span>
+          <span className="text-muted-foreground">·</span>
+          <span data-testid="split-on-path"><span className="font-medium">{split.on_path}</span> on-path</span>
+          <span className="text-muted-foreground">·</span>
+          <span data-testid="split-filed"><span className="font-medium">{split.filed}</span> filed</span>
+          {split.open > 0 && split.on_path === 0 && (
+            <span className="rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground" data-testid="split-hint">
+              nothing filed beside a chapter yet — the queue is empty until triage
+            </span>
+          )}
+        </section>
+
+        <section data-testid="skeleton" className="space-y-2">
+          <h2 className="text-lg font-semibold">The skeleton</h2>
+          {chapters.length === 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="skeleton-empty">
+              No chapters yet. The briefing&apos;s topic questions seed the skeleton
+              (<code className="font-mono">script/seed_chapters_from_topic_questions.rb</code>).
+            </p>
+          ) : (
+            <ol className="space-y-2">
+              {chapters.map((ch) => (
+                <li key={ch.id} data-testid="chapter" data-chapter-id={ch.id} data-state={ch.state}>
+                  <Card>
+                    <CardContent className="space-y-2 pt-4 text-sm">
+                      <div className="flex items-baseline gap-2">
+                        <span className="font-mono text-muted-foreground">{ch.position}.</span>
+                        <span className="font-medium">{ch.title}</span>
+                        <ChapterStateBadge state={ch.state} />
+                      </div>
+                      <p className="text-xs text-muted-foreground" data-testid="chapter-rollup">
+                        {ch.claims === 0
+                          ? 'no claims linked yet'
+                          : `${ch.claims} linked · ${ch.intended} intended · ${ch.terminal} terminal · ${ch.path_closed} closed by derivation · ${ch.open} open`}
+                        {' · '}
+                        {ch.on_path_needs.length} on-path
+                      </p>
+                      {ch.intent && (
+                        <details className="text-xs text-muted-foreground">
+                          <summary className="cursor-pointer select-none">intent</summary>
+                          <p className="mt-1 whitespace-pre-wrap">{ch.intent}</p>
+                        </details>
+                      )}
+                      {ch.on_path_needs.length > 0 && (
+                        <ul className="space-y-1 border-l border-border pl-3" data-testid="chapter-needs">
+                          {ch.on_path_needs.map((n) => (
+                            <li key={n.entry_id} className="flex items-baseline gap-2">
+                              <span className="font-mono text-muted-foreground">K{n.claim_seq}</span>
+                              <span className="flex-1">{n.need}</span>
+                              <FileBeside questId={questId} entryId={n.entry_id} chapters={chapters} current={ch.id} />
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </CardContent>
+                  </Card>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
 
         <section data-testid="mass-fuse" className="text-sm text-muted-foreground">
           open {p.mass.open_entries} · mass {p.mass.mass}
@@ -68,10 +171,14 @@ export default function Index() {
         </section>
 
         <section data-testid="filters" className="space-x-2 text-sm">
-          <span className="text-muted-foreground">sort:</span>
-          <FilterLink questId={questId} label="mass" params={{}} active={!p.filters.sort} />
-          <FilterLink questId={questId} label="age" params={{ sort: 'age' }} active={p.filters.sort === 'age'} />
-          <FilterLink questId={questId} label="uncertainty" params={{ sort: 'uncertainty' }} active={p.filters.sort === 'uncertainty'} />
+          <span className="text-muted-foreground">show:</span>
+          <FilterLink questId={questId} label="all" params={{}} active={!p.filters.where} />
+          <FilterLink questId={questId} label="filed" params={{ where: 'filed' }} active={p.filters.where === 'filed'} />
+          <FilterLink questId={questId} label="on-path" params={{ where: 'onpath' }} active={p.filters.where === 'onpath'} />
+          <span className="text-muted-foreground">· sort:</span>
+          <FilterLink questId={questId} label="mass" params={keepWhere(p.filters, {})} active={!p.filters.sort} />
+          <FilterLink questId={questId} label="age" params={keepWhere(p.filters, { sort: 'age' })} active={p.filters.sort === 'age'} />
+          <FilterLink questId={questId} label="uncertainty" params={keepWhere(p.filters, { sort: 'uncertainty' })} active={p.filters.sort === 'uncertainty'} />
           <FilterLink questId={questId} label="closed" params={{ state: 'closed' }} active={p.filters.state === 'closed'} />
           <a href={`/quests/${questId}/frontier.csv`} className="underline">CSV</a>
         </section>
@@ -84,22 +191,92 @@ export default function Index() {
           closure: {p.closure_classes.map((c) => `${c.state}/${c.closure_type ?? 'open'}=${c.n}`).join(' · ')}
         </section>
 
-        <div className="space-y-1">
-          {p.listing.rows.map((e) => (
-            <Card key={e.entry_id}>
-              <CardContent className="flex items-baseline gap-3 pt-4 text-sm">
-                <span className="font-mono text-muted-foreground">K{e.claim_seq}</span>
-                <span>{e.need}</span>
-                <span className="text-muted-foreground">u{e.uncertainty} r{e.relevance} · mass {e.mass}</span>
-                {e.closed_at && <span className="text-muted-foreground">closed ({e.closure_type})</span>}
-              </CardContent>
-            </Card>
-          ))}
+        <div className="space-y-1" data-testid="entries">
+          {p.listing.rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="entries-empty">
+              Nothing here under this filter.
+            </p>
+          ) : (
+            p.listing.rows.map((e) => {
+              return (
+                <Card key={e.entry_id} data-testid="entry" data-chapter-id={e.chapter_id ?? undefined}>
+                  <CardContent className="space-y-2 pt-4 text-sm">
+                    <div className="flex items-baseline gap-3">
+                      <span className="font-mono text-muted-foreground">K{e.claim_seq}</span>
+                      <span className="flex-1">{e.need}</span>
+                      <span className="text-muted-foreground">u{e.uncertainty} r{e.relevance} · mass {e.mass}</span>
+                      {e.closed_at && <span className="text-muted-foreground">closed ({e.closure_type})</span>}
+                    </div>
+                    {!e.closed_at && (
+                      <FileBeside questId={questId} entryId={e.entry_id} chapters={chapters} current={e.chapter_id ?? null} />
+                    )}
+                  </CardContent>
+                </Card>
+              )
+            })
+          )}
           <ShowingOf listing={p.listing} />
         </div>
       </div>
     </AppLayout>
   )
+}
+
+// The chapters an entry may be filed beside — retired ones are not offered.
+export function fileableChapters(chapters: ChapterRollup[]) {
+  return chapters.filter((c) => c.state !== 'retired')
+}
+
+// The map's ONE intervention: file an entry beside a chapter (the Select
+// names the chapter; the form POSTs chapter_id) or unfile it (a second door
+// posting an empty chapter_id). `current` is the chapter it sits beside now,
+// or null when filed. Two doors, not one button with two meanings — an
+// unfile is its own act with its own confirmation in the flash.
+function FileBeside({ questId, entryId, chapters, current }: {
+  questId: string
+  entryId: string
+  chapters: ChapterRollup[]
+  current: string | null
+}) {
+  const [value, setValue] = useState(current ?? '')
+  const action = `/quests/${questId}/frontier/${entryId}/chapter`
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-testid="file-beside" data-current={current ?? undefined}>
+      <form method="post" action={action} className="inline-flex items-center gap-1">
+        <input type="hidden" name="_csrf_token" value={csrfToken()} />
+        <input type="hidden" name="chapter_id" value={value} data-testid="file-beside-value" />
+        <Select value={value} onValueChange={setValue}>
+          <SelectTrigger size="sm" className="max-w-[28rem]" aria-label="file beside chapter">
+            <SelectValue placeholder="file beside…" />
+          </SelectTrigger>
+          <SelectContent>
+            {fileableChapters(chapters).map((c) => (
+              <SelectItem key={c.id} value={c.id}>{c.position}. {c.title}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button type="submit" size="xs" variant="outline" disabled={!value}>
+          {current ? 'move' : 'file'}
+        </Button>
+      </form>
+      {current && (
+        <form method="post" action={action} className="inline" data-testid="unfile">
+          <input type="hidden" name="_csrf_token" value={csrfToken()} />
+          <input type="hidden" name="chapter_id" value="" />
+          <Button type="submit" size="xs" variant="ghost">unfile</Button>
+        </form>
+      )}
+    </div>
+  )
+}
+
+function ChapterStateBadge({ state }: { state: ChapterRollup['state'] }) {
+  if (state === 'active') return null
+  return <Badge variant="secondary" data-testid="chapter-state">{state.replace('_', ' ')}</Badge>
+}
+
+function keepWhere(filters: FrontierProps['filters'], extra: Record<string, string>) {
+  return filters.where ? { ...extra, where: filters.where } : extra
 }
 
 function FilterLink({ questId, label, params, active }: {
