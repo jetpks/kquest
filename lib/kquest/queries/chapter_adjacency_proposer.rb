@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require_relative "json_array"
 
 module Kquest
   module Queries
@@ -107,9 +108,13 @@ module Kquest
       # and ask again; a single need that still fails is recorded as "no
       # parseable output" rather than aborting the run.
       def ask(slice, chapters, by_position, seen, rejected)
-        raw = parse(@complete.call(instructions: INSTRUCTIONS, prompt: prompt(chapters, slice)))
+        raw = JsonArray.parse(@complete.call(instructions: INSTRUCTIONS, prompt: prompt(chapters, slice)))
         ingest(raw, slice, by_position, seen, rejected)
-      rescue ArgumentError => e
+      rescue JsonArray::NoArray
+        # The model named none and answered in prose: a valid verdict for the
+        # whole slice. The missing-entry pass records each as "no proposal".
+        slice.each { |n| rejected << [n[:entry_id].to_s, :none_named] }
+      rescue ArgumentError
         raise if ENV["KQUEST_PROPOSER_STRICT"]
 
         if slice.size > 1
@@ -182,16 +187,6 @@ module Kquest
         TXT
       end
 
-      # Tolerates a fenced block and surrounding prose; raises on anything
-      # that is not a JSON array.
-      def parse(text)
-        s = text.to_s
-        s = s[/```(?:json)?\s*(.*?)```/m, 1] || s
-        s = s[s.index("[")..] if s.include?("[")
-        JSON.parse(s)
-      rescue JSON::ParserError, TypeError, ArgumentError => e
-        raise ArgumentError, "proposer output was not a JSON array: #{e.message}"
-      end
     end
   end
 end

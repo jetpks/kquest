@@ -87,8 +87,13 @@ CREATE TABLE public.chapter_claims (
     role text DEFAULT 'supporting'::text NOT NULL,
     "position" integer DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    set_by text DEFAULT 'operator'::text NOT NULL,
+    reason text,
+    cosine real,
+    CONSTRAINT ck_chapter_claims_cosine CHECK (((cosine IS NULL) OR ((cosine >= (0)::double precision) AND (cosine <= (2)::double precision)))),
     CONSTRAINT ck_chapter_claims_position CHECK (("position" >= 1)),
-    CONSTRAINT ck_chapter_claims_role CHECK ((role = ANY (ARRAY['intended'::text, 'supporting'::text])))
+    CONSTRAINT ck_chapter_claims_role CHECK ((role = ANY (ARRAY['intended'::text, 'supporting'::text]))),
+    CONSTRAINT ck_chapter_claims_set_by CHECK ((set_by = ANY (ARRAY['model'::text, 'operator'::text])))
 );
 
 
@@ -277,15 +282,17 @@ CREATE TABLE public.emb_bge_m3_1024 (
     embedded_text text NOT NULL,
     job_id uuid NOT NULL,
     embedded_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_emb_bge_m3_1024_kind CHECK ((target_kind = ANY (ARRAY['chunk'::text, 'claim'::text, 'frontier_need'::text]))),
+    chapter_id uuid,
+    CONSTRAINT ck_emb_bge_m3_1024_kind CHECK ((target_kind = ANY (ARRAY['chunk'::text, 'claim'::text, 'frontier_need'::text, 'chapter'::text]))),
     CONSTRAINT ck_emb_bge_m3_1024_model CHECK ((model_id = '92000000-0000-4000-8000-000000000001'::uuid)),
     CONSTRAINT ck_emb_bge_m3_1024_status CHECK ((model_status = 'active'::text)),
-    CONSTRAINT ck_emb_bge_m3_1024_target_exactly_one CHECK ((((((chunk_id IS NOT NULL))::integer + ((claim_id IS NOT NULL))::integer) + ((need_id IS NOT NULL))::integer) = 1)),
+    CONSTRAINT ck_emb_bge_m3_1024_target_exactly_one CHECK (((((((chunk_id IS NOT NULL))::integer + ((claim_id IS NOT NULL))::integer) + ((need_id IS NOT NULL))::integer) + ((chapter_id IS NOT NULL))::integer) = 1)),
     CONSTRAINT ck_emb_bge_m3_1024_target_matches_kind CHECK ((target_kind =
 CASE
     WHEN (chunk_id IS NOT NULL) THEN 'chunk'::text
     WHEN (claim_id IS NOT NULL) THEN 'claim'::text
-    ELSE 'frontier_need'::text
+    WHEN (need_id IS NOT NULL) THEN 'frontier_need'::text
+    ELSE 'chapter'::text
 END)),
     CONSTRAINT ck_emb_bge_m3_1024_text_nonempty CHECK ((char_length(embedded_text) > 0))
 );
@@ -360,7 +367,7 @@ CREATE TABLE public.embed_jobs (
     CONSTRAINT ck_embed_jobs_state CHECK ((state = ANY (ARRAY['pending'::text, 'running'::text, 'complete'::text, 'failed'::text]))),
     CONSTRAINT ck_embed_jobs_strategy_required CHECK (((kind <> 'chunk'::text) OR (strategy_id IS NOT NULL))),
     CONSTRAINT ck_embed_jobs_strategy_scope CHECK (((strategy_id IS NULL) OR (kind = 'chunk'::text) OR ((kind = 'embed'::text) AND (target_kind = 'chunk'::text)))),
-    CONSTRAINT ck_embed_jobs_target_kind CHECK (((target_kind IS NULL) OR (target_kind = ANY (ARRAY['chunk'::text, 'claim'::text, 'frontier_need'::text])))),
+    CONSTRAINT ck_embed_jobs_target_kind CHECK (((target_kind IS NULL) OR (target_kind = ANY (ARRAY['chunk'::text, 'claim'::text, 'frontier_need'::text, 'chapter'::text])))),
     CONSTRAINT ck_embed_jobs_target_pair CHECK (((target_kind IS NOT NULL) = (kind = 'embed'::text))),
     CONSTRAINT ck_embed_jobs_times CHECK (((ended_at IS NULL) OR ((started_at IS NOT NULL) AND (ended_at >= started_at)))),
     CONSTRAINT ck_embed_jobs_total CHECK ((total_items >= 0)),
@@ -2013,7 +2020,7 @@ ALTER TABLE ONLY public.emb_bge_m3_1024
 --
 
 ALTER TABLE ONLY public.emb_bge_m3_1024
-    ADD CONSTRAINT uq_emb_bge_m3_1024_target UNIQUE NULLS NOT DISTINCT (target_kind, chunk_id, claim_id, need_id);
+    ADD CONSTRAINT uq_emb_bge_m3_1024_target UNIQUE NULLS NOT DISTINCT (target_kind, chunk_id, claim_id, need_id, chapter_id);
 
 
 --
@@ -2823,6 +2830,14 @@ ALTER TABLE ONLY public.conflicts
 
 
 --
+-- Name: emb_bge_m3_1024 fk_emb_bge_m3_1024_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.emb_bge_m3_1024
+    ADD CONSTRAINT fk_emb_bge_m3_1024_chapter FOREIGN KEY (chapter_id, user_id) REFERENCES public.chapters(id, user_id);
+
+
+--
 -- Name: emb_bge_m3_1024 fk_emb_bge_m3_1024_chunk; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3341,4 +3356,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261130190000_add_descent_drain_phase_kind.rb'),
 ('20261202030000_add_v_path_status_view.rb'),
 ('20261202040000_add_chapters.rb'),
-('20261202050000_add_frontier_chapter_provenance.rb');
+('20261202050000_add_frontier_chapter_provenance.rb'),
+('20261202060000_embed_the_skeleton.rb');
