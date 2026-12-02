@@ -82,11 +82,12 @@ module Kquest
                  .select(Sequel[:v_frontier_open][:entry_id], Sequel[:v_frontier_open][:claim_seq],
                          Sequel[:v_frontier_open][:need], Sequel[:v_frontier_open][:uncertainty],
                          Sequel[:v_frontier_open][:relevance], Sequel[:v_frontier_open][:mass],
-                         Sequel[:frontier_entries][:chapter_id])
+                         Sequel[:frontier_entries][:chapter_id], Sequel[:frontier_entries][:chapter_set_by],
+                         Sequel[:frontier_entries][:chapter_reason])
                  .order(Sequel.desc(:mass), :entry_id)
                  .to_a
         rows.group_by { |r| r[:chapter_id] }
-            .transform_values { |rs| rs.map { |r| r.slice(:entry_id, :claim_seq, :need, :uncertainty, :relevance, :mass) } }
+            .transform_values { |rs| rs.map { |r| r.slice(:entry_id, :claim_seq, :need, :uncertainty, :relevance, :mass, :chapter_set_by, :chapter_reason) } }
       end
     end
   end

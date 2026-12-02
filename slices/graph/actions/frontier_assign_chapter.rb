@@ -7,7 +7,8 @@ module Graph
     # the map's one safe intervention (stage 1 step (3) of the quest
     # restructure): it sets `frontier_entries.chapter_id` and nothing else —
     # the entry stays on the map, still owed nothing; it just sits beside the
-    # chapter whose work it informs. Reversible by the same door. Owner-only
+    # chapter whose work it informs. Reversible by the same door. Sets operator
+    # provenance (chapter_set_by='operator', reason cleared). Owner-only
     # (`OperatorWrite.owner_quest!`); the quest-scoped FK refuses a chapter in
     # another quest before it lands.
     class FrontierAssignChapter < Kquest::Action
@@ -34,7 +35,10 @@ module Graph
           end
         end
 
-        conn[:frontier_entries].where(id: entry_id).update(chapter_id: chapter_id)
+        # Operator provenance: the override IS the reason, so a model's reason goes.
+        conn[:frontier_entries].where(id: entry_id).update(
+          chapter_id: chapter_id, chapter_set_by: chapter_id ? "operator" : nil, chapter_reason: nil
+        )
         notice = if chapter_id
                    "filed beside: #{chapter[:position]}. #{chapter[:title]}"
                  else

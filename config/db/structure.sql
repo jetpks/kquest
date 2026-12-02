@@ -476,8 +476,12 @@ CREATE TABLE public.frontier_entries (
     opened_at timestamp with time zone DEFAULT now() NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     chapter_id uuid,
+    chapter_set_by text,
+    chapter_reason text,
     CONSTRAINT ck_frontier_closure_pair CHECK ((((state = 'open'::text) AND (closed_at IS NULL) AND (closure_type IS NULL)) OR ((state = 'closed'::text) AND (closed_at IS NOT NULL) AND (closure_type IS NOT NULL)))),
     CONSTRAINT ck_frontier_closure_type CHECK ((closure_type = ANY (ARRAY['fetch'::text, 'internal'::text, 'refusal'::text]))),
+    CONSTRAINT ck_frontier_entries_chapter_provenance CHECK ((((chapter_id IS NULL) AND (chapter_set_by IS NULL)) OR ((chapter_id IS NOT NULL) AND (chapter_set_by IS NOT NULL)))),
+    CONSTRAINT ck_frontier_entries_chapter_set_by CHECK (((chapter_set_by IS NULL) OR (chapter_set_by = ANY (ARRAY['model'::text, 'operator'::text])))),
     CONSTRAINT ck_frontier_need_nonempty CHECK ((char_length(btrim(need)) > 0)),
     CONSTRAINT ck_frontier_relevance CHECK (((relevance >= 1) AND (relevance <= 5))),
     CONSTRAINT ck_frontier_state CHECK ((state = ANY (ARRAY['open'::text, 'closed'::text]))),
@@ -3336,4 +3340,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261130150000_add_quests_awaiting_inference_since.rb'),
 ('20261130190000_add_descent_drain_phase_kind.rb'),
 ('20261202030000_add_v_path_status_view.rb'),
-('20261202040000_add_chapters.rb');
+('20261202040000_add_chapters.rb'),
+('20261202050000_add_frontier_chapter_provenance.rb');
