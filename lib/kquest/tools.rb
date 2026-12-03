@@ -33,13 +33,14 @@ module Kquest
       "tools.dedup_near_floor"         => 0.8387
     }.freeze
 
-    # The ordered 25-name inventory (I05 §2's `tools` block verbatim — the
+    # The ordered 26-name inventory (I05 §2's `tools` block verbatim — the
     # census order; the domain split opened the list with the three write
     # names). `harness` is a census name, not a callable tool: its
     # three dispatch texts are the landed ToolHarness law (I13); the callable
-    # registered surface is the 24.
+    # registered surface is the 25.
     INVENTORY = %w[
       claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
+      frontier_file
       status search list paths mass neighbors
       source_read source_grep source_list
       web_search web_fetch
@@ -57,6 +58,7 @@ module Kquest
       "edge_add"        => "EdgeAdd",
       "frontier_add"    => "FrontierAdd",
       "frontier_close"  => "FrontierClose",
+      "frontier_file"   => "FrontierFile",
       "status"          => "Status",
       "search"          => "Search",
       "list"            => "List",

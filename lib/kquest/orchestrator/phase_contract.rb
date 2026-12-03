@@ -187,7 +187,27 @@ module Kquest
                 "first part cannot assemble; seed the row (config/db/seeds.rb) — a config " \
                 "defect is caught loud at assembly, never silently"
         end
-        "TASK: #{text}"
+        "TASK: #{preamble_text}\n\n#{text}"
+      end
+
+      # The SHARED PREAMBLE (quest restructure stage 2, I19 `settle`; I01
+      # DR-24): ONE seeded, versioned row rides EVERY kind's task text,
+      # prepended here at the ONE load site. The prompt is the codebook
+      # (K69; truth-report §7.7) — every edit to the row is a logged
+      # instrument change. A missing row is a config defect caught loud at
+      # assembly, exactly like a missing kind text.
+      PREAMBLE_KEY = "phase_task_text.system-preamble".freeze
+
+      def preamble_text
+        line = tool_config[PREAMBLE_KEY]
+        text = line && Kquest::Tools.config_value(tool_config, PREAMBLE_KEY)
+        unless text
+          raise Kquest::Engine::Error,
+                "the system preamble row `#{PREAMBLE_KEY}` is missing (tool_config) — every " \
+                "kind's task text carries it (I19); seed the row (config/db/seeds.rb) — a " \
+                "config defect is caught loud at assembly, never silently"
+        end
+        text
       end
 
       # ── part 2: quest-local law overlays (R-064) ────────────────────────
@@ -207,6 +227,27 @@ module Kquest
 
       # ── part 3: the status/gate surface (the parity fields, exactly) ────
 
+      # The zero-laws block is KIND-AWARE (quest restructure stage 2, I19;
+      # the per-kind boundary contract — PhaseRunner::ZEROS_EXEMPT_KINDS): a
+      # kind the sweep does not halt is TAUGHT the contract it runs under,
+      # never the refusal — the dry-run, the boundary and the prompt read
+      # ONE list. Every other kind's text is byte-identical to the landed
+      # line.
+      def zero_laws_text
+        exempt = @phase &&
+                 PhaseRunner::ZEROS_EXEMPT_KINDS.include?(@phase.fetch(:kind))
+        if exempt
+          "GRAPH ZERO LAWS: the boundary's three-zeros sweep does NOT halt this " \
+          "phase kind — bare_claims / unreferenced / dual_arm_claims on the STATUS " \
+          "line are reported, and the queue below is what is owed: close what you " \
+          "can; what you cannot close honestly stays open and the next round " \
+          "sees it."
+        else
+          "GRAPH ZERO LAWS: the boundary's three-zeros sweep demands bare_claims=0, " \
+          "unreferenced=0, dual_arm_claims=0 before a phase may end."
+        end
+      end
+
       def status_surface
         snapshot = Kquest::Queries::StatusSnapshot.new(conn: @conn)
         status = snapshot.status_fields(user_id: @session.fetch(:user_id),
@@ -216,8 +257,7 @@ module Kquest
                                              session_id: @session.fetch(:id))
         "STATUS: #{status.map { |k, v| "#{k}=#{v}" }.join(' ')}\n" \
           "QUEST_STATUS: #{quest_status.map { |k, v| "#{k}=#{v}" }.join(' ')}\n" \
-          "GRAPH ZERO LAWS: the boundary's three-zeros sweep demands bare_claims=0, " \
-          "unreferenced=0, dual_arm_claims=0 before a phase may end. DEFINITIONS: " \
+          "#{zero_laws_text} DEFINITIONS: " \
           "#{THREE_ZERO_DEFINITIONS}. The STATUS line above carries all three " \
           "values — read them, do not guess them.\n" \
           "BUDGETS: the quest's web_calls=/tokens=/spend_usd= lines are the QUEST's " \
@@ -270,6 +310,33 @@ module Kquest
           line = "FRONTIER QUEUE (mass order): #{items.join('; ')}"
           line += " (+#{open.size - shown.size} more)" if open.size > shown.size
           parts << line
+        end
+        if kind == "settle"
+          # The SETTLE QUEUE (quest restructure stage 2, I19): the derived
+          # queue — the TWO counts v_settle_queue sums — listed the way the
+          # drain block lists its open needs (mass order, capped at
+          # ui.listing_cap.frontier with the honest (+N more) — never silent
+          # truncation). Needs first (owed questions filed beside a chapter),
+          # then claims (claims under active chapters that neither terminate
+          # nor close by derivation). Read through the ONE query the guard
+          # reads (SettleQueue): the prompt and v_settle_queue cannot
+          # disagree.
+          cap = Kquest::Tools.config_value(tool_config, "ui.listing_cap.frontier")
+          queue = Kquest::Queries::SettleQueue.new(conn: @conn).list(quest_id: quest_id, cap: cap)
+          needs = queue.fetch(:needs).map do |r|
+            "K#{r.fetch(:claim_seq)} #{r.fetch(:need)} (beside ch.#{r.fetch(:position)} " \
+            "\"#{r.fetch(:title)}\")"
+          end
+          needs << "(+#{queue.fetch(:needs_more)} more)" if queue.fetch(:needs_more).positive?
+          needs = ["none open"] if needs.empty?
+          parts << "SETTLE QUEUE (#{queue.fetch(:count)} owed): NEEDS: #{needs.join('; ')}"
+          claims = queue.fetch(:claims).map do |r|
+            "K#{r.fetch(:claim_seq)} #{r.fetch(:text)} (under ch.#{r.fetch(:position)} " \
+            "\"#{r.fetch(:title)}\")"
+          end
+          claims << "(+#{queue.fetch(:claims_more)} more)" if queue.fetch(:claims_more).positive?
+          claims = ["none open"] if claims.empty?
+          parts << "SETTLE QUEUE CLAIMS: #{claims.join('; ')}"
         end
         markers = carried_stop_markers
         parts << "STOP MARKERS: #{markers.join(' | ')}" unless markers.empty?

@@ -359,3 +359,44 @@ of double-entry; (b) audit only mutations, not reads — rejected: L8 is
 "every tool call recorded verbatim"; read paths matter for replay and
 blind-spot measurement; (c) a separate audit service consuming an event
 stream — rejected: same-transactionality is the point (I04 E-AUDIT).
+
+## DR-11 — frontier_file: the reader files an open question beside the chapter whose answer hinges on it (quest restructure stage 2, I19 `settle`)
+
+**Status:** DECIDED (quest restructure stage 2, ENTRY 2 — I19 `settle`,
+2026-12-03; stage-2 note `notes/plan-20261202T-stage2-work-phase.md` §2 and
+§7 ruling 3 — the architect's reading, no objection on record)
+**Decision:** A 26th tool, `frontier_file entry=<K-alias|urn>
+beside=<chapter position> reason="<one sentence>"`, joins the `graph` group
+of the inventory. It writes exactly three columns of the claim's OPEN
+frontier entry — `chapter_id` (the chapter at that position), `chapter_set_by
+= 'model'`, `chapter_reason` (the reason) — and nothing else; it never
+opens, closes or re-poses an entry and never mints a claim. Six frozen
+refusals (the fixture `artifacts/fixtures/frontier_file.md`): `reason-empty`,
+`unknown-node` (the eighth byte-identical copy — the ONE node-address seam),
+`entry-closed`, `unknown-chapter`, `chapter-retired` (a `further_work` or
+`retired` chapter is not asking its question), `already-beside` (the same
+chapter; a MOVE to another chapter rewrites the three columns). The call is
+session-bearing through the harness like `frontier_add` (the `tool_calls`
+audit row in the mutation transaction, DR-10; the one-writer guard). It is
+registered on the phase surface `PhaseRunner::OPERATOR_SURFACE` and in the
+two censuses (`Tools::INVENTORY`, `Texts::TOOL_NAMES`: 26 tools, 65 refusal
+sections). The write funnel and the dual-arm law are untouched.
+**Rationale:** Parent plan §6 reframed by the operator's delegation ruling
+(2026-12-02, verbatim: *"this is exactly the kind of work i would expect an
+llm to be good at and delegate to it"*): whether a chapter's answer hinges
+on a question is a judgment a reader performs (K111, Eco — a relation
+matters when it is *"exceptional, at least under a certain description"*),
+so the model files with a reason and provenance `model`, and the operator
+reviews by glance. The anchor-sharing computation stays an operator
+cross-check, never a gate. Filed questions are the MAP (K23, K99 — posing is
+a by-product of reading for surprise, never a generation step); they become
+owed only because the chapter's question derives the queue
+(`v_settle_queue` counts open needs with a chapter), never by a computed
+promotion.
+**Alternatives considered:** (a) a kind picker or a computed promotion from
+cosine adjacency — rejected: a gate on a judgment the reader is better
+placed to make, and an anchor-sharing score is a cross-check by ruling;
+(b) a separate `frontier_move` tool — rejected: one verb, one audit trail
+(the rewrite IS the move); (c) letting the tool file a CLOSED entry —
+rejected: closed entries are history, and re-posing is `frontier_add`'s
+law (I09).

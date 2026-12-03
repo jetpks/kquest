@@ -191,4 +191,19 @@ module OrchestratorFixtures
     conn[:web_providers].delete
     nil
   end
+
+  # The SHARED PREAMBLE row (quest restructure stage 2, I19): every kind's
+  # task text carries it at the ONE load site (PhaseContract#task_text), so
+  # every contract-assembly setup that mints its own kind row mints this one
+  # too — the cleanup sweep above empties tool_config (the standing law).
+  PREAMBLE_ROW = "phase_task_text.system-preamble".freeze
+
+  def seed_preamble(conn)
+    conn[:tool_config].where(key: PREAMBLE_ROW).delete
+    conn[:tool_config].insert(key: PREAMBLE_ROW, num_value: nil,
+                              text_value: "THE SYSTEM (every work phase carries this preamble — " \
+                                          "read it first).",
+                              provenance: "test-minted config data")
+    PREAMBLE_ROW
+  end
 end

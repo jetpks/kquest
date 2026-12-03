@@ -103,6 +103,8 @@ CREATE TABLE quests (
                    CHECK (state IN ('active', 'paused', 'complete', 'stopped', 'archived')),
   provenance_kind  text NOT NULL DEFAULT 'fresh' CONSTRAINT ck_quests_provenance
                    CHECK (provenance_kind IN ('fresh', 'from_corpus', 'graph_graft')),
+  mode             text NOT NULL DEFAULT 'report' CONSTRAINT ck_quests_mode
+                   CHECK (mode IN ('report', 'depth', 'breadth', 'library')),
   source_quest_id  uuid,
   web_call_budget  integer NOT NULL CONSTRAINT ck_quests_web_budget CHECK (web_call_budget >= 0),
   token_budget     integer NOT NULL CONSTRAINT ck_quests_token_budget CHECK (token_budget >= 0),
@@ -205,7 +207,7 @@ CREATE TABLE phases (
   user_id        uuid NOT NULL,
   quest_id       uuid NOT NULL,
   kind           text NOT NULL CONSTRAINT ck_phases_kind
-                 CHECK (kind IN ('decompose', 'frontier-build', 'descent', 'synthesis', 'verification', 'descent-drain')),
+                 CHECK (kind IN ('decompose', 'frontier-build', 'descent', 'synthesis', 'verification', 'descent-drain', 'settle')),
   round_no       integer NOT NULL DEFAULT 1 CONSTRAINT ck_phases_round CHECK (round_no >= 1),
   attempt_no     integer NOT NULL DEFAULT 1 CONSTRAINT ck_phases_attempt CHECK (attempt_no >= 1),
   state          text NOT NULL DEFAULT 'pending' CONSTRAINT ck_phases_state

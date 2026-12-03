@@ -89,6 +89,12 @@ class BriefingExchangeTest < Minitest::Test
         "byte-range evidence and claim nodes and seed the frontier.",
       "phase_task_text.synthesis" =>
         "Write the report FROM THE GRAPH.",
+      # The SHARED PREAMBLE (quest restructure stage 2, I19): every kind's
+      # task text carries it at the ONE load site, so this mint carries it
+      # like the kind rows. The arc is unchanged — open_session! mints the
+      # decompose round, so the hand-off never consults briefing-init.
+      "phase_task_text.system-preamble" =>
+        "THE SYSTEM (every work phase carries this preamble — read it first).",
       "tools.web_provider" => nil
     }.each do |key, text|
       conn[:tool_config].where(key: key).delete

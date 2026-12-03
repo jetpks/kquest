@@ -263,6 +263,8 @@ class PhaseRunnerTest < Minitest::Test
     conn[:tool_config].insert(key: "phase_task_text.synthesis",
                               text_value: "Write the report FROM THE GRAPH.",
                               provenance: "I06 §9.4 (test-minted)")
+    # The shared preamble row (I19) — every kind's text carries it.
+    OrchestratorFixtures.seed_preamble(conn)
     synthesis = conn[:phases].where(quest_id: @quest_id, kind: "synthesis").first
     contract = Kquest::Orchestrator::PhaseContract.new(
       conn: conn, quest: quest_row, phase: synthesis,

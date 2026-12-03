@@ -63,6 +63,11 @@ module Quest
           alert_param: alert_param,
           ladder_passes: capped_ladder(qid, user_id),
           stop_rules: stop_rules.map { |r| stop_rule_props(r) },
+          # The re-open control's server props (quest restructure stage 2, I19):
+          # the quest's mode and the work kind it re-opens onto (I01 DR-24,
+          # OperatorWrite.reopen_kind_for) — a mode whose kind has not landed
+          # yet yields nil and the control says so; the page never picks.
+          reopen: {mode: quest.fetch(:mode), kind: Kquest::Ui::OperatorWrite.reopen_kind_for(quest.fetch(:mode))},
           lifecycle: capped_lifecycle(qid, user_id),
           mutes: capped_mutes(qid, user_id),
           session: session_props(session),
@@ -90,7 +95,8 @@ module Quest
           token_budget: quest.fetch(:token_budget),
           spend_budget_usd: quest.fetch(:spend_budget_usd).to_s("F"),
           process_config: quest.fetch(:process_config),
-          model_config: quest.fetch(:model_config)
+          model_config: quest.fetch(:model_config),
+          mode: quest.fetch(:mode)
         }
       end
 

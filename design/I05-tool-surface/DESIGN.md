@@ -85,6 +85,7 @@ graph node_get
 graph edge_add
 graph frontier_add
 graph frontier_close
+graph frontier_file
 graph status
 graph search
 graph list

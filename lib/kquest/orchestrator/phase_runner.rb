@@ -51,8 +51,8 @@ module Kquest
       # ceiling) fire from it identically to descent; any-finisher-phase
       # does NOT (drain is a work phase, never a finisher).
       WILDCARDS = {
-        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain synthesis verification],
-        "any-work-phase" => %w[decompose frontier-build descent descent-drain],
+        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain settle synthesis verification],
+        "any-work-phase" => %w[decompose frontier-build descent descent-drain settle],
         "any-finisher-phase" => %w[synthesis verification]
       }.freeze
 
@@ -417,13 +417,28 @@ module Kquest
       # never enter the published hash (the doors consume exactly the
       # REQUIRED-KEY shape). `values:` lets the boundary pass its own
       # post-snapshot instance in (one GuardValues, one status read).
+      # The per-kind boundary contract (quest restructure stage 2, I19
+      # `settle`; I01 DR-24): the three zeros are COMPUTED and REPORTED for
+      # every kind and refuse the boundary for every kind outside this set.
+      # A work kind bounded by a derived queue reads the queue as what is
+      # owed; what it cannot close honestly stays open and the next round
+      # sees it — the zeros never halt it (K150: authentication must not
+      # consume the content-criticism budget; K36: the audit trail is where
+      # integrity lives). boundary_read is the ONE reader, so the boundary,
+      # the dry-run and the turn-end guard cannot drift.
+      ZEROS_EXEMPT_KINDS = %w[settle].freeze
+
+      def zeros_exempt?(phase)
+        phase && ZEROS_EXEMPT_KINDS.include?(phase.fetch(:kind))
+      end
+
       def boundary_read(quest:, phase:, config:, event:, session_id: nil, values: nil)
         values ||= GuardValues.new(conn: @conn, quest: quest, phase: phase,
                                    config: config, session_id: session_id,
                                    watcher: @watcher)
         zeros = %w[bare_claims unreferenced dual_arm_claims]
                 .to_h { |m| [m.to_sym, values.value(m)] }
-        zeros_ok = zeros.values.all?(&:zero?)
+        zeros_ok = zeros.values.all?(&:zero?) || zeros_exempt?(phase)
         crossed = collect_stop_crossings(config, values)
         firing = crossed.find { |c| c.fetch(:routeable) }
         from_phase = phase ? phase.fetch(:kind) : "briefing-init"
@@ -942,6 +957,7 @@ module Kquest
 
       def compare(lhs, op, rhs)
         return false if lhs.nil? || rhs.nil?
+        return lhs == rhs if lhs.is_a?(String) && rhs.is_a?(String)
 
         l = lhs.is_a?(BigDecimal) ? lhs : Float(lhs)
         r = rhs.is_a?(BigDecimal) ? rhs : Float(rhs)
@@ -1014,7 +1030,7 @@ module Kquest
       # (I05 §8 — the profile IS the registration; the subagent surface is
       # I04's, unchanged).
       OPERATOR_SURFACE = %w[
-        claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
+        claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close frontier_file
         status search list paths mass neighbors
         source_read source_grep source_list
         web_search web_fetch
@@ -1207,6 +1223,11 @@ module Kquest
         "quest.spend_budget_usd" => :spend_budget_usd
       }.freeze
 
+      # The quest mode vocabulary (I01 DR-24 — the `quests.mode` CHECK): an
+      # entry row's `quest_mode = <mode>` clause resolves its literal RHS to
+      # itself, so the guard reads the mode with no Ruby list per row.
+      QUEST_MODES = %w[report depth breadth library].freeze
+
       def initialize(conn:, quest:, phase:, config:, session_id:, watcher:)
         @conn = conn
         @quest = quest
@@ -1250,6 +1271,8 @@ module Kquest
         when "bare_claims" then status[:bare_claims]
         when "unreferenced" then status[:unreferenced]
         when "dual_arm_claims" then status[:dual_arm_claims]
+        when "quest_mode" then @quest.fetch(:mode)
+        when "v_settle_queue" then settle_queue
         when "v_decompose_remaining" then status[:decompose_remaining]
         when "v_frontier_open" then status[:frontier_open]
         when "v_frontier_mass" then status[:frontier_mass]
@@ -1278,10 +1301,18 @@ module Kquest
         when "session_inactivity_s" then session_inactivity_s
         when "phase_elapsed_s" then phase_elapsed_s
         when /\A(quest|phase|descent|engine|tools|assurance)\.[a-z_]+\z/ then config_key(name)
+        when *QUEST_MODES then name # an entry row's `quest_mode = <mode>` literal
         else raise Kquest::Engine::Error,
                   "unresolvable guard identifier #{name.inspect} — the I06 §3 vocabulary, a " \
                   "config key, or a law view are the legal resolutions"
         end
+      end
+
+      # The derived queue's size (Kquest::Queries::SettleQueue — the ONE
+      # reader of the two counts; the map and the prompt never re-derive).
+      def settle_queue
+        @settle_queue ||= Kquest::Queries::SettleQueue.new(conn: @conn)
+                                           .count(quest_id: @quest.fetch(:id))
       end
 
       def status

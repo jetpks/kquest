@@ -55,6 +55,8 @@ class TerminalGuardTest < Minitest::Test
     conn[:tool_config].insert(key: "phase_task_text.decompose",
                               text_value: "Decompose the topic into claims.",
                               provenance: "test-minted config data")
+    # The shared preamble row (I19) — every kind's text carries it.
+    OrchestratorFixtures.seed_preamble(conn)
     @session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
                                          phase_id: @phase_id, mode: "autonomous",
                                          driver: "orchestrator", model: "guard-test-model")

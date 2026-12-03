@@ -198,6 +198,7 @@ export type ConsoleProps = {
   alert_param?: string | null
   ladder_passes: CappedListing<LadderPassRow>
   stop_rules: StopRuleRow[]
+  reopen: { mode: string; kind: string | null }
   lifecycle: CappedListing<LifecycleEvent>
   mutes: CappedListing<MuteRow>
   session: OperatorSessionRow | null
