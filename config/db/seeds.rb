@@ -64,7 +64,7 @@ CALIBRATED_FLOOR = 0.8387
 
 conn = Kquest::App["db.gateway"].connection
 
-# --- phase_transitions (32 rows, file order = ordinal 1..32) -----------------
+# --- phase_transitions (34 rows, file order = ordinal 1..34) -----------------
 transitions_header = %w[from_phase event guard to_phase phase_kind_exit evidence]
 transitions_lines  = File.readlines(File.join(seeds_dir, "transitions.tsv"), chomp: true)
 header = transitions_lines.shift&.split("\t", -1)
@@ -210,6 +210,11 @@ conn.transaction do
   end
 end
 
+# --- the quest restructure stage 2 rows (I19 `settle`, 2026-12-03) ------------
+# The SHARED PREAMBLE every kind's task text carries (prepended at the ONE
+# load site, PhaseContract#task_text) + the first work kind's own question.
+# The prompt is the codebook (K69; truth-report §7.7): both rows are
+# versioned instruments — every edit is a logged change (I01 DR-24).
 # --- the I15 orchestrator rows (additive, Part 12) ---------------------------
 # The phase-kind task texts (I06 §9's Task lines, verbatim per § — the
 # phase prompt's FIRST part; I06 §10.1) + the two assurance/verification
@@ -267,6 +272,75 @@ PHASE_TASK_TEXTS = {
     [nil,
      "ENDGAME DRAIN — the frontier plateaued with open entries remaining: this phase closes the queue, it does not grow it. Work the open frontier STRICTLY in mass order, MULTIPLE entries per session within this context window: a corpus-resolvable entry resolves from the saved corpus and closes internally; a fetch-resolvable entry fetches and closes by fetch. A primary that remains unreachable after a genuine attempt is a residual uncertainty, not a grind target: type the target claim as a residual-uncertainty terminal and close its entry with frontier_close closure_type refusal — never re-pose it. Reseed restraint: frontier_add ONLY for a load-bearing need discovered mid-drain with uncertainty ≥ 4 AND relevance ≥ 5 — never re-pose a closed need, never build the queue. END the phase with a short text summary of what closed and what remains.",
      "I06 §4.3 (ENDGAME DRAIN, R-064) + notes/plan-20261130T192112Z-endgame-drain.md ENTRY 1 (2026-11-30 operator ruling: a phase KIND; prompt-discipline enforcement only; no queue building)"],
+  "phase_task_text.system-preamble" =>
+    [nil,
+     "THE SYSTEM (every work phase carries this preamble — read it first). " \
+     "This quest builds a knowledge graph that answers its topic's questions, " \
+     "chapter by chapter. A claim closes in ONE of two ways: it TERMINATES in " \
+     "evidence (a typed terminal on byte ranges served from a saved source) " \
+     "or it DERIVES from parent claims — never both. The frontier of open " \
+     "questions is the MAP: it is honest about what is still unknown, and it " \
+     "is never owed — nobody works the map. What IS owed is the QUEUE, " \
+     "derived from each chapter's question and listed in this prompt; nothing " \
+     "outside the queue is owed. Repetition is not corroboration: a second " \
+     "copy of one source is one witness, not two — weigh independence, never " \
+     "count copies. When a question cannot be settled honestly, close it as " \
+     "undetermined and say why — that is a result, not a failure. When a " \
+     "question arises that a chapter's answer hinges on, file it beside that " \
+     "chapter with frontier_file and move on: filed questions are the map — " \
+     "do not work them.",
+     "quest restructure stage 2, I19 settle (ENTRY 2) — the SHARED PREAMBLE " \
+     "every kind's task text carries: notes/plan-20261202T021930Z-quest-" \
+     "restructure.md §2 (the kinds decision; the preamble sketch) + notes/" \
+     "plan-20261202T-stage2-work-phase.md §2; the prompt is the codebook " \
+     "(truth quest K69; truth-report §7.7: the prompt is decisive for the " \
+     "output — a versioned instrument; every edit to this row is a logged " \
+     "instrument change, I01 DR-24); warrants K245/K62/K93/K23 (the queue is " \
+     "derived, the map is not owed), K60 (repetition is not corroboration), " \
+     "truth-report §6.2 (close as undetermined when honest), K111 + §6 " \
+     "(filing is the reader's hinge judgment)"],
+  "phase_task_text.settle" =>
+    [nil,
+     "THE QUESTION — does this warrant P? You are the SETTLE phase (report " \
+     "mode): for each chapter, are its claims warranted by what the sources " \
+     "actually say? Work ONLY the SETTLE QUEUE listed in this prompt — this " \
+     "phase closes the queue, it does not grow it (never re-pose a closed " \
+     "need, never build the queue). An open NEED: fetch and mine to close it " \
+     "— resolve it from the saved corpus when the target is already staged, " \
+     "else web_search the primary (authors, year, venue) and web_fetch it; " \
+     "cite the served byte ranges as evidence, wire the claim, then close " \
+     "the entry. An open CLAIM: anchor it (cite a fetched or staged source's " \
+     "served byte ranges, or set a typed terminal) OR derive it (wire a " \
+     "derives_from edge from parent claims) — never both. A primary " \
+     "that stays unreachable after a genuine attempt is a residual " \
+     "uncertainty, not a grind target: set the target claim's terminal to " \
+     "residual-uncertainty and close its entry with closure_type refusal. " \
+     "When a question arises that a chapter's ANSWER " \
+     "hinges on, file it beside that chapter — frontier_file entry=<K-alias> " \
+     "beside=<chapter position> reason=<one sentence> — and move on; filed " \
+     "questions are the map: do not work them. What you cannot settle " \
+     "honestly stays open — the next round sees it. END the phase with a " \
+     "short text summary of what closed and what remains open.",
+     "quest restructure stage 2, I19 settle (ENTRY 2) — the report-mode work " \
+     "kind's task text, inheriting descent-drain's close-don't-grow " \
+     "discipline (config/db/seeds.rb phase_task_text.descent-drain), never " \
+     "decompose's pick-directions-and-fetch: notes/plan-20261202T-stage2-" \
+     "work-phase.md §2 (the task text's shape; ruling #2 — an owed need is " \
+     "fetched and mined to close it) + §7 #7 (operator, verbatim: the " \
+     "important part is prompting that clearly explains the system overall " \
+     "and the goal we want the phase to accomplish); warrants K245/K62/K93/" \
+     "K23 (warrant is question-relative — the queue is read from the " \
+     "chapter's question), K19 (the queue empty is done), K276/K279/K278 " \
+     "(decomposition is itself a noise producer — audit, never grow), " \
+     "K150/K36 (the boundary does not halt — the zeros are reported), " \
+     "K111 (filing is the hinge judgment), truth-report §6.2 (the " \
+     "asymmetric three-valued rule — close as undetermined when honest), " \
+     "K69/§7.7 (the prompt is the codebook; I01 DR-24); amended at the " \
+     "pre-landing re-freeze (2026-12-03), a logged instrument change: the " \
+     "write verbs are taught ABSTRACTLY (cite / set the terminal / close / " \
+     "derive) — the I01 domain-split prompt-text law (the registry teaches " \
+     "names; config_rows_test pins the write-tool names out of every task " \
+     "text; frontier_file stays named — the plan's own sketch names it)"],
   "phase_task_text.synthesis" =>
     [nil,
      "Write the report FROM THE GRAPH (question-shaped chapters — the facet " \

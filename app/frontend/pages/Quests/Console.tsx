@@ -33,6 +33,7 @@ import { useQuestStream } from '@/lib/use-quest-stream'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
 import RepairSessionPanel from '@/components/RepairSessionPanel'
+import ReopenQuest from '@/components/ReopenQuest'
 import { AgentTranscript } from '@/components/TranscriptChat'
 import { AgentLine, AgentLive, applyLiveOps, ConsoleProps, LiveBlock, LiveOp, MenuRow } from '@/types'
 
@@ -614,7 +615,7 @@ export default function Console() {
                 changed key from→to with who/why. Budgets may only RAISE, and only on
                 resume/restart. A live operator session holds the write gate — end it first.
               </p>
-              <DoorForms questId={questId} state={p.quest.state} sessionOpen={!!p.session} muted={p.mutes.rows} />
+              <DoorForms questId={questId} state={p.quest.state} sessionOpen={!!p.session} muted={p.mutes.rows} reopen={p.reopen} />
             </section>
           </TabsContent>
 
@@ -774,11 +775,12 @@ function Stat({ label, value }: { label: string; value: number }) {
 // NATIVE <select> deliberately: the doors submit named native fields over a
 // full-page POST, and a radix Select is not a form control — when a
 // ui/select with form semantics is vendored, these move to it.
-function DoorForms({ questId, state, sessionOpen, muted }: {
+function DoorForms({ questId, state, sessionOpen, muted, reopen }: {
   questId: string
   state: string
   sessionOpen: boolean
   muted: { key: string }[]
+  reopen: { mode: string; kind: string | null }
 }) {
   const mutedPairs = muted.map((m) => m.key.split('.').slice(-2).join('.'))
   // The 2026-11-28 visibility law: show only what is CURRENTLY actionable.
@@ -801,12 +803,12 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
   const showRepairOpen = !sessionOpen && ['active', 'paused', 'stopped'].includes(state)
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      {!showResume && !showStop && !showRestart && !showRepairOpen && !sessionOpen && (
+      {!showResume && !showStop && !showRestart && !showRepairOpen && !sessionOpen && state !== 'complete' && (
         <p className="text-sm text-muted-foreground md:col-span-2">
-          nothing to steer — the quest is complete or archived; a finished
-          quest has no doors.
+          nothing to steer — the quest is archived; an archived quest has no doors.
         </p>
       )}
+      {state === 'complete' && <ReopenQuest questId={questId} mode={reopen.mode} reopenKind={reopen.kind} />}
       {showRepairOpen && (
       <Card data-testid="repair-open-card">
         <CardHeader>

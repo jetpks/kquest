@@ -68,6 +68,7 @@ const base: ConsoleProps = {
   alert_param: null,
   ladder_passes: { rows: [], requested: 0, cap: 50, existed: 0 },
   stop_rules: [],
+  reopen: { mode: 'report', kind: 'settle' },
   lifecycle: { rows: [], requested: 0, cap: 50, existed: 0 },
   mutes: { rows: [], requested: 0, cap: 50, existed: 0 },
   session: null,

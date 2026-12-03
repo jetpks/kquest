@@ -125,7 +125,7 @@ class QuestLifecycleReopenSchemaTest < Minitest::Test
            .first.fetch(:n)
     assert_equal 1, n
     dump = File.read(File.join(__dir__, "..", "..", "config", "db", "structure.sql"))
-    assert_includes dump, "('20261202070000_add_complete_to_active_lifecycle.rb');"
+    assert_includes dump, "('20261202070000_add_complete_to_active_lifecycle.rb'),"
     assert_includes dump, "((from_state = 'complete'::text) AND (to_state = 'active'::text))"
   end
 end

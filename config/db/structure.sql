@@ -562,11 +562,11 @@ CREATE TABLE public.phase_transitions (
     phase_kind_exit text NOT NULL,
     evidence text NOT NULL,
     CONSTRAINT ck_phase_transitions_event CHECK ((event = ANY (ARRAY['phase_complete'::text, 'graph_invalid'::text, 'transcript_ceiling'::text, 'slow_stall_unattended'::text, 'retry_cap_exhausted'::text, 'budget_exhausted'::text, 'phase_cap'::text, 'verification_failed'::text]))),
-    CONSTRAINT ck_phase_transitions_from_phase CHECK ((from_phase = ANY (ARRAY['briefing-init'::text, 'decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'any-phase'::text, 'any-work-phase'::text, 'any-finisher-phase'::text, 'descent-drain'::text]))),
+    CONSTRAINT ck_phase_transitions_from_phase CHECK ((from_phase = ANY (ARRAY['briefing-init'::text, 'decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'any-phase'::text, 'any-work-phase'::text, 'any-finisher-phase'::text, 'descent-drain'::text, 'settle'::text]))),
     CONSTRAINT ck_phase_transitions_guard_nonempty CHECK ((char_length(btrim(guard)) > 0)),
     CONSTRAINT ck_phase_transitions_ordinal CHECK ((ordinal >= 1)),
-    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text]))),
-    CONSTRAINT ck_phase_transitions_to_phase CHECK ((to_phase = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'quest-done'::text, 'paused'::text, 'stopped'::text, 'descent-drain'::text])))
+    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text, 'settle-repeat'::text, 'queue-drained-exit'::text]))),
+    CONSTRAINT ck_phase_transitions_to_phase CHECK ((to_phase = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'quest-done'::text, 'paused'::text, 'stopped'::text, 'descent-drain'::text, 'settle'::text])))
 );
 
 
@@ -592,7 +592,7 @@ CREATE TABLE public.phases (
     CONSTRAINT ck_phases_attempt CHECK ((attempt_no >= 1)),
     CONSTRAINT ck_phases_frontier_mass CHECK (((frontier_mass IS NULL) OR (frontier_mass >= 0))),
     CONSTRAINT ck_phases_frontier_open CHECK (((frontier_open IS NULL) OR (frontier_open >= 0))),
-    CONSTRAINT ck_phases_kind CHECK ((kind = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'descent-drain'::text]))),
+    CONSTRAINT ck_phases_kind CHECK ((kind = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'descent-drain'::text, 'settle'::text]))),
     CONSTRAINT ck_phases_mass_pair CHECK (((frontier_open IS NULL) = (frontier_mass IS NULL))),
     CONSTRAINT ck_phases_round CHECK ((round_no >= 1)),
     CONSTRAINT ck_phases_snapshots_only_after_start CHECK (((frontier_open IS NULL) OR (state = ANY (ARRAY['complete'::text, 'failed'::text])))),
@@ -669,6 +669,8 @@ CREATE TABLE public.quests (
     process_config jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     awaiting_inference_since timestamp with time zone,
+    mode text DEFAULT 'report'::text NOT NULL,
+    CONSTRAINT ck_quests_mode CHECK ((mode = ANY (ARRAY['report'::text, 'depth'::text, 'breadth'::text, 'library'::text]))),
     CONSTRAINT ck_quests_provenance CHECK ((provenance_kind = ANY (ARRAY['fresh'::text, 'from_corpus'::text, 'graph_graft'::text]))),
     CONSTRAINT ck_quests_provenance_pair CHECK (((provenance_kind = 'fresh'::text) = (source_quest_id IS NULL))),
     CONSTRAINT ck_quests_spend_budget CHECK ((spend_budget_usd >= (0)::numeric)),
@@ -3358,4 +3360,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261202040000_add_chapters.rb'),
 ('20261202050000_add_frontier_chapter_provenance.rb'),
 ('20261202060000_embed_the_skeleton.rb'),
-('20261202070000_add_complete_to_active_lifecycle.rb');
+('20261202070000_add_complete_to_active_lifecycle.rb'),
+('20261203080000_add_settle_phase_kind_and_quest_mode.rb');

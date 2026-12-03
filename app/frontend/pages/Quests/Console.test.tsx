@@ -78,6 +78,7 @@ const base: ConsoleProps = {
   stop_rules: [{ rule_id: 'SR-16', scope: 'quest', metric: 'transcript', default: '450000.0',
                  operator: '>=', action: 'pause-and-present',
                  config_key: 'engine.transcript_ceiling_hard_bytes' }],
+  reopen: { mode: 'report', kind: 'settle' },
   lifecycle: {
     rows: [{ id: 'e1', from_state: 'active', to_state: 'paused', actor: 'orchestrator',
              occurred_at: '', note: 'PROCESS_STOP: SR-16 …' }],

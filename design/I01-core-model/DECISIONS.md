@@ -496,3 +496,73 @@ path for nothing; the law that matters is design == database, which this
 record restores. DESIGN.md §3.13's five-kind list and I06 DESIGN.md's "Five
 phase kinds" still describe the pre-I12 set — superseded on this point by
 THIS record together with I12 (prose reconciliation is a named follow-up).
+
+## DR-24 — The first work kind `settle` and the quest-level question `quests.mode` (quest restructure stage 2, I19 `settle`)
+
+**Status:** DECIDED (quest restructure stage 2, ENTRY 2 — I19 `settle`,
+2026-12-03; parent plan `notes/plan-20261202T021930Z-quest-restructure.md`
+§2, stage-2 note `notes/plan-20261202T-stage2-work-phase.md` §2 and §7
+rulings 6, 7, 9, 10)
+**Decision:** `phases.kind` gains the report-mode work kind `settle`
+(the seven-kind list: decompose, frontier-build, descent, synthesis,
+verification, descent-drain, settle), and `quests` gains the column it
+answers by: `mode text NOT NULL DEFAULT 'report'` with
+`ck_quests_mode CHECK (mode IN ('report', 'depth', 'breadth', 'library'))`
+— the four modes are the four QUESTIONS a quest can ask (parent §2: report
+— *does this warrant P?*; depth — *what independent LINES support P?*;
+breadth — *what else could explain this?*; library — *what is here?*), each
+one phase kind (ruling 6, operator verbatim: *"it seems like what we really
+want is just multiple new phases. an additional mode on a phase called so
+generically 'work' doesn't make a ton of sense."*). The mode is read exactly
+ONCE per entry — the transition row `briefing-init → settle` on
+`agenda_staged AND quest_mode = report` (ruling 10 (b): the column lands
+with the row that reads it); switching mode is pause → set → resume, so no
+repeat row consults it. The three `phase_transitions` CHECK enums widen in
+the SAME migration (`settle` on the from/to legs; `settle-repeat` and
+`queue-drained-exit` in the exit enum); those three have no design-side DDL
+(DR-23's clause — I06 config-table territory), so this record is their
+design-side law. The migration is
+`config/db/migrate/20261203080000_add_settle_phase_kind_and_quest_mode.rb`
+(raw SQL, honest up AND down). The re-open door (`POST /quests/:id/reopen`,
+I02 DR-18) needs no change: its kind is read from the live `ck_phases_kind`.
+**Rationale:** Warrant is question-relative — the truth quest's own report
+(K245: *"one cannot talk about a fixed reliability of a historical source
+because its value depends on the questions posed"*; K62; K93; K23: *"the
+logic of the human sciences is a logic of the question"*; truth-report §6.3:
+the undeclared question is "the mechanism by which an interpretive procedure
+can manufacture its own confirmation"). The mode is therefore a column of
+the QUEST — the question the whole quest asks — and the kind is its phase
+machine. Done is a property of the question (K19): the report-mode queue
+empty is done, so `settle → synthesis` fires on `v_settle_queue = 0`. The
+prompt is the codebook (K69; truth-report §7.7): the shared preamble is ONE
+seeded, versioned row (`phase_task_text.system-preamble`) prepended at the
+ONE load site for every kind — every edit to either task-text row is a
+logged instrument change under this record. The per-kind boundary contract
+(ruling 9 (a)): `settle` does not halt on the three zeros — the sweep runs
+at `evaluate_boundary` step (1) before any row is consulted, so the
+exemption is a property of the KIND (`PhaseRunner::ZEROS_EXEMPT_KINDS`),
+read by the ONE boundary reader (`boundary_read`'s `zeros_ok`) and by the
+prompt's zero-laws block; the zeros stay computed and reported (status
+line, preview payloads); every other kind is byte-identical (K150: *"they
+sometimes lack the stamina to criticize its contents"* — the stamina
+failure that halted 343 claims for one; K36: confirmability lives in the
+audit trail). SR-01 (the phase cap) is untouched — the backstop for a loop
+that could fail to converge (ruling 5). The old entry row
+`briefing-init → decompose` (`autonomy-handoff`, guard `agenda_staged`) is
+RETIRED in the same seeds change: with a NOT NULL mode there is no quest it
+can lawfully serve (report enters `settle`; the other modes must fall
+through to the runner's loud no-row outcome — never silently into the old
+flow). Quests already past the entry edge stay on the old kinds and their
+rows unchanged; the rest of the old rows retire in stage 4.
+**Alternatives considered:** (a) a generic `work` kind with a mode
+parameter — rejected by ruling 6 (the runner would grow `if mode ==`
+branches); (b) omitting the three-zeros clause from the `settle` rows alone
+— rejected: a no-op, the sweep precedes the table; (c) a per-row exemption
+flag — rejected: the exemption is the kind's contract and must be read by
+one list in one place; (d) keeping the old `autonomy-handoff` entry row —
+rejected: it would route every mode that has no kind yet silently into
+`decompose`; (e) a Ruby kind list in the door or the prompt — rejected: the
+catalog and the seeded rows are the law (I18 G10(e), I06 §10.1). The
+`DESIGN.md` prose that lists six kinds (I01 §3.13, I06:54) is superseded on
+that point by this record together with the migration; its reconciliation
+is a named follow-up.
