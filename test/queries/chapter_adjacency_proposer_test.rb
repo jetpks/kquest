@@ -114,7 +114,7 @@ class ChapterAdjacencyProposerTest < Minitest::Test
     assert_equal 0, splits
     assert_equal [e1, e2].sort, out.map { |r| r[:entry_id] }.sort
     assert out.all? { |r| r[:chapter_id].nil? && r[:reason] == "no proposal" }
-    assert_equal [[e1, :none_named], [e2, :none_named]], p.last_rejected.sort
+    assert_equal [[e1, :none_named], [e2, :none_named]].sort, p.last_rejected.sort
   end
 
   def test_an_array_wrapped_in_an_object_or_followed_by_prose_parses

@@ -462,3 +462,37 @@ post-hoc from raw wire logs — rejected: the gem discards unused keys
 at parse time, so the values are either recorded at the call site or
 lost; a separate usage_detail table — rejected: four scalars do not
 justify a join.
+
+## DR-23 — ck_phases_kind catches up with the migrations: descent-drain (AMENDMENT — the I12 omission repaired, stage 2 I-0)
+
+**Status:** DECIDED (quest restructure stage 2, entry I-0 `reopen`, 2026-12-02;
+repairs the design-side omission of I12 endgame-drain, merged `0504d7e`
+2026-11-30)
+**Decision:** `artifacts/schema.sql` `ck_phases_kind` gains `'descent-drain'`
+(the six-kind list: decompose, frontier-build, descent, synthesis,
+verification, descent-drain) — exactly the CHECK the migration
+`20261130190000_add_descent_drain_phase_kind.rb` already put in the
+database. NO migration accompanies this record: the database already
+carries the value; only the design DDL moves. The three sibling enums I12
+also widened (`ck_phase_transitions_from_phase`, `ck_phase_transitions_to_phase`,
+`ck_phase_transitions_phase_kind_exit`) live in the migration
+`20261124000007_add_quest_process_config_tables.rb`'s territory (I06
+config tables), not in this file — out of scope here.
+**Rationale:** I12 added the `descent-drain` phase kind the DR-19 way (a
+one-line constraint swap) but never amended the design DDL — observed at
+the stage-1 landing and not chased. The migration fidelity harness
+(`script/design_fidelity_check.sh`) has shown it since as the one
+`constraint|phases|ck_phases_kind` mismatch; repairing it here gives the
+next kind amendments (stage 2 ENTRY 2–4: `settle`, `corroborate`, `explore`,
+`survey`) a clean `phases` baseline under the delta gate — every later
+mismatch line is then provably that entry's own. Probe C18 (`'mining'`
+refused by `ck_phases_kind`) still bites on the widened list.
+**Alternatives considered:** (a) leave the drift to the BACKLOG
+reconciliation — rejected: ENTRY 2 amends this very CHECK, and an inherited
+mismatch line cannot be told from a new one; (b) re-run the I12 constraint
+swap in a new migration so that a migration accompanies every design change
+— rejected: a no-op migration adds a `schema_migrations` row and a down
+path for nothing; the law that matters is design == database, which this
+record restores. DESIGN.md §3.13's five-kind list and I06 DESIGN.md's "Five
+phase kinds" still describe the pre-I12 set — superseded on this point by
+THIS record together with I12 (prose reconciliation is a named follow-up).

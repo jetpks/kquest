@@ -67,7 +67,7 @@ jobs:
           echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
       - run: bundle install
       - run: bundle exec hanami db prepare
-      - run: bundle exec rake test 2>&1 | tee /tmp/rake-test.log
+      - run: bundle exec rake test:serial 2>&1 | tee /tmp/rake-test.log
       - if: always()
         name: Summary
         run: |

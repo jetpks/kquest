@@ -18,6 +18,13 @@
 # the fingerprint law (DR-17): report-version pin format, archive
 # fingerprint presence pair both directions.
 #
+# Amended 2026-12-02 (quest restructure stage 2, I-0 reopen; DR-18 — operator
+# ruling: complete -> active is a logged law amendment): X15 flips from the
+# negative probe of the old law to the positive control of the amended one
+# (the same insert); X45 re-proves the transition CHECK bites (archived ->
+# active stays illegal); X46/X47 probe the re-open row's bare shape against
+# the untouched archive pairs.
+#
 # NEW LAWS THAT ARE NOT SCHEMA-EXPRESSIBLE, with their named enforcement
 # points (DESIGN.md §10 constraint catalog):
 #   N1 type divergence (same canonical text, >1 distinct non-null terminal
@@ -111,10 +118,25 @@ fi
 echo "== negative probes (each must be refused by its named constraint) =="
 
 # ---- lifecycle / archive ----
-probe "X15 illegal lifecycle transition complete -> active (continuations are new quests)" \
-  "ck_quest_lifecycle_transition" \
-  "INSERT INTO quest_lifecycle_events (user_id, quest_id, from_state, to_state, actor, occurred_at)
-   VALUES ('$ALICE', '$QA', 'complete', 'active', 'operator', now());"
+# DR-18 (operator ruling 2026-12-02: complete -> active is a logged law
+# amendment — the re-open door): X15 keeps its number and the SAME insert it
+# refused before the amendment, and flips to the POSITIVE control of the
+# amended law. The constraint's bite moves to X45 (an archived quest never
+# re-opens), and the re-open row's bare shape is probed both ways by X46/X47
+# (a re-open row carries neither a verification phase nor archive counts —
+# the archive pairs bind archive targets only).
+if out=$("$PSQL" -v ON_ERROR_STOP=1 -q -d "$DB" <<SQL
+INSERT INTO quest_lifecycle_events (user_id, quest_id, from_state, to_state, actor, occurred_at)
+VALUES ('$ALICE', '$QA', 'complete', 'active', 'operator', now());
+SQL
+); then
+  echo "pass  X15 lawful re-open complete -> active (DR-18) — the bare operator row is accepted"
+  PASSED=$((PASSED+1))
+else
+  echo "FAIL  X15 lawful re-open complete -> active (DR-18) — REFUSED by the amended schema:"
+  echo "$out" | sed 's/^/      /' | head -3
+  FAILED=$((FAILED+1))
+fi
 
 probe "X16 archive twice (archive is once-only)" \
   "uq_quest_lifecycle_archive_once" \
@@ -288,6 +310,21 @@ probe "X44 non-archive transition CARRYING a graph fingerprint (presence pair, o
   "ck_quest_lifecycle_archive_fingerprint_pair" \
   "INSERT INTO quest_lifecycle_events (user_id, quest_id, from_state, to_state, actor, graph_fingerprint, occurred_at)
    VALUES ('$ALICE', '$QA', 'active', 'paused', 'operator', repeat('a', 64), now());"
+
+probe "X45 illegal lifecycle transition archived -> active (archive is the freeze — DR-18 opens complete, never archived)" \
+  "ck_quest_lifecycle_transition" \
+  "INSERT INTO quest_lifecycle_events (user_id, quest_id, from_state, to_state, actor, occurred_at)
+   VALUES ('$ALICE', '$QA', 'archived', 'active', 'operator', now());"
+
+probe "X46 re-open row carrying a verification phase (the archive pair binds archive targets only — DR-18)" \
+  "ck_quest_lifecycle_archive_pair" \
+  "INSERT INTO quest_lifecycle_events (user_id, quest_id, from_state, to_state, actor, verification_phase_id, occurred_at)
+   VALUES ('$ALICE', 'b0000000-0000-4000-8000-0000000000f0', 'complete', 'active', 'operator', 'd0000000-0000-4000-8000-0000000000f2', now());"
+
+probe "X47 re-open row carrying archive counts (the counts pair binds archive targets only — DR-18)" \
+  "ck_quest_lifecycle_archive_counts_pair" \
+  "INSERT INTO quest_lifecycle_events (user_id, quest_id, from_state, to_state, actor, claims_at_archive, evidence_at_archive, frontier_open_at_archive, occurred_at)
+   VALUES ('$ALICE', 'b0000000-0000-4000-8000-0000000000f0', 'complete', 'active', 'operator', 0, 0, 0, now());"
 
 echo "== not schema-expressible laws (enforcement points above, header N1-N5) =="
 echo "     N1 hub type divergence is a signal, never a refusal -> ENTRY 7 tripwire (H-DIV); view flags it"

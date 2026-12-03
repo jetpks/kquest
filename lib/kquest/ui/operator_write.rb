@@ -15,8 +15,9 @@ module Kquest
     # same transaction as the write); the write-guard recheck is the
     # supervisor's own write_guard_for(session). The only sessions write in
     # the UI is the ended_at stamp (end_session!, through the supervisor's
-    # bank_session!), and the only phases write is the briefing round-1 mint
-    # (open_session!, I01 DR-13). The I18 chat (the §8 amendment): the topic
+    # bank_session!), and the phases writes are the briefing round-1 mint
+    # (open_session!, I01 DR-13) and the re-open mint (reopen!, I02 DR-18).
+    # The I18 chat (the §8 amendment): the topic
     # questions are the AGENT's write (the topic_questions tool, worker side)
     # — this module adds the operator-turn ENQUEUE door (enqueue_turn!, the
     # ONLY [:briefing_turns] writer in the web tree) and the dead-letter mark
@@ -429,12 +430,111 @@ module Kquest
 
       # The binding decompose round-1 phase (I01 DR-13): kind decompose,
       # round 1, attempt 1, state pending — minted ONLY when the quest has no
-      # phase rows at all. The ONE phases write this module owns.
+      # phase rows at all. A phases write this module owns, beside the
+      # re-open mint (reopen!, I02 DR-18).
       def mint_round_one_phase!(conn, user_id:, quest_id:)
         phase_id = conn[:phases].insert(user_id: user_id, quest_id: quest_id,
                                         kind: "decompose", round_no: 1, attempt_no: 1,
                                         state: "pending")
         conn[:phases].where(id: phase_id).first
+      end
+
+      # ── the re-open door (quest restructure stage 2, I-0 `reopen`; I02
+      # DR-18 — operator ruling 2026-12-02: "complete -> active should be a
+      # logged law amendment. the system should support the work, not bind
+      # it, and an operator wanting to move a quest from complete to active
+      # is valid.") ─────────────────────────────────────────────────────────
+      #
+      # The phase kinds the DATABASE's law admits, read from the live
+      # `ck_phases_kind` definition — the CHECK is the one source of truth,
+      # so a kind a later migration admits (`settle`, ENTRY 2) is
+      # re-openable with no change here.
+      PHASE_KINDS_SQL = <<~SQL.freeze
+        SELECT pg_get_constraintdef(oid) AS def
+        FROM pg_constraint
+        WHERE conname = 'ck_phases_kind' AND conrelid = 'phases'::regclass
+      SQL
+
+      def phase_kinds(conn)
+        row = conn.fetch(PHASE_KINDS_SQL).first
+        row ? row[:def].scan(/'([a-z0-9-]+)'::text/).flatten : []
+      end
+
+      # What the operator does INSTEAD, by the quest's actual state (the
+      # never-raw law: the refusal names the state and the next step).
+      REOPEN_NEXT_STEP = {
+        "active" => "it is already running — there is nothing to re-open",
+        "paused" => "resume it instead (POST /quests/%<quest_id>s/console/resume)",
+        "stopped" => "restart it instead (POST /quests/%<quest_id>s/console/restart)",
+        "archived" => "archive is the freeze — a re-open never leaves it; " \
+                      "continue the work in a new quest"
+      }.freeze
+
+      # RE-OPEN a COMPLETED quest: the ledgered `complete → active` pair plus
+      # the phase the work resumes onto, in ONE for_update transaction —
+      # (1) the `phases` row (kind = the operator's, round_no = that kind's
+      # count + 1, state pending — the runner's own enter_phase! insert,
+      # performed by the door because the runner is NOT touched: the resume
+      # path evaluates phase_complete from the LATEST phase, and a completed
+      # quest's latest phase is `verification`, so without the mint
+      # `verification → quest-done` fires again and the quest bounces back
+      # to complete); (2) quests.state = 'active'; (3) ONE
+      # quest_lifecycle_events row (actor 'operator', no verification phase,
+      # no archive counts, no fingerprint — the archive pairs bind archive
+      # targets only). Teaching refusals (Kquest::Engine::Error, the action
+      # renders 422) precede every write or roll the whole transaction back:
+      # a quest that is not `complete` (naming the state and the door that
+      # fits it), a kind ck_phases_kind does not admit, a LIVE session
+      # holding the quest (the supervisor's frozen write-guard words).
+      # Reports are never touched. Returns the minted phase row.
+      def reopen!(conn, user:, quest_id:, kind:, note: nil)
+        kind = kind.to_s.strip
+        kinds = phase_kinds(conn)
+        if kind.empty?
+          raise Kquest::Engine::Error,
+                "kind is required — name the phase kind the quest re-opens onto " \
+                "(ck_phases_kind: #{kinds.join(', ')})"
+        end
+        unless kinds.include?(kind)
+          raise Kquest::Engine::Error,
+                "'#{kind}' is not a phase kind this quest's schema admits " \
+                "(ck_phases_kind: #{kinds.join(', ')}) — re-open onto one of those"
+        end
+        why = note.to_s.strip
+        sup = supervisor(conn)
+        conn.transaction do
+          quest = conn[:quests].where(id: quest_id).for_update.first
+          state = quest && quest.fetch(:state)
+          unless state == "complete"
+            next_step = REOPEN_NEXT_STEP.fetch(state, "no door fits this state")
+            raise Kquest::Engine::Error,
+                  "quest is not complete (state #{state.inspect}) — the re-open door " \
+                  "is the ledgered complete → active pair; " \
+                  "#{format(next_step, quest_id: quest_id)}"
+          end
+          if (holder = sup.live_holder(quest_id))
+            raise Kquest::Engine::Error.new(
+              sup.write_guard_refusal(quest_id: quest_id, session_id: holder[:id],
+                                      driver: holder[:driver]) +
+              " — end the session first (the hand-off is explicit)",
+              error_class: "WriteGuard"
+            )
+          end
+          round = conn[:phases].where(quest_id: quest_id, kind: kind).count + 1
+          phase_id = conn[:phases].insert(user_id: quest.fetch(:user_id), quest_id: quest_id,
+                                          kind: kind, round_no: round, state: "pending")
+          conn[:quests].where(id: quest_id).update(state: "active")
+          ledger = "ui reopen door — operator #{user.fetch(:username)} — complete → active; " \
+                   "minted #{kind} round #{round} (pending — the door mints because the " \
+                   "runner's resume path would bounce verification → quest-done)"
+          ledger += " — why: #{why}" unless why.empty?
+          conn[:quest_lifecycle_events].insert(
+            user_id: user.fetch(:id), quest_id: quest_id,
+            from_state: "complete", to_state: "active", actor: "operator",
+            occurred_at: Time.now, note: ledger
+          )
+          conn[:phases].where(id: phase_id).first
+        end
       end
 
       # The routing map names the model per phase kind (the runner's own
