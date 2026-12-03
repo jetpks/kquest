@@ -329,3 +329,97 @@ export type BriefingProps = {
   console_url: string
   view_url: string
 }
+
+// ── the grade view (quest restructure stage 2, I22 `report-view`) ──────────
+
+// A claim's GRADE — Kquest::Queries::ClaimGrade's vocabulary (the one reader
+// of the graph); the words themselves ride the server's vocabulary prop
+// (Kquest::Ui::ClaimGrades), never the page.
+export type ClaimGrade =
+  | 'established' | 'independent-attested' | 'single-source' | 'circular'
+  | 'synthesis' | 'residual' | 'open'
+
+export type GradeCounts = Record<ClaimGrade, number>
+
+export type GradeWord = { grade: ClaimGrade; label: string; reading: string }
+
+// A rival span: a non-`supports` edge on the claim (contradicts / undercuts /
+// explains-away) — the rival set, named where it exists.
+export type RivalSpan = {
+  relation: string
+  evidence_id: string
+  reading: string
+  source_id: string
+  byte_start: number
+  byte_end: number
+}
+
+// A warrant span: one evidence row bearing on the sampled claim — its own
+// (`via: 'own'`) or a terminal leaf's (`via: 'K<n>'`) — with the byte
+// coordinates the serve route slices.
+export type WarrantSpan = {
+  evidence_id: string
+  relation: string
+  reading: string
+  source_id: string
+  source_urn: string
+  byte_start: number
+  byte_end: number
+  snapshot_byte_count: number
+  via: string
+}
+
+export type SampledClaim = {
+  claim_id: string
+  quest_seq: number
+  text: string
+  grade: ClaimGrade
+  terminal_type: string | null
+  kind: string | null
+  channels: number
+  sources: number
+  leaf_channels: number
+  own_channels: number
+  rivals: number
+  rival_set: RivalSpan[]
+  path_closed: boolean
+  derived_arm: boolean
+  cosine: number | null
+  why: string
+  spans: WarrantSpan[]
+  spans_total: number
+  spans_more: number
+}
+
+export type ViewChapter = {
+  id: string
+  position: number
+  title: string
+  state: 'active' | 'further_work' | 'retired'
+  warranted: number
+  sampled: number
+  rows: SampledClaim[]
+  grades: GradeCounts
+}
+
+export type ReportView = {
+  vocabulary: GradeWord[]
+  voice: string
+  totals: GradeCounts
+  claims: number
+  chapters: ViewChapter[]
+  default_tab: 'report' | 'view'
+}
+
+// The serve route's JSON (GET /quests/:id/graph/evidence/:evidence_id/span —
+// Graph::Actions::EvidenceSpan): the cited snapshot byte range, byte-pinned.
+export type EvidenceSpan = {
+  evidence_id: string
+  source_urn: string
+  byte_start: number
+  byte_end: number
+  reading: string
+  snapshot_byte_count: number
+  cited_text: string
+  verified: boolean
+}

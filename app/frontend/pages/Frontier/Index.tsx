@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
-import { CappedListing, OverhangRow, SharedProps } from '@/types'
+import { CappedListing, GradeCounts, OverhangRow, SharedProps } from '@/types'
 
 // THE MAP (stage 1 step (3) of the quest restructure; space note
 // notes/plan-20261202T021930Z-quest-restructure.md §12). The frontier is the
@@ -20,6 +20,11 @@ import { CappedListing, OverhangRow, SharedProps } from '@/types'
 //   the map     — the needs themselves (the landed inspector listing, now
 //                 carrying each entry's adjacency), with the ONE safe
 //                 intervention: file an entry beside a chapter, or unfile it.
+//
+// The GRADES (stage 2, I22 `report-view`): each chapter's rollup gains a
+// second line — the grade counts over its linked claims (the same scope as
+// the rollup above; Kquest::Queries::ClaimGrade is the one reader), in the
+// server's vocabulary. Additive: the rollup line above is unchanged.
 //
 // The landed inspector surfaces (mass fuse, hand-add, filters, aging, closure,
 // CSV, OVERHANG BADGE) ride unchanged — additive. The I17 hand-add is
@@ -54,6 +59,7 @@ export type ChapterRollup = {
   open: number
   on_path_needs: Pick<FrontierEntry, 'entry_id' | 'claim_seq' | 'need' | 'uncertainty' | 'relevance' | 'mass' | 'chapter_set_by' | 'chapter_reason'>[]
   links?: ChapterLink[]
+  grades?: GradeCounts
 }
 
 export type ChapterLink = {
@@ -78,6 +84,7 @@ export type FrontierProps = {
   filters: { sort?: string; state?: string; where?: string; mass_decile?: string; age_days?: string }
   chapters?: ChapterRollup[]
   split?: { open: number; on_path: number; filed: number }
+  grade_labels?: Record<string, string>
 }
 
 export default function Index() {
@@ -137,6 +144,11 @@ export default function Index() {
                         {' · '}
                         {ch.on_path_needs.length} on-path
                       </p>
+                      {ch.grades && (
+                        <p className="text-xs text-muted-foreground" data-testid="chapter-grades">
+                          grades: {gradeLine(ch.grades, p.grade_labels ?? {})}
+                        </p>
+                      )}
                       {(ch.links ?? []).length > 0 && (
                         <details className="text-xs" data-testid="chapter-links">
                           <summary className="cursor-pointer select-none text-muted-foreground">
@@ -263,6 +275,15 @@ export default function Index() {
       </div>
     </AppLayout>
   )
+}
+
+// A chapter's grade counts in the vocabulary's order (the server's labels;
+// zero counts left out) — honest zeros when nothing is linked.
+export function gradeLine(counts: GradeCounts, labels: Record<string, string>): string {
+  const parts = Object.entries(counts)
+    .filter(([, n]) => n > 0)
+    .map(([g, n]) => `${n} ${labels[g] ?? g}`)
+  return parts.length > 0 ? parts.join(' · ') : 'no claims linked yet'
 }
 
 // The chapters an entry may be filed beside — retired ones are not offered.
