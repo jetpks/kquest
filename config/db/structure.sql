@@ -177,6 +177,10 @@ CREATE TABLE public.claim_derivations (
     parent_claim_id uuid NOT NULL,
     "position" integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    kind text DEFAULT 'restatement'::text NOT NULL,
+    kind_set_by text DEFAULT 'unknown'::text NOT NULL,
+    CONSTRAINT ck_claim_derivations_kind CHECK ((kind = ANY (ARRAY['restatement'::text, 'accumulation'::text, 'synthesis'::text]))),
+    CONSTRAINT ck_claim_derivations_kind_set_by CHECK ((kind_set_by = ANY (ARRAY['unknown'::text, 'model'::text, 'operator'::text]))),
     CONSTRAINT ck_claim_derivations_no_self CHECK ((claim_id <> parent_claim_id)),
     CONSTRAINT ck_claim_derivations_position CHECK (("position" >= 1))
 );
@@ -460,7 +464,7 @@ CREATE TABLE public.evidence_edges (
     "position" integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_evidence_edges_position CHECK (("position" >= 1)),
-    CONSTRAINT ck_evidence_edges_relation CHECK ((relation = ANY (ARRAY['supports'::text, 'contradicts'::text])))
+    CONSTRAINT ck_evidence_edges_relation CHECK ((relation = ANY (ARRAY['supports'::text, 'contradicts'::text, 'undercuts'::text, 'explains-away'::text])))
 );
 
 
@@ -562,11 +566,11 @@ CREATE TABLE public.phase_transitions (
     phase_kind_exit text NOT NULL,
     evidence text NOT NULL,
     CONSTRAINT ck_phase_transitions_event CHECK ((event = ANY (ARRAY['phase_complete'::text, 'graph_invalid'::text, 'transcript_ceiling'::text, 'slow_stall_unattended'::text, 'retry_cap_exhausted'::text, 'budget_exhausted'::text, 'phase_cap'::text, 'verification_failed'::text]))),
-    CONSTRAINT ck_phase_transitions_from_phase CHECK ((from_phase = ANY (ARRAY['briefing-init'::text, 'decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'any-phase'::text, 'any-work-phase'::text, 'any-finisher-phase'::text, 'descent-drain'::text, 'settle'::text]))),
+    CONSTRAINT ck_phase_transitions_from_phase CHECK ((from_phase = ANY (ARRAY['briefing-init'::text, 'decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'any-phase'::text, 'any-work-phase'::text, 'any-finisher-phase'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text]))),
     CONSTRAINT ck_phase_transitions_guard_nonempty CHECK ((char_length(btrim(guard)) > 0)),
     CONSTRAINT ck_phase_transitions_ordinal CHECK ((ordinal >= 1)),
-    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text, 'settle-repeat'::text, 'queue-drained-exit'::text]))),
-    CONSTRAINT ck_phase_transitions_to_phase CHECK ((to_phase = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'quest-done'::text, 'paused'::text, 'stopped'::text, 'descent-drain'::text, 'settle'::text])))
+    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text, 'settle-repeat'::text, 'queue-drained-exit'::text, 'corroborate-repeat'::text]))),
+    CONSTRAINT ck_phase_transitions_to_phase CHECK ((to_phase = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'quest-done'::text, 'paused'::text, 'stopped'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text])))
 );
 
 
@@ -592,7 +596,7 @@ CREATE TABLE public.phases (
     CONSTRAINT ck_phases_attempt CHECK ((attempt_no >= 1)),
     CONSTRAINT ck_phases_frontier_mass CHECK (((frontier_mass IS NULL) OR (frontier_mass >= 0))),
     CONSTRAINT ck_phases_frontier_open CHECK (((frontier_open IS NULL) OR (frontier_open >= 0))),
-    CONSTRAINT ck_phases_kind CHECK ((kind = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'descent-drain'::text, 'settle'::text]))),
+    CONSTRAINT ck_phases_kind CHECK ((kind = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text]))),
     CONSTRAINT ck_phases_mass_pair CHECK (((frontier_open IS NULL) = (frontier_mass IS NULL))),
     CONSTRAINT ck_phases_round CHECK ((round_no >= 1)),
     CONSTRAINT ck_phases_snapshots_only_after_start CHECK (((frontier_open IS NULL) OR (state = ANY (ARRAY['complete'::text, 'failed'::text])))),
@@ -822,7 +826,14 @@ CREATE TABLE public.sources (
     raw_blob_key text GENERATED ALWAYS AS (((('blobs/sha256/'::text || substr((raw_sha256)::text, 1, 2)) || '/'::text) || (raw_sha256)::text)) STORED,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     snapshot_byte_count integer NOT NULL,
+    independence_kind text DEFAULT 'unknown'::text NOT NULL,
+    independence_of uuid,
+    independence_set_by text DEFAULT 'unknown'::text NOT NULL,
     CONSTRAINT ck_sources_canonical_url CHECK ((canonical_url ~ '^https?://'::text)),
+    CONSTRAINT ck_sources_independence_kind CHECK ((independence_kind = ANY (ARRAY['independent'::text, 'derives-from'::text, 'same-sphere'::text, 'unknown'::text]))),
+    CONSTRAINT ck_sources_independence_not_self CHECK (((independence_of IS NULL) OR (independence_of <> id))),
+    CONSTRAINT ck_sources_independence_of CHECK (((independence_kind = ANY (ARRAY['derives-from'::text, 'same-sphere'::text])) = (independence_of IS NOT NULL))),
+    CONSTRAINT ck_sources_independence_set_by CHECK ((independence_set_by = ANY (ARRAY['unknown'::text, 'model'::text, 'operator'::text]))),
     CONSTRAINT ck_sources_raw_sha CHECK (((raw_sha256)::text ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_sources_role CHECK ((role = ANY (ARRAY['citable'::text, 'agenda'::text]))),
     CONSTRAINT ck_sources_snapshot_bytes CHECK ((snapshot_byte_count > 0)),
@@ -3248,6 +3259,14 @@ ALTER TABLE ONLY public.sessions
 
 
 --
+-- Name: sources fk_sources_independence_of; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sources
+    ADD CONSTRAINT fk_sources_independence_of FOREIGN KEY (independence_of, user_id) REFERENCES public.sources(id, user_id);
+
+
+--
 -- Name: sources fk_sources_user; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3361,4 +3380,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261202050000_add_frontier_chapter_provenance.rb'),
 ('20261202060000_embed_the_skeleton.rb'),
 ('20261202070000_add_complete_to_active_lifecycle.rb'),
-('20261203080000_add_settle_phase_kind_and_quest_mode.rb');
+('20261203080000_add_settle_phase_kind_and_quest_mode.rb'),
+('20261203090000_add_corroborate_kind_independence_and_derivation_kind.rb');

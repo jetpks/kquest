@@ -360,9 +360,9 @@ class SettlePhaseTest < Minitest::Test
                  "the mode is read exactly once, at the entry"
   end
 
-  def test_a_depth_quest_falls_through_loudly_at_the_entry
+  def test_a_breadth_quest_falls_through_loudly_at_the_entry
     stage_agenda
-    conn[:quests].where(id: @quest_id).update(mode: "depth")
+    conn[:quests].where(id: @quest_id).update(mode: "breadth")
     fresh_runner
 
     dry = preview

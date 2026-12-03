@@ -51,8 +51,8 @@ module Kquest
       # ceiling) fire from it identically to descent; any-finisher-phase
       # does NOT (drain is a work phase, never a finisher).
       WILDCARDS = {
-        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain settle synthesis verification],
-        "any-work-phase" => %w[decompose frontier-build descent descent-drain settle],
+        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain settle corroborate synthesis verification],
+        "any-work-phase" => %w[decompose frontier-build descent descent-drain settle corroborate],
         "any-finisher-phase" => %w[synthesis verification]
       }.freeze
 
@@ -426,7 +426,7 @@ module Kquest
       # consume the content-criticism budget; K36: the audit trail is where
       # integrity lives). boundary_read is the ONE reader, so the boundary,
       # the dry-run and the turn-end guard cannot drift.
-      ZEROS_EXEMPT_KINDS = %w[settle].freeze
+      ZEROS_EXEMPT_KINDS = %w[settle corroborate].freeze
 
       def zeros_exempt?(phase)
         phase && ZEROS_EXEMPT_KINDS.include?(phase.fetch(:kind))
@@ -1273,6 +1273,7 @@ module Kquest
         when "dual_arm_claims" then status[:dual_arm_claims]
         when "quest_mode" then @quest.fetch(:mode)
         when "v_settle_queue" then settle_queue
+        when "v_corroborate_queue" then corroborate_queue
         when "v_decompose_remaining" then status[:decompose_remaining]
         when "v_frontier_open" then status[:frontier_open]
         when "v_frontier_mass" then status[:frontier_mass]
@@ -1313,6 +1314,14 @@ module Kquest
       def settle_queue
         @settle_queue ||= Kquest::Queries::SettleQueue.new(conn: @conn)
                                            .count(quest_id: @quest.fetch(:id))
+      end
+
+      # The depth queue's size (Kquest::Queries::CorroborateQueue — the ONE
+      # reader; the settle count plus the owed lines; the prompt never
+      # re-derives).
+      def corroborate_queue
+        @corroborate_queue ||= Kquest::Queries::CorroborateQueue.new(conn: @conn)
+                                               .count(quest_id: @quest.fetch(:id))
       end
 
       def status

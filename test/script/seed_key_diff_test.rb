@@ -34,9 +34,10 @@ class SeedKeyDiffScriptTest < Minitest::Test
     out, rc = run_script(env: { "SEED_KEY_DIFF_COLLECT" => "1" })
     assert_equal 0, rc, "the collector phase exits 0"
     keys = JSON.parse(out)
-    assert_equal 35, keys.fetch("tool_config").size,
-                 "the seeds ship 35 tool_config keys (the prepared-scratch census; " \
-                 "33 + the I19 phase_task_text.settle and system-preamble rows)"
+    assert_equal 36, keys.fetch("tool_config").size,
+                 "the seeds ship 36 tool_config keys (the prepared-scratch census; " \
+                 "33 + the I19 phase_task_text.settle and system-preamble rows + the I20 " \
+                 "phase_task_text.corroborate row)"
     assert_equal 18, keys.fetch("engine_config").size,
                  "the seeds ship 18 engine_config keys"
     # derived from the seeds source, not hand-copied: spot-pinned rows ride along

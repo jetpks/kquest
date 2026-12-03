@@ -311,7 +311,7 @@ module Kquest
           line += " (+#{open.size - shown.size} more)" if open.size > shown.size
           parts << line
         end
-        if kind == "settle"
+        if %w[settle corroborate].include?(kind)
           # The SETTLE QUEUE (quest restructure stage 2, I19): the derived
           # queue — the TWO counts v_settle_queue sums — listed the way the
           # drain block lists its open needs (mass order, capped at
@@ -337,6 +337,28 @@ module Kquest
           claims << "(+#{queue.fetch(:claims_more)} more)" if queue.fetch(:claims_more).positive?
           claims = ["none open"] if claims.empty?
           parts << "SETTLE QUEUE CLAIMS: #{claims.join('; ')}"
+        end
+        if kind == "corroborate"
+          # The CORROBORATE LINES (quest restructure stage 2, I20 `corroborate`;
+          # I01 DR-25): the depth queue's LINES side — the closed accumulations
+          # and syntheses under active chapters whose terminal leaves reach
+          # fewer than two channels (K140: lines, not links; K60: a copy adds
+          # nothing) — in quest_seq then chapter order, each with its kind and
+          # its channel count, capped and overflowed like the settle listing.
+          # Read through the ONE query the guard reads (CorroborateQueue): the
+          # prompt and v_corroborate_queue cannot disagree.
+          cap = Kquest::Tools.config_value(tool_config, "ui.listing_cap.frontier")
+          queue = Kquest::Queries::CorroborateQueue.new(conn: @conn)
+                                                .list(quest_id: quest_id, cap: cap)
+          lines = queue.fetch(:lines).map do |r|
+            channels = r.fetch(:channels)
+            "K#{r.fetch(:quest_seq)} #{r.fetch(:text)} (#{r.fetch(:kind)}, #{channels} " \
+              "channel#{channels == 1 ? '' : 's'}, under ch.#{r.fetch(:position)} " \
+              "\"#{r.fetch(:title)}\")"
+          end
+          lines << "(+#{queue.fetch(:lines_more)} more)" if queue.fetch(:lines_more).positive?
+          lines = ["none owed"] if lines.empty?
+          parts << "CORROBORATE LINES (#{queue.fetch(:lines_count)} owed): #{lines.join('; ')}"
         end
         markers = carried_stop_markers
         parts << "STOP MARKERS: #{markers.join(' | ')}" unless markers.empty?

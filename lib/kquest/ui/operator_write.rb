@@ -541,8 +541,9 @@ module Kquest
       # DR-24): the kind a quest re-opens onto is the work kind its MODE
       # enters at the briefing handoff. A mode whose kind has not landed yet
       # yields nil — the console says so; it never picks a kind (ENTRY 3/4
-      # add their modes HERE, one line each).
-      REOPEN_KIND_BY_MODE = {"report" => "settle"}.freeze
+      # add their modes HERE, one line each; `depth → corroborate` is the
+      # I20 line — I01 DR-25).
+      REOPEN_KIND_BY_MODE = {"report" => "settle", "depth" => "corroborate"}.freeze
 
       def reopen_kind_for(mode)
         REOPEN_KIND_BY_MODE[mode.to_s]

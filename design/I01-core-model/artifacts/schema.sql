@@ -74,6 +74,19 @@ CREATE TABLE sources (
   snapshot_char_count integer NOT NULL CONSTRAINT ck_sources_snapshot_chars
                       CHECK (snapshot_char_count > 0),
   anchorable          boolean GENERATED ALWAYS AS (role = 'citable') STORED,
+  -- the typed per-source independence field (quest restructure stage 2,
+  -- I20 corroborate; DR-25): independent | derives-from:<source> |
+  -- same-sphere:<source> | unknown — DEFAULT unknown, never independent
+  -- (K80: independence is a claim about how a witness could err; K164:
+  -- an explicit typed field, enforced structurally). A referencing kind
+  -- NAMES what it references; the other two kinds do not; the reference is
+  -- a source of the same user (the tenant law, DR-01), never the source
+  -- itself. independence_set_by records WHO set it (unknown = nobody).
+  independence_kind   text NOT NULL DEFAULT 'unknown' CONSTRAINT ck_sources_independence_kind
+                      CHECK (independence_kind IN ('independent', 'derives-from', 'same-sphere', 'unknown')),
+  independence_of     uuid,
+  independence_set_by text NOT NULL DEFAULT 'unknown' CONSTRAINT ck_sources_independence_set_by
+                      CHECK (independence_set_by IN ('unknown', 'model', 'operator')),
   created_at          timestamptz NOT NULL DEFAULT now(),
   -- content-address law: one row per (user, snapshot) — same snapshot ⇒ same
   -- URN ⇒ second fetch dedups to the existing row (D3 fetch-once per user)
@@ -83,7 +96,13 @@ CREATE TABLE sources (
   CONSTRAINT uq_sources_id_user_anchorable UNIQUE (id, user_id, anchorable),
   CONSTRAINT uq_sources_id_user_anchorable_chars
     UNIQUE (id, user_id, anchorable, snapshot_char_count),
-  CONSTRAINT fk_sources_user FOREIGN KEY (user_id) REFERENCES users (id)
+  CONSTRAINT fk_sources_user FOREIGN KEY (user_id) REFERENCES users (id),
+  CONSTRAINT ck_sources_independence_of
+    CHECK ((independence_kind IN ('derives-from', 'same-sphere')) = (independence_of IS NOT NULL)),
+  CONSTRAINT ck_sources_independence_not_self
+    CHECK (independence_of IS NULL OR independence_of <> id),
+  CONSTRAINT fk_sources_independence_of
+    FOREIGN KEY (independence_of, user_id) REFERENCES sources (id, user_id)
 );
 
 CREATE INDEX idx_sources_user_fetched ON sources (user_id, fetched_at DESC);
@@ -207,7 +226,7 @@ CREATE TABLE phases (
   user_id        uuid NOT NULL,
   quest_id       uuid NOT NULL,
   kind           text NOT NULL CONSTRAINT ck_phases_kind
-                 CHECK (kind IN ('decompose', 'frontier-build', 'descent', 'synthesis', 'verification', 'descent-drain', 'settle')),
+                 CHECK (kind IN ('decompose', 'frontier-build', 'descent', 'synthesis', 'verification', 'descent-drain', 'settle', 'corroborate')),
   round_no       integer NOT NULL DEFAULT 1 CONSTRAINT ck_phases_round CHECK (round_no >= 1),
   attempt_no     integer NOT NULL DEFAULT 1 CONSTRAINT ck_phases_attempt CHECK (attempt_no >= 1),
   state          text NOT NULL DEFAULT 'pending' CONSTRAINT ck_phases_state
@@ -349,7 +368,11 @@ CREATE INDEX idx_evidence_source ON evidence (source_id);
 CREATE INDEX idx_evidence_quest ON evidence (quest_id);
 
 -- ---------------------------------------------------------------------------
--- evidence_edges — supports / contradicts, evidence→claim, ordered (R-008).
+-- evidence_edges — supports / contradicts / undercuts / explains-away,
+--   evidence→claim, ordered (R-008). The two non-support relations
+--   undercuts / explains-away join contradicts in the enum with the typed
+--   independence field (quest restructure stage 2, I20 corroborate; DR-25:
+--   the schema must express refute and explain-away — truth-report §7.10).
 --   Ordered per (evidence, relation): position 1..n mirrors the PoC
 --   edge_out arrays. edge_min (≥1 supports/contradicts per evidence) is
 --   enforced by the fused atomic creation op (L5) — tool-time (DR-09).
@@ -360,7 +383,7 @@ CREATE TABLE evidence_edges (
   quest_id    uuid NOT NULL,
   evidence_id uuid NOT NULL,
   relation    text NOT NULL CONSTRAINT ck_evidence_edges_relation
-              CHECK (relation IN ('supports', 'contradicts')),
+              CHECK (relation IN ('supports', 'contradicts', 'undercuts', 'explains-away')),
   claim_id    uuid NOT NULL,
   position    integer NOT NULL CONSTRAINT ck_evidence_edges_position CHECK (position >= 1),
   created_at  timestamptz NOT NULL DEFAULT now(),
@@ -377,6 +400,15 @@ CREATE INDEX idx_evidence_edges_claim ON evidence_edges (claim_id, relation);
 -- ---------------------------------------------------------------------------
 -- claim_derivations — derives_from, claim→claim, ordered (R-008, L2).
 --   claim_id is the deriving claim; parent_claim_id is what it derives from.
+--   kind is the DERIVING CLAIM's derivation kind (quest restructure stage 2,
+--   I20 corroborate; DR-25): restatement (exactly one parent — inherits,
+--   adds nothing: K130) | accumulation (two or more independent lines onto
+--   the claim: K140) | synthesis (a structure none of its parents asserts:
+--   K106). Every row of one claim carries the claim's kind. The column
+--   default is the conservative grade; the parent-count law is TOOL-time
+--   (edge_add refuses lines-required / restatement-one-parent) — a row
+--   CHECK cannot see a claim's sibling rows (the DR-09 cross-row precedent).
+--   kind_set_by records WHO set it (unknown = the migration's backfill).
 -- ---------------------------------------------------------------------------
 CREATE TABLE claim_derivations (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -385,6 +417,10 @@ CREATE TABLE claim_derivations (
   claim_id        uuid NOT NULL,
   parent_claim_id uuid NOT NULL,
   position        integer NOT NULL CONSTRAINT ck_claim_derivations_position CHECK (position >= 1),
+  kind            text NOT NULL DEFAULT 'restatement' CONSTRAINT ck_claim_derivations_kind
+                  CHECK (kind IN ('restatement', 'accumulation', 'synthesis')),
+  kind_set_by     text NOT NULL DEFAULT 'unknown' CONSTRAINT ck_claim_derivations_kind_set_by
+                  CHECK (kind_set_by IN ('unknown', 'model', 'operator')),
   created_at      timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT ck_claim_derivations_no_self CHECK (claim_id <> parent_claim_id),
   CONSTRAINT uq_claim_derivations_positions UNIQUE (claim_id, position),

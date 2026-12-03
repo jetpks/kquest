@@ -103,7 +103,7 @@ class QuestConsoleReopenTest < Minitest::Test
 
   def test_every_kind_the_schema_admits_is_reopenable
     kinds = Kquest::Ui::OperatorWrite.phase_kinds(conn)
-    assert_equal %w[decompose frontier-build descent synthesis verification descent-drain settle],
+    assert_equal %w[decompose frontier-build descent synthesis verification descent-drain settle corroborate],
                  kinds, "the catalog's ARRAY order — no Ruby kind list in the door"
     kinds.each do |kind|
       conn[:quests].where(id: @tenancy[:quest_id]).update(state: "complete")
@@ -127,11 +127,11 @@ class QuestConsoleReopenTest < Minitest::Test
     plant_completed_phase("verification")
     # `settle` was the not-admitted probe until I19 admitted it — `mining`
     # (the I01 checker's own never-a-kind word) is the probe now; the door
-    # reads the LIVE catalog, so the teaching line lists the seven kinds.
+    # reads the LIVE catalog, so the teaching line lists the eight kinds.
     status, _, body = post_reopen(kind: "mining")
     assert_equal 422, status
     joined = parse_json(body)["errors"].join(" ")
-    assert_match(/'mining' is not a phase kind this quest's schema admits \(ck_phases_kind: decompose, frontier-build, descent, synthesis, verification, descent-drain, settle\) — re-open onto one of those/, joined)
+    assert_match(/'mining' is not a phase kind this quest's schema admits \(ck_phases_kind: decompose, frontier-build, descent, synthesis, verification, descent-drain, settle, corroborate\) — re-open onto one of those/, joined)
     assert_empty ledger_rows, "no row"
     assert_equal "complete", quest_state, "no state change"
     assert_equal 1, phase_count, "no phase — only the planted one"

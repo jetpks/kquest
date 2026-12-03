@@ -566,3 +566,160 @@ catalog and the seeded rows are the law (I18 G10(e), I06 §10.1). The
 `DESIGN.md` prose that lists six kinds (I01 §3.13, I06:54) is superseded on
 that point by this record together with the migration; its reconciliation
 is a named follow-up.
+
+**Amendment (I20 `corroborate`, quest restructure stage 2 ENTRY 3,
+2026-12-03 — BACKLOG D14, the I19 judge's design gap):** the mode has THREE
+readers, one per entry path, and is still read exactly once per entry:
+(i) the `briefing-init` entry rows on the no-phase path
+(`briefing-init → settle` on `report`, `briefing-init → corroborate` on
+`depth` — DR-25); (ii) the post-agenda hand-off rows on the create-door
+path — `open_session!` mints the `decompose` round-one binding phase
+unconditionally (DR-13), the quest runs exactly ONE agenda round, then
+`decompose → settle` on `quest_mode = report` / `decompose → corroborate`
+on `quest_mode = depth` hands off to the mode's kind (placed above the old
+decompose rows, so the self-loop becomes one round — K276/K279's remedy;
+the old rows retire in stage 4; a quest already past the hand-off keeps its
+old kinds); (iii) `OperatorWrite::REOPEN_KIND_BY_MODE` on the re-open door
+(`report → settle`, `depth → corroborate`; a mode whose kind has not landed
+yields nil — the console says so). Recorded carve-out (I19 Verdict J-6):
+`frontier_file` is named in the seeded instruments (the preamble and each
+work kind's text) by the plan's own direction — a rename is a logged
+instrument change under this record, the no-migration law's declared
+exception.
+
+## DR-25 — The depth question's substrate: the typed independence field, the derivation-kind enum, the non-support edge relations, and the work kind `corroborate` (quest restructure stage 2, I20 `corroborate`)
+
+**Status:** DECIDED (quest restructure stage 2, ENTRY 3 — I20 `corroborate`,
+2026-12-03; stage-2 plan `notes/plan-20261202T082938Z-quest-restructure-stage2.md`
+ENTRY 3; parent plan `notes/plan-20261202T021930Z-quest-restructure.md` §2,
+§4b, §14 and §15 — operator, verbatim: *"i largely agree with the provided
+criticism and analysis"* … *"agreed, let's write those amendments into the
+two notes"*; the cut ruling, verbatim: *"on the independence schema --
+largely moot since no quests will run until both 2a and 2b are landed. the
+separation is just to avoid overloading the builder with too much work."*)
+**Decision:** Four schema objects and one phase kind, in ONE migration
+(`config/db/migrate/20261203090000_add_corroborate_kind_independence_and_derivation_kind.rb`,
+raw SQL, honest up AND down), each carried identically in
+`artifacts/schema.sql`.
+(1) `sources` gains the typed independence field — `independence_kind text
+NOT NULL DEFAULT 'unknown'` with `ck_sources_independence_kind`
+(independent | derives-from | same-sphere | unknown), `independence_of uuid`
+(NULL unless a referencing kind names its reference —
+`ck_sources_independence_of`: `(kind IN ('derives-from', 'same-sphere')) =
+(independence_of IS NOT NULL)`; `ck_sources_independence_not_self`: never
+the source itself; `fk_sources_independence_of`: the reference is a source
+of the SAME user — the tenant law, DR-01), and `independence_set_by text NOT
+NULL DEFAULT 'unknown'` (unknown | model | operator). The DEFAULT is
+`unknown`, never `independent`. Who sets it (parent §14 "Independence
+elicitation", frozen here): the MODEL proposes at `evidence_add`
+(`independence=`, `independence_of=`; provenance `model` — I05 DR-12), the
+operator disposes on a later surface (provenance `operator` — the grade
+view, ENTRY 5); a structural cross-check (shared canonical URL ancestry,
+`derives-from` chains) is a FLAG on a grade, never a refusal — K164's
+*"enforced STRUCTURALLY"* means the COUNT collapses channels, not that a
+write is refused. An omitted argument never clobbers a declaration.
+(2) `claim_derivations` gains the derivation-kind enum — `kind text NOT NULL
+DEFAULT 'restatement'` with `ck_claim_derivations_kind` (restatement |
+accumulation | synthesis) and `kind_set_by` (the same three provenance
+words). Every row of one claim carries the claim's kind. The parent-count
+law `(kind = 'restatement') = (exactly one parent)` is TOOL-time, not a row
+CHECK: a CHECK cannot see a claim's sibling rows (the DR-09 cross-row
+precedent) — `edge_add` refuses `lines-required` (a first parent declared
+accumulation or synthesis) and `restatement-one-parent` (a second parent
+left a restatement); a re-declaration rewrites the claim's rows (one verb,
+one audit trail). The legacy backfill grades by the one structural fact the
+existing rows carry — exactly one parent → `restatement`, two or more →
+`synthesis` (the conservative multi-parent grade: comparative only, never
+independent-attested), `kind_set_by = 'unknown'` (nobody declared them) —
+so every pre-existing row satisfies the parent-count law on the day it
+lands.
+(3) `ck_evidence_edges_relation` gains `undercuts` and `explains-away`
+beside `supports` and `contradicts`; `supports` stays the default and every
+existing call is byte-identical.
+(4) `phases.kind` gains the depth-mode work kind `corroborate` (the
+eight-kind list: decompose, frontier-build, descent, synthesis,
+verification, descent-drain, settle, corroborate); the three
+`phase_transitions` CHECK enums widen in the same migration (`corroborate`
+on the from/to legs; `corroborate-repeat` in the exit enum —
+`queue-drained-exit` and `autonomy-handoff` exist). The depth queue is
+`v_corroborate_queue` = the settle queue (`Kquest::Queries::SettleQueue`)
+plus the owed LINES (`Kquest::Queries::CorroborateQueue`, the ONE reader):
+claims under ACTIVE chapters that close by derivation
+(`v_path_status.path_closed` — read, never re-typed), whose kind is
+`accumulation` or `synthesis`, and whose terminal leaves reach FEWER THAN 2
+CHANNELS — a channel is a set of sources connected through
+`independence_of` in either direction (a `derives-from`/`same-sphere` member
+collapses into the channel of what it references; a cycle is one channel; a
+source with no reference is its own channel, whatever its kind; only
+`supports` edges on terminal leaves reach sources). A `restatement` is never
+owed — it inherits its one parent's lines. Filed entries enter the queue
+only when the model files them beside a chapter (`frontier_file`, I05
+DR-11) — never by a computed promotion. The boundary contract is
+`settle`'s (`PhaseRunner::ZEROS_EXEMPT_KINDS`). Budget in depth is a
+checkpoint (parent §3): the kind-specific `paused` row waits for the ENTRY
+4 wildcard reorder; until then the `any-work-phase budget_exhausted →
+synthesis` row fires for `corroborate` exactly as for `settle` — the
+declared interim.
+**Rationale:** The graph this engine produced is monotone-positive and
+counts repetition as corroboration by construction — the truth quest's own
+report says of its producing machine: *"Do not ship the pipeline until the
+schema can express linked vs convergent, refute, explain-away, and
+dependence; if it cannot, the topology silently asserts a proof theory you
+did not choose"* (truth-report §7.10) and names the warrant-bearing middle
+— dependence representation and non-support edges — as what *"must be
+built, not inherited"* (§8.3 Q7); §7.5's minimum vocabulary is
+support/refute/explain-away edges, linked-vs-convergent typing, and
+screen/dependence/lineage marks; §2.4's remedies are representational
+(K45: *"the classic chart notation cannot even REPRESENT dependence"*).
+Independence is the unit of weight, never count (K60: *"carry the weight of
+one witness, never N"*; *"Item-counting is the measurable error that
+manufactures fake convergence"*; K303: *"the common-sphere condition"* —
+sources must not spring from *"einer gemeinschaftlichen Interessen- oder
+Kenntnißsphäre"*; K3: *"should never be a default assumption"*; K314:
+*"agreement counts only where non-derivation is demonstrated"*; K316: *"LLMs
+count token frequency rather than independent corroboration"*). The default
+is `unknown` because independence is a claim about how each witness could
+err (K80: *"three scales whose balances are similarly false will give the
+same reading"*; *"all reasoning relies upon an analysis of the mechanics of
+error"*). The field is elicited and typed because verifiers recognise
+independence but do not act on it (K164: *"dependence/independence must be
+elicited as an explicit typed per-item field and enforced STRUCTURALLY"*;
+*"never trusted to emerge from a verdict prompt"*). The derivation kinds
+are lines, not links (K140: *"the atomistic model multiplies links within
+one line and inherits its weakest link; the mass-of-evidence model
+multiplies LINES onto the same probandum, so that a defeated item removes
+one line and leaves the rest standing"*): a `restatement` adds no warrant
+(K130: *"a dependent link can only attenuate, never amplify"* — and K130 is
+itself a one-parent derived claim on the truth quest), an `accumulation` is
+K12's plurality (*"the plurality may be circular"*; *"judgment is
+withheld"* on one source; independent attestation *"places the burden of
+proof upon those who would argue against the authenticity"*), a `synthesis`
+is coherence over parents — *"not an absolute but a dependent quality"*
+(K106) — and testimony cannot carry a totality (K64: *"historical facts"*,
+never *"notional totalities"* — *"otherwise long chains will appear to
+certify exactly the claims they cannot carry"*). `v_path_status` is
+untouched (L2): `has_terminal` and `path_closed` stay syntactic; the enum
+GRADES what closes, it never re-types it. The prompt is the codebook (K69;
+truth-report §7.7): the `corroborate` task text is a versioned instrument
+carrying the independence emitter sentence.
+**Alternatives considered:** (a) a per-CLAIM kind column on `claims` —
+rejected: the parent plan and the fidelity delta name
+`claim_derivations.kind`, and a derived claim's kind is a property of its
+derivation (the rows ARE the derivation); (b) the parent-count law as a DB
+CHECK or a constraint trigger — rejected: a row CHECK cannot see sibling
+rows, and a trigger would surface as a raw failure unless the tool
+pre-refused anyway (the DR-09 tool-time precedent for cross-row law); (c)
+counting `unknown` sources as zero channels — rejected: the plan's queue
+rule counts `independent` or `unknown` each as a channel (a declaration is
+the model's to make at `evidence_add`; the queue owes lines, not grades);
+(d) refusing a write a structural cross-check contradicts — rejected by the
+frozen elicitation shape (a flag on the grade, never a refusal); (e)
+backfilling every legacy row `restatement` — rejected: it would make the
+truth quest's 35 two-to-fifteen-parent claims restatements on the day the
+parent-count law lands; (f) a `corroborate budget_exhausted → paused` row
+now — rejected: the wildcard sits above every specific row until ENTRY 4's
+reorder (the first applicable row fires), so the row could never fire and
+would only mask the gap; (g) widening `neighbors`' relation vocabulary to
+traverse `undercuts`/`explains-away` — deferred: a read-side follow-up
+outside this entry's may-touch (the new relations are writable and `node_get`
+names each edge's relation).

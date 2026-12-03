@@ -1,7 +1,11 @@
 ## edge_add
 
 Ordered typed edge: `derives_from` claim→claim (a wired claim carries no
-terminal — clear via claim_set first).
+terminal — clear via claim_set first). The optional `kind` declares the
+deriving claim's derivation kind — restatement (exactly one parent),
+accumulation or synthesis (two or more parents) — carried by every
+derives_from row of that claim; omitted, the claim keeps its current kind
+(restatement for a first parent).
 
 ### canonical
 
@@ -48,3 +52,27 @@ REFUSAL: WRONG-ENDPOINT: derives_from requires a claim target, %{got} — wire c
 ```
 
 EVIDENCE: design/I01-core-model/DESIGN.md §3.10
+
+### refusal: kind-unknown
+
+```
+REFUSAL: KIND-UNKNOWN: %{got} is not a derivation kind — kind is one of restatement, accumulation, synthesis (the deriving claim's kind, carried by every derives_from row of that claim); re-issue with kind:"restatement" for a single-parent claim, kind:"accumulation" or kind:"synthesis" for a two-or-more-parent one, or omit kind to keep the claim's current kind (restatement for a first parent)
+```
+
+EVIDENCE: schema-law (ck_claim_derivations_kind)
+
+### refusal: lines-required
+
+```
+REFUSAL: LINES-REQUIRED: %{from} would carry exactly one parent, but kind %{kind} asserts two or more independent lines — accumulation gathers independent lines onto the claim, synthesis asserts a structure none of its parents asserts; wire the first parent first (it is a restatement — omit kind or pass kind:"restatement"), then pass kind:"%{kind}" with the second
+```
+
+EVIDENCE: schema-law (ck_claim_derivations_kind)
+
+### refusal: restatement-one-parent
+
+```
+REFUSAL: RESTATEMENT-ONE-PARENT: %{from} would carry two or more parents, but a restatement derives from exactly one — it inherits and adds nothing; pass kind:"accumulation" (two or more independent lines onto the claim) or kind:"synthesis" (a structure none of its parents asserts) with this edge, or wire the claim to what GROUNDS it instead
+```
+
+EVIDENCE: schema-law (ck_claim_derivations_kind)

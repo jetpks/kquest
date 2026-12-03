@@ -55,15 +55,21 @@ class QuestConsoleReopenControlTest < Minitest::Test
                  "the server names the kind — report re-opens onto settle")
   end
 
-  def test_a_depth_quest_consoles_a_nil_kind
+  def test_a_depth_quest_consoles_the_control_with_the_corroborate_kind
     conn[:quests].where(id: @tenancy[:quest_id]).update(mode: "depth")
-    assert_equal({"mode" => "depth", "kind" => nil}, console_reopen_props,
+    assert_equal({"mode" => "depth", "kind" => "corroborate"}, console_reopen_props,
+                 "depth re-opens onto corroborate — the I20 line (I01 DR-25)")
+  end
+
+  def test_a_breadth_quest_consoles_a_nil_kind
+    conn[:quests].where(id: @tenancy[:quest_id]).update(mode: "breadth")
+    assert_equal({"mode" => "breadth", "kind" => nil}, console_reopen_props,
                  "a mode whose kind has not landed yields nil — the control says so")
   end
 
   def test_reopen_kind_for_is_the_one_table
     assert_equal "settle", Kquest::Ui::OperatorWrite.reopen_kind_for("report")
-    assert_nil Kquest::Ui::OperatorWrite.reopen_kind_for("depth")
+    assert_equal "corroborate", Kquest::Ui::OperatorWrite.reopen_kind_for("depth")
     assert_nil Kquest::Ui::OperatorWrite.reopen_kind_for("breadth")
     assert_nil Kquest::Ui::OperatorWrite.reopen_kind_for("library")
     assert_nil Kquest::Ui::OperatorWrite.reopen_kind_for("no-such-mode")
