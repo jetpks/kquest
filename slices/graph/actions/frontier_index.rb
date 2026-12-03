@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require_relative "../../../lib/kquest/queries/chapter_map"
+require_relative "../../../lib/kquest/queries/claim_grade"
+require_relative "../../../lib/kquest/ui/claim_grades"
 
 module Graph
   module Actions
@@ -33,6 +35,10 @@ module Graph
       def props(user, quest_id, params)
         listing = capped_entries(user, quest_id, params)
         map = Kquest::Queries::ChapterMap.new(conn: conn).map(quest_id: quest_id)
+        # the grades (stage 2, I22 `report-view`): each chapter's grade
+        # counts over its linked claims (the map's own rollup scope) —
+        # read from the ONE grade reader; additive, the rollup line stays.
+        grades = Kquest::Queries::ClaimGrade.new(conn: conn).by_chapter(quest_id: quest_id)
         {
           listing: listing,
           mass: mass_fuse(quest_id),
@@ -42,8 +48,9 @@ module Graph
           filters: filters(params),
           # the map (stage 1 step 3): the skeleton with its rollups + the
           # on-path / filed split — additive; the landed inspector props ride.
-          chapters: map[:chapters],
-          split: map[:split]
+          chapters: map[:chapters].map { |ch| ch.merge(grades: grades.fetch(ch[:id], Kquest::Queries::ClaimGrade::EMPTY)) },
+          split: map[:split],
+          grade_labels: Kquest::Ui::ClaimGrades.labels
         }
       end
 

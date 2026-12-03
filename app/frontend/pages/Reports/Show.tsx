@@ -1,9 +1,12 @@
 import { Head, usePage } from '@inertiajs/react'
+import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import AppLayout from '@/layouts/AppLayout'
+import TraceBackPane from '@/components/TraceBackPane'
 import { csrfToken } from '@/lib/csrf'
 import ShowingOf from '@/components/ShowingOf'
-import { CappedListing, SharedProps } from '@/types'
+import { CappedListing, GradeCounts, GradeWord, ReportView, SharedProps } from '@/types'
 
 // The REPORT VIEW (I08 §4 row 5 / I16 Part 7): the version chain (capped),
 // the standing body's citation map, the binding-pass manifest (read-only),
@@ -14,6 +17,17 @@ import { CappedListing, SharedProps } from '@/types'
 // standing flip, and the EXPLICIT import mark (never silent) — session-bearing
 // through the LANDED tools and OperatorWrite (I17 Part 5); the URLs are
 // constructed from the quest id (no placeholder stubs).
+//
+// The VIEW (quest restructure stage 2, I22 `report-view`; the parent plan's
+// §9 — the report is a view computed from the graph at any instant) rides
+// BESIDE the prose report as a second tab on the vendored Tabs: the
+// quest-wide grade distribution, the per-chapter grade counts, and the
+// surprise sample with its trace-back panes (K36's confirmability check).
+// The server declares the default tab — the prose report when a version
+// exists, the view when none does — and every word of the vocabulary; the
+// page detects nothing and words nothing. The prose report's sections are
+// unchanged inside the first tab (ProseBody — the same render with or
+// without the view).
 export type VersionRow = {
   id: string
   version_seq: number
@@ -40,12 +54,16 @@ export type ReportProps = {
   import_manifest: { ordinal: number; source_urn: string; from_quest: string }[]
   staleness: { stale: boolean; pinned_fingerprint: string | null; live_fingerprint: string | null }
   stop_markers: { rule_id: string; phase_no: number; phase_kind: string; reason: string; route: string }[]
+  view?: ReportView
 }
 
 export default function Show() {
   usePage<SharedProps>().props
   const p = usePage<ReportProps>().props
   const questId = location.pathname.split('/')[2] || ''
+  const view = p.view
+  const labels: Record<string, string> = {}
+  for (const w of view?.vocabulary ?? []) labels[w.grade] = w.label
 
   return (
     <AppLayout>
@@ -53,6 +71,89 @@ export default function Show() {
       <div className="mx-auto max-w-4xl space-y-4 p-6">
         <h1 className="text-xl font-semibold">Report</h1>
 
+        {view ? (
+          <Tabs defaultValue={view.default_tab} data-testid="report-tabs">
+            <TabsList>
+              <TabsTrigger value="report" data-testid="tab-report">Prose report</TabsTrigger>
+              <TabsTrigger value="view" data-testid="tab-view">Graph view</TabsTrigger>
+            </TabsList>
+            <TabsContent value="report" data-testid="tab-report-content">
+              <ProseBody p={p} questId={questId} />
+            </TabsContent>
+            <TabsContent value="view" data-testid="tab-view-content">
+              <section data-testid="report-view" className="space-y-4">
+                <p className="text-sm text-muted-foreground" data-testid="view-voice">{view.voice}</p>
+                <div data-testid="view-totals">
+                  <h2 className="text-lg font-semibold">The grades — {view.claims} claim{view.claims === 1 ? '' : 's'}</h2>
+                  {view.vocabulary.map((w) => (
+                    <p key={w.grade} className="text-sm" data-testid="view-total" data-grade={w.grade}>
+                      <Badge variant="secondary">{w.label}</Badge>{' '}
+                      <span className="font-medium">{view.totals[w.grade] ?? 0}</span>
+                      <span className="text-muted-foreground"> — {w.reading}</span>
+                    </p>
+                  ))}
+                </div>
+                <div data-testid="view-sample" className="space-y-3">
+                  <h2 className="text-lg font-semibold">The surprise sample</h2>
+                  <p className="text-sm text-muted-foreground">
+                    sampled per chapter from the findings that read as warranted — contested first, then the fewest
+                    channels at the highest grade, then the farthest from the chapter&apos;s intent — each traced to
+                    its bytes. The same graph yields the same sample.
+                  </p>
+                  {view.chapters.length === 0 && (
+                    <p className="text-sm text-muted-foreground" data-testid="view-chapters-empty">
+                      No chapters yet — nothing is linked to sample from.
+                    </p>
+                  )}
+                  {view.chapters.map((ch) => (
+                    <div key={ch.id} className="space-y-2" data-testid="view-chapter" data-chapter-id={ch.id} data-state={ch.state}>
+                      <h3 className="text-base font-medium">
+                        <span className="font-mono text-muted-foreground">{ch.position}.</span> {ch.title}
+                      </h3>
+                      <p className="text-xs text-muted-foreground" data-testid="view-chapter-grades">
+                        grades: {gradeLine(ch.grades, view.vocabulary)}
+                      </p>
+                      {ch.sampled === 0 ? (
+                        <p className="text-sm text-muted-foreground" data-testid="view-sample-empty">
+                          no warranted claims linked under this chapter yet — {ch.warranted} in the pool
+                        </p>
+                      ) : (
+                        <>
+                          <p className="text-xs text-muted-foreground" data-testid="view-showing">
+                            sampled {ch.sampled} of {ch.warranted} warranted claim{ch.warranted === 1 ? '' : 's'}
+                          </p>
+                          {ch.rows.map((r) => (
+                            <TraceBackPane key={r.claim_id} questId={questId} claim={r} labels={labels} />
+                          ))}
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </TabsContent>
+          </Tabs>
+        ) : (
+          <ProseBody p={p} questId={questId} />
+        )}
+      </div>
+    </AppLayout>
+  )
+}
+
+// A chapter's grade counts in the vocabulary's order, zero counts left out —
+// honest zeros when nothing is linked.
+export function gradeLine(counts: GradeCounts, vocabulary: GradeWord[]): string {
+  const parts = vocabulary.filter((w) => (counts[w.grade] ?? 0) > 0).map((w) => `${counts[w.grade]} ${w.label}`)
+  return parts.length > 0 ? parts.join(' · ') : 'no claims linked yet'
+}
+
+// The prose report's sections — the landed render, unchanged (the staleness
+// banner, the version chain with the I17 write forms, the citations, the
+// binding manifest, the stop markers).
+function ProseBody({ p, questId }: { p: ReportProps; questId: string }) {
+  return (
+    <>
         {p.staleness.stale && (
           <Card data-testid="staleness-banner" className="border-destructive">
             <CardHeader>
@@ -145,7 +246,6 @@ export default function Show() {
             </p>
           ))}
         </section>
-      </div>
-    </AppLayout>
+    </>
   )
 }
