@@ -360,6 +360,32 @@ module Kquest
           lines = ["none owed"] if lines.empty?
           parts << "CORROBORATE LINES (#{queue.fetch(:lines_count)} owed): #{lines.join('; ')}"
         end
+        if %w[explore survey].include?(kind)
+          # The BREADTH / LIBRARY QUEUE (quest restructure stage 2, I21
+          # `explore-survey`; I01 DR-26): the map's never-worked entries in
+          # production order (the archive's order), bounded to the entries
+          # filed beside a chapter for `explore` (posed-but-untouched) and
+          # unbounded for `survey` (the whole map) — capped at
+          # ui.listing_cap.frontier with the honest (+N more), never silent
+          # truncation. Read through the ONE query the guard reads
+          # (ExploreQueue / SurveyQueue — one "untouched" predicate): the
+          # prompt and v_explore_queue / v_survey_queue cannot disagree.
+          # Each entry names the chapter it sits beside when it has one.
+          cap = Kquest::Tools.config_value(tool_config, "ui.listing_cap.frontier")
+          queue = if kind == "explore"
+                    Kquest::Queries::ExploreQueue.new(conn: @conn).list(quest_id: quest_id, cap: cap)
+                  else
+                    Kquest::Queries::SurveyQueue.new(conn: @conn).list(quest_id: quest_id, cap: cap)
+                  end
+          label = kind == "explore" ? "EXPLORE QUEUE" : "SURVEY QUEUE"
+          entries = queue.fetch(:entries).map do |r|
+            beside = r.fetch(:chapter_id) ? " (filed beside a chapter)" : ""
+            "K#{r.fetch(:claim_seq)} #{r.fetch(:need)}#{beside}"
+          end
+          entries << "(+#{queue.fetch(:more)} more)" if queue.fetch(:more).positive?
+          entries = ["none owed"] if entries.empty?
+          parts << "#{label} (#{queue.fetch(:count)} owed, production order): #{entries.join('; ')}"
+        end
         markers = carried_stop_markers
         parts << "STOP MARKERS: #{markers.join(' | ')}" unless markers.empty?
         parts.join("\n")

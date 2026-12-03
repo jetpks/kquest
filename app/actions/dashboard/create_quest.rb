@@ -4,11 +4,15 @@ module Kquest
   module Actions
     module Dashboard
       # POST /quests — CREATE QUEST (I16 Part 3): the pre-briefing form
-      # (topic + budgets + routing map) into a `quests` row — state `active`,
-      # provenance `fresh`, process_config/model_config from the form's
-      # routing map. It creates the ROW ONLY: no session, no worker, no
-      # briefing (the interactive briefing is I17's console half; the
-      # launcher owns worker boot and finds the quest on its own tick).
+      # (topic + budgets + routing map + mode) into a `quests` row — state
+      # `active`, provenance `fresh`, process_config/model_config from the
+      # form's routing map, `mode` = the question the quest asks (quest
+      # restructure stage 2, I21 `explore-survey`; I01 DR-26) — validated
+      # against the LIVE `ck_quests_mode` catalog, never a Ruby list; a
+      # blank mode is the column's own default, `report`. It creates the ROW
+      # ONLY: no session, no worker, no briefing (the interactive briefing
+      # is I17's console half; the launcher owns worker boot and finds the
+      # quest on its own tick).
       class CreateQuest < Kquest::Action
         include Kquest::Deps["db.gateway"]
 
@@ -25,13 +29,14 @@ module Kquest
           spend_budget_usd = spend_budget(req.params[:spend_budget_usd], errors)
           model_config = config_param(req.params[:model_config], "model_config", errors)
           process_config = config_param(req.params[:process_config], "process_config", errors)
+          mode = mode_param(req.params[:mode], errors)
 
           return halt_unprocessable(res, errors) unless errors.empty?
 
           quest_id = conn[:quests].insert(
             user_id: user.id, topic: topic, state: "active", provenance_kind: "fresh",
             web_call_budget: web_call_budget, token_budget: token_budget,
-            spend_budget_usd: spend_budget_usd,
+            spend_budget_usd: spend_budget_usd, mode: mode,
             model_config: Sequel.lit("?::jsonb", JSON.generate(model_config)),
             process_config: Sequel.lit("?::jsonb", JSON.generate(process_config))
           )
@@ -67,6 +72,23 @@ module Kquest
         rescue ArgumentError, TypeError
           errors << "spend_budget_usd must be a decimal"
           BigDecimal("0")
+        end
+
+        # The quest's mode — the question it asks (report | depth | breadth |
+        # library) — validated against the LIVE `ck_quests_mode` catalog
+        # (OperatorWrite.quest_modes, the phase_kinds twin); a blank is the
+        # column's own default. The 422's teaching line names the admitted
+        # modes and what a mode is — never a DB CHECK 500.
+        def mode_param(raw, errors)
+          value = raw.to_s.strip
+          return "report" if value.empty?
+
+          admitted = Kquest::Ui::OperatorWrite.quest_modes(conn)
+          return value if admitted.include?(value)
+
+          errors << "mode must be one of #{admitted.join(', ')} — the question this quest asks " \
+                     "(its work kind); got \"#{value}\""
+          "report"
         end
 
         # The routing map rides the form as a JSON object string; a missing

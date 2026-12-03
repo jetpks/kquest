@@ -6,8 +6,9 @@ require_relative "../support/orchestrator_fixtures"
 # The re-open control's server props (quest restructure stage 2, I19; AC8):
 # GET /quests/:quest_id/console passes `reopen` = the quest's mode and the
 # work kind that mode re-opens onto (OperatorWrite.reopen_kind_for — the
-# mode → entry-kind table, I01 DR-24). A mode whose kind has not landed yet
-# yields nil — the control says so; the page never picks.
+# mode → entry-kind table, I01 DR-24). Since I21 every mode has its kind
+# (breadth → explore, library → survey); a value outside the four modes
+# still yields nil — the control says so; the page never picks.
 class QuestConsoleReopenControlTest < Minitest::Test
   include ActionTestHelper
 
@@ -61,17 +62,27 @@ class QuestConsoleReopenControlTest < Minitest::Test
                  "depth re-opens onto corroborate — the I20 line (I01 DR-25)")
   end
 
-  def test_a_breadth_quest_consoles_a_nil_kind
+  # I21 explore-survey: breadth and library gained their kinds, so the nil-kind
+  # console state is reachable by no mode (the unit table still yields nil for
+  # a value outside the four — the frontend's empty-state rendering keeps that
+  # path); the server names each mode's kind.
+  def test_a_breadth_quest_consoles_the_control_with_the_explore_kind
     conn[:quests].where(id: @tenancy[:quest_id]).update(mode: "breadth")
-    assert_equal({"mode" => "breadth", "kind" => nil}, console_reopen_props,
-                 "a mode whose kind has not landed yields nil — the control says so")
+    assert_equal({"mode" => "breadth", "kind" => "explore"}, console_reopen_props,
+                 "breadth re-opens onto explore — the I21 line (I01 DR-26)")
+  end
+
+  def test_a_library_quest_consoles_the_control_with_the_survey_kind
+    conn[:quests].where(id: @tenancy[:quest_id]).update(mode: "library")
+    assert_equal({"mode" => "library", "kind" => "survey"}, console_reopen_props,
+                 "library re-opens onto survey — the I21 line (I01 DR-26)")
   end
 
   def test_reopen_kind_for_is_the_one_table
     assert_equal "settle", Kquest::Ui::OperatorWrite.reopen_kind_for("report")
     assert_equal "corroborate", Kquest::Ui::OperatorWrite.reopen_kind_for("depth")
-    assert_nil Kquest::Ui::OperatorWrite.reopen_kind_for("breadth")
-    assert_nil Kquest::Ui::OperatorWrite.reopen_kind_for("library")
+    assert_equal "explore", Kquest::Ui::OperatorWrite.reopen_kind_for("breadth")
+    assert_equal "survey", Kquest::Ui::OperatorWrite.reopen_kind_for("library")
     assert_nil Kquest::Ui::OperatorWrite.reopen_kind_for("no-such-mode")
   end
 end

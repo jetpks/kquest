@@ -49,10 +49,15 @@ module Kquest
       # `descent-drain` (I06 §4.3 ENDGAME DRAIN, I12) is a first-class work
       # phase: the any-phase/any-work-phase rows (budget/cap/retry/stall/
       # ceiling) fire from it identically to descent; any-finisher-phase
-      # does NOT (drain is a work phase, never a finisher).
+      # does NOT (drain is a work phase, never a finisher). The work kinds
+      # settle / corroborate / explore / survey join both work lists the
+      # same way (I19, I20, I21) — and since I21 the any-* ROWS sit at the
+      # BOTTOM of the transition table, so a kind-specific row (the
+      # budget-done rows) is evaluated before the wildcard it competes with
+      # (first applicable row fires — evaluate_transition).
       WILDCARDS = {
-        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain settle corroborate synthesis verification],
-        "any-work-phase" => %w[decompose frontier-build descent descent-drain settle corroborate],
+        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain settle corroborate explore survey synthesis verification],
+        "any-work-phase" => %w[decompose frontier-build descent descent-drain settle corroborate explore survey],
         "any-finisher-phase" => %w[synthesis verification]
       }.freeze
 
@@ -425,8 +430,10 @@ module Kquest
       # sees it — the zeros never halt it (K150: authentication must not
       # consume the content-criticism budget; K36: the audit trail is where
       # integrity lives). boundary_read is the ONE reader, so the boundary,
-      # the dry-run and the turn-end guard cannot drift.
-      ZEROS_EXEMPT_KINDS = %w[settle corroborate].freeze
+      # the dry-run and the turn-end guard cannot drift. I21 explore-survey:
+      # explore and survey share the same contract — a light pass files
+      # grades, a survey closes entries; neither is a graph-integrity sweep.
+      ZEROS_EXEMPT_KINDS = %w[settle corroborate explore survey].freeze
 
       def zeros_exempt?(phase)
         phase && ZEROS_EXEMPT_KINDS.include?(phase.fetch(:kind))
@@ -595,7 +602,7 @@ module Kquest
         target = row.fetch(:to_phase)
         case target
         when "quest-done"
-          complete_quest!(quest, phase)
+          complete_quest!(quest, phase, row: row, rule_id: rule_id)
           :quest_done
         when "paused"
           perform_pause!(quest, phase, rule_id, reason, row)
@@ -685,8 +692,20 @@ module Kquest
       end
 
       # The ledgered completion (I02): quests.state → complete + the
-      # lifecycle event (the `verification → quest-done` row's target).
-      def complete_quest!(quest, phase)
+      # lifecycle event (the `verification → quest-done` row's target). The
+      # budget-terminated kinds' row (exit `budget-done`, I21 explore-survey;
+      # I01 DR-26) completes the SAME way with a different note: the budget
+      # IS the declared terminus of the breadth and library questions, so
+      # the note says done (budget) and carries the map's remaining counts —
+      # never `paused`, never the verification note (no verification ran).
+      def complete_quest!(quest, phase, row: nil, rule_id: nil)
+        budget_done = row && row.fetch(:phase_kind_exit) == "budget-done"
+        note = if budget_done
+                 budget_done_note(quest, phase, rule_id)
+               else
+                 "the verification phase completed clean — the never-reportless finisher " \
+                 "holds: the quest completes with a bound report"
+               end
         @conn.transaction do
           quest_row = @conn[:quests].where(id: quest.fetch(:id)).for_update.first
           raise Kquest::Engine::Error, "quest #{quest.fetch(:id)} vanished mid-boundary" unless quest_row
@@ -695,12 +714,25 @@ module Kquest
           @conn[:quest_lifecycle_events].insert(
             user_id: quest.fetch(:user_id), quest_id: quest.fetch(:id),
             from_state: quest_row.fetch(:state), to_state: "complete",
-            actor: "orchestrator", occurred_at: Time.now,
-            note: "the verification phase completed clean — the never-reportless finisher " \
-                  "holds: the quest completes with a bound report"
+            actor: "orchestrator", occurred_at: Time.now, note: note
           )
         end
         nil
+      end
+
+      # The budget-done lifecycle note (I21): the stop's rule, the kind, and
+      # the map's remaining counts read through the SAME GuardValues the
+      # guards read (v_frontier_open, v_explore_queue, v_survey_queue — the
+      # one reader per count; never a second SQL copy).
+      def budget_done_note(quest, phase, rule_id)
+        values = GuardValues.new(conn: @conn, quest: quest, phase: phase,
+                                 config: read_config(quest), session_id: nil, watcher: @watcher)
+        kind = phase ? phase.fetch(:kind) : "briefing-init"
+        "done (budget) — #{rule_id || 'budget_exhausted'} at phase #{phase ? phase.fetch(:round_no) : 0} " \
+          "(#{kind}): the budget is the declared terminus of the #{kind} question; the map remains " \
+          "unturned — open frontier entries=#{values.value('v_frontier_open')}, " \
+          "posed-but-untouched=#{values.value('v_explore_queue')}, " \
+          "never-worked=#{values.value('v_survey_queue')} (I01 DR-26)"
       end
 
       def enter_phase!(quest, row, config)
@@ -1274,6 +1306,8 @@ module Kquest
         when "quest_mode" then @quest.fetch(:mode)
         when "v_settle_queue" then settle_queue
         when "v_corroborate_queue" then corroborate_queue
+        when "v_explore_queue" then explore_queue
+        when "v_survey_queue" then survey_queue
         when "v_decompose_remaining" then status[:decompose_remaining]
         when "v_frontier_open" then status[:frontier_open]
         when "v_frontier_mass" then status[:frontier_mass]
@@ -1322,6 +1356,20 @@ module Kquest
       def corroborate_queue
         @corroborate_queue ||= Kquest::Queries::CorroborateQueue.new(conn: @conn)
                                                .count(quest_id: @quest.fetch(:id))
+      end
+
+      # The breadth queue's size (Kquest::Queries::ExploreQueue — the ONE
+      # reader: posed-but-untouched questions filed beside a chapter).
+      def explore_queue
+        @explore_queue ||= Kquest::Queries::ExploreQueue.new(conn: @conn)
+                                               .count(quest_id: @quest.fetch(:id))
+      end
+
+      # The library queue's size (Kquest::Queries::SurveyQueue — the ONE
+      # reader: every never-worked open entry on the map).
+      def survey_queue
+        @survey_queue ||= Kquest::Queries::SurveyQueue.new(conn: @conn)
+                                              .count(quest_id: @quest.fetch(:id))
       end
 
       def status

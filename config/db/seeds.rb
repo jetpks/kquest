@@ -64,7 +64,9 @@ CALIBRATED_FLOOR = 0.8387
 
 conn = Kquest::App["db.gateway"].connection
 
-# --- phase_transitions (39 rows, file order = ordinal 1..39) -----------------
+# --- phase_transitions (47 rows, file order = ordinal 1..47; every any-* row is
+# --- written BELOW every specific row — the first applicable row fires, so a
+# --- kind-specific budget row must sit above the wildcard; I21 reorder law) ---
 transitions_header = %w[from_phase event guard to_phase phase_kind_exit evidence]
 transitions_lines  = File.readlines(File.join(seeds_dir, "transitions.tsv"), chomp: true)
 header = transitions_lines.shift&.split("\t", -1)
@@ -279,16 +281,19 @@ PHASE_TASK_TEXTS = {
      "chapter by chapter. A claim closes in ONE of two ways: it TERMINATES in " \
      "evidence (a typed terminal on byte ranges served from a saved source) " \
      "or it DERIVES from parent claims — never both. The frontier of open " \
-     "questions is the MAP: it is honest about what is still unknown, and it " \
-     "is never owed — nobody works the map. What IS owed is the QUEUE, " \
-     "derived from each chapter's question and listed in this prompt; nothing " \
-     "outside the queue is owed. Repetition is not corroboration: a second " \
+     "questions is the MAP: it is honest about what is still unknown. " \
+     "What IS owed is the QUEUE, listed in this prompt — nothing outside the " \
+     "queue is owed. In report and depth mode the queue is derived from each " \
+     "chapter's question and the map is never owed: nobody works the map. In " \
+     "breadth mode the queue is the map's posed-but-untouched questions, " \
+     "worked lightly; in library mode it is the map's never-worked entries. " \
+     "Repetition is not corroboration: a second " \
      "copy of one source is one witness, not two — weigh independence, never " \
      "count copies. When a question cannot be settled honestly, close it as " \
      "undetermined and say why — that is a result, not a failure. When a " \
      "question arises that a chapter's answer hinges on, file it beside that " \
-     "chapter with frontier_file and move on: filed questions are the map — " \
-     "do not work them.",
+     "chapter with frontier_file and move on; in report and depth mode filed " \
+     "questions are the map — do not work them.",
      "quest restructure stage 2, I19 settle (ENTRY 2) — the SHARED PREAMBLE " \
      "every kind's task text carries: notes/plan-20261202T021930Z-quest-" \
      "restructure.md §2 (the kinds decision; the preamble sketch) + notes/" \
@@ -298,7 +303,13 @@ PHASE_TASK_TEXTS = {
      "instrument change, I01 DR-24); warrants K245/K62/K93/K23 (the queue is " \
      "derived, the map is not owed), K60 (repetition is not corroboration), " \
      "truth-report §6.2 (close as undetermined when honest), K111 + §6 " \
-     "(filing is the reader's hinge judgment)"],
+     "(filing is the reader's hinge judgment); amended 2026-12-03 by I21 " \
+     "explore-survey (ENTRY 4), a logged instrument change (I01 DR-26): the " \
+     "map/queue law is stated per MODE — breadth owes the map's " \
+     "posed-but-untouched questions at light effort and library owes the " \
+     "map's never-worked entries, so the never-owed and do-not-work-them " \
+     "clauses are scoped to report and depth; the opening sentence and every " \
+     "other clause are byte-identical"],
   "phase_task_text.settle" =>
     [nil,
      "THE QUESTION — does this warrant P? You are the SETTLE phase (report " \
@@ -405,6 +416,121 @@ PHASE_TASK_TEXTS = {
      "corroboration), K69 (the prompt is the codebook); truth-report " \
      "§7.10 (the schema imperative), §7.5 (the minimum vocabulary); I01 " \
      "DR-25"],
+  "phase_task_text.explore" =>
+    [nil,
+     "THE QUESTION — what else could explain this? You are the EXPLORE phase " \
+     "(breadth mode), at LIGHT effort: the point is to widen the field of " \
+     "rival explanations, not to settle anything. Work ONLY the EXPLORE " \
+     "QUEUE listed in this prompt — the questions posed beside a chapter " \
+     "that no session has touched yet, in the order they were posed — " \
+     "SEVERAL per session; this phase files notes, it does not build the " \
+     "queue (never re-pose a closed need, never generate questions). For " \
+     "each question: read what is readily available and run the cheap " \
+     "diagnosticity filters — does any source speak to it at all, and would " \
+     "an answer change the chapter's? Then file its three-valued note and " \
+     "move on: LIKELY or POSSIBLE — a source bears on it — close the " \
+     "question with closure_type=undetermined and closure_note=<the grade, " \
+     "what you found and what you did not>; NOT-DIAGNOSTIC — nothing " \
+     "readily available bears on it — close it with closure_type=not-checkable " \
+     "and closure_note=<the same, naming what you checked>. Attach the " \
+     "sources you read as evidence on the claim (cite the served byte " \
+     "ranges), but NEVER set a terminal, NEVER wire a derivation, NEVER mint " \
+     "a claim from this pass: a light pass records a grade, not a verdict — " \
+     "a question that fails the cheap filters says nothing for or against " \
+     "the chapter's claims. If a close is refused because the claim itself " \
+     "satisfies nothing, leave the question open — that is settle work, not " \
+     "yours. A question that genuinely surprised you while reading, or that " \
+     "the source could not answer, is filed beside the chapter whose answer " \
+     "hinges on it — frontier_file entry=<K-alias> beside=<chapter position> " \
+     "reason=<one sentence> — never generated on purpose. The budget is the " \
+     "DECLARED TERMINUS of this mode: when it is reached the quest completes " \
+     "done (budget) with the map as what remains — the honest end of " \
+     "breadth, never a failure. When the queue is empty and the budget " \
+     "remains, the phase ends and the quest pauses for the operator. END the " \
+     "phase with a short text summary of what you graded, what you filed, " \
+     "and what remains.",
+     "quest restructure stage 2, I21 explore-survey (ENTRY 4) — the " \
+     "breadth-mode work kind's task text, the settle shape " \
+     "(config/db/seeds.rb phase_task_text.settle) at LIGHT effort: " \
+     "notes/plan-20261202T082938Z-quest-restructure-stage2.md ENTRY 4 (the breadth question; " \
+     "the three-valued filed note; NO terminal anchoring, NO derivation, NO " \
+     "claim minted) + notes/plan-20261202T021930Z-quest-restructure.md §5 " \
+     "(lightly is a three-valued filed note, not a depth cap) + §7 (posing " \
+     "is a by-product of reading for surprise); warrants K170 (\"it is " \
+     "necessary to consider all possible scenarios, lest we run the risk of " \
+     "the so-called tunnel-vision\" — the obligation CAN NEVER BE FULLY " \
+     "DISCHARGED; breadth is that obligation with a budget), K148 (\"the " \
+     "failure of a saying or motif to satisfy the criteria\" … \"says " \
+     "nothing for or against its authenticity\"; the battery TERMINATES IN " \
+     "AN ASYMMETRIC, THREE-VALUED DECISION RULE, NOT IN PROOF), K75 " \
+     "(\"MAKES AN ASSERTION ABOUT THE WORLD THAT IS VERIFIABLE WITH READILY " \
+     "AVAILABLE EVIDENCE\" — the entry gate is checkability; importance is " \
+     "\"heavily subjective, reliant on context and best left to " \
+     "factcheckers\"), K309 (the grades are the manual's own output " \
+     "categories: wahrscheinlich, möglich), K276/K279 (decomposition is " \
+     "itself a producer of evidential noise — the remedy is an audit pass, " \
+     "not more decomposition), K23/K99 (there is no method of learning to " \
+     "ask questions; the remedy is engineered surprise, not more " \
+     "attention), K251 (\"The decision to terminate questioning is often a " \
+     "practical one\"); truth-report §5.3 (Eco's elimination and " \
+     "coverage-and-resistance), §6.2 (the criteria battery as a decision " \
+     "procedure), §7.1 (the answer space is three-valued), §7.2 (the entry " \
+     "gate); I01 DR-26"],
+  "phase_task_text.survey" =>
+    [nil,
+     "THE QUESTION — what is here? You are the SURVEY phase (library mode): " \
+     "read the map's never-worked entries in the order they were produced " \
+     "— the archive's own order — and work each at FULL effort, exactly as " \
+     "the settle phase works it. Work ONLY the SURVEY QUEUE listed in this " \
+     "prompt, SEVERAL entries per session; this phase closes entries, it " \
+     "does not build the queue (never re-pose a closed need, never generate " \
+     "questions). An open NEED: fetch and mine to close it — resolve it from " \
+     "the saved corpus when the target is already staged, else web_search " \
+     "the primary (authors, year, venue) and web_fetch it; cite the served " \
+     "byte ranges as evidence, wire the claim, then close the entry (a " \
+     "corpus-resolvable entry closes internally, a fetch-resolvable one by " \
+     "fetch). An open CLAIM: anchor it (cite a fetched or staged source's " \
+     "served byte ranges, or set a typed terminal) OR derive it (wire a " \
+     "derives_from edge from parent claims) — never both. A primary that " \
+     "stays unreachable after a genuine attempt is a residual uncertainty, " \
+     "not a grind target: set the target claim's terminal to " \
+     "residual-uncertainty and close its entry with closure_type refusal. " \
+     "Documents are understood with their siblings — when a source speaks " \
+     "to several entries, cite it on each. A question that genuinely " \
+     "surprised you while reading, or that the source could not answer, is " \
+     "filed beside the chapter whose answer hinges on it — frontier_file " \
+     "entry=<K-alias> beside=<chapter position> reason=<one sentence> — " \
+     "never generated on purpose. The budget is the DECLARED TERMINUS of " \
+     "this mode: nothing structural says the map is complete, and nothing " \
+     "ever will — when the budget is reached the quest completes done " \
+     "(budget) with the map as what remains unturned; that is the honest " \
+     "end of a library, never a failure. When the queue is empty and the " \
+     "budget remains, the phase ends and the quest pauses for the operator. " \
+     "END the phase with a short text summary of what closed and what " \
+     "remains.",
+     "quest restructure stage 2, I21 explore-survey (ENTRY 4) — the " \
+     "library-mode work kind's task text, the settle shape " \
+     "(config/db/seeds.rb phase_task_text.settle) at FULL effort over the " \
+     "whole map: notes/plan-20261202T082938Z-quest-restructure-stage2.md " \
+     "ENTRY 4 (the library question; full " \
+     "effort over the map's unexplored entries in production order; the " \
+     "budget is the declared terminus) + notes/plan-20261202T021930Z-quest-" \
+     "restructure.md §3 (library mode is honest, not a failure to " \
+     "terminate) + §7 (posing); warrants K113 (\"Documents must remain with " \
+     "their \"siblings\" in order to be understood; they come in groups\"; " \
+     "\"the archive's warrant is the production order and co-occurrence with " \
+     "siblings (context as evidence); the library's is the catalogue " \
+     "(metadata as evidence)\"), K19 (\"viciousness is not a property of the " \
+     "chain but of the QUESTION asked of it\" — the library's regress asks " \
+     "only for each item), K251 (\"The decision to terminate questioning is " \
+     "often a practical one\"), K332 (\"given to date\"), K252 " \
+     "(\"Exhaustiveness - How much confidence is there that all plausible " \
+     "explanations have been considered\" — a confidence request, never a " \
+     "count), K23/K99 (posing is a by-product of reading for surprise), " \
+     "K235 (the record states what was searched and what was not found); " \
+     "truth-report §8.1 (the enumeration is without the claimed " \
+     "exhaustiveness — cited for no criterion, never for complete), §5.3; " \
+     "I01 DR-26"],
   "phase_task_text.synthesis" =>
     [nil,
      "Write the report FROM THE GRAPH (question-shaped chapters — the facet " \

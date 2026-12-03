@@ -117,33 +117,53 @@ class PhaseRunnerTest < Minitest::Test
 
   # ── the per-phase-boundary gates (the I06 §3 vocabulary, by name) ─────
 
-  def test_decompose_boundary_exits_to_frontier_build_through_the_mass_floor_gate
-    # I20 corroborate (I01 DR-25): the post-agenda hand-off rows sit ABOVE the
-    # legacy decompose rows for report and depth quests; a mode whose kind
-    # has not landed yet keeps the legacy arc this test pins.
-    conn[:quests].where(id: @quest_id).update(mode: "breadth")
-    phase_id = complete_phase("decompose")
+  # I21 explore-survey: the post-agenda hand-off covers EVERY mode, so the
+  # legacy `decompose → frontier-build` row is unreachable from any quest's
+  # agenda round. The mass-floor gate's LOUD entry (enter_phase!'s
+  # FRONTIER_BUILD line — the machinery this test pins) is still live from a
+  # DESCENT phase (row `descent → frontier-build`, the same exit label; a
+  # re-open onto descent reaches it), so the proof moved there. The legacy
+  # decompose row itself stays in the table (stage 4 retires the old rows).
+  def test_a_descent_boundary_exits_to_frontier_build_through_the_mass_floor_gate
+    source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: "an anchored claim's source")
+    claim_id = conn[:claims].insert(user_id: @user_id, quest_id: @quest_id, quest_seq: 1,
+                                    text: "a frontiered, referenced claim",
+                                    urn: "kb:claim:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10])
+    evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                                         source_id: source[:id], reading: "a reading",
+                                         byte_start: 0, byte_end: 8,
+                                         snapshot_byte_count: "an anchored claim's source".bytesize)
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: claim_id, position: 1)
+    phase_id = complete_phase("descent")
+    conn[:frontier_entries].insert(user_id: @user_id, quest_id: @quest_id, claim_id: claim_id,
+                                   need: "an open need — v_frontier_open > 0", uncertainty: 3,
+                                   relevance: 3, state: "open", spawned_by_phase_id: phase_id)
     verdict = boundary(phase_id)
 
     assert_equal :entered, verdict
     next_phase = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:created_at)).first
-    assert_equal "frontier-build", next_phase[:kind]
+    assert_equal "frontier-build", next_phase[:kind], "the mass-floor gate opened from descent"
     assert_match(/FRONTIER_BUILD/, @stderr.string, "the entry event is loud (I06 §2.2)")
   end
 
-  def test_decompose_boundary_repeats_while_sources_remain_unmined
+  # I21 explore-survey: the hand-off covers every mode — a completed agenda
+  # round hands off to the mode's kind EVEN WHILE SOURCES REMAIN UNMINED: the
+  # hand-off row sits above the legacy counter-exit, so the ×83 self-loop is
+  # unreachable (the ONE agenda round). The counter-exit's own machinery is
+  # still proven from the drain (drain_phase_test (6)).
+  def test_decompose_boundary_hands_off_before_the_counter_exit_while_sources_remain_unmined
     OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                      snapshot: "unmined fixture text")
-    # I20 corroborate (I01 DR-25): the post-agenda hand-off rows sit ABOVE the
-    # legacy decompose rows for report and depth quests; a mode whose kind
-    # has not landed yet keeps the legacy arc this test pins.
-    conn[:quests].where(id: @quest_id).update(mode: "breadth")
     phase_id = complete_phase("decompose")
     verdict = boundary(phase_id)
 
     assert_equal :entered, verdict
     next_phase = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:created_at)).first
-    assert_equal "decompose", next_phase[:kind], "the counter-exit re-enters decompose"
+    assert_equal "settle", next_phase[:kind],
+                 "the report quest hands off to settle — the counter-exit never re-entered decompose"
+    assert_equal 1, conn[:phases].where(quest_id: @quest_id, kind: "decompose").count
   end
 
   def test_descent_boundary_exits_through_mass_decay_primary

@@ -539,14 +539,33 @@ module Kquest
 
       # The mode → entry-kind table (quest restructure stage 2, I19; I01
       # DR-24): the kind a quest re-opens onto is the work kind its MODE
-      # enters at the briefing handoff. A mode whose kind has not landed yet
-      # yields nil — the console says so; it never picks a kind (ENTRY 3/4
-      # add their modes HERE, one line each; `depth → corroborate` is the
-      # I20 line — I01 DR-25).
-      REOPEN_KIND_BY_MODE = {"report" => "settle", "depth" => "corroborate"}.freeze
+      # enters at the briefing handoff. Every mode has its kind since I21
+      # (`depth → corroborate` is the I20 line, I01 DR-25; `breadth →
+      # explore` and `library → survey` are the I21 lines, I01 DR-26); a
+      # value outside the four modes still yields nil — the console says
+      # so; it never picks a kind.
+      REOPEN_KIND_BY_MODE = {
+        "report" => "settle", "depth" => "corroborate",
+        "breadth" => "explore", "library" => "survey"
+      }.freeze
 
       def reopen_kind_for(mode)
         REOPEN_KIND_BY_MODE[mode.to_s]
+      end
+
+      # The quest modes the DATABASE's law admits, read from the live
+      # `ck_quests_mode` definition — the CHECK is the one source of truth
+      # (the phase_kinds twin), so the create door's validation never
+      # carries a Ruby list a later migration would have to chase (I21).
+      QUEST_MODES_SQL = <<~SQL.freeze
+        SELECT pg_get_constraintdef(oid) AS def
+        FROM pg_constraint
+        WHERE conname = 'ck_quests_mode' AND conrelid = 'quests'::regclass
+      SQL
+
+      def quest_modes(conn)
+        row = conn.fetch(QUEST_MODES_SQL).first
+        row ? row[:def].scan(/'([a-z0-9-]+)'::text/).flatten : []
       end
 
       # The routing map names the model per phase kind (the runner's own

@@ -53,7 +53,7 @@ export default function Show() {
         <section data-testid="quest-header">
           <h1 className="text-xl font-semibold">{p.quest.topic}</h1>
           <p className="text-sm text-muted-foreground">
-            {p.quest.state} · {p.quest.provenance_kind} · fingerprint{' '}
+            {p.quest.state} · mode {p.quest.mode} · {p.quest.provenance_kind} · fingerprint{' '}
             <span className="font-mono">{p.fingerprint ?? '—'}</span>
           </p>
         </section>

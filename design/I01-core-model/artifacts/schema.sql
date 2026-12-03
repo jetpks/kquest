@@ -226,7 +226,7 @@ CREATE TABLE phases (
   user_id        uuid NOT NULL,
   quest_id       uuid NOT NULL,
   kind           text NOT NULL CONSTRAINT ck_phases_kind
-                 CHECK (kind IN ('decompose', 'frontier-build', 'descent', 'synthesis', 'verification', 'descent-drain', 'settle', 'corroborate')),
+                 CHECK (kind IN ('decompose', 'frontier-build', 'descent', 'synthesis', 'verification', 'descent-drain', 'settle', 'corroborate', 'explore', 'survey')),
   round_no       integer NOT NULL DEFAULT 1 CONSTRAINT ck_phases_round CHECK (round_no >= 1),
   attempt_no     integer NOT NULL DEFAULT 1 CONSTRAINT ck_phases_attempt CHECK (attempt_no >= 1),
   state          text NOT NULL DEFAULT 'pending' CONSTRAINT ck_phases_state
@@ -458,12 +458,25 @@ CREATE TABLE frontier_entries (
   spawned_by_phase_id uuid NOT NULL,
   closed_at           timestamptz,
   closure_type        text CONSTRAINT ck_frontier_closure_type
-                      CHECK (closure_type IN ('fetch', 'internal', 'refusal')),
+                      CHECK (closure_type IN ('fetch', 'internal', 'refusal',
+                                              'undetermined', 'not-checkable')),
+  closure_note        text,
   opened_at           timestamptz NOT NULL DEFAULT now(),
   created_at          timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT ck_frontier_closure_pair
     CHECK ((state = 'open' AND closed_at IS NULL AND closure_type IS NULL)
         OR (state = 'closed' AND closed_at IS NOT NULL AND closure_type IS NOT NULL)),
+  -- the filed note (quest restructure stage 2, I21 explore-survey; DR-26):
+  -- a VERDICT closure (undetermined | not-checkable) carries its note — what
+  -- was found and what was not — and a MECHANISM closure (fetch | internal |
+  -- refusal) carries none; a blank note is no note (the biconditional).
+  -- `~ '\S'`: a note carries a non-whitespace character (btrim() trims
+  -- spaces only); COALESCE(…, false) closes the NULL hole — an OPEN row's
+  -- NULL closure_type would else make the biconditional NULL, which a CHECK
+  -- treats as satisfied
+  CONSTRAINT ck_frontier_closure_note
+    CHECK ((COALESCE(closure_type IN ('undetermined', 'not-checkable'), false))
+        = (closure_note IS NOT NULL AND closure_note ~ '\S')),
   CONSTRAINT uq_frontier_need UNIQUE (quest_id, need),
   CONSTRAINT fk_frontier_quest FOREIGN KEY (quest_id, user_id) REFERENCES quests (id, user_id),
   CONSTRAINT fk_frontier_claim
