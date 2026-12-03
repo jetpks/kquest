@@ -536,3 +536,68 @@ with equal counts but different content hash differently; (c) hash chains
 per row (each row hashing its predecessor) — append-only tamper-evidence
 for a law that now permits appends anyway; the whole-graph fingerprint
 answers the actual question (is this pin stale?) with one comparison.
+
+---
+
+## DR-18 — complete → active is a logged law amendment: the re-open door (operator ruling 2026-12-02; amends DR-08)
+
+**Status:** DECIDED (operator ruling 2026-12-02; quest restructure stage 2,
+entry I-0 `reopen`; amends DR-08's "complete is terminal" clause)
+**Decision:** `ck_quest_lifecycle_transition` gains its tenth legal pair
+`('complete','active')`. A completed quest re-opens ONLY through the
+ledgered door `POST /quests/:quest_id/reopen`
+(`slices/quest/actions/console_reopen.rb` → `Kquest::Ui::OperatorWrite.reopen!`):
+in ONE transaction the lifecycle row (from_state complete, to_state active,
+actor 'operator', verification_phase_id NULL, no archive counts, no
+fingerprint), `quests.state = 'active'`, and a MINTED `pending` phase of the
+kind the operator names (validated against `ck_phases_kind`; round_no =
+that kind's phase count + 1 — the runner's own `enter_phase!` insert,
+performed by the door because the runner is not touched). The mint is the
+point: the runner's resume path evaluates `phase_complete` from the LATEST
+phase, and a completed quest's latest phase is `verification`, so without a
+minted phase `verification → quest-done` fires again and the quest bounces
+straight back to complete. Everything else in DR-08 stands: archive is
+once-only, archive requires a completed verification phase, `archived →
+anything` stays illegal as a recorded transition (X45), and the archive
+pairs bind archive targets only (X46/X47). Reports are never touched by
+re-opening: the prose report stays bound and its versions stay pinned.
+**Cited authority:** operator ruling 2026-12-02, verbatim: "complete -> active
+should be a logged law amendment. the system should support the work, not
+bind it, and an operator wanting to move a quest from complete to active is
+valid." The warrant, from the truth quest's own report (`8d243ae9`): a
+report is provisional by its own doctrine — "the decision to terminate
+questioning is often a practical one" (K251); "'inference to the best
+explanation' really can only mean 'inference to the best explanation given
+to date'" (K332); the report says of itself it "can be shown false… and that
+is the only thing it claims to be able to do" (§8.4); and whether a regress
+is vicious "will depend upon the question for which we are seeking an
+answer" (K19) — a new question legitimately re-opens a regress the old
+question closed. Plan: quest restructure stage 2, ENTRY 1 (parent §12;
+stage-2 note §7 ruling 11 (c)).
+**Rationale:** DR-08 refused complete→active on the ground that
+"continuations are new quests" (R-022) — a law of practice the operator has
+now overruled for the re-open case: the system should support the work, not
+bind it. The ledger (not the column) is the state-diagram-as-law, so the
+amendment is one CHECK pair plus a door that writes the ledger row, the
+state, and the phase the work resumes onto atomically — never a bare column
+flip (Q-SYNC). The migration
+(`20261202070000_add_complete_to_active_lifecycle.rb`) and
+`artifacts/schema-i02.sql` carry the same ten pairs in the same order (the
+fidelity digest deparses both sides identically). `artifacts/check-constraints.sh`
+is amended in the same change: X15 (the negative probe of the old law)
+becomes the positive control of the new one; X45–X47 probe what the
+amendment does NOT open. DESIGN.md §3.2 ("Illegal by omission:
+complete→active"), §6 schema-half item 1 and the §10 Q-TR row still cite
+the pre-amendment law and the X15 of DR-08 — superseded by THIS record (the
+DDL, the migration and the checkers are the law; prose reconciliation is a
+named follow-up).
+**Alternatives considered:** (a) keep the law and re-open by hand —
+impossible: the CHECK refuses the only ledgered path, and a bare
+`UPDATE quests SET state = 'active'` bounces (the orchestrator proof test
+pins it); (b) a new continuation quest via graph_graft (DR-08's
+recommendation) — loses the quest's ledger, report lineage and frontier;
+the operator ruled the in-place re-open valid; (c) let the runner mint on
+resume instead of the door — touches the orchestrator, excluded by the
+one-writer law (L13) and by the plan ("the runner is NOT touched");
+(d) widen the door to re-open `archived` quests too — refused: archive is
+the freeze (`uq_quest_lifecycle_archive_once`) and no ruling asks for it.

@@ -20,6 +20,7 @@ module Quest
     post "/quests/:quest_id/pause",     to: "pause"
     post "/quests/:quest_id/resume",    to: "resume"
     post "/quests/:quest_id/archive",   to: "archive"
+    post "/quests/:quest_id/reopen",    to: "console_reopen"
     get  "/quests/:quest_id/costs",     to: "costs_index"
     get  "/quests/:quest_id/costs.csv", to: "costs_export"
 

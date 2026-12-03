@@ -90,12 +90,14 @@ module Kquest
         begin
           loop do
             verdict = @runner.run_next(@quest_id)
-            return finish(verdict) unless continue?(verdict)
+            return finish(verdict, heartbeat_task) unless continue?(verdict)
 
             periodic_passes
             @sleeper.call(@tick_s)
           end
         ensure
+          # The exception path's safety net — the exit path already stopped it
+          # in finish (stop is idempotent).
           heartbeat_task.stop
         end
       end
@@ -143,7 +145,19 @@ module Kquest
         nil
       end
 
-      def finish(verdict)
+      # The exit order (the D6b repair — operator ruling 2026-12-02, "b fix
+      # it"): the heartbeat task is STOPPED before the registry key is
+      # deleted. It was the other way round — the DEL ran here, inside the
+      # loop, and the task was stopped only afterwards in the ensure — and in
+      # between the reactor could schedule one more beat: a blind `SET … EX`
+      # that re-created the key AFTER the exit's DEL and left a dead worker
+      # registered for a TTL (RepairHoldWorkerTest#test_exits_cleanly… failed
+      # ~1 run in 10, serial too; BACKLOG D6b). `stop` cancels the task — its
+      # next resumption raises instead of running another beat — so no beat
+      # can be issued once it returns; any beat already issued precedes the
+      # DEL on the registry's single ordered connection.
+      def finish(verdict, heartbeat_task)
+        heartbeat_task.stop
         @registry.unregister!
         verdict
       end

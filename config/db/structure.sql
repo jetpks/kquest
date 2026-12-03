@@ -635,7 +635,7 @@ CREATE TABLE public.quest_lifecycle_events (
     CONSTRAINT ck_quest_lifecycle_archive_counts_pair CHECK (((to_state = 'archived'::text) = ((claims_at_archive IS NOT NULL) AND (evidence_at_archive IS NOT NULL) AND (frontier_open_at_archive IS NOT NULL)))),
     CONSTRAINT ck_quest_lifecycle_archive_fingerprint_pair CHECK (((to_state = 'archived'::text) = (graph_fingerprint IS NOT NULL))),
     CONSTRAINT ck_quest_lifecycle_archive_pair CHECK (((to_state = 'archived'::text) = (verification_phase_id IS NOT NULL))),
-    CONSTRAINT ck_quest_lifecycle_transition CHECK ((((from_state = 'active'::text) AND (to_state = 'paused'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'active'::text)) OR ((from_state = 'active'::text) AND (to_state = 'complete'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'complete'::text)) OR ((from_state = 'active'::text) AND (to_state = 'stopped'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'stopped'::text)) OR ((from_state = 'stopped'::text) AND (to_state = 'active'::text)) OR ((from_state = 'complete'::text) AND (to_state = 'archived'::text)) OR ((from_state = 'stopped'::text) AND (to_state = 'archived'::text))))
+    CONSTRAINT ck_quest_lifecycle_transition CHECK ((((((((((((from_state = 'active'::text) AND (to_state = 'paused'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'active'::text))) OR ((from_state = 'active'::text) AND (to_state = 'complete'::text))) OR ((from_state = 'paused'::text) AND (to_state = 'complete'::text))) OR ((from_state = 'active'::text) AND (to_state = 'stopped'::text))) OR ((from_state = 'paused'::text) AND (to_state = 'stopped'::text))) OR ((from_state = 'stopped'::text) AND (to_state = 'active'::text))) OR ((from_state = 'complete'::text) AND (to_state = 'active'::text))) OR ((from_state = 'complete'::text) AND (to_state = 'archived'::text))) OR ((from_state = 'stopped'::text) AND (to_state = 'archived'::text))))
 );
 
 
@@ -3357,4 +3357,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261202030000_add_v_path_status_view.rb'),
 ('20261202040000_add_chapters.rb'),
 ('20261202050000_add_frontier_chapter_provenance.rb'),
-('20261202060000_embed_the_skeleton.rb');
+('20261202060000_embed_the_skeleton.rb'),
+('20261202070000_add_complete_to_active_lifecycle.rb');

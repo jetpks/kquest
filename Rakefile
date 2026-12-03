@@ -3,12 +3,18 @@
 require "hanami/rake_tasks"
 require "rake/testtask"
 
-# The single-process suite — CI, debugging, one-file runs. The `test` gate
-# itself is the parallel runner in lib/tasks/parallel_tests.rake (per-worker
-# isolated databases; the command `bundle exec rake test` is unchanged).
+# THE Ruby gate — one process, one TEST database. `rake test` IS `test:serial`
+# (the alias below), so `bundle exec rake test` keeps working for every caller.
+# The parallel runner that once owned `rake test` (N worker processes on
+# per-worker clones of the test database) is DELETED, not optional — operator
+# ruling 2026-12-02: "delete the parallel test path and the census. parallel will never work well because of the database. it's a failed experiment."
 Rake::TestTask.new("test:serial") do |t|
   t.pattern = "test/**/*_test.rb"
 end
+
+# `bundle exec rake test` — the serial suite and nothing else.
+desc "Run the test suite — the serial suite (rake test IS test:serial; the parallel runner is deleted)"
+task test: "test:serial"
 
 # Add your custom rake tasks to the lib/tasks directory
 Rake.add_rakelib "lib/tasks"

@@ -11,25 +11,20 @@ workflow.
 Run all of these before calling work done — backend and frontend both gate:
 
 ```
-bundle exec rake test:serial  # THE Ruby gate (operator ruling 2026-12-02: serial is
-                             # the default; the parallel runner is optional, see below)
+bundle exec rake test:serial  # THE Ruby gate (one process — `rake test` IS `test:serial`;
+                             # the parallel runner is DELETED, see below)
 npm run check              # tsc over both tsconfigs
 npm test                   # vitest (frontend component tests)
 npm run build              # production vite build sanity
 ```
 
-**Serial is the default Ruby gate.** Operator ruling, 2026-12-02: *"parallel tests were a
-mistake for this project… default to just running the serial tests."* The parallel runner
-(`bundle exec rake test`, 8 clones of `kquest_test`) still exists and CI may still call it,
-but it is not the gate a change must pass to be called done; a parallel-only failure is a
-runner problem, not a change problem, unless the serial suite fails too.
-
-For reference, the parallel runner's shape: worker DBs are `kquest_p<N>_test` clones (dropped
-after the run), each redis-db-isolated, with a run census equal to the serial suite's; a clone
-inherits the template's leftovers, so it `TRUNCATEs users CASCADE` first — which means a test
-that strands a *second* tenancy (a bare `mint_tenancy` whose user is never cleaned) passes in
-parallel and fails `StructsTest` in serial's own worker order. Never `rake test` while another
-`rake test` runs — the clone names collide.
+**Serial is the only Ruby gate.** Operator rulings, 2026-12-02 — first *"parallel tests were a
+mistake for this project… default to just running the serial tests."*, then the runner itself was struck:
+*"delete the parallel test path and the census. parallel will never work well because of the database. it's a failed experiment."*
+The parallel runner is DELETED — not optional, not dormant: `bundle exec rake test` is an alias of
+`bundle exec rake test:serial` (the `Rakefile` says so), there is no run census to compare, and no
+parallel reading rule of any kind survives. Never run two suites concurrently (there is ONE test
+database), and every failure the serial suite prints is real — fix it, never re-run past it.
 
 ## kquest is mission control, not CRUD
 

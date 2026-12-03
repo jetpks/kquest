@@ -95,6 +95,9 @@ CREATE TABLE quest_lifecycle_events (
       ('active',  'stopped'),
       ('paused',  'stopped'),
       ('stopped', 'active'),
+      -- DR-18 (operator ruling 2026-12-02): a completed quest re-opens through
+      -- the ledgered door — complete -> active is the tenth legal pair
+      ('complete','active'),
       ('complete','archived'),
       ('stopped', 'archived'))),
   CONSTRAINT ck_quest_lifecycle_archive_pair
