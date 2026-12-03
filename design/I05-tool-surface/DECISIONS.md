@@ -400,3 +400,43 @@ placed to make, and an anchor-sharing score is a cross-check by ruling;
 (the rewrite IS the move); (c) letting the tool file a CLOSED entry —
 rejected: closed entries are history, and re-posing is `frontier_add`'s
 law (I09).
+
+## DR-12 — The typed arguments: `evidence_add` declares a source's independence and a non-support relation; `edge_add` declares the derivation kind (quest restructure stage 2, I20 `corroborate`)
+
+**Status:** DECIDED (quest restructure stage 2, ENTRY 3 — I20 `corroborate`,
+2026-12-03; stage-2 plan `notes/plan-20261202T082938Z-quest-restructure-stage2.md`
+ENTRY 3; parent plan §4b and §14 "Independence elicitation" — frozen by the
+spec: the model proposes, the operator disposes)
+**Decision:** Three optional arguments on two existing tools; every
+existing canonical call is byte-identical (the fixtures' `### canonical`
+blocks are unchanged — the parameters schema teaches the new arguments).
+`evidence_add` gains `independence` (independent | derives-from |
+same-sphere | unknown) and `independence_of` (a source ref), written on the
+CITED source's row with `independence_set_by = 'model'` (an omitted
+`independence` never clobbers a declaration), and `relation` (supports —
+the default | contradicts | undercuts | explains-away), written on every
+edge the call lands — the create path and the attach path (I05 DR-10; the
+attach skip-guard reads the call's relation). Five frozen refusals
+(`artifacts/fixtures/evidence_add.md`): `independence-unknown`,
+`independence-of-required`, `independence-of-forbidden`,
+`independence-of-self`, `relation-unknown`; an unresolvable
+`independence_of` borrows `source_read`'s frozen `unknown-source` (the
+one-copy borrow precedent). `edge_add` gains `kind` (restatement — the
+default for a claim's first parent | accumulation | synthesis); an omitted
+`kind` keeps the claim's declared kind; a re-declaration rewrites the
+claim's rows with `kind_set_by = 'model'`. Three frozen refusals
+(`artifacts/fixtures/edge_add.md`): `kind-unknown`, `lines-required`,
+`restatement-one-parent`. The dual-arm refusal (`edge_add`'s `dual-arm`) is
+untouched. The census: 26 tools, 73 refusal sections.
+**Rationale:** K164 — independence must be *"elicited as an explicit typed
+per-item field"*; K60 — lines, never copies (I01 DR-25 carries the
+warrants). The model is the reader who knows whether a new source is a
+second LINE or a second copy; it proposes with provenance and the operator
+disposes (the delegation ruling, parent §15).
+**Alternatives considered:** (a) a separate `independence_set` tool —
+rejected: the judgment belongs to the moment of citation (one verb, one
+audit trail); (b) new canonical calls showing the new arguments — rejected:
+the canonical blocks are byte-pinned by landed tests; the parameters schema
+and the refusal teaching carry the shape; (c) amending `DESIGN.md`'s tool
+rows — not needed: the inventory line and each row's description stay
+true.

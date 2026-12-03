@@ -79,6 +79,10 @@ class PreviewBoundaryTest < Minitest::Test
                    terminal: {type: "primary-empirical", basis: "the shakedown"})
     d = mint_claim(4, "the other grounding claim")
     derive(c, d)
+    # I20 corroborate (I01 DR-25): the post-agenda hand-off rows sit ABOVE the
+    # legacy decompose rows for report and depth quests; a mode whose kind
+    # has not landed yet (breadth) is the legacy shape this test pins.
+    conn[:quests].where(id: @quest_id).update(mode: "breadth")
     complete_phase("decompose")
 
     p = preview
@@ -164,6 +168,10 @@ class PreviewBoundaryTest < Minitest::Test
   def test_the_green_shape
     OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                      snapshot: "unmined fixture text")
+    # I20 corroborate (I01 DR-25): the post-agenda hand-off rows sit ABOVE the
+    # legacy decompose rows for report and depth quests; a mode whose kind
+    # has not landed yet (breadth) is the legacy shape this test pins.
+    conn[:quests].where(id: @quest_id).update(mode: "breadth")
     complete_phase("decompose")
 
     p = preview

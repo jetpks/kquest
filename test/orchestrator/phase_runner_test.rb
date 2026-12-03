@@ -118,6 +118,10 @@ class PhaseRunnerTest < Minitest::Test
   # ── the per-phase-boundary gates (the I06 §3 vocabulary, by name) ─────
 
   def test_decompose_boundary_exits_to_frontier_build_through_the_mass_floor_gate
+    # I20 corroborate (I01 DR-25): the post-agenda hand-off rows sit ABOVE the
+    # legacy decompose rows for report and depth quests; a mode whose kind
+    # has not landed yet keeps the legacy arc this test pins.
+    conn[:quests].where(id: @quest_id).update(mode: "breadth")
     phase_id = complete_phase("decompose")
     verdict = boundary(phase_id)
 
@@ -130,6 +134,10 @@ class PhaseRunnerTest < Minitest::Test
   def test_decompose_boundary_repeats_while_sources_remain_unmined
     OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                      snapshot: "unmined fixture text")
+    # I20 corroborate (I01 DR-25): the post-agenda hand-off rows sit ABOVE the
+    # legacy decompose rows for report and depth quests; a mode whose kind
+    # has not landed yet keeps the legacy arc this test pins.
+    conn[:quests].where(id: @quest_id).update(mode: "breadth")
     phase_id = complete_phase("decompose")
     verdict = boundary(phase_id)
 

@@ -225,12 +225,17 @@ class TextsTest < Minitest::Test
 
   DESIGN = File.expand_path("../../design/I05-tool-surface/DESIGN.md", __dir__)
 
-  def test_loader_census_26_tools_65_refusal_sections
+  def test_loader_census_26_tools_73_refusal_sections
     assert_equal 26, Kquest::Tools::Texts.tool_names.size
     # 59 → 65 (quest restructure stage 2, I19 `settle`): the 26th tool
     # frontier_file — six NEW sections (unknown-node, the eighth byte-
     # identical copy of the ONE node-address law; reason-empty; entry-
     # closed; unknown-chapter; chapter-retired; already-beside). 59 + 6 = 65.
+    # 65 → 73 (quest restructure stage 2, I20 `corroborate`): eight NEW
+    # sections on two existing tools — evidence_add (independence-unknown,
+    # independence-of-required, independence-of-forbidden, independence-of-
+    # self, relation-unknown) and edge_add (kind-unknown, lines-required,
+    # restatement-one-parent). 65 + 8 = 73.
     # 57 → 59 (I15 never-raw): two NEW refusal sections — tool-failure
     # (harness, the I15 never-raw backstop — BACKLOG H0) and empty-fetch
     # (web_fetch — BACKLOG H9). PLUS the one NEW `### answer:` segment
@@ -268,7 +273,7 @@ class TextsTest < Minitest::Test
     # count-neutral) + unchunked-source (+1); non-sliced-read/
     # pattern-required re-taught (count-neutral); the other 25 tools
     # unchanged. 49 − 3 + 2 + 1 = 49, +1 dual-arm = 50.
-    assert_equal 65, Kquest::Tools::Texts.tool_names
+    assert_equal 73, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

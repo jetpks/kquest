@@ -164,6 +164,12 @@ class BriefingExchangeTest < Minitest::Test
 
   def test_the_keyless_exchange_and_both_signoff_tails
     quest_id = mint_quest_with_machinery
+    # I20 corroborate (I01 DR-25): the post-agenda hand-off rows send a
+    # REPORT quest's completed decompose round to settle; this rig's
+    # scripted completions spy drives the LEGACY arc (decompose → synthesis),
+    # so the quest runs under a mode whose kind has not landed yet — the
+    # hand-off itself is pinned on the real runner in corroborate_phase_test.
+    conn[:quests].where(id: quest_id).update(mode: "breadth")
     user = conn[:users].where(id: @user_id).first
 
     Sync do

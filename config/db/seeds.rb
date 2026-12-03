@@ -64,7 +64,7 @@ CALIBRATED_FLOOR = 0.8387
 
 conn = Kquest::App["db.gateway"].connection
 
-# --- phase_transitions (34 rows, file order = ordinal 1..34) -----------------
+# --- phase_transitions (39 rows, file order = ordinal 1..39) -----------------
 transitions_header = %w[from_phase event guard to_phase phase_kind_exit evidence]
 transitions_lines  = File.readlines(File.join(seeds_dir, "transitions.tsv"), chomp: true)
 header = transitions_lines.shift&.split("\t", -1)
@@ -341,6 +341,70 @@ PHASE_TASK_TEXTS = {
      "derive) — the I01 domain-split prompt-text law (the registry teaches " \
      "names; config_rows_test pins the write-tool names out of every task " \
      "text; frontier_file stays named — the plan's own sketch names it)"],
+  "phase_task_text.corroborate" =>
+    [nil,
+     "THE QUESTION — what independent LINES support P? You are the " \
+     "CORROBORATE phase (depth mode): for each claim in the CORROBORATE " \
+     "LINES list in this prompt, find a second LINE — not a second copy. " \
+     "A LINE is an independent route to the claim: a source that neither " \
+     "derives from nor shares a sphere with the sources already on it. " \
+     "Repetition is not corroboration: two copies of one source are one " \
+     "witness, and N summaries of one document are one witness. Work " \
+     "ONLY the SETTLE QUEUE and the CORROBORATE LINES listed in this " \
+     "prompt — this phase closes the queue, it does not grow it. An open " \
+     "NEED or open CLAIM is worked exactly as the settle phase works it: " \
+     "fetch and mine to close a need; anchor or derive an open claim — " \
+     "never both. An owed LINE: read for a source that is genuinely " \
+     "independent of the sources already on the claim, cite the served " \
+     "byte ranges as evidence and wire them to the claim — or wire a " \
+     "parent claim that rests on different sources. Every time you cite " \
+     "a source, say whether it is independent of the sources already on " \
+     "the claim, or say you cannot tell: pass independence=independent " \
+     "for a separate line; independence=derives-from or " \
+     "independence=same-sphere with independence_of=<that source> when " \
+     "the new source depends on or shares a sphere with one already on " \
+     "the claim; independence=unknown when you cannot tell — never leave " \
+     "independence to be assumed. When you wire a derived claim, declare " \
+     "its kind: a restatement has ONE parent and inherits its warrant, " \
+     "accumulation means independent lines onto the claim, synthesis " \
+     "means a structure none of its parents asserts — pass " \
+     "kind=accumulation or kind=synthesis when the second parent is " \
+     "wired. When evidence refutes or undercuts a claim rather than " \
+     "supporting it, say so on the edge (relation=contradicts, undercuts " \
+     "or explains-away): a graph that can only support is not honest. A " \
+     "claim whose second line cannot be found after a genuine attempt " \
+     "stays on the list — say so in the summary and never manufacture a " \
+     "copy. When a question arises that a chapter's ANSWER hinges on, " \
+     "file it beside that chapter — frontier_file entry=<K-alias> " \
+     "beside=<chapter position> reason=<one sentence> — and move on; " \
+     "filed questions are the map: do not work them. What you cannot " \
+     "close honestly stays open — the next round sees it. END the phase " \
+     "with a short text summary of what gained a second line and what " \
+     "remains owed.",
+     "quest restructure stage 2, I20 corroborate (ENTRY 3) — the " \
+     "depth-mode work kind's task text, the settle shape " \
+     "(config/db/seeds.rb phase_task_text.settle): " \
+     "notes/plan-20261202T082938Z-quest-restructure-stage2.md ENTRY 3 " \
+     "(the depth question; find a second LINE, not a second copy; the " \
+     "independence emitter sentence) + " \
+     "notes/plan-20261202T021930Z-quest-restructure.md §2 (the depth " \
+     "row) + §4b (the derivation-kind enum — model-proposed, default " \
+     "restatement, never gated) + " \
+     "notes/plan-20261202T-stage2-work-phase.md §2/§3; warrants K140 " \
+     "(the mass-of-evidence model multiplies LINES onto the same " \
+     "probandum, so that a defeated item removes one line and leaves the " \
+     "rest standing), K60 (N derivative copies carry the weight of one " \
+     "witness, never N), K164 (dependence/independence must be elicited " \
+     "as an explicit typed per-item field and enforced STRUCTURALLY), " \
+     "K303 (the common-sphere condition, stated in Bernheim's German: " \
+     "nicht einer gemeinschaftlichen Interessen- oder Kenntnißsphäre), " \
+     "K12 (the plurality may be circular; judgment is withheld on one " \
+     "source), K130 (a dependent link can only attenuate, never " \
+     "amplify), K106 (coherence is not an absolute but a dependent " \
+     "quality), K316 (LLMs count token frequency rather than independent " \
+     "corroboration), K69 (the prompt is the codebook); truth-report " \
+     "§7.10 (the schema imperative), §7.5 (the minimum vocabulary); I01 " \
+     "DR-25"],
   "phase_task_text.synthesis" =>
     [nil,
      "Write the report FROM THE GRAPH (question-shaped chapters — the facet " \

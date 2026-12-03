@@ -12,8 +12,9 @@ module Kquest
     #
     # The check order, all BEFORE any write (the savepoint law):
     #   resolve source → fused/supports shape → range validity →
-    #   receipt containment → duplicate → attach-or-refuse →
-    #   write + overlap note.
+    #   receipt containment → independence/relation declarations →
+    #   duplicate → attach-or-refuse →
+    #   write (+ the source's independence declaration) + overlap note.
     # Range validity: in-snapshot (0 ≤ start < end ≤ snapshot_byte_count)
     # and character-boundary-aligned (since the snapshot is valid UTF-8,
     # the slice's validity IS the alignment — a boundary never splits a
@@ -30,10 +31,25 @@ module Kquest
     # refusal). Stray parameters are silently ignored — the schema teaches.
     # `terminal` arrives only INSIDE `supports_new` entries (a bare
     # terminal on this call is a stray).
+    #
+    # The corroboration declarations (I20 corroborate, DR-25): `relation`
+    # (default supports) is the relation written on EVERY edge the call lands —
+    # the create path's insert AND the attach path's, whose skip-guard reads the
+    # call's relation; `independence` (+ `independence_of` for the two
+    # referencing kinds) is a claim about how the CITED source could err,
+    # declared on ITS row (`src`) inside the allocation lock as part of a
+    # SUCCESSFUL write only — an omitted `independence` never clobbers a
+    # declaration, a refused call writes nothing. The declarations validate
+    # AFTER the existing refusals and BEFORE any write; independence_of
+    # resolves through the same quest-scoped source lookup as src (an unknown
+    # reference raises the same never-raw UNKNOWN-SOURCE error).
     class EvidenceAdd < Base
       include CreationCommon
 
       tool_name "evidence_add"
+
+      INDEPENDENCE_KINDS = %w[independent derives-from same-sphere unknown].freeze
+      EVIDENCE_RELATIONS = %w[supports contradicts undercuts explains-away].freeze
 
       parameters do
         {"type" => "object",
@@ -42,6 +58,9 @@ module Kquest
            "byte_start" => {"type" => "integer"},
            "byte_end" => {"type" => "integer"},
            "reading" => {"type" => "string"},
+           "independence" => {"type" => "string", "enum" => INDEPENDENCE_KINDS},
+           "independence_of" => {"type" => "string"},
+           "relation" => {"type" => "string", "enum" => EVIDENCE_RELATIONS},
            "supports_new" => {},
            "supports" => {}
          },
@@ -136,6 +155,17 @@ module Kquest
                  src: source.fetch(:urn))
         end
 
+        # ── the corroboration declarations (all BEFORE any write) ──────────
+        # `relation` (default supports) rides every edge the call lands;
+        # `independence` is written on the CITED source's row only when the
+        # call declares one (an omitted argument never clobbers it).
+        relation, declaration = resolve_corroboration_args!(
+          source, src_ref.to_s,
+          independence: flat[:independence] || nested[:independence],
+          independence_of: flat[:independence_of] || nested[:independence_of],
+          relation: flat[:relation] || nested[:relation]
+        )
+
         # ── the write: evidence + fused claims + edges, one call ──────────
         # The whole allocation+write phase rides the per-quest ALLOCATION
         # lock (the 2026-11-30 display race: five concurrent evidence_adds
@@ -158,7 +188,8 @@ module Kquest
           # frozen duplicate-range refusal.
           if (dup = conn[:evidence].where(quest_id: quest_id, source_id: source.fetch(:id),
                                           byte_start: byte_start, byte_end: byte_end).first)
-            next attach_edges_to!(dup, src_ref, fused, supports) if edges_requested
+            next attach_edges_to!(dup, src_ref, fused, supports,
+                                  source: source, relation: relation, declaration: declaration) if edges_requested
 
             refuse("evidence_add", "duplicate-range",
                    located: "E#{evidence_ordinal(dup)} on #{src_ref}, bytes #{byte_start}–#{byte_end}")
@@ -175,7 +206,8 @@ module Kquest
                      .where(quest_id: quest_id, source_id: source.fetch(:id))
                      .where(Sequel.lit("byte_start < ? AND ? < byte_end", byte_end, byte_start))
                      .order(:created_at, :id).first)
-            next attach_edges_to!(near, src_ref, fused, supports)
+            next attach_edges_to!(near, src_ref, fused, supports,
+                                  source: source, relation: relation, declaration: declaration)
           end
 
           evidence_id = conn[:evidence].insert_conflict(constraint: :uq_evidence_quest_range).insert(
@@ -204,7 +236,8 @@ module Kquest
             # the survivor is the committed row the arbiter wait resolved —
             # the SAME outcome class as the probe hit: attach when edges are
             # requested, the frozen refusal when they are not
-            next attach_edges_to!(dup, src_ref, fused, supports) if edges_requested
+            next attach_edges_to!(dup, src_ref, fused, supports,
+                                  source: source, relation: relation, declaration: declaration) if edges_requested
 
             refuse("evidence_add", "duplicate-range",
                    located: "E#{evidence_ordinal(dup)} on #{src_ref}, bytes #{byte_start}–#{byte_end}")
@@ -226,9 +259,12 @@ module Kquest
             position = (conn[:evidence_edges].where(evidence_id: evidence_id).max(:position) || 0) + 1
             conn[:evidence_edges].insert(
               user_id: user_id, quest_id: quest_id, evidence_id: evidence_id,
-              relation: "supports", claim_id: cid, position: position
+              relation: relation, claim_id: cid, position: position
             )
           end
+          # the cited source's independence declaration — after the last
+          # refusal of this path (the savepoint law), inside the funnel
+          declare_independence!(source, declaration)
           mint_claim_embed_job!
 
           # the overlap note (§3.9): a SUCCESS note naming the lowest-E-ordinal
@@ -247,7 +283,7 @@ module Kquest
           e_id = "E#{evidence_ordinal(conn[:evidence].where(id: evidence_id).first)}"
           base = "#{e_id} created on #{src_ref}" +
                  (created.any? ? " claims #{created.join(',')}" : "") +
-                 (wired_rows.any? ? " supports #{wired_rows.map { |r| claim_alias(r) }.join(',')}" : "")
+                 (wired_rows.any? ? " #{relation} #{wired_rows.map { |r| claim_alias(r) }.join(',')}" : "")
           [base, overlap]
         end
 
@@ -286,14 +322,16 @@ module Kquest
       # unknown ref is visible in the answer, the existing law). The
       # skip-guard IS the duplicate-edge law: no pair arbiter exists on
       # (evidence_id, claim_id) and schema change is barred, so an existing
-      # supports edge is SKIPPED, never re-minted, and the funnel serializes
+      # edge with the CALL's relation is SKIPPED, never re-minted, and the funnel serializes
       # the concurrent check-then-insert. Positions are max+1 per evidence
       # row — the funnel's own allocation family, exactly the create path's
       # shape. The embed-job mint runs exactly as on the create path
-      # (idempotent by its idem-key law). Returns the funnel block's pair
+      # (idempotent by its idem-key law), and the cited source's independence
+      # declaration is written after the last refusal, exactly as on the create
+      # path. Returns the funnel block's pair
       # with NO overlap note: the answer itself names the existing node, and
       # the E-ordinal is the target row's own.
-      def attach_edges_to!(target, src_ref, fused, supports)
+      def attach_edges_to!(target, src_ref, fused, supports, source:, relation:, declaration:)
         target_id = target.fetch(:id)
         created = []
         new_claims = Array(fused).map do |entry|
@@ -312,17 +350,18 @@ module Kquest
                         wired_rows.map { |r| r.fetch(:id) }
         target_claims.each do |cid|
           if conn[:evidence_edges].where(evidence_id: target_id, claim_id: cid,
-                                         relation: "supports").first
+                                         relation: relation).first
             pre_existing << cid
           else
             position = (conn[:evidence_edges].where(evidence_id: target_id).max(:position) || 0) + 1
             conn[:evidence_edges].insert(
               user_id: user_id, quest_id: quest_id, evidence_id: target_id,
-              relation: "supports", claim_id: cid, position: position
+              relation: relation, claim_id: cid, position: position
             )
             landed << cid
           end
         end
+        declare_independence!(source, declaration)
         mint_claim_embed_job!
 
         base = "E#{evidence_ordinal(target)} attached on #{src_ref}" +
@@ -330,7 +369,7 @@ module Kquest
         newly = wired_rows.select { |r| landed.include?(r.fetch(:id)) }
         if newly.any?
           aliases = newly.map { |r| claim_alias(r) }.join(',')
-          base += " supports #{aliases}"
+          base += " #{relation} #{aliases}"
         end
         already = wired_rows.select { |r| pre_existing.include?(r.fetch(:id)) }
         if already.any?
@@ -338,6 +377,66 @@ module Kquest
           base += " (already attached: #{aliases})"
         end
         [base, nil]
+      end
+
+      # ── the corroboration declarations (I20 corroborate, DR-25) ──────────
+
+      # The call's relation and its independence declaration, validated in
+      # the fixture order — all BEFORE any write. `relation` defaults to
+      # supports; `independence` outside the enum refuses, the two
+      # REFERENCING kinds (derives-from, same-sphere) require independence_of
+      # and the other two forbid it; independence_of resolves through the
+      # quest-scoped source lookup (an unknown reference raises the same
+      # never-raw UNKNOWN-SOURCE error the src lookup raises) and must name
+      # ANOTHER source. Returns [relation, declaration] where the
+      # declaration is nil when `independence` is omitted (the source row is
+      # never touched) and otherwise {kind:, of: <uuid or nil>}.
+      def resolve_corroboration_args!(source, src_ref, independence:, independence_of:, relation:)
+        unless independence.nil? || INDEPENDENCE_KINDS.include?(independence)
+          refuse("evidence_add", "independence-unknown", got: independence)
+        end
+        unless relation.nil? || EVIDENCE_RELATIONS.include?(relation)
+          refuse("evidence_add", "relation-unknown", got: relation)
+        end
+        referencing = %w[derives-from same-sphere].include?(independence)
+        if referencing && independence_of.nil?
+          refuse("evidence_add", "independence-of-required", kind: independence, src: src_ref)
+        end
+        if !independence_of.nil? && !referencing
+          refuse("evidence_add", "independence-of-forbidden", src: src_ref)
+        end
+        return [relation || "supports", nil] if independence.nil?
+
+        of_id = nil
+        unless independence_of.nil?
+          referenced = Kquest::Queries.resolve_source(conn, user_id: user_id, quest_id: quest_id,
+                                                      ref: independence_of.to_s)
+          unless referenced
+            raise Kquest::Engine::Error.new(
+              Texts.refusal("source_read", "unknown-source", src: independence_of.to_s),
+              error_class: "UNKNOWN-SOURCE"
+            )
+          end
+          if referenced.fetch(:id) == source.fetch(:id)
+            refuse("evidence_add", "independence-of-self", src: src_ref)
+          end
+          of_id = referenced.fetch(:id)
+        end
+        [relation || "supports", {kind: independence, of: of_id}]
+      end
+
+      # The cited source's independence declaration — written ONLY as part
+      # of a successful write, ONLY when the call declared one, after the
+      # last refusal of its path (the savepoint law: a refused call writes
+      # nothing).
+      def declare_independence!(source, declaration)
+        return unless declaration
+
+        conn[:sources].where(id: source.fetch(:id)).update(
+          independence_kind: declaration.fetch(:kind),
+          independence_of: declaration.fetch(:of),
+          independence_set_by: "model"
+        )
       end
     end
   end
