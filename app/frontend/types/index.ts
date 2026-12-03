@@ -63,6 +63,13 @@ export type QuestRow = {
   state: string
   provenance_kind?: string
   created_at?: string
+  // The quest's MODE — the question it asks (report | depth | breadth |
+  // library; quests.mode, NOT NULL DEFAULT 'report' since I19). Optional
+  // here like provenance_kind: the quest page's action (quest_show) always
+  // sends it and its header line renders it (quest restructure stage 2, I21
+  // `explore-survey`); the capped listings (dashboard, alerts) do not
+  // select it.
+  mode?: string
   // The I11 standby marker (quests.awaiting_inference_since): the derived
   // "waiting for inference since X" signal — a MARKER, never a lifecycle
   // state. Absent/null for quests not parked behind the inference thread.

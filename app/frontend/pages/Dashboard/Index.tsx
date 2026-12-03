@@ -9,6 +9,7 @@ import {
 import AppLayout from '@/layouts/AppLayout'
 import EventFeed from '@/components/EventFeed'
 import ShowingOf from '@/components/ShowingOf'
+import QuestModeSelect from '@/components/QuestModeSelect'
 import { csrfToken } from '@/lib/csrf'
 import { CappedListing, MetricsFamily, OverhangRow, QuestRow, SharedProps } from '@/types'
 
@@ -114,10 +115,17 @@ export default function Index() {
                     <input type="hidden" name="_csrf_token" value={csrfToken()} />
                     <input name="topic" required placeholder="topic — what this quest is after"
                            className="w-full rounded border px-2 py-1 text-sm" />
+                    {/* the quest's MODE (quest restructure stage 2, I21): the
+                        question it asks — the vendored Select carrying a hidden
+                        name="mode" input, default report, the four questions
+                        as one-line descriptions */}
+                    <QuestModeSelect />
                     <fieldset className="space-y-1">
                       <legend data-testid="budget-semantics" className="text-xs text-muted-foreground">
-                        whole-quest lifetime caps — when one is hit the quest pauses;
-                        the console&rsquo;s resume door can only raise them, never lower
+                        whole-quest lifetime caps — when one is hit the quest pauses for the
+                        operator (report and depth — a checkpoint) or completes done (budget)
+                        (breadth and library — the declared terminus); the console&rsquo;s
+                        resume door can only raise them, never lower
                       </legend>
                       <div className="grid gap-2 sm:grid-cols-3">
                         <input name="web_call_budget" type="number" min="0" placeholder="web calls, e.g. 40"

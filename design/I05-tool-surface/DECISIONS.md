@@ -440,3 +440,43 @@ the canonical blocks are byte-pinned by landed tests; the parameters schema
 and the refusal teaching carry the shape; (c) amending `DESIGN.md`'s tool
 rows — not needed: the inventory line and each row's description stay
 true.
+
+## DR-13 — frontier_close files the note: the two verdict closures carry `closure_note`, the three mechanism closures do not (quest restructure stage 2, I21 `explore-survey`)
+
+**Status:** DECIDED (quest restructure stage 2, ENTRY 4 — I21
+`explore-survey`, 2026-12-03; I01 DR-26 (d); parent plan §5; stage-2 note
+§7 ruling 12 (d))
+**Decision:** `frontier_close`'s `closure_type` enum grows from three
+mechanism closures (`fetch | internal | refusal` — how the need was
+resolved, byte-identical to the landed behavior and the default `internal`)
+to five with the two VERDICT closures a light pass writes when it files a
+three-valued note: `undetermined` (graded likely / possible — recorded with
+its grade, not settled) and `not-checkable` (not-diagnostic — K75's entry
+gate). A new optional `closure_note` carries the note (the grade, what was
+found and what was not — the K235 discipline). Three NEW frozen refusals in
+the fixture (`artifacts/fixtures/frontier_close.md`, one `REFUSAL:` line
+each): `closure-note-required` (a verdict closure without a note, or with a
+blank one — a filed note with no note is no filed note), `closure-note-forbidden`
+(a mechanism closure with a note — it would violate the biconditional
+`ck_frontier_closure_note`; refused in-band, never a DB CHECK 500), and
+`closure-type-unknown` (a type outside the five — the schema's enum is the
+registry's teaching, not a gate: the harness validates no enum, the I20
+`relation-unknown` precedent; the tool refuses before the write). The
+closure-violation law (L6 — a close may not leave the claim satisfying
+nothing) applies to a verdict close exactly as to a mechanism close: a
+light pass that would orphan a claim leaves the question open (settle work).
+The call stays session-bearing through the harness (DR-10); the write
+funnel and the dual-arm law are untouched. Census: 26 tools, 76 refusal
+sections (73 + 3).
+**Rationale:** The output of a light pass is a grade, not a verdict (K148:
+the failure *"says nothing for or against its authenticity"*; the battery
+*"TERMINATES IN AN ASYMMETRIC, THREE-VALUED DECISION RULE, NOT IN PROOF"*);
+the filed note is a NEED closure, never a claim — a question graded
+not-diagnostic is a recorded result, so it closes with its reason, exactly
+as `residual-uncertainty` closes a claim (the settle text's own move).
+**Alternatives considered:** (a) a note on the open entry (no closure) —
+rejected: a note with no closure type has no law (the open row carries no
+closure), and the queue predicate would keep owing it; (b) stripping a
+stray note silently for mechanism closures — rejected: a silent drop lies
+about what the model said; (c) a parallel `frontier_note` tool — rejected:
+the plan's own direction ("extend, never a parallel vocabulary").

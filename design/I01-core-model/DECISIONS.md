@@ -587,6 +587,28 @@ work kind's text) by the plan's own direction — a rename is a logged
 instrument change under this record, the no-migration law's declared
 exception.
 
+**Amendment (I21 `explore-survey`, quest restructure stage 2 ENTRY 4,
+2026-12-03 — DR-26 completes the mode → kind table):** the THREE readers
+above now name all FOUR modes, and no mode falls through anywhere:
+(i) `briefing-init → explore` on `quest_mode = breadth` and `briefing-init
+→ survey` on `quest_mode = library` join the entry rows; (ii) the
+post-agenda hand-off gains `decompose → explore` on `quest_mode = breadth`
+and `decompose → survey` on `quest_mode = library` beside the report and
+depth rows — so every quest runs exactly ONE agenda round and enters its
+kind, the legacy decompose self-loop and its `frontier-build` / `descent`
+exits are unreachable from the agenda round for every mode (the old rows
+stay in the table; stage 4 retires them; a re-open onto an old kind still
+reaches them); (iii) `REOPEN_KIND_BY_MODE` carries `breadth → explore` and
+`library → survey` — a value outside the four modes still yields nil. A
+FOURTH reader joined with the create door: `create_quest.rb` validates the
+form's `mode` against the LIVE `ck_quests_mode` catalog
+(`OperatorWrite.quest_modes`, the `phase_kinds` twin) — never a Ruby list.
+The shared preamble was amended in the same lane as a logged instrument
+change: its map/queue law is stated per mode (report and depth: the map is
+never owed; breadth: the map's posed-but-untouched questions, lightly;
+library: the map's never-worked entries) — the I19 text's "never owed" and
+"do not work them" clauses were report-mode law stated as if universal.
+
 ## DR-25 — The depth question's substrate: the typed independence field, the derivation-kind enum, the non-support edge relations, and the work kind `corroborate` (quest restructure stage 2, I20 `corroborate`)
 
 **Status:** DECIDED (quest restructure stage 2, ENTRY 3 — I20 `corroborate`,
@@ -723,3 +745,124 @@ would only mask the gap; (g) widening `neighbors`' relation vocabulary to
 traverse `undercuts`/`explains-away` — deferred: a read-side follow-up
 outside this entry's may-touch (the new relations are writable and `node_get`
 names each edge's relation).
+
+## DR-26 — The budget-terminated kinds `explore` and `survey`, the three-valued filed note, and the transition-table reorder law (quest restructure stage 2, I21 `explore-survey`)
+
+**Status:** DECIDED (quest restructure stage 2, ENTRY 4 — I21
+`explore-survey`, 2026-12-03; parent plan `notes/plan-20261202T021930Z-quest-restructure.md`
+§2 (the breadth and library rows), §3 (the budget is the declared
+terminus), §5 (the three-valued filed note), §7 (posing); stage-2 note
+`notes/plan-20261202T-stage2-work-phase.md` §7 rulings 12 (d) and 14 (f);
+the operator's evening ruling: *"the important part is that we setup either
+the mode or additional phases with prompting that clearly explains the
+system overall and the goal we want the phase to accomplish."*)
+**Decision:** Four laws, one migration (`20261203100000`), one lane.
+(a) **Two kinds.** `explore` is the breadth question *"what else could
+explain this?"* (K170: *"it is necessary to consider all possible scenarios,
+lest we run the risk of the so-called tunnel-vision"* — the obligation CAN
+NEVER BE FULLY DISCHARGED; breadth is that obligation WITH a budget);
+`survey` is the library question *"what is here?"* (K113: *"Documents must
+remain with their "siblings" in order to be understood; they come in
+groups"*; *"the archive's warrant is the production order and co-occurrence
+with siblings (context as evidence); the library's is the catalogue
+(metadata as evidence)"*). Both join the four CHECK enums and the runner's
+work-kind seams exactly as `settle` and `corroborate` did (`WILDCARDS`,
+`ZEROS_EXEMPT_KINDS`, the `v_explore_queue` / `v_survey_queue` `when`s, the
+contract's listing).
+(b) **The queues (ruling (f), the "unexplored" predicate — frozen).** An
+OPEN need is UNTOUCHED iff no WRITE-tool call names its claim (by K-alias
+or urn, in any argument slot: `claim_set`, `edge_add`, `frontier_close`,
+`evidence_add`, `frontier_add`) in a session of a LATER phase than the one
+that posed it, landing at or after the pose. A refused call counts (an
+attempt is work); a read does not; a file-beside-chapter does not (a map
+edit — else every filed question would leave the queue the moment it was
+filed); the posing round's own calls do not; a close of the claim's
+earlier entry before a re-pose does not. The audit trail is the one source
+(`tool_calls`, I05 DR-10 — every write is tool-mediated).
+`v_survey_queue` = every untouched open entry on the map, production order
+(the spawning phase's order, then `opened_at`); `v_explore_queue` = the
+same predicate bounded to the entries FILED BESIDE A CHAPTER (the reader's
+hinge judgment — the SettleQueue needs bound), so `v_explore_queue ≤
+v_survey_queue` always. A filed-beside-chapter need a session touched is
+the map (settle's work), not breadth's.
+(c) **The reorder law.** `evaluate_transition` fires the FIRST applicable
+row in `:ordinal` order; the `any-*` rows sat at the TOP of the table, so
+`any-work-phase budget_exhausted → synthesis` fired for every work kind
+before a kind-specific budget row could. The fix is DATA: every `any-*`
+row is written BELOW every specific row (`config/db/seeds/transitions.tsv`,
+ordinals 41–47), and `explore budget_exhausted → quest-done` /
+`survey budget_exhausted → quest-done` (exit `budget-done`) sit above the
+wildcard. The move is behavior-preserving for every kind and mode that
+existed: for every base kind × event the base applicable sequence survives
+in order once the eight new rows are removed, and every inserted row's
+guard names a mode that had no applicable row at base (the
+`transition_reorder_census_test`, 62 pairs compared, 50 wildcard-led, none
+competing). `fire_transition` already routed `quest-done` to
+`complete_quest!`; the lifecycle note is now written per row shape — the
+`budget-done` row's note says *"done (budget) — <rule> at phase N (<kind>):
+the budget is the declared terminus …"* and carries the map's remaining
+counts through the same GuardValues the guards read — NEVER `paused`, never
+the verification note. The budget IS the declared terminus for breadth and
+library (K251: *"The decision to terminate questioning is often a practical
+one"*; K332: *"given to date"*; K252: *"Exhaustiveness - How much confidence
+is there that all plausible explanations have been considered"* — a
+confidence request, never a count; truth-report §8.1 flags the enumeration
+as without the claimed exhaustiveness). Report and depth keep the wildcard
+(→ `synthesis`, the never-reportless finisher) — the I19/I20 interim,
+unchanged. The design copy `design/I06-quest-process/artifacts/transitions.tsv`
+does NOT move: it is I06's ratified 27-row artifact, already behind the
+seeds since I12 (I19 and I20 did not amend it either); the I06 checker
+reads it for config-key parity only (unchanged) and pins I01–I05 against
+HEAD, never its own TSV.
+(d) **The filed note.** Breadth works LIGHTLY (K276/K279: decomposition is
+itself a producer of evidential noise — the remedy is an audit pass, not
+more decomposition): read, run the cheap diagnosticity filters, file a
+three-valued note — likely / possible / not-diagnostic (K148: the failure
+*"says nothing for or against its authenticity"*; the battery *"TERMINATES
+IN AN ASYMMETRIC, THREE-VALUED DECISION RULE, NOT IN PROOF"*; truth-report
+§7.1: the answer space is three-valued; K309's *wahrscheinlich*, *möglich*),
+sources attached, NO terminal anchoring, NO derivation, NO claim minted.
+The note is a NEED closure with two new `closure_type` values —
+`undetermined` (likely / possible: recorded with its grade) and
+`not-checkable` (not-diagnostic: K75's entry gate, *"MAKES AN ASSERTION
+ABOUT THE WORLD THAT IS VERIFIABLE WITH READILY AVAILABLE EVIDENCE"*) —
+and a new `frontier_entries.closure_note` column with the biconditional
+`ck_frontier_closure_note`: a verdict closure carries a non-blank note
+(`closure_note ~ '\S'` — `btrim()` trims spaces only), a mechanism closure
+(fetch | internal | refusal) carries none, and `COALESCE(…, false)` closes
+the NULL hole an OPEN row's NULL closure_type would open (a CHECK treats
+NULL as satisfied). Both refinements of the plan's literal expression are
+proven from the defect's side by `explore_survey_schema_test`.
+**Rationale:** Done is a property of the question (K19: *"viciousness is not
+a property of the chain but of the QUESTION asked of it"* — the library's
+regress asks only for each item, so the budget IS the honest terminus,
+parent §3); the modes are questions, not effort levels (parent §2); the
+output of a light pass is a grade, never a verdict (parent §5); posing is a
+by-product of reading for surprise (K23/K99 — the texts never say
+"generate questions"); saturation is structural and NOT a terminator (parent
+§8 — K80/K88: agreement is not convergence).
+**Alternatives considered:** (a) a runner branch on the kind for the budget
+exit — rejected: the parent plan's own quagmire test ("if stage 2 starts
+growing `if mode ==` branches in the runner, that's the quagmire"); the
+rows are the law. (b) A `paused (budget_exhausted)` exit for breadth and
+library — rejected: parent §3 names it the mislabel (a failure state for an
+honest end). (c) "Listed in a later phase's boundary" as the work trace —
+rejected: degenerate on both live fixtures (every open need on the truth
+quest was listed by a later descent round; 307 of 308 on the Ruby quest),
+and the listing is capped, so "listed" is not even reconstructible; the
+audit trail is. (d) An `undetermined` closure without a note column —
+rejected: the note IS the output (K148, K235). (e) Removing the legacy
+decompose rows now that they are unreachable — rejected: stage 4's work
+(the old kinds are still reachable by a re-open onto them). (f) A
+`survey → quest-done` that writes a report — rejected: the §9 view is
+ENTRY 5; until it lands the quest completes with the prose report untouched
+and the map as what remains.
+**Consequences declared:** an explore or survey round whose queue is EMPTY
+while budget remains matches no row and takes the loud unmatched pause (the
+operator terminus — "never by shape"); SR-01 (phase cap) still routes the
+new kinds to synthesis through the wildcard (the backstop, unchanged); the
+five legacy-arc tests I20 re-homed under `mode = breadth` were re-homed or
+re-stated again (the I21 Grounds enumerate each); the I19/I20 migrations'
+`down` blocks cannot run on a SEEDED database (their narrowed transition
+CHECKs reject the seeded rows) — the I21 `down` removes exactly its eight
+seeded rows first and RAISES on any operator-authored row on the new legs.

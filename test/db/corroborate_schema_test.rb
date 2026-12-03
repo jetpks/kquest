@@ -284,7 +284,7 @@ class CorroborateSchemaTest < Minitest::Test
     n = conn.fetch("SELECT count(*) AS n FROM schema_migrations WHERE filename = ?", MIGRATION).first.fetch(:n)
     assert_equal 1, n
     dump = File.read(File.join(__dir__, "..", "..", "config", "db", "structure.sql"))
-    assert_includes dump, "('#{MIGRATION}');"
+    assert_includes dump, "('#{MIGRATION}'),", "no longer the dump's last row since I21's migration"
     assert_includes dump, "CONSTRAINT ck_sources_independence_of"
     assert_includes dump, "CONSTRAINT ck_claim_derivations_kind CHECK"
     assert_includes dump, "'undercuts'::text, 'explains-away'::text"

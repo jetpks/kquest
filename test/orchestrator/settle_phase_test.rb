@@ -360,20 +360,24 @@ class SettlePhaseTest < Minitest::Test
                  "the mode is read exactly once, at the entry"
   end
 
-  def test_a_breadth_quest_falls_through_loudly_at_the_entry
+  # I21 explore-survey: breadth gained its kind, so the fall-through probe
+  # that lived here has no mode left to probe (the loud no-match is still
+  # proven by the no-agenda twin in briefing_exchange_test and by the
+  # empty-queue operator pause in explore_phase_test); the test now pins
+  # the new truth — breadth enters explore on the same no-phase path.
+  def test_a_breadth_quest_enters_explore_at_the_entry
     stage_agenda
     conn[:quests].where(id: @quest_id).update(mode: "breadth")
     fresh_runner
 
     dry = preview
-    assert_nil dry.fetch(:transition), "no row matches a mode whose kind has not landed"
-    assert_equal "no_transition", dry.fetch(:failing).fetch(:check)
-    assert_equal :red, dry.fetch(:verdict)
+    assert_equal "explore", dry.fetch(:transition).fetch(:to_phase)
+    assert_equal :green, dry.fetch(:verdict)
 
     verdict = @runner.run_next(@quest_id)
 
-    assert_equal :awaiting_briefing, verdict, "the loud fall-through — never a silent route"
-    assert_empty conn[:phases].where(quest_id: @quest_id).to_a, "nothing is minted"
+    assert_equal :entered, verdict, "the breadth entry row fires (autonomy-handoff)"
+    assert_equal %w[explore], conn[:phases].where(quest_id: @quest_id).select_map(:kind)
     assert_equal "active", conn[:quests].where(id: @quest_id).get(:state),
                  "the quest state is unchanged"
   end
