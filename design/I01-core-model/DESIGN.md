@@ -84,7 +84,7 @@ erDiagram
     text provenance_kind
     uuid source_quest_id FK "lineage"
     integer web_call_budget
-    integer token_budget
+    bigint token_budget
     numeric spend_budget_usd
     jsonb model_config
     jsonb process_config
@@ -314,8 +314,8 @@ L1-note, enforcement at the graph ops layer (ENTRY 5).
 | state | text | `ck_quests_state` ∈ {active, paused, complete, stopped, archived} — `paused` is the D5 interactive-pause door |
 | provenance_kind | text | `ck_quests_provenance` ∈ {fresh, from_corpus, graph_graft} |
 | source_quest_id | uuid nullable | `fk_quests_source_quest` composite (same-user lineage); `ck_quests_provenance_pair` ties it to kind |
-| web_call_budget | integer | `ck_quests_web_budget` ≥ 0 |
-| token_budget | integer | `ck_quests_token_budget` ≥ 0 |
+| web_call_budget | integer | `ck_quests_web_budget` ≥ 0; int4 ceiling (DR-27) |
+| token_budget | bigint | `ck_quests_token_budget` ≥ 0; widened from integer (DR-27) |
 | spend_budget_usd | numeric(12,4) | `ck_quests_spend_budget` ≥ 0 |
 | model_config | jsonb | per-phase-kind routing map (contents shaped by ENTRY 6, R-061) |
 | process_config | jsonb | stop-rule/metabolism overlay (R-018 carrier; ENTRY 6 reads it) |

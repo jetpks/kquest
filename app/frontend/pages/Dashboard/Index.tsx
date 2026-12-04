@@ -128,9 +128,9 @@ export default function Index() {
                         resume door can only raise them, never lower
                       </legend>
                       <div className="grid gap-2 sm:grid-cols-3">
-                        <input name="web_call_budget" type="number" min="0" placeholder="web calls, e.g. 40"
+                        <input name="web_call_budget" type="number" min="0" max="2147483647" placeholder="web calls, e.g. 40"
                                className="rounded border px-2 py-1 text-sm" />
-                        <input name="token_budget" type="number" min="0" placeholder="tokens, e.g. 200000"
+                        <input name="token_budget" type="number" min="0" max="9223372036854775807" placeholder="tokens, e.g. 5000000000"
                                className="rounded border px-2 py-1 text-sm" />
                         <input name="spend_budget_usd" placeholder="US$ e.g. 2.50"
                                className="rounded border px-2 py-1 text-sm" />

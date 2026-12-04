@@ -56,6 +56,15 @@ module Kquest
             errors << "#{name} must not be negative"
             return 0
           end
+          # I01 DR-27: the upper-bound twin — a budget past the column's own
+          # ceiling (read from the live catalog) is the teaching 422 too. The
+          # 2026-12-03 19:02:54 incident: a token budget past the int4 wall
+          # was `PG::NumericValueOutOfRange` at the INSERT, a 500.
+          ceiling = Kquest::Ui::BudgetCap.ceiling(conn, name)
+          if value > ceiling
+            errors << Kquest::Ui::BudgetCap.refusal(name, ceiling)
+            return 0
+          end
           value
         rescue ArgumentError, TypeError
           errors << "#{name} must be an integer"

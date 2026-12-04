@@ -104,6 +104,36 @@ class QuestConsoleResumeTest < Minitest::Test
     end
   end
 
+  # I01 DR-27 (operator ruling 2026-12-03: "i used almost 500m tokens on the
+  # ruby quest alone. 2 billion is not nearly enough for a limit"): the
+  # only-raise law over a bigint column — a raise past the int4 wall is the
+  # ledgered transition, the number carried unchanged.
+  def test_a_token_raise_past_the_int4_ceiling_is_the_ledgered_transition
+    status, = post_resume(token_budget: "5000000000", note: "the Ruby quest shape")
+    assert_equal 302, status
+    quest = conn[:quests].where(id: @tenancy[:quest_id]).first
+    assert_equal "active", quest[:state]
+    assert_equal 5_000_000_000, quest[:token_budget]
+    row = conn[:quest_lifecycle_events].where(quest_id: @tenancy[:quest_id]).first
+    refute_nil row, "ONE ledger row"
+    assert_includes row[:note], "token_budget 1000000→5000000000", "the changed key from→to"
+  end
+
+  # The upper-bound twin of the only-raise refusal: a raise past the column's
+  # OWN ceiling (read from the live catalog) refuses BEFORE the transaction —
+  # the teaching 422 naming the wall, never PG::NumericValueOutOfRange out of
+  # the UPDATE. No ledger row, no state change, no budget change.
+  def test_a_raise_past_the_column_ceiling_refuses_422_teaching_no_change
+    before = conn[:quest_lifecycle_events].count
+    status, _, body = post_resume(token_budget: "9223372036854775808", note: "past the wall")
+    assert_equal 422, status, "the teaching 422"
+    assert_match(/token_budget must not exceed 9223372036854775807/, Array(body).join)
+    assert_equal before, conn[:quest_lifecycle_events].count, "NO ledger row"
+    quest = conn[:quests].where(id: @tenancy[:quest_id]).first
+    assert_equal "paused", quest[:state]
+    assert_equal 1_000_000, quest[:token_budget], "NO budget change"
+  end
+
   def test_an_override_requires_the_note
     before = conn[:quest_lifecycle_events].count
     status, _, body = post_resume(web_call_budget: 32)

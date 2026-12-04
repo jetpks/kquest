@@ -866,3 +866,63 @@ re-stated again (the I21 Grounds enumerate each); the I19/I20 migrations'
 `down` blocks cannot run on a SEEDED database (their narrowed transition
 CHECKs reject the seeded rows) — the I21 `down` removes exactly its eight
 seeded rows first and RAISES on any operator-authored row on the new legs.
+
+## DR-27 — `quests.token_budget` widened to bigint; the budget ceilings are the columns' own types (operator ruling 2026-12-03, post stage-2 shakedown)
+
+**Status:** DECIDED (operator ruling, 2026-12-03, verbatim: *"i used almost
+500m tokens on the ruby quest alone. 2 billion is not nearly enough for a
+limit"* — on the first live try of the stage-2 machine, worked inline; the
+ruling and the incident are recorded in the space note
+`notes/note-20261204T0211Z-stage2-shakedown-model-flip-and-create-500.md`).
+**Decision:** ONE column's type, carried identically in three places —
+`artifacts/schema.sql` (this file's law), the migration
+`config/db/migrate/20261204020000_widen_quests_token_budget_to_bigint.rb`
+(raw SQL, honest up AND down), and `DESIGN.md`'s ERD and column table —
+so the migration fidelity harness stays byte-identical.
+(1) `quests.token_budget` is `bigint` (int8, ceiling
+9,223,372,036,854,775,807); its CHECK (`>= 0`) is unchanged. The ceiling
+that surfaced the ruling was live, not theoretical: the Ruby quest's own
+ledger stands at ~500M tokens for ONE quest, and `POST /quests → 500`
+(`PG::NumericValueOutOfRange: integer out of range` at the INSERT,
+2026-12-03 19:02:54) was the operator typing past the int4 wall.
+(2) `quests.web_call_budget` STAYS `integer`: the SR-02 default is 1,400
+calls and the int4 ceiling is not a wall anyone has met — widening it
+would be symmetry, not need.
+(3) The ACTION layer's budget ceilings are read from the LIVE catalog,
+never a Ruby list (the `quest_modes` precedent, DR-26): a budget past its
+column's ceiling is the teaching 422 — the upper-bound twin of the I17
+Part 8 ruling ("a negative budget is the 422's teaching line, never a DB
+CHECK 500", judge Finding 8) — on the create door and on the shared
+steering override-param law (`ConsoleOverrideParams#validate`). The
+form inputs carry the same `max` as a hint; the server is the law.
+**Rationale:** the ceiling was a live wall, not a theoretical one — the
+Ruby quest's own ledger stands at ~500M tokens for ONE quest, and the
+operator met the int4 ceiling on the first try of a fresh quest (the
+500 at 19:02:54). A budget column's job is to hold the operator's
+number; a 32-bit ceiling on a token budget for a quest engine that
+spends hundreds of millions per quest is a bug wearing a type. bigint is
+PostgreSQL's own answer (no numeric conversion, no app-side casting, the
+SUM guard already speaks it). Reading the ceiling from the catalog
+(rather than a Ruby constant) is the `quest_modes` law applied once more:
+the schema is the truth and the action layer quotes it, so the next
+widening is a migration and a design edit, never a third place to forget.
+**Alternatives considered:** (a) `numeric(12,4)` like `spend_budget_usd` —
+rejected: tokens are integers, and every consumer compares them with
+integer sums from `usage_events`; a numeric would buy nothing and cost a
+cast on every read. (b) widen `web_call_budget` too, for symmetry —
+rejected: the SR-02 default is 1,400 calls and the int4 ceiling is two
+billion; nobody has met it, and a type change without a wall behind it is
+noise in the design corpus. (c) a hardcoded `INT8_MAX` in the actions —
+rejected: a Ruby list the schema could drift from, exactly the shape
+DR-26 retired for `quest_modes`. (d) a `CHECK (token_budget <= N)` with a
+sane N (say 10^13) instead of the type as the bound — rejected: the
+harness would carry it, but it invents a policy number the operator never
+ruled; the type is the honest ceiling and the 422 names it.
+**Consequences declared:** every consumer compares or renders the value
+and none stores it in an int4 — the SR-03 budget guard (`tokens_used >
+quest.token_budget`, a SUM over usage_events, already bigint), the
+console's budget gauge, the only-raise resume law — so no reader changes.
+The migration's `down` REFUSES to narrow while any quest's budget exceeds
+the int4 ceiling (a rollback never clamps an operator's number). The
+`design/I01-core-model/artifacts/check-constraints.sh` probes insert small
+budgets and are untouched.

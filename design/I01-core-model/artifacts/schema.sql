@@ -126,7 +126,7 @@ CREATE TABLE quests (
                    CHECK (mode IN ('report', 'depth', 'breadth', 'library')),
   source_quest_id  uuid,
   web_call_budget  integer NOT NULL CONSTRAINT ck_quests_web_budget CHECK (web_call_budget >= 0),
-  token_budget     integer NOT NULL CONSTRAINT ck_quests_token_budget CHECK (token_budget >= 0),
+  token_budget     bigint NOT NULL CONSTRAINT ck_quests_token_budget CHECK (token_budget >= 0),
   spend_budget_usd numeric(12,4) NOT NULL CONSTRAINT ck_quests_spend_budget CHECK (spend_budget_usd >= 0),
   model_config     jsonb NOT NULL DEFAULT '{}'::jsonb,   -- per-phase-kind routing map (shape: ENTRY 6, R-061)
   process_config   jsonb NOT NULL DEFAULT '{}'::jsonb,   -- stop-rule/metabolism overlay (R-018, ENTRY 6)

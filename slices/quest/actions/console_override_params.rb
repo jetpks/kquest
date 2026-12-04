@@ -29,7 +29,12 @@ module Quest
         %w[web_call_budget token_budget].each do |name|
           next unless budget_present?(req, name)
 
-          Integer(param(req, name).to_s, 10)
+          proposed = Integer(param(req, name).to_s, 10)
+          # I01 DR-27: a raise past the column's own ceiling (read from the
+          # live catalog) is the teaching 422 — here, BEFORE the transaction,
+          # never `PG::NumericValueOutOfRange` out of the UPDATE.
+          ceiling = Kquest::Ui::BudgetCap.ceiling(conn, name)
+          return Kquest::Ui::BudgetCap.refusal(name, ceiling) if proposed > ceiling
         rescue ArgumentError, TypeError
           return "#{name} must be an integer"
         end

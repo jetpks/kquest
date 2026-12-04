@@ -669,7 +669,7 @@ CREATE TABLE public.quests (
     provenance_kind text DEFAULT 'fresh'::text NOT NULL,
     source_quest_id uuid,
     web_call_budget integer NOT NULL,
-    token_budget integer NOT NULL,
+    token_budget bigint NOT NULL,
     spend_budget_usd numeric(12,4) NOT NULL,
     model_config jsonb DEFAULT '{}'::jsonb NOT NULL,
     process_config jsonb DEFAULT '{}'::jsonb NOT NULL,
@@ -3384,4 +3384,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261202070000_add_complete_to_active_lifecycle.rb'),
 ('20261203080000_add_settle_phase_kind_and_quest_mode.rb'),
 ('20261203090000_add_corroborate_kind_independence_and_derivation_kind.rb'),
-('20261203100000_add_explore_survey_kinds_and_file_note_closures.rb');
+('20261203100000_add_explore_survey_kinds_and_file_note_closures.rb'),
+('20261204020000_widen_quests_token_budget_to_bigint.rb');

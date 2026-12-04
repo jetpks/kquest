@@ -842,11 +842,11 @@ function DoorForms({ questId, state, sessionOpen, muted, reopen }: {
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label htmlFor="resume-web" className="text-xs">web_call_budget (only-raise)</Label>
-                <Input id="resume-web" name="web_call_budget" type="number" min={0} />
+                <Input id="resume-web" name="web_call_budget" type="number" min={0} max="2147483647" />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="resume-tokens" className="text-xs">token_budget (only-raise)</Label>
-                <Input id="resume-tokens" name="token_budget" type="number" min={0} />
+                <Input id="resume-tokens" name="token_budget" type="number" min={0} max="9223372036854775807" />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="resume-spend" className="text-xs">spend_budget_usd (only-raise)</Label>

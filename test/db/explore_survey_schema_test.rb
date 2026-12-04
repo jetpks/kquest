@@ -190,7 +190,7 @@ class ExploreSurveySchemaTest < Minitest::Test
     n = conn.fetch("SELECT count(*) AS n FROM schema_migrations WHERE filename = ?", MIGRATION).first.fetch(:n)
     assert_equal 1, n
     dump = File.read(File.join(__dir__, "..", "..", "config", "db", "structure.sql"))
-    assert_includes dump, "('#{MIGRATION}');", "the dump's LAST migration is this one"
+    assert_includes dump, "('#{MIGRATION}'),", "no longer the dump's last row since DR-27's migration (20261204020000, token_budget bigint)"
     assert_includes dump, "CONSTRAINT ck_frontier_closure_note CHECK"
     assert_includes dump, "closure_note ~ '\\S'::text"
     assert_includes dump, "closure_note text,"

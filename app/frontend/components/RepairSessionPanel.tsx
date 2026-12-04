@@ -191,11 +191,11 @@ export default function RepairSessionPanel({
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-1">
               <Label htmlFor="repair-web" className="text-xs">web_call_budget (only-raise)</Label>
-              <Input id="repair-web" name="web_call_budget" type="number" min={0} />
+              <Input id="repair-web" name="web_call_budget" type="number" min={0} max="2147483647" />
             </div>
             <div className="space-y-1">
               <Label htmlFor="repair-tokens" className="text-xs">token_budget (only-raise)</Label>
-              <Input id="repair-tokens" name="token_budget" type="number" min={0} />
+              <Input id="repair-tokens" name="token_budget" type="number" min={0} max="9223372036854775807" />
             </div>
             <div className="space-y-1">
               <Label htmlFor="repair-spend" className="text-xs">spend_budget_usd (only-raise)</Label>

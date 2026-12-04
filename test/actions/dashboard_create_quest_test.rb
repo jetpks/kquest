@@ -103,6 +103,38 @@ class DashboardCreateQuestTest < Minitest::Test
     assert_equal before, conn[:quests].count, "no row behind the refusal"
   end
 
+  # I01 DR-27 (operator ruling 2026-12-03: "i used almost 500m tokens on the
+  # ruby quest alone. 2 billion is not nearly enough for a limit"): a token
+  # budget past the int4 wall is a ROW — the 19:02:54 500
+  # (PG::NumericValueOutOfRange at the INSERT) is gone; the column is bigint
+  # and the create door passes the number through unchanged.
+  def test_a_token_budget_past_the_int4_ceiling_is_a_row_not_a_500
+    sign_in_as_owner
+    before = conn[:quests].count
+    status, = post("/quests", params: {topic: "a long quest", web_call_budget: 16,
+                                       token_budget: 5_000_000_000, spend_budget_usd: "5"})
+    assert_equal 302, status, "the row, not PG::NumericValueOutOfRange"
+    assert_equal before + 1, conn[:quests].count
+    assert_equal 5_000_000_000, conn[:quests].where(topic: "a long quest").first[:token_budget]
+  end
+
+  # The upper-bound twin of I17 Part 8: a budget past its column's OWN ceiling
+  # (read from the live catalog — web calls are integer, tokens bigint) is the
+  # teaching 422 naming the wall, never a DB 500.
+  def test_a_budget_past_its_column_ceiling_is_422_never_a_db_500
+    sign_in_as_owner
+    before = conn[:quests].count
+    status, _, body = post("/quests", params: {topic: "over the ceiling",
+                                               web_call_budget: 2_147_483_648,
+                                               token_budget: 9_223_372_036_854_775_808,
+                                               spend_budget_usd: "0"})
+    assert_equal 422, status, "the teaching 422"
+    errors = Array(body).join
+    assert_includes errors, "web_call_budget must not exceed 2147483647"
+    assert_includes errors, "token_budget must not exceed 9223372036854775807"
+    assert_equal before, conn[:quests].count, "no row behind the refusal"
+  end
+
   def test_anonymous_post_redirects_to_sign_in_without_creating
     before = conn[:quests].count
     status, = post("/quests", params: {topic: "nope", web_call_budget: 1, token_budget: 1,
