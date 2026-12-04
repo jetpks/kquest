@@ -572,3 +572,81 @@ naming this session's unbound draft, and the sequence-mismatch refusal with
 nothing written. The census is 26 tools / 77 refusal sections (76 + 1);
 `check-fixtures.sh` passes. The rest of the audit stays with the tool-surface
 vocabulary plan (I05's next DR).
+
+---
+
+## DR-15 — `report_bind`'s two ordinal refusals carry the PLACE: a named
+`%{section}` slot on both frozen lines, the stray `)` and the empty-corpus
+range fixed (the two fresh quests' unbindable reports — I02 DR-19's
+instrument)
+
+**Status:** DECIDED (architect spec, I23 `citation-index` — ENTRY 0 of the
+plan `notes/plan-20261204T213039Z-skeleton-driven-build.md`; the operator's
+ruling 2026-12-04 ~22:11Z on the spec's escalation that these refusal
+TEMPLATES are runtime-parsed from this directory while the entry's bounds
+excluded it, verbatim: *"a -- widen the touch set in all cases / b -- agree /
+c -- i) keep, ii) keep"* — (a) widens the touch set to this fixture and this
+record; (b) agrees the declared-amendment shape for the existing tests; (c)
+keeps both refusal additions I02 DR-19 lands. A slot is named for what it
+accepts — DR-14's law.)
+
+**Decision:** (1) The two frozen refusal lines of
+`artifacts/fixtures/report_bind.md` — `ordinal-unbound` and `import-unmarked`
+— gain the named slot `%{section}`, rendered as `first appears %{section}`
+right after the marker: its value is the located place of the offending
+token, `in section "<key>"` (the nearest `## ` heading at or before the
+token's first occurrence — `report_draft`'s own section line), with a clause
+when that key is written more than once (`report_draft` appends a re-write,
+it never replaces) and one clause, never silence, when the store cannot
+attribute the token (`Kquest::Queries::ReportBinding.located` — I02 DR-19
+Decision 2 (c)). `report_bind` passes `section:` beside `ordinal:`,
+`corpus:` and `imports:`. (2) The `ordinal-unbound` line's stray `)` after
+"by staging order" is gone; the clause reads *"— the quest's staged corpus
+%{corpus} and the import manifest %{imports}"* (the line had opened no
+parenthesis). (3) The line's `%{corpus}` value at an EMPTY index — where the
+landed text read *"holds 0 sources (ordinals 1..0)"* and then *"cite inside
+that range"* — says `holds 0 sources (none staged in this quest yet — stage
+or fetch a source before citing)`: the cause and the next step, the
+never-raw law (I15). A NON-EMPTY index keeps the landed bytes exactly
+(`holds N sources (ordinals 1..N)`). (4) The fixture's description says the
+index is the quest's STAGED corpus — every role, staging order — and the
+`hash-transcription` line's *"citations are local ordinals [^n]"* becomes
+*"citations are corpus ordinals [^n] (the source's C<n> staging ordinal in
+source_list)"*: the codebook's one vocabulary for `[^n]` (I02 DR-19
+Decision 3 — the synthesis task text says the same).
+
+**Rationale:** the refusals are the model's ONLY window into a failed bind,
+and every line is this fixture — `Kquest::Tools::Texts` parses the
+`REFUSAL:` lines at runtime and `Tools::Base#refuse` raises the rendered
+line as the whole message. Two fresh quests' syntheses died on the two lines
+as they stood: the crypto synthesis took nine `IMPORT-UNMARKED` refusals
+against an EMPTY index (the R-003 residue I02 DR-19 removes), re-wrote all
+six chapters twice into an append-only draft and reasoned, verbatim: *"I
+can't list report sections with available tools."* The refusal is the listing
+it asked for — a place the writer can find. Composing the place into the
+`%{ordinal}` slot was the in-bounds default; the operator ruled the cleaner
+instrument in: a slot named for what it accepts. The plural of a one-source
+corpus (*"holds 1 sources"*) is left as landed — the ruling's amendment shape
+freezes every other slot byte-identical; it is named for the backlog.
+
+**Alternatives considered:** (a) compose the place into the `%{ordinal}`
+slot's value (the `blank_param_locate` precedent) — rejected by the ruling:
+a located value in a slot named for the token is a workaround where a proper
+fix needs one widened path; (b) a third refusal class (`section-unbound`,
+`empty-corpus`) — rejected: the class must say what is true, and what is
+true is that the marker does not resolve (`ordinal-unbound`); the cause and
+the place are slot values, and a new class is a new census row the model
+must learn for no new fact; (c) fix the plural too — rejected here, kept for
+the backlog: the declared-amendment ruling freezes every non-place slot.
+
+**Consequences declared:** the refusal census is unchanged — **26 tools / 77
+refusal sections** (`check-fixtures.sh` PASS): the two sections keep their
+one `REFUSAL:` and one `EVIDENCE:` line. Three existing tests are amended,
+one hunk each: `test/tools/report_bind_test.rb`'s two byte-match refusals
+gain the `section:` slot and its `planted:` pin (class and every other slot
+byte-identical) and `test/tools/texts_test.rb`'s frozen-line spot check
+names the new token. I06's, I07's and I08's `check-coverage.sh` prior-law
+immutability tripwires read THIS directory's drift in-lane (this file and
+the fixture) beside I02's — RED by construction until the commit lands;
+GREEN on the integrated tree is the driver's post-integrate step. ENTRY 1's
+I05 decision is **DR-16**, not DR-15.

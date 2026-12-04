@@ -178,11 +178,19 @@ CREATE INDEX idx_report_versions_quest ON report_versions (quest_id, version_seq
 -- ---------------------------------------------------------------------------
 -- report_citations — the deterministic binding pass OUTPUT (R-026/R-027).
 --   One row per inline ordinal of a bound report version: ordinal -> source.
---   In-corpus citations pin the source through the citable-only conditional
---   FK (same discriminator pattern as evidence — R-003 "never citable").
+--   In-corpus citations pin the source through a tenancy-pinned FK.
+--   (DR-19, 2026-12-04: the ratification-era "citable-only conditional FK
+--   (same discriminator pattern as evidence — R-003 "never citable")" died
+--   in the R-003 amendment, migration 20261128000002_agenda_sources_are_citable.rb:
+--   citability is the quest's relationship to a document, and `role`
+--   survives as pure provenance. The DDL below still carries the old
+--   discriminator columns (source_anchorable) and their FKs — a known
+--   design↔migration drift owned by the reconciliation backlog item; this
+--   comment states the live law, the objects do not move in this change.)
 --   Explicit imports (R-027: own-corpus or MARKED imports, never silent)
---   carry imported_source_id (citable-only pinned across users via
---   uq_sources_id_anchorable) + the origin quest (same-user, I01 §7 posture;
+--   carry imported_source_id (pinned to the source with no tenancy pin —
+--   imports are the sanctioned cross-quest/cross-tenant read, visibility-
+--   gated at fetch time) + the origin quest (same-user, I01 §7 posture;
 --   cross-user origins ride the visibility layer when quest sharing lands).
 -- ---------------------------------------------------------------------------
 CREATE TABLE report_citations (
