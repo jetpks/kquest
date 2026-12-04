@@ -316,12 +316,16 @@ class TextsTest < Minitest::Test
                  Kquest::Tools::Texts.refusal("web_fetch", "duplicate-fetch",
                                               src: "C1", title: "A page")
 
+    # I23 (I05 DR-15): the line gained the %{section} token — the spot
+    # check names every token the frozen line carries.
     line = frozen_refusal("report_bind", "ordinal-unbound")
+    assert_includes line, "%{section}"
     assert_equal line.gsub("%{ordinal}") { "[^3]" }
+                     .gsub("%{section}") { 'in section "ch1"' }
                      .gsub("%{corpus}") { "holds 2 sources (ordinals 1..2" }
                      .gsub("%{imports}") { "holds 1 more" },
                  Kquest::Tools::Texts.refusal("report_bind", "ordinal-unbound",
-                                              ordinal: "[^3]",
+                                              ordinal: "[^3]", section: 'in section "ch1"',
                                               corpus: "holds 2 sources (ordinals 1..2",
                                               imports: "holds 1 more")
   end

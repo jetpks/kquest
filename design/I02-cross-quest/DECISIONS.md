@@ -601,3 +601,113 @@ resume instead of the door — touches the orchestrator, excluded by the
 one-writer law (L13) and by the plan ("the runner is NOT touched");
 (d) widen the door to re-open `archived` quests too — refused: archive is
 the freeze (`uq_quest_lifecycle_archive_once`) and no ruling asks for it.
+
+---
+
+## DR-19 — The citation index reads every staged source, and the finisher's refusals name the class, the cause and the place (the two fresh quests' unbindable reports — the R-003 amendment's residue in the binding pass)
+
+**Status:** DECIDED (architect spec, I23 `citation-index` — ENTRY 0 of the plan
+`notes/plan-20261204T213039Z-skeleton-driven-build.md`; operator rulings
+2026-12-04, verbatim: *"entry 0 should ride a lane"* and, on the spec's
+escalation at the freeze gate (~22:11Z), *"a -- widen the touch set in all
+cases / b -- agree / c -- i) keep, ii) keep"* — (a) widened this entry's
+touch set to the two frozen I05 refusal templates (I05 DR-15), (b) agreed
+the declared one-hunk amendment of each existing byte-match test, (c) kept
+Decision 2 (c)'s repeat-key clause and 2 (d). Amends DR-12's index
+definition — "the quest's citable corpus" becomes the quest's STAGED corpus —
+and DR-13's citable-only pins, which the R-003 amendment had already removed
+from the schema; carries I01 DR-29's law into the binding pass.)
+**Decision:**
+1. **The index.** `Kquest::Queries::ReportBinding#citation_index` reads EVERY
+   `quest_sources` row of the quest with NO role predicate — not
+   `role IN ('citable','agenda')`: a whitelist is still a permission
+   predicate, and a third role must never be un-citable by omission again.
+   DESIGN §9 step 1, the §3.4 rows, the ERD labels and the §10 R-CIT row say
+   the same; the `report_citations` block comment in `artifacts/schema-i02.sql`
+   states the live law.
+2. **The refusals.** (a) An EMPTY index refuses `ordinal-unbound`, never
+   `import-unmarked`: the `%{corpus}` slot says `holds 0 sources (none
+   staged in this quest yet — stage or fetch a source before citing)` — the
+   landed `ordinals 1..0` pointed at a range that did not exist.
+   (b) `import-unmarked` requires this quest's own index to be NON-EMPTY —
+   the heuristic's premise, made true. (c) Both refusals carry the PLACE:
+   a named `%{section}` slot on the two frozen I05 templates (`first appears
+   %{section}` — I05 DR-15, the operator's ruling (a): widen the touch set
+   rather than compose a located value into the `%{ordinal}` slot) whose
+   value is the section key where the token FIRST appears (the nearest
+   `## ` heading — report_draft's own line), and a key written more than
+   once says that report_draft APPENDS a re-write and never replaces it; a
+   body the store cannot attribute says so in one clause. (d) A graph ALIAS in citation position (`[^E37]`, `[^K12]`,
+   `[^C3]`) is refused in the `ordinal-unbound` class before the pass — the
+   numeric grammar skips such a marker and the numeric tokens would bind
+   standing beside it, which R-027's never-silent law forbids.
+3. **The codebook.** The synthesis task text says the convention: `[^n]` is
+   the source's `C<n>` staging ordinal exactly as `source_list` lists it —
+   one quest-wide table, never a per-section count, never an evidence
+   `E<n>` (a logged instrument change, K69).
+4. **What does not move.** No migration, no schema object, no new refusal
+   class and no new I05 fixture section (the census stays 26 tools / 77
+   refusal sections): `artifacts/queries-i02.sql` B1 (`s.role = 'citable'`),
+   `seed-i02.sql` and the discriminator columns the DDL still carries are
+   the ratification text — the design↔migration reconciliation owns them
+   (named hand-off).
+**Cited authority:** the R-003 amendment (`config/db/migrate/
+20261128000002_agenda_sources_are_citable.rb`), verbatim: *"citability is a
+property of the QUEST'S RELATIONSHIP to a document"* and *"`role` SURVIVES
+as pure provenance (how the document entered the corpus"*. I01 DR-29,
+verbatim: *"role is provenance (the R-003 amendment), never a citation
+permission"*. Truth quest K69, verbatim: *"the prompt is decisive for the
+output and even small variations can cause large inconsistencies"*.
+**Rationale:** `citation_index` kept the pre-amendment predicate
+`Sequel[:sources][:role] => "citable"` while a briefing stages every source
+as `agenda` — 27 of 27 on quest `b43fa9be`, 31 of 31 on quest `58020251`
+(read-only on the dev DB, 2026-12-04; the truth quest carries 148 `citable`
+beside 31 `agenda`, which is why its finisher worked). On a fresh quest the
+index was EMPTY while `source_list` rendered C1..Cn — two "one law" indexes
+that disagreed — every `[^n]` was beyond the corpus, and the `import-unmarked`
+heuristic was trivially true for any user with a second quest: the refusal
+named neither the section nor the cause. The crypto synthesis
+(`38ced392…`, 20m17s, turn cap) took NINE `IMPORT-UNMARKED` refusals
+(tool results 50–80), re-wrote all six chapters twice into an append-only
+draft, bound an empty version and a fresh name to localize it, and reasoned
+correctly — *"the check is global (whole graph/draft store), not per-version"*,
+*"I can't list report sections with available tools."* The knowledge-graph
+synthesis (`c923e013…`, 24 min, turn cap) took its refusal at tool result
+116 of 118 after drafting 24 sections — *"I used local ordinals [^1], [^2]
+etc. The binder apparently interprets [^n] as a global evidence ordinal En"*.
+Both drafts exist unbound (`36b94c25…`, 201 KB; `19d7227d…`). The suite
+never saw the shape: every binding fixture stages `citable`
+(`ToolRig#mint_source`'s default). DR-12 already settled the numbering law —
+ordinals are "LOCAL and positional" over the citation index, and per-SECTION
+ordinals were its rejected alternative (c) — so the task text's bare "local
+ordinals" is the defect, not the design.
+**Alternatives considered:** (a) `role IN ('citable','agenda')` — DR-29's
+shape in a migration's view; rejected here for the reason in Decision 1;
+(b) re-roling the live quests' sources — rejected in DR-29 (hides the defect,
+breaks `agenda_staged?`); (c) composing the place into the
+existing `%{ordinal}` slot's value (the `blank_param_locate` precedent —
+this record's first shape, while `design/I05-tool-surface/**` was outside
+the entry's bounds) — superseded by the operator's ruling (a), verbatim
+*"widen the touch set in all cases"*: a located value in a slot named for
+the token is a workaround where a proper fix needs one widened path, so the
+two frozen lines gained the named `%{section}` slot, their stray `)` and
+empty-corpus range were fixed, and I05 DR-15 records it; (d)
+refusing EVERY non-numeric `[^…]` marker — rejected: the crypto draft itself
+carries a literal `[^n]` in its front matter (an echo of the convention), a
+false refusal that would cost a synthesis attempt; (e) a replace or discard
+door on `report_draft` — out of scope by the plan's own ruling; the refusal
+teaches the append fact where the spiral began.
+**Consequences declared:** the two existing byte-match refusals
+(`test/tools/report_bind_test.rb` — `ordinal-unbound`, `import-unmarked`)
+are amended by one hunk each: a new `section:` slot and its `planted:` pin
+carry the place; class and every other slot are byte-identical (the ruling
+(b) shape). `test/tools/texts_test.rb`'s frozen-line spot check takes one
+hunk for the new `%{section}` token. I06's, I07's and I08's prior-law
+immutability tripwires read the I05 drift in-lane beside this directory's. The Reports page's "binding
+index: N corpus source(s)" becomes the all-staged count on the two quests
+with standing reports (truth 148 → 179, Ruby 643 → 680); the stored
+`report_citations` rows and the bound bodies do not move — a standing
+version never re-binds. The live crypto quest's chapter-4 title is the
+operator's post-landing step (its six chapters are untouched seeds nothing
+references — a resync replaces them; the backfill script skips a seeded
+quest).

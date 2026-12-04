@@ -60,10 +60,13 @@ class ReportBindTest < Minitest::Test
     draft_with_body("cites beyond the corpus[^3].")
     mint_source(snapshot: "a", added_at: Time.now - 60)
 
+    # I23 (I02 DR-19 / I05 DR-15): the refusals carry the PLACE — the
+    # %{section} slot's located value (the ONE amended slot + its planted
+    # pin; class and every other slot byte-identical).
     assert_refusal("report_bind", "ordinal-unbound",
-                   slots: {ordinal: "[^3]", corpus: "holds 1 sources (ordinals 1..1)",
-                           imports: "holds 0 more"},
-                   planted: ["[^3]", "1 sources"]) do
+                   slots: {ordinal: "[^3]", section: 'in section "findings/one"',
+                           corpus: "holds 1 sources (ordinals 1..1)", imports: "holds 0 more"},
+                   planted: ["[^3]", "1 sources", 'first appears in section "findings/one"']) do
       execute_tool(build_tool("report_bind"))
     end
   end
@@ -85,7 +88,10 @@ class ReportBindTest < Minitest::Test
     )
     conn[:quest_sources].insert(quest_id: other_quest, source_id: source_id, user_id: @user_id)
 
-    assert_refusal("report_bind", "import-unmarked", slots: {ordinal: "[^2]"}, planted: ["[^2]"]) do
+    # I23 (I02 DR-19 / I05 DR-15): the located %{section} value names the place.
+    assert_refusal("report_bind", "import-unmarked",
+                   slots: {ordinal: "[^2]", section: 'in section "findings/one"'},
+                   planted: ["[^2]", 'first appears in section "findings/one"']) do
       execute_tool(build_tool("report_bind"))
     end
   end

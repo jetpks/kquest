@@ -567,10 +567,19 @@ PHASE_TASK_TEXTS = {
   "phase_task_text.synthesis" =>
     [nil,
      "Write the report FROM THE GRAPH (question-shaped chapters — the facet " \
-     "law, mode-conditioned; every material claim cited with local ordinals; " \
-     "imports explicitly marked, never silent, R-026/R-027).",
+     "law, mode-conditioned; every material claim cited with the quest's " \
+     "corpus ordinals [^n] — n is the source's C<n> staging ordinal exactly " \
+     "as source_list lists it (the source_list order IS the citation index: " \
+     "one quest-wide table, never a per-section count and never an evidence " \
+     "E<n>); imports explicitly marked, never silent, R-026/R-027).",
      "I06 §9.4 (the synthesis Task line; context is CONSTRUCTED, never " \
-     "inherited — I02 DR-11)"],
+     "inherited — I02 DR-11) — amended 2026-12-04 (I02 DR-19, a logged " \
+     "instrument change: the prompt is a versioned instrument, truth quest " \
+     "K69): the old text said “local ordinals” while the binder resolves " \
+     "[^n] as the n-th source of the quest's citation index (I02 §9 steps " \
+     "1 and 4 — the source_list C<n> order); two fresh quests' syntheses " \
+     "followed the text — per-section counts, evidence aliases — so the " \
+     "row now names the convention and points at source_list"],
   "phase_task_text.verification" =>
     [nil,
      "Path-checking (sample derivation paths; every assertion's path reaches " \

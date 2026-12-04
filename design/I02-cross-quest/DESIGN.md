@@ -27,8 +27,9 @@ GRAPH FINGERPRINT mechanism (DR-17) — staleness is detected, not prevented.
   DR-15 as amended), `artifacts/seed-i02.sql` (fixtures + self-verification),
   `artifacts/queries-i02.sql` (four canonical query families + binding-pass
   algorithm), `artifacts/check-{ddl,constraints,coverage}.sh` (gates).
-- Decision records: `DECISIONS.md` (DR-01…DR-17; DR-01…DR-07 superseded by
-  DR-16/DR-17 per the operator ruling of 2026-11-22).
+- Decision records: `DECISIONS.md` (DR-01…DR-19; DR-01…DR-07 superseded by
+  DR-16/DR-17 per the operator ruling of 2026-11-22; DR-18 the re-open
+  amendment; DR-19 the citation index over every staged role).
 
 ## 1. Scope and method
 
@@ -122,7 +123,7 @@ erDiagram
     uuid id PK
     uuid report_version_id FK
     integer ordinal UK "per version"
-    uuid source_id FK "in-corpus, citable-only"
+    uuid source_id FK "in-corpus, any staged role (DR-19)"
     uuid imported_source_id FK "explicit import"
     boolean imported
     uuid import_source_quest_id FK "same-user origin"
@@ -151,7 +152,7 @@ erDiagram
   phases ||--o{ report_versions : "synthesis lineage"
   sessions ||--o{ report_versions : "writes"
   report_versions ||--o{ report_citations : "bound ordinals"
-  sources ||--o{ report_citations : "cited citable or imported"
+  sources ||--o{ report_citations : "cited (any staged role) or imported"
   quests |o--o{ report_citations : "import origin"
   users ||--o{ workspaces : "creates"
   workspaces ||--o{ workspace_members : "has"
@@ -260,8 +261,8 @@ stale is exactly the tripwire's loudest row.
 | column | type | law |
 |---|---|---|
 | report_version_id / ordinal | | `uq_report_citations_ordinal` (one row per inline ordinal; re-binding appends are refused), `ck_report_citations_ordinal` ≥ 1 |
-| source_id + source_anchorable | nullable | `fk_report_citations_source` — the SAME citable-only conditional FK as evidence (R-003); tenancy pinned (owner's own source) |
-| imported_source_id + anchorable | nullable | `fk_report_citations_imported_source` over (id, anchorable) — citable-only WITHOUT a tenancy pin: imports are the sanctioned cross-quest/cross-tenant read, visibility-gated at fetch time |
+| source_id | nullable | `fk_report_citations_source` over (source_id, user_id) — tenancy pinned (owner's own source). Amended by DR-19: the ratification-era "citable-only conditional FK" (R-003 "never citable") died in the R-003 amendment (migration `20261128000002_agenda_sources_are_citable.rb` — citability is the quest's relationship to a document; `role` survives as pure provenance); `artifacts/schema-i02.sql` still carries the old discriminator columns — the design↔migration reconciliation owns that drift |
+| imported_source_id | nullable | `fk_report_citations_imported_source` over (id) — no role predicate and no tenancy pin (DR-19: the citable-only pin died with the R-003 amendment): imports are the sanctioned cross-quest/cross-tenant read, visibility-gated at fetch time |
 | imported / import_source_quest_id | | `ck_report_citations_import_pair`: imported ⇔ imported_source_id ⇔ origin quest present; origin quest is same-user (I01 §7 posture; cross-user origins open when quest sharing lands, DR-13) |
 | resource exactly-one | | `ck_report_citations_resource_exactly_one`: a citation is in-corpus XOR import — never both, never neither |
 
@@ -503,10 +504,14 @@ visibility at binding time, not by copying rows.
 the fixture):
 
 1. **Citation index** (the synthesis context's source list): the quest's
-   citable corpus — `quest_sources ⋈ sources WHERE role='citable'` —
-   ordered by `(added_at, source_id)`. Ordinals 1..N are RESERVED for this
-   index; the order is stable, cold-boot-recomputable, and independent of
-   any embedding or ranking (L10).
+   staged corpus — EVERY `quest_sources` row, every role (DR-19: `role` is
+   provenance — how a document entered the corpus — never a citation
+   permission; the ratification text's `WHERE role='citable'` predicate made
+   the index EMPTY on every fresh quest) — ordered by `(added_at,
+   source_id)`. Ordinals 1..N are RESERVED for this index — `[^n]` IS the
+   staging ordinal `C<n>` that `source_list` renders (one law); the order is
+   stable, cold-boot-recomputable, and independent of any embedding or
+   ranking (L10).
 2. **Import manifest**: sources a synthesis wants to cite OUTSIDE its
    corpus ride the synthesis phase's `result.imports` (ordinal beyond N,
    source URN, origin quest) — minted by TOOLING during context assembly,
@@ -565,7 +570,7 @@ excised tables (DR-16); Q-IMM dies with the archive-immutability law
 | R-STALE | prior report versions never enter a new synthesis context; fingerprint-stale versions are the visible staleness inventory | TOOL: synthesis context is constructed (graph+corpus+agenda only); no report-body read affordance in synthesis sessions; GATE: `m3_report_chain.stale_fingerprint` | ENTRY 5 (R-053) + ENTRY 4 (R-042); queries-i02.sql M3 |
 | R-STAND | the standing flip is atomic and lands only on a BOUND version | TOOL: finalization transaction | ENTRY 5 (R-053); schema asserts one-standing |
 | R-BIND | citations-exist ⇔ bound; ordinals dense per version | TOOL: binding pass is the only writer; sweep at finalization | ENTRY 5; SCHEMA half: `ck_report_versions_binding_pair` (X26), `uq_report_citations_ordinal` (X28) |
-| R-CIT | citations resolve to CITABLE sources only | SCHEMA `fk_report_citations_source` / `fk_report_citations_imported_source` (X32/X33) | schema-i02.sql |
+| R-CIT | citations resolve to QUEST-STAGED sources — every role; `role` is provenance, never a citation permission (DR-19, the R-003 amendment) | SCHEMA `fk_report_citations_source` / `fk_report_citations_imported_source` (the live tenancy-pinned source FKs; probes X32/X33 still describe the pre-amendment discriminator carried by `artifacts/schema-i02.sql` — the design↔migration reconciliation owns that drift) | schema-i02.sql; DR-19 |
 | R-IMP | imports are explicit: imported ⇔ import source ⇔ origin quest | SCHEMA `ck_report_citations_import_pair`, `ck_report_citations_resource_exactly_one` (X30/X31) | schema-i02.sql; unmarked out-of-corpus refusal TOOL (binding pass, ENTRY 5) |
 | R-HASH | the model never transcribes hashes | TOOL: ordinals-only authoring surface + body scan at bind | ENTRY 5 (R-048); seed asserts fixture bodies clean |
 | V-OWN | grants only by the resource's owner | SCHEMA `fk_resource_grants_source` composite (X38) | schema-i02.sql |

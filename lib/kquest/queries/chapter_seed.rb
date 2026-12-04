@@ -16,9 +16,16 @@ module Kquest
       TITLE_MAX = 120
       # A lead boundary: a sentence end followed by a capital (so "vs. text"
       # and "(stack? plus" do not cut), or a lead-in `:` / `—` before the
-      # elaboration. The briefing's questions are dense and multi-part; the
-      # title is the lead, the intent keeps the whole.
-      FIRST_SENTENCE = /(?<=[.?!])\s+(?=[A-Z"“(])|:\s+|—\s+/.freeze
+      # elaboration. A period after a SINGLE-LETTER token is an initial or
+      # an abbreviation, never a sentence end — "D.J. Bernstein", "the U.S.
+      # NIST statement", "e.g. Bernstein" stay whole (I01 DR-29's follow-up:
+      # the crypto quest's chapter 4 was titled "What are D.J."). Declared
+      # limit: a sentence that genuinely ends on a one-letter word does not
+      # cut ("…grade a. Next") — TITLE_MAX bounds it; multi-letter
+      # honorifics ("Dr. Bernstein") still cut. The briefing's questions are
+      # dense and multi-part; the title is the lead, the intent keeps the
+      # whole.
+      FIRST_SENTENCE = /(?<=[.?!])(?<!\b[A-Za-z]\.)\s+(?=[A-Z"“(])|:\s+|—\s+/.freeze
       TRAILING_LEAD_IN = /[:—,;\s]+\z/.freeze
 
       def initialize(conn:)
