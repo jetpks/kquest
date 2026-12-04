@@ -30,6 +30,16 @@ class RetrieveTest < Minitest::Test
     end
   end
 
+  def test_the_retired_fields_are_not_advertised
+    # I05 DR-14 (the stage-2 live observation): `model` and `quest` are
+    # refused for ANY value — advertising them invited the synthesis model to
+    # pass model:"local" and be refused. The refusals stay as the catch.
+    props = @tool.parameters.fetch("properties")
+    refute_includes props, "model"
+    refute_includes props, "quest"
+    assert_equal %w[cross_quest kinds limit query], props.keys.sort
+  end
+
   def test_retrieval_runs_keyless_through_the_mock_registry_row
     source = mint_source(snapshot: "the momentum passage about transaction costs\n")
     strategy = PipelineFixtures.mint_strategy(conn)

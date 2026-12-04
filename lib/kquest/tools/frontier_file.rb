@@ -16,17 +16,29 @@ module Kquest
     # chapter refuses (`already-beside`). Every refusal precedes the write;
     # the write rides the harness's mutation transaction (the `tool_calls`
     # audit row + the transcript append — DR-10) and its one-writer guard.
+    #
+    # The fields are named for what they accept (I05 DR-14, the stage-2 live
+    # observation on quest 58020251): `claim` (a claim alias/URN — the tool
+    # finds that claim's OPEN entry; the old `entry` was named for what the
+    # tool does) and `chapter_position` (a chapter position, 1, 2, … — the
+    # old `beside`). The task texts' examples carry the same names.
+    #
+    # The chapter is resolved BEFORE the entry (I01 DR-28, the same
+    # observation's compounding cause ii): the chapter is the structural
+    # referent, and when it is missing or retired that is the first thing
+    # wrong — a model that named a chapter that did not exist was refused
+    # ENTRY-CLOSED and sent to re-pose a question that had nowhere to file.
     class FrontierFile < Base
       tool_name "frontier_file"
 
       parameters do
         {"type" => "object",
          "properties" => {
-           "entry" => {"type" => "string"},
-           "beside" => {"type" => "integer", "minimum" => 1},
+           "claim" => {"type" => "string"},
+           "chapter_position" => {"type" => "integer", "minimum" => 1},
            "reason" => {"type" => "string"}
          },
-         "required" => %w[entry beside reason]}
+         "required" => %w[claim chapter_position reason]}
       end
 
       def mutates? = true
@@ -35,24 +47,23 @@ module Kquest
         reason = args[:reason].to_s
         refuse("frontier_file", "reason-empty") if reason.strip.empty?
 
-        claim = find_node!(args[:entry], tool: "frontier_file", param: :entry)
+        claim = find_node!(args[:claim], tool: "frontier_file", param: :claim)
 
-        open = conn[:frontier_entries].where(quest_id: quest_id, claim_id: claim[:id],
-                                             state: "open").first
-        unless open
-          refuse("frontier_file", "entry-closed", alias: claim_alias(claim))
-        end
-
-        beside = args[:beside]
-        position = Integer(beside.to_s, 10) rescue nil
+        position = Integer(args[:chapter_position].to_s, 10) rescue nil
         chapter = position && conn[:chapters].where(quest_id: quest_id, position: position).first
         unless chapter
-          refuse("frontier_file", "unknown-chapter", chapter: beside.to_s)
+          refuse("frontier_file", "unknown-chapter", chapter: args[:chapter_position].to_s)
         end
 
         if chapter.fetch(:state) != "active"
           refuse("frontier_file", "chapter-retired", position: chapter.fetch(:position),
                  title: chapter.fetch(:title), state: chapter.fetch(:state))
+        end
+
+        open = conn[:frontier_entries].where(quest_id: quest_id, claim_id: claim[:id],
+                                             state: "open").first
+        unless open
+          refuse("frontier_file", "entry-closed", alias: claim_alias(claim))
         end
 
         if open[:chapter_id] && open[:chapter_id] == chapter[:id]

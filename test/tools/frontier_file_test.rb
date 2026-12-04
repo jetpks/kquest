@@ -46,7 +46,7 @@ class FrontierFileTest < Minitest::Test
     chapter(position: 2, title: "the hinge chapter")
     entry = open_entry
 
-    answer = execute_tool(@tool, entry: "K1", beside: 2,
+    answer = execute_tool(@tool, claim: "K1", chapter_position: 2,
                           reason: "  the chapter's answer hinges on this study  ")
 
     row = entry_row
@@ -67,14 +67,14 @@ class FrontierFileTest < Minitest::Test
   def test_reason_empty_refusal_byte_matched
     open_entry
     assert_refusal("frontier_file", "reason-empty", slots: {}, planted: []) do
-      execute_tool(@tool, entry: "K1", beside: 2, reason: "   ")
+      execute_tool(@tool, claim: "K1", chapter_position: 2, reason: "   ")
     end
     assert_nil entry_row[:chapter_id], "nothing written"
   end
 
   def test_unknown_node_refusal_byte_matched
     assert_refusal("frontier_file", "unknown-node", slots: {id: "K42"}, planted: ["K42"]) do
-      execute_tool(@tool, entry: "K42", beside: 2, reason: "a reason")
+      execute_tool(@tool, claim: "K42", chapter_position: 2, reason: "a reason")
     end
     assert_nil entry_row, "no rows touched"
   end
@@ -86,16 +86,39 @@ class FrontierFileTest < Minitest::Test
                            .update(state: "closed", closed_at: Time.now,
                                    closure_type: "fetch")
     assert_refusal("frontier_file", "entry-closed", slots: {alias: "K1"}, planted: ["K1"]) do
-      execute_tool(@tool, entry: "K1", beside: 2, reason: "a reason")
+      execute_tool(@tool, claim: "K1", chapter_position: 2, reason: "a reason")
     end
     assert_nil entry_row[:chapter_id], "a closed entry is history — nothing filed"
+  end
+
+  def test_the_chapter_is_resolved_before_the_entry
+    # I01 DR-28 (the stage-2 live observation, compounding cause ii): a
+    # closed entry AND a chapter that does not exist used to refuse
+    # ENTRY-CLOSED — sending the model to re-pose a question that had
+    # nowhere to file. The chapter is the structural referent; its refusals
+    # come first.
+    open_entry
+    conn[:frontier_entries].where(quest_id: @quest_id, claim_id: @claim)
+                           .update(state: "closed", closed_at: Time.now, closure_type: "fetch")
+    assert_refusal("frontier_file", "unknown-chapter", slots: {chapter: "9"}, planted: ["9"]) do
+      execute_tool(@tool, claim: "K1", chapter_position: 9, reason: "a reason")
+    end
+    assert_nil entry_row[:chapter_id], "nothing filed"
+  end
+
+  def test_the_fields_are_named_for_what_they_accept
+    # I05 DR-14: `entry` → `claim` (a claim alias — the tool finds its open
+    # entry), `beside` → `chapter_position` (a chapter position).
+    props = @tool.parameters.fetch("properties")
+    assert_equal %w[reason], props.keys - %w[claim chapter_position]
+    assert_equal %w[chapter_position claim reason], @tool.parameters.fetch("required").sort
   end
 
   def test_unknown_chapter_refusal_byte_matched
     open_entry
     assert_refusal("frontier_file", "unknown-chapter", slots: {chapter: "9"},
                    planted: ["9"]) do
-      execute_tool(@tool, entry: "K1", beside: 9, reason: "a reason")
+      execute_tool(@tool, claim: "K1", chapter_position: 9, reason: "a reason")
     end
     assert_nil entry_row[:chapter_id]
   end
@@ -106,7 +129,7 @@ class FrontierFileTest < Minitest::Test
     assert_refusal("frontier_file", "chapter-retired",
                    slots: {position: 4, title: "the retired chapter", state: "retired"},
                    planted: ["retired"]) do
-      execute_tool(@tool, entry: "K1", beside: 4, reason: "a reason")
+      execute_tool(@tool, claim: "K1", chapter_position: 4, reason: "a reason")
     end
     assert_nil entry_row[:chapter_id],
                "a retired chapter's question is not being asked — nothing files beside it"
@@ -115,11 +138,11 @@ class FrontierFileTest < Minitest::Test
   def test_already_beside_refusal_byte_matched
     ch = chapter(position: 2, title: "the hinge chapter")
     open_entry
-    execute_tool(@tool, entry: "K1", beside: 2, reason: "the first reason")
+    execute_tool(@tool, claim: "K1", chapter_position: 2, reason: "the first reason")
     assert_refusal("frontier_file", "already-beside",
                    slots: {alias: "K1", position: 2, title: "the hinge chapter"},
                    planted: ["already beside chapter 2"]) do
-      execute_tool(@tool, entry: "K1", beside: 2, reason: "a second reason")
+      execute_tool(@tool, claim: "K1", chapter_position: 2, reason: "a second reason")
     end
     assert_equal "the first reason", entry_row[:chapter_reason],
                  "the same chapter refuses — the filing is not rewritten"
@@ -132,8 +155,8 @@ class FrontierFileTest < Minitest::Test
     chapter(position: 2, title: "the first home")
     chapter(position: 3, title: "the better home")
     open_entry
-    execute_tool(@tool, entry: "K1", beside: 2, reason: "the first reason")
-    execute_tool(@tool, entry: "K1", beside: 3, reason: "the better reason")
+    execute_tool(@tool, claim: "K1", chapter_position: 2, reason: "the first reason")
+    execute_tool(@tool, claim: "K1", chapter_position: 3, reason: "the better reason")
 
     row = entry_row
     assert_equal conn[:chapters].where(quest_id: @quest_id, position: 3).first[:id],

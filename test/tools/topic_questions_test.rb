@@ -96,4 +96,53 @@ class TopicQuestionsTest < Minitest::Test
     assert_equal "TopicQuestions", Kquest::Tools::TOOL_CLASSES.fetch("topic_questions")
     assert_equal "topic_questions", @tool.name
   end
+
+  # --- the skeleton is seeded by this write (operator ruling 2026-12-03: the
+  # agenda questions become chapters right then) -----------------------------
+
+  def chapters
+    conn[:chapters].where(quest_id: @quest_id).order(:position).to_a
+  end
+
+  def test_the_questions_seed_the_skeleton_in_the_same_write
+    text = execute_tool(@tool, questions: ["What decays first? And why?", "How fast?"])
+
+    assert_equal 2, chapters.size, "one chapter per question, the moment they are recorded"
+    assert_equal [1, 2], chapters.map { |c| c[:position] }
+    assert_equal ["What decays first?", "How fast?"], chapters.map { |c| c[:title] }, "the first sentence titles"
+    assert_equal ["What decays first? And why?", "How fast?"], chapters.map { |c| c[:intent] },
+     "the intent keeps the whole question"
+    assert_equal %w[active active], chapters.map { |c| c[:state] }
+    assert_equal ["topic_questions[0]", "topic_questions[1]"], chapters.map { |c| c[:source] }
+    assert_includes text, "skeleton: 2 chapter(s) seeded", "the answer's last line says what became of the skeleton"
+    assert text.end_with?("the questions ARE the report's chapters"), "the skeleton line is the last line"
+  end
+
+  def test_a_revised_agenda_reseeds_untouched_chapters
+    execute_tool(@tool, questions: ["First pass?", "Second pass?"])
+    text = execute_tool(@tool, questions: ["Revised only question?"])
+
+    assert_equal ["Revised only question?"], chapters.map { |c| c[:title] },
+                 "the revised agenda replaced the prior seeds (quest 58020251 recorded twice)"
+    assert_equal 1, chapters.size
+    assert_includes text, "skeleton: re-seeded to 1 chapter(s)"
+  end
+
+  def test_an_identical_rerecord_leaves_the_skeleton_unchanged
+    execute_tool(@tool, questions: ["Same?"])
+    ids = chapters.map { |c| c[:id] }
+    text = execute_tool(@tool, questions: ["Same?"])
+
+    assert_equal ids, chapters.map { |c| c[:id] }, "no churn on an identical agenda"
+    assert_includes text, "skeleton: unchanged — 1 chapter(s) already match"
+  end
+
+  def test_an_operator_owned_skeleton_is_left_alone_and_said_so
+    execute_tool(@tool, questions: ["First?"])
+    conn[:chapters].where(quest_id: @quest_id, position: 1).update(source: "operator")
+    text = execute_tool(@tool, questions: ["Revised?"])
+
+    assert_equal "First?", chapters.first[:title], "the operator's chapter is never replaced"
+    assert_includes text, "skeleton: left alone — this quest's chapters are operator-owned"
+  end
 end

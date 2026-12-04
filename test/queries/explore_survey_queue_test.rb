@@ -133,7 +133,7 @@ class ExploreSurveyQueueTest < Minitest::Test
   def test_a_file_beside_chapter_is_not_work
     spawner = phase("decompose")
     e = need(spawner: spawner)
-    call(phase("descent"), "frontier_file", {"entry" => alias_of(e), "beside" => 1, "reason" => "hinges"})
+    call(phase("descent"), "frontier_file", {"claim" => alias_of(e), "chapter_position" => 1, "reason" => "hinges"})
     conn[:frontier_entries].where(id: e[:id]).update(chapter_id: chapter, chapter_set_by: "model")
     assert_equal 1, survey.count(quest_id: @quest_id)
     assert_equal 1, explore.count(quest_id: @quest_id), "filed and untouched → breadth owes it"

@@ -291,8 +291,9 @@ PHASE_TASK_TEXTS = {
      "copy of one source is one witness, not two — weigh independence, never " \
      "count copies. When a question cannot be settled honestly, close it as " \
      "undetermined and say why — that is a result, not a failure. When a " \
-     "question arises that a chapter's answer hinges on, file it beside that " \
-     "chapter with frontier_file and move on; in report and depth mode filed " \
+     "question arises that a chapter's answer hinges on, pose it as an open " \
+     "question first, then file that open entry beside that chapter with " \
+     "frontier_file and move on; in report and depth mode filed " \
      "questions are the map — do not work them.",
      "quest restructure stage 2, I19 settle (ENTRY 2) — the SHARED PREAMBLE " \
      "every kind's task text carries: notes/plan-20261202T021930Z-quest-" \
@@ -309,7 +310,12 @@ PHASE_TASK_TEXTS = {
      "posed-but-untouched questions at light effort and library owes the " \
      "map's never-worked entries, so the never-owed and do-not-work-them " \
      "clauses are scoped to report and depth; the opening sentence and every " \
-     "other clause are byte-identical"],
+     "other clause are byte-identical; amended 2026-12-03 after the stage-2 live " \
+     "observation on quest 58020251 (I01 DR-28, a logged instrument change): the " \
+     "filing clause teaches the two-step — a new hinge question is POSED as an " \
+     "open question first, then filed — the first fresh quest's settle found a " \
+     "real hinge, tried to file it with no open entry to file, and was refused " \
+     "ENTRY-CLOSED"],
   "phase_task_text.settle" =>
     [nil,
      "THE QUESTION — does this warrant P? You are the SETTLE phase (report " \
@@ -327,9 +333,12 @@ PHASE_TASK_TEXTS = {
      "uncertainty, not a grind target: set the target claim's terminal to " \
      "residual-uncertainty and close its entry with closure_type refusal. " \
      "When a question arises that a chapter's ANSWER " \
-     "hinges on, file it beside that chapter — frontier_file entry=<K-alias> " \
-     "beside=<chapter position> reason=<one sentence> — and move on; filed " \
-     "questions are the map: do not work them. What you cannot settle " \
+     "hinges on, pose it as an open question first, then file that open " \
+     "entry beside that chapter — frontier_file claim=<K-alias> " \
+     "chapter_position=<chapter position> reason=<one sentence> — and move " \
+     "on; filed questions are the map: do not work them (frontier_file " \
+     "files an existing open entry — a claim with none is refused " \
+     "entry-closed). What you cannot settle " \
      "honestly stays open — the next round sees it. END the phase with a " \
      "short text summary of what closed and what remains open.",
      "quest restructure stage 2, I19 settle (ENTRY 2) — the report-mode work " \
@@ -351,7 +360,13 @@ PHASE_TASK_TEXTS = {
      "write verbs are taught ABSTRACTLY (cite / set the terminal / close / " \
      "derive) — the I01 domain-split prompt-text law (the registry teaches " \
      "names; config_rows_test pins the write-tool names out of every task " \
-     "text; frontier_file stays named — the plan's own sketch names it)"],
+     "text; frontier_file stays named — the plan's own sketch names it); " \
+     "amended 2026-12-03 after the stage-2 live observation on quest 58020251 " \
+     "(I01 DR-28, a logged instrument change): the frontier_file example uses " \
+     "the fields' renamed names (claim= / chapter_position=, I05 DR-14 — " \
+     "named for what they accept) and teaches the two-step — a new hinge " \
+     "question is POSED first, then filed — the first fresh quest's settle " \
+     "followed the old example literally and was refused ENTRY-CLOSED"],
   "phase_task_text.corroborate" =>
     [nil,
      "THE QUESTION — what independent LINES support P? You are the " \
@@ -386,8 +401,9 @@ PHASE_TASK_TEXTS = {
      "claim whose second line cannot be found after a genuine attempt " \
      "stays on the list — say so in the summary and never manufacture a " \
      "copy. When a question arises that a chapter's ANSWER hinges on, " \
-     "file it beside that chapter — frontier_file entry=<K-alias> " \
-     "beside=<chapter position> reason=<one sentence> — and move on; " \
+     "pose it as an open question first, then file that open entry beside " \
+     "that chapter — frontier_file claim=<K-alias> chapter_position=<chapter " \
+     "position> reason=<one sentence> — and move on; " \
      "filed questions are the map: do not work them. What you cannot " \
      "close honestly stays open — the next round sees it. END the phase " \
      "with a short text summary of what gained a second line and what " \
@@ -415,7 +431,11 @@ PHASE_TASK_TEXTS = {
      "quality), K316 (LLMs count token frequency rather than independent " \
      "corroboration), K69 (the prompt is the codebook); truth-report " \
      "§7.10 (the schema imperative), §7.5 (the minimum vocabulary); I01 " \
-     "DR-25"],
+     "DR-25; amended 2026-12-03 after the stage-2 live observation on quest " \
+     "58020251 (I01 DR-28, a logged instrument change): the frontier_file " \
+     "example uses the fields' renamed names (claim= / chapter_position=, " \
+     "I05 DR-14 — named for what they accept) and teaches the two-step — a " \
+     "new hinge question is POSED first, then filed"],
   "phase_task_text.explore" =>
     [nil,
      "THE QUESTION — what else could explain this? You are the EXPLORE phase " \
@@ -440,9 +460,11 @@ PHASE_TASK_TEXTS = {
      "the chapter's claims. If a close is refused because the claim itself " \
      "satisfies nothing, leave the question open — that is settle work, not " \
      "yours. A question that genuinely surprised you while reading, or that " \
-     "the source could not answer, is filed beside the chapter whose answer " \
-     "hinges on it — frontier_file entry=<K-alias> beside=<chapter position> " \
-     "reason=<one sentence> — never generated on purpose. The budget is the " \
+     "the source could not answer, is posed as an open question first (on " \
+     "the claim it bears on), then that open entry is filed beside the " \
+     "chapter whose answer hinges on it — frontier_file claim=<K-alias> " \
+     "chapter_position=<chapter position> reason=<one sentence> — never " \
+     "generated on purpose. The budget is the " \
      "DECLARED TERMINUS of this mode: when it is reached the quest completes " \
      "done (budget) with the map as what remains — the honest end of " \
      "breadth, never a failure. When the queue is empty and the budget " \
@@ -475,7 +497,12 @@ PHASE_TASK_TEXTS = {
      "practical one\"); truth-report §5.3 (Eco's elimination and " \
      "coverage-and-resistance), §6.2 (the criteria battery as a decision " \
      "procedure), §7.1 (the answer space is three-valued), §7.2 (the entry " \
-     "gate); I01 DR-26"],
+     "gate); I01 DR-26; amended 2026-12-03 after the stage-2 live " \
+     "observation on quest 58020251 (I01 DR-28, a logged instrument change): " \
+     "the frontier_file example uses the fields' renamed names (claim= / " \
+     "chapter_position=, I05 DR-14 — named for what they accept) and teaches " \
+     "the two-step — a surprise question is POSED on the claim it bears on " \
+     "first, then that open entry is filed"],
   "phase_task_text.survey" =>
     [nil,
      "THE QUESTION — what is here? You are the SURVEY phase (library mode): " \
@@ -498,9 +525,10 @@ PHASE_TASK_TEXTS = {
      "Documents are understood with their siblings — when a source speaks " \
      "to several entries, cite it on each. A question that genuinely " \
      "surprised you while reading, or that the source could not answer, is " \
-     "filed beside the chapter whose answer hinges on it — frontier_file " \
-     "entry=<K-alias> beside=<chapter position> reason=<one sentence> — " \
-     "never generated on purpose. The budget is the DECLARED TERMINUS of " \
+     "posed as an open question first, then that open entry is filed beside " \
+     "the chapter whose answer hinges on it — frontier_file claim=<K-alias> " \
+     "chapter_position=<chapter position> reason=<one sentence> — never " \
+     "generated on purpose. The budget is the DECLARED TERMINUS of " \
      "this mode: nothing structural says the map is complete, and nothing " \
      "ever will — when the budget is reached the quest completes done " \
      "(budget) with the map as what remains unturned; that is the honest " \
@@ -530,7 +558,12 @@ PHASE_TASK_TEXTS = {
      "K235 (the record states what was searched and what was not found); " \
      "truth-report §8.1 (the enumeration is without the claimed " \
      "exhaustiveness — cited for no criterion, never for complete), §5.3; " \
-     "I01 DR-26"],
+     "I01 DR-26; amended 2026-12-03 after the stage-2 live observation on " \
+     "quest 58020251 (I01 DR-28, a logged instrument change): the " \
+     "frontier_file example uses the fields' renamed names (claim= / " \
+     "chapter_position=, I05 DR-14 — named for what they accept) and teaches " \
+     "the two-step — a surprise question is POSED first, then that open " \
+     "entry is filed"],
   "phase_task_text.synthesis" =>
     [nil,
      "Write the report FROM THE GRAPH (question-shaped chapters — the facet " \

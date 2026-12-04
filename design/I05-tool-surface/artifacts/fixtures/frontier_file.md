@@ -10,7 +10,7 @@ the filing; the same chapter is refused.
 ### canonical
 
 ```json
-{"entry": "K12", "beside": 3, "reason": "the chapter's claim that testimony is handled by regressive justification depends on whether this study separates trust from competence"}
+{"claim": "K12", "chapter_position": 3, "reason": "the chapter's claim that testimony is handled by regressive justification depends on whether this study separates trust from competence"}
 ```
 
 ### refusal: unknown-node
@@ -40,7 +40,7 @@ EVIDENCE: schema-law (ck_frontier_closure_pair)
 ### refusal: unknown-chapter
 
 ```
-REFUSAL: UNKNOWN-CHAPTER: %{chapter} is not a chapter of this quest — beside= takes a chapter position from the chapter list in this prompt (1, 2, …); re-read the list and re-submit
+REFUSAL: UNKNOWN-CHAPTER: %{chapter} is not a chapter of this quest — chapter_position= takes a chapter position from the chapter list in this prompt (1, 2, …); re-read the list and re-submit
 ```
 
 EVIDENCE: config/db/migrate/20261202050000_add_frontier_chapter_provenance.rb § the frontier_entries.chapter_id FK (stage 1, step 2)

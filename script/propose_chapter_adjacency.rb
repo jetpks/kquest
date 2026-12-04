@@ -68,7 +68,7 @@ proposals = proposer.proposals(quest_id: quest[:id])
 
 filed = proposals.count { |p| p[:chapter_id] }
 puts
-puts format("%-38s %-6s %s", "entry", "beside", "reason")
+puts format("%-38s %-16s %s", "claim", "chapter_position", "reason")
 proposals.each do |p|
   puts format("%-38s %-6s %s", p[:entry_id][0, 8], p[:chapter_position] ? "ch.#{p[:chapter_position]}" : "filed", p[:reason])
 end

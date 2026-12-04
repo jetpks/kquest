@@ -480,3 +480,95 @@ closure), and the queue predicate would keep owing it; (b) stripping a
 stray note silently for mechanism closures — rejected: a silent drop lies
 about what the model said; (c) a parallel `frontier_note` tool — rejected:
 the plan's own direction ("extend, never a parallel vocabulary").
+
+## DR-14 — `frontier_file`'s fields named for what they accept (`claim`,
+`chapter_position`); `retrieve` stops advertising its two
+refused-for-any-value fields; `report_draft` parses the house version label
+and refuses `version-not-draft` (the stage-2 live observation on quest
+58020251)
+
+**Status:** DECIDED (operator ruling, 2026-12-03, verbatim: *"`beside` is a
+bad name for a field that accepts a chapter position -- it should be
+chapter_position… for the tool schemas, we should name the input fields
+according to what they accept. i.e. entry is ambiguous k_ordinal=… is not. we
+should go over all the tools' surface area and look for problems like this."*
+— confirmed inline 2026-12-04: *"i think we wanted to change the tool call
+parameter from `beside=<chapter position>` to a version that named what it
+wants, e.g. `chapter_position=<chapter position>`"*; the observation is
+recorded in the space note
+`notes/note-20261204T0317Z-stage2-live-observation-skeleton-and-tool-naming.md`
+§5–§6; worked inline after the quest paused — never mid-quest, a running
+session's schema is its own).
+
+**Decision:** (1) `frontier_file`'s two fields are renamed: `entry` → `claim`
+(it accepts a claim alias/URN — the tool then finds that claim's OPEN entry;
+the old name said what the tool does, not what the field takes; `frontier_add`
+and `frontier_close` already use `claim`) and `beside` → `chapter_position`
+(it accepts a chapter position, 1, 2, …). Carried identically in the tool's
+schema and reads, the fixture's canonical call and its `unknown-chapter`
+template ("chapter_position= takes a chapter position"), the five task-text
+rows that embed the example (I01 DR-28 (3)), the eleven test call sites, and
+the anchor-sharing script's column header. Historical `tool_calls.args` keep
+the old names — history, never rewritten.
+
+(2) `retrieve` no longer ADVERTISES `model` or `quest` in its schema. Both are
+refused for ANY value (`model-name-refused`, T-NOMODEL / I03 G-REG at the
+tool; `quest-param-refused`, H8 — the uuid-shaped parameter is RETIRED) and
+advertising them is a trap: the synthesis model passed `"model": "local"` on
+58020251 because the schema invited it, and was refused. The refusals stay as
+the catch for a hallucinated field; `fields.rb` RESERVED still lists both so
+the keys reach `execute` to be refused there. Audit v1's row "`quest` →
+`quest_id`" was wrong: the parameter is retired, not misnamed — the right act
+is to stop advertising it.
+
+(3) `report_draft` parses the house version label — `v1` and `1` both name
+sequence 1 — and an explicit version is never CREATED: it must name a bound
+version (refused `version-frozen`, as before) or THIS session's unbound draft
+by its sequence number; anything else is the NEW frozen refusal
+`version-not-draft` (one `REFUSAL:` line in
+`artifacts/fixtures/report_draft.md`), refused before any write (L5). The
+incident: the synthesis model's first two writes passed `version: "v1"` — the
+house vocabulary's label — on a session with no draft yet; `"v1".to_i` is 0,
+so no bound target was found, `draft_version(create: false)` returned nil, and
+`read_body(nil)` raised NoMethodError (19:52:24 and 19:52:49) — the witness
+inventory and the I-1/I-2/I-3 flags, the most doctrine-rich prose of the run,
+were lost and rewritten smaller. The same line also hid a bound `v1` from the
+frozen refusal. And before this DR an explicit version naming a sequence other
+than the session's draft wrote onto the session's latest unbound draft under
+the wrong name; that path now refuses.
+
+**Rationale:** no parameter on any tool carries a `description` — the model
+learns what a field accepts only from the canonical example, the task text and
+the refusals, so the FIELD NAME is the only contract (the operator's ruling
+C). `beside` and `entry` bit on the first fresh quest for exactly that reason,
+and the five task-text rows embed the example — renaming after the vocabulary
+plan would have amended them twice. A parameter refused for every value has
+exactly one honest advertisement: none. A crash is never a teaching: the nil
+draft is now the tool's own refusal, in the fixture's voice, and the answer
+tells the model where writes land.
+
+**Alternatives considered:** (a) keep `beside` in the task texts now and
+rename after the vocabulary plan — rejected: two logged instrument changes for
+one fix. (b) fold `version: "v1"` silently onto the session's draft —
+rejected: honest for a fresh session (the draft IS v1-to-be) but a silent
+mismatch whenever the draft's sequence differs; the tool refuses instead and
+names the draft as the target. (c) a new refusal for `retrieve`'s retired
+fields — unnecessary: the refusals exist; only the invitation is removed. (d)
+rename `retrieve.quest` → `quest_id` per audit v1 — rejected: the parameter is
+retired (H8). (e) take the whole audit inline — rejected: `node` → `claim`,
+`edge_add`'s `type`/`kind`, `evidence_add`'s `supports` pair, `source_read`'s
+`chunk`, `subagent_spawn`'s `band`, `src` → `source` and parameter
+`description`s touch many fixtures at once and want a census-pinned iteration;
+this DR takes only the two tools that bit on the first fresh quest.
+
+**Consequences declared:** the rename is breaking for anything that still
+sends `entry`/`beside`: the harness's blank-param teaching line now names
+`claim:"K<n>"`, and a call with the old keys is refused `unknown-node` with
+the composed locate "(no claim in the call …)". `frontier_file_test` pins the
+names and the chapter-before-entry order; `retrieve_test` pins the advertised
+property set (`cross_quest kinds limit query`); `report_draft_test` pins the
+new refusal byte-matched, `v1` on a bound version → `version-frozen`, `v1`
+naming this session's unbound draft, and the sequence-mismatch refusal with
+nothing written. The census is 26 tools / 77 refusal sections (76 + 1);
+`check-fixtures.sh` passes. The rest of the audit stays with the tool-surface
+vocabulary plan (I05's next DR).

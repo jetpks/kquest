@@ -50,6 +50,55 @@ class ReportDraftTest < Minitest::Test
     end
   end
 
+  # --- I05 DR-14 (the stage-2 live observation on quest 58020251): the
+  # synthesis model's first two writes passed version:"v1" — the house label —
+  # on a session with no draft yet, and the tool crashed on the nil
+  # (NoMethodError ×2 at 19:52:24 and 19:52:49; the doctrine-rich front matter
+  # was lost and rewritten smaller). The label now parses, and an explicit
+  # version that is neither a bound version nor this session's draft by its
+  # sequence number is refused before any write.
+
+  def test_version_not_draft_refusal_byte_matched
+    assert_refusal("report_draft", "version-not-draft", slots: {version: "v1"}, planted: ["v1"]) do
+      execute_tool(@tool, version: "v1", section: "report/00-front-matter", body: "the front matter")
+    end
+    assert_empty conn[:report_versions].where(quest_id: @quest_id), "no report_versions row (L5)"
+  end
+
+  def test_the_v_label_names_this_sessions_unbound_draft
+    execute_tool(@tool, version: "draft", section: "findings/one", body: "body1")
+    text = execute_tool(@tool, version: "v1", section: "findings/two", body: "body2")
+
+    assert_includes text, "section findings/two written"
+    assert_equal 1, conn[:report_versions].where(quest_id: @quest_id).count, "no second version minted"
+    assert_includes Kquest::Pipeline::ReadReport.call(report_version_id:
+                  conn[:report_versions].where(quest_id: @quest_id).first[:id]), "body2"
+  end
+
+  def test_the_v_label_on_a_bound_version_refuses_frozen
+    execute_tool(@tool, section: "findings/one", body: "body")
+    version = conn[:report_versions].where(quest_id: @quest_id).first
+    conn[:report_versions].where(id: version[:id]).update(
+      standing: true, bound_at: Time.now, binding_pass: "i02-9/i14"
+    )
+
+    assert_refusal("report_draft", "version-frozen", slots: {version: "version 1"},
+                   planted: ["version 1"]) do
+      execute_tool(@tool, version: "v1", section: "findings/two", body: "body2")
+    end
+  end
+
+  def test_an_explicit_version_must_name_this_sessions_draft_by_its_sequence
+    execute_tool(@tool, section: "findings/one", body: "body1")
+    before = conn[:report_versions].where(quest_id: @quest_id).first[:body_sha256]
+
+    assert_refusal("report_draft", "version-not-draft", slots: {version: "2"}, planted: ["2"]) do
+      execute_tool(@tool, version: "2", section: "findings/two", body: "body2")
+    end
+    assert_equal before, conn[:report_versions].where(quest_id: @quest_id).first[:body_sha256],
+                 "nothing written onto v1 under v2's name"
+  end
+
   def test_body_sha256_pins_the_bytes
     execute_tool(@tool, section: "findings/one", body: "a pinned body")
     version = conn[:report_versions].where(quest_id: @quest_id).first

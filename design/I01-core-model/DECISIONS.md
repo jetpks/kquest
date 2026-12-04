@@ -926,3 +926,119 @@ The migration's `down` REFUSES to narrow while any quest's budget exceeds
 the int4 ceiling (a rollback never clamps an operator's number). The
 `design/I01-core-model/artifacts/check-constraints.sh` probes insert small
 budgets and are untouched.
+
+## DR-28 — The skeleton is seeded when the briefing records its questions
+(`topic_questions` → `ChapterSeed#seed!(resync:)`); the filing clause of five
+task-text rows teaches the two-step with the renamed fields; `frontier_file`
+resolves the chapter before the entry (the stage-2 live observation on quest
+58020251, operator rulings A and B)
+
+**Status:** DECIDED (operator rulings, 2026-12-03 evening, verbatim: *"as i
+understood it… the idea was to turn the agenda questions into chapters. so if
+we had agenda questions from the briefing, they should have become chapters
+right then. 'running a script' is not a viable user experience."* … *"do we
+really want claims and evidence being chapter-centric during the build
+though?… i kind of think that association shouldn't be built until
+synthesis."* — worked inline after the first fresh quest's synthesis failed
+and the quest paused; the observation and the rulings are recorded in the
+space note
+`notes/note-20261204T0317Z-stage2-live-observation-skeleton-and-tool-naming.md`
+§3–§4).
+
+**Decision:** (1) The skeleton has a producer. The `topic_questions` tool's
+ONE audited write now also calls `Kquest::Queries::ChapterSeed#seed!(resync:
+true)` in the same transaction, so one chapter per question exists the moment
+the briefing records them (ruling A — "right then", not at a freeze point and
+not by a script). `resync:` is revision-aware: the conversation may record its
+questions more than once before the agenda freezes (quest 58020251 did, twice
+— 10 questions, then 11), so a revised agenda REPLACES the prior seeds — but
+only while every chapter is an untouched active seed (`source ~
+topic_questions[i]`) that nothing references (no filed entry, no
+`chapter_claims` row, no embedding); otherwise the chapters are the operator's
+and the call skips (`:operator_owned` / `:referenced`). An identical plan is
+`:unchanged` (no churn); an empty plan never deletes. Without the flag the
+seeder stays idempotent-only — the backfill script's call is unchanged. The
+tool's answer ends with a `skeleton:` line saying what became of the chapters.
+
+(2) Ruling B closes the "attach claims to chapters during work" idea:
+`chapter_claims` is synthesis's write (the report's sections cite claims,
+`set_by='model'`), never a work-phase tool's; during a fresh build settle's
+queue is needs-side only — a need is a question and a chapter is a question,
+so the hinge is knowable at posing time (`frontier_file`). No code change: the
+decision is recorded so no stage re-opens it; stage 1's "pre-report linker"
+deferral is CLOSED by ruling, not by a build. The synthesis-side write is the
+vocabulary plan's sibling, not this DR's.
+
+(3) The filing clause — a logged instrument change (DR-24's law) in FIVE
+task-text rows (`config/db/seeds.rb`: the shared preamble, settle,
+corroborate, explore, survey). The old example read `frontier_file
+entry=<K-alias> beside=<chapter position>` and the first fresh quest's settle
+followed it literally — a claim with no open entry, a chapter that did not
+exist — and was refused ENTRY-CLOSED. The amended clause teaches the two-step
+(a hinge question is POSED as an open question first, then that open entry is
+filed beside the chapter) and the example carries the renamed fields (`claim=`
+/ `chapter_position=`, I05 DR-14). In explore the posing is "on the claim it
+bears on" (a need rides a claim — `frontier_add` requires one; the row's own
+NEVER-mint-a-claim law, DR-26, is untouched and not restated). The preamble
+names no field — the I01 domain-split prompt-text law holds
+(`config_rows_test` pins the write-tool names out of every task text;
+`frontier_file` stays the plan's own named exception). Survey carried the same
+example split across two string literals; the live `tool_config` showed four
+rows with it, not three.
+
+(4) `frontier_file` resolves the chapter BEFORE the entry: `unknown-chapter`
+and `chapter-retired` precede `entry-closed`. The chapter is the structural
+referent; when it is missing that is the first thing wrong — the observation's
+compounding cause ii: a model refused ENTRY-CLOSED for a chapter that did not
+exist was sent to re-pose a question that had nowhere to file. Every refusal
+still precedes the write.
+
+**Rationale:** every stage did what it said and the gap between them was
+invisible until a fresh quest ran. The seeder was a backfill under stage 1's
+"inline, zero behaviour change" posture; ENTRY 2's settle was tested against
+the one fixture that HAD chapters (the hand-seeded truth quest, seeded after
+its synthesis); stage 3 presumes chapters exist. For a fresh quest the runner
+goes decompose → settle in one second, so settle's queue was 0 by construction
+— the question was never declared as a chapter. Seeding at the
+`topic_questions` write is the earliest moment the questions exist (the
+Frontier page shows the skeleton DURING the briefing), and revision-awareness
+is what makes it safe: `agenda_staged?` flips on the first role-agenda SOURCE,
+before any question exists, and the agenda's freeze is the operator session's
+end — a one-shot hook at either seam would have left a stale 10-chapter
+skeleton on a quest that recorded 11. The refusal order and the example were
+compounding causes of the same lost hinge judgment (K111 happened in the
+model's reasoning and survived only as transcript text and flag I-1); the
+field names were the third (I05 DR-14).
+
+**Alternatives considered:** (a) seed at the `agenda_staged` flip — rejected:
+the flip precedes the questions and the briefing may revise. (b) seed at the
+agenda's freeze (the operator session's end) — rejected: the skeleton is
+invisible during the briefing, and the hook rides a session-end seam rather
+than the write that produces the questions. (c) an optional `chapter_position`
+on `frontier_add` so posing-and-filing is one call — NOT taken: needs-side
+only, so consistent with ruling B, but it is a tool-surface change the
+operator has not ruled (the note marks it the operator's call). (d) a
+pre-report claim linker writing `chapter_claims` during work — WITHDRAWN by
+ruling B. (e) fix only the refusal order and leave the example — rejected: the
+example itself taught the wrong one-step, and the rows would be amended twice
+(once with the old names, again after the vocabulary plan). (f) deleting and
+re-inserting the seeds on every re-record — rejected: the `:unchanged` /
+`:operator_owned` / `:referenced` guards keep the operator's and the graph's
+work, and chapter ids stay stable on an identical agenda.
+
+**Consequences declared:** `test/queries/chapter_seed_test.rb` pins the
+re-sync contract (replace untouched seeds; never an operator-owned or
+referenced chapter; unchanged on an identical plan; never delete on an empty
+plan; idempotent-only without the flag); `test/tools/topic_questions_test.rb`
+pins the same-write seed, the re-seed, the unchanged case and the
+operator-owned skip; `test/tools/frontier_file_test.rb` pins the
+chapter-before-entry order. Quest 58020251 (briefed before this change) has NO
+skeleton — the idempotent backfill script
+`script/seed_chapters_from_topic_questions.rb` remains for it and for the old
+fixtures; running it on the live DB is the operator's call. Stage 3's editing
+contract, now load-bearing: an operator-edited chapter sets `source` to
+`operator` so the briefing's re-sync can never replace it. The amended rows
+reach a model at its NEXT session start and only after `hanami db seed
+--skip-test-db` re-seeds `tool_config` (the rows are delete + insert); the
+seeds' key census is unchanged (38). The tool-surface vocabulary plan still
+owns every other field name (I05 DR-14 takes only `frontier_file`).
