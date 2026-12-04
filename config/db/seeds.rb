@@ -64,7 +64,7 @@ CALIBRATED_FLOOR = 0.8387
 
 conn = Kquest::App["db.gateway"].connection
 
-# --- phase_transitions (47 rows, file order = ordinal 1..47; every any-* row is
+# --- phase_transitions (48 rows, file order = ordinal 1..48; every any-* row is
 # --- written BELOW every specific row — the first applicable row fires, so a
 # --- kind-specific budget row must sit above the wildcard; I21 reorder law) ---
 transitions_header = %w[from_phase event guard to_phase phase_kind_exit evidence]

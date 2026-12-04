@@ -226,18 +226,20 @@ class ExploreSurveySchemaTest < Minitest::Test
                  "rolled back — the note was never pruned"
   end
 
-  def test_the_down_removes_exactly_the_eight_seeded_rows_and_keeps_the_39
+  def test_the_down_removes_exactly_the_eight_seeded_rows_and_keeps_the_rest
     seeded = conn[:phase_transitions].where(Sequel.like(:evidence, "%design-law (I01/DR-26)%")).count
     assert_equal 8, seeded, "the eight I21 seed rows carry the DR-26 citation"
 
     conn.transaction do
       conn.run(migration_sql(:down))
       remaining = conn[:phase_transitions].to_a
-      assert_equal 39, remaining.size, "the eight seeded I21 rows removed; the 39 base rows remain"
+      # 48 − 8 = 40: the 39 base rows + the I01 DR-29 report-mode repeat row
+      # (2026-12-04), which is not this migration's and survives its down.
+      assert_equal 40, remaining.size, "the eight seeded I21 rows removed; every other row remains"
       assert remaining.none? { |r| r[:from_phase] == "explore" || r[:to_phase] == "survey" }
       raise Sequel::Rollback
     end
-    assert_equal 47, conn[:phase_transitions].count, "rolled back — the table is whole"
+    assert_equal 48, conn[:phase_transitions].count, "rolled back — the table is whole"
   end
 
   def test_the_down_refuses_to_delete_an_operator_authored_row_on_the_new_legs

@@ -144,8 +144,10 @@ CREATE INDEX idx_quests_user_created ON quests (user_id, created_at DESC);
 -- ---------------------------------------------------------------------------
 -- quest_sources — quest corpus membership (discovered mid-design, DR-18).
 --   Sources are fetched-once-per-USER (D3/D6); a quest's corpus is the staged
---   set. The decompose gate (v_unmined_sources) reads THIS table, so agenda
---   exclusion lives in schema-owned SQL, not driver surgery (R-003, C43).
+--   set. The decompose gate (v_unmined_sources) reads THIS table. The gate's
+--   agenda EXCLUSION once lived in schema-owned SQL, not driver surgery
+--   (R-003, C43); DR-29 (2026-12-04) retires the exclusion — role is
+--   provenance (the R-003 amendment, 2026-11-28), every staged source counts.
 -- ---------------------------------------------------------------------------
 CREATE TABLE quest_sources (
   quest_id   uuid NOT NULL,
@@ -610,9 +612,13 @@ CREATE INDEX idx_usage_session ON usage_events (session_id);
 -- SQL — L6 status parity: no asymmetric validators).
 -- ============================================================================
 
--- Decompose gate input: a quest's staged CITABLE sources with no evidence
--- anchored in that quest yet. Agenda exclusion is in this SQL (R-003:
--- "excluded from the decompose gate by schema, not surgery" — C43 lesson).
+-- Decompose gate input: a quest's staged sources with no evidence anchored in
+-- that quest yet — EVERY staged source, whatever its provenance role (I01
+-- DR-29, 2026-12-04). The pre-amendment filter `s.role = 'citable'` (R-003,
+-- C43) predated the R-003 amendment of 2026-11-28 ("role is provenance,
+-- never a citation permission" — a briefing-staged `agenda` source is a
+-- citable corpus member like any fetched one), so a quest whose whole corpus
+-- came in through the briefing read 0 with most of it unmined.
 CREATE VIEW v_unmined_sources AS
 SELECT qs.quest_id,
        qs.source_id,
@@ -620,7 +626,7 @@ SELECT qs.quest_id,
        s.title
 FROM quest_sources qs
 JOIN sources s ON s.id = qs.source_id AND s.user_id = qs.user_id
-WHERE s.role = 'citable'
+WHERE s.role IN ('citable', 'agenda')
   AND NOT EXISTS (
     SELECT 1 FROM evidence e
     WHERE e.source_id = qs.source_id AND e.quest_id = qs.quest_id

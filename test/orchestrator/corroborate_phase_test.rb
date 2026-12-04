@@ -278,9 +278,33 @@ class CorroboratePhaseTest < Minitest::Test
 
   # ── (ii) the post-agenda hand-off (BACKLOG D14) ──────────────────────
 
-  def test_a_completed_decompose_round_hands_a_report_quest_off_to_settle
+  # I01 DR-29 (2026-12-04 — the second fresh quest's premature synthesis,
+  # note-20261204T0855Z §9(d)): in REPORT mode the hand-off is reached only
+  # at v_decompose_remaining = 0. While any staged source is unmined the
+  # decompose round REPEATS (the build loops before `settle`) — the row that
+  # made the self-loop unreachable is now conditional on the counter.
+  def test_a_completed_decompose_round_with_sources_unmined_repeats_in_report_mode
     plant_decompose
-    stage_agenda(role: "citable") # unmined citable: the retired self-loop's own guard would hold
+    stage_agenda(role: "citable") # unmined citable: the counter is > 0
+
+    dry = preview
+    assert_equal "decompose", dry.fetch(:transition).fetch(:to_phase)
+    assert_equal "counter-exit", exit_label(dry)
+
+    verdict = @runner.run_next(@quest_id)
+
+    assert_equal :entered, verdict
+    assert_equal %w[decompose decompose], conn[:phases].where(quest_id: @quest_id)
+                                                 .order(:created_at).select_map(:kind),
+                 "the build loops — DR-29's repeat row, above the report hand-off"
+  end
+
+  def test_a_completed_decompose_round_hands_a_mined_report_quest_off_to_settle
+    source = stage_agenda(role: "citable")
+    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id],
+                           reading: "a reading", byte_start: 0, byte_end: 5,
+                           snapshot_byte_count: "agenda bytes".bytesize)
+    plant_decompose
 
     dry = preview
     assert_equal "settle", dry.fetch(:transition).fetch(:to_phase)
@@ -291,7 +315,7 @@ class CorroboratePhaseTest < Minitest::Test
     assert_equal :entered, verdict
     assert_equal %w[decompose settle], conn[:phases].where(quest_id: @quest_id)
                                                  .order(:created_at).select_map(:kind),
-                 "one agenda round, then the mode's kind — the decompose self-loop is NOT taken"
+                 "every staged source mined — one agenda round, then the mode's kind"
   end
 
   def test_a_completed_decompose_round_hands_a_depth_quest_off_to_corroborate

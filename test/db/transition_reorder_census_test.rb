@@ -38,8 +38,15 @@ class TransitionReorderCensusTest < Minitest::Test
     ["survey", "phase_complete", "v_survey_queue > 0", "survey", "survey-repeat"],
     ["survey", "budget_exhausted", BUDGET_GUARD, "quest-done", "budget-done"],
     ["decompose", "phase_complete", "quest_mode = breadth", "explore", "autonomy-handoff"],
-    ["decompose", "phase_complete", "quest_mode = library", "survey", "autonomy-handoff"]
+    ["decompose", "phase_complete", "quest_mode = library", "survey", "autonomy-handoff"],
+    # DR-29 (2026-12-04, the second fresh quest's premature synthesis —
+    # note-20261204T0855Z §9(d)): the report-mode build LOOPS while staged
+    # sources remain unmined, above the report hand-off. The one new row
+    # that can fire for a base mode; the census admits exactly its guard.
+    ["decompose", "phase_complete", "quest_mode = report AND v_decompose_remaining > 0",
+     "decompose", "counter-exit"]
   ].freeze
+  DR29_REPEAT_GUARD = "quest_mode = report AND v_decompose_remaining > 0".freeze
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
@@ -79,8 +86,8 @@ class TransitionReorderCensusTest < Minitest::Test
     assert_equal 7, base_rows.count { |r| r[0].start_with?("any-") }
   end
 
-  def test_the_live_table_is_47_rows_and_every_base_row_is_byte_identical
-    assert_equal 47, live_rows.size
+  def test_the_live_table_is_48_rows_and_every_base_row_is_byte_identical
+    assert_equal 48, live_rows.size
     base_rows.each do |row|
       assert live_rows.include?(row), "a base row is missing or changed: #{row[0]} #{row[1]} → #{row[3]}"
     end
@@ -88,11 +95,11 @@ class TransitionReorderCensusTest < Minitest::Test
 
   def test_every_wildcard_row_sits_below_every_specific_row_in_its_base_order
     wild = live_rows.each_with_index.select { |row, _| row[0].start_with?("any-") }
-    assert_equal [40, 41, 42, 43, 44, 45, 46], wild.map(&:last), "ordinals 41..47"
+    assert_equal [41, 42, 43, 44, 45, 46, 47], wild.map(&:last), "ordinals 42..48"
     assert_equal base_rows.select { |r| r[0].start_with?("any-") }, wild.map(&:first),
                  "the seven wildcard rows, byte-identical, in their base relative order"
     specifics = live_rows.reject { |r| r[0].start_with?("any-") }
-    assert_equal 40, specifics.size, "ordinals 1..40 are all specific rows"
+    assert_equal 41, specifics.size, "ordinals 1..41 are all specific rows"
     base_specifics = base_rows.reject { |r| r[0].start_with?("any-") }
     assert_equal base_specifics, specifics.select { |r| base_specifics.include?(r) },
                  "the 32 base specific rows keep their relative order among the new rows"
@@ -123,8 +130,8 @@ class TransitionReorderCensusTest < Minitest::Test
         inserted = after - before
         inserted.each do |row|
           assert NEW_ROWS.include?(row[0, 5]), "#{kind} / #{event}: an undeclared row inserted"
-          assert_match(/quest_mode = (breadth|library)/, row[2],
-                       "#{kind} / #{event}: an inserted row that could fire for a base mode")
+          declared = row[2] =~ /quest_mode = (breadth|library)/ || row[2] == DR29_REPEAT_GUARD
+          assert declared, "#{kind} / #{event}: an inserted row that could fire for a base mode"
         end
         inserted_pairs << [kind, event] unless inserted.empty?
         next if before.empty?
@@ -174,12 +181,12 @@ class TransitionReorderCensusTest < Minitest::Test
     end
   end
 
-  def test_the_eight_new_rows_are_exactly_the_declared_set
+  def test_the_nine_new_rows_are_exactly_the_declared_set
     new_rows = live_rows - base_rows
     assert_equal NEW_ROWS.sort, new_rows.map { |r| r[0, 5] }.sort
     new_rows.each do |r|
       refute_match(/bare_claims/, r[2], "no new row carries a zeros clause")
-      assert_match(/design-law \(I01\/DR-26\)/, r[5], "every new row cites its DR")
+      assert_match(/design-law \(I01\/DR-(26|29)\)/, r[5], "every new row cites its DR")
     end
   end
 
@@ -187,8 +194,26 @@ class TransitionReorderCensusTest < Minitest::Test
     %w[report depth breadth library].each do |mode|
       row = live_rows.find { |r| r[0] == "decompose" && r[1] == "phase_complete" && r[2] == "quest_mode = #{mode}" }
       refute_nil row, "the #{mode} hand-off row"
-      legacy = live_rows.find { |r| r[0] == "decompose" && r[2].include?("v_decompose_remaining > 0") }
+      legacy = live_rows.find { |r| r[0] == "decompose" && r[2].include?("v_decompose_remaining > 0") && r[2] != DR29_REPEAT_GUARD }
       assert live_rows.index(row) < live_rows.index(legacy), "#{mode}: the hand-off precedes the legacy rows"
     end
+  end
+
+  # I01 DR-29: the report-mode build LOOPS before the hand-off — while any
+  # staged source is unmined the decompose round repeats; the hand-off to
+  # `settle` is the row reached only at v_decompose_remaining = 0. The repeat
+  # row sits directly above the report hand-off (nothing specific between),
+  # names report ONLY (every other mode's hand-off is untouched), and carries
+  # no zeros clause (the boundary's sweep owns the zeros for `decompose`).
+  def test_the_report_build_loops_above_the_report_hand_off
+    repeat = live_rows.find { |r| r[2] == DR29_REPEAT_GUARD }
+    refute_nil repeat, "the DR-29 decompose repeat row"
+    assert_equal ["decompose", "phase_complete", "decompose", "counter-exit"],
+                 [repeat[0], repeat[1], repeat[3], repeat[4]]
+    handoff = live_rows.find { |r| r[0] == "decompose" && r[1] == "phase_complete" && r[2] == "quest_mode = report" }
+    refute_nil handoff, "the report hand-off row"
+    assert_equal 1, live_rows.index(handoff) - live_rows.index(repeat),
+                 "the repeat row sits directly above the report hand-off"
+    assert_match(/design-law \(I01\/DR-29\)/, repeat[5])
   end
 end

@@ -1405,7 +1405,7 @@ CREATE VIEW public.v_unmined_sources AS
     s.title
    FROM (public.quest_sources qs
      JOIN public.sources s ON (((s.id = qs.source_id) AND (s.user_id = qs.user_id))))
-  WHERE ((s.role = 'citable'::text) AND (NOT (EXISTS ( SELECT 1
+  WHERE ((s.role = ANY (ARRAY['citable'::text, 'agenda'::text])) AND (NOT (EXISTS ( SELECT 1
            FROM public.evidence e
           WHERE ((e.source_id = qs.source_id) AND (e.quest_id = qs.quest_id))))));
 
@@ -3385,4 +3385,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261203080000_add_settle_phase_kind_and_quest_mode.rb'),
 ('20261203090000_add_corroborate_kind_independence_and_derivation_kind.rb'),
 ('20261203100000_add_explore_survey_kinds_and_file_note_closures.rb'),
-('20261204020000_widen_quests_token_budget_to_bigint.rb');
+('20261204020000_widen_quests_token_budget_to_bigint.rb'),
+('20261204090000_widen_v_unmined_sources_to_every_staged_role.rb');

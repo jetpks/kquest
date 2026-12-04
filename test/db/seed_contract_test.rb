@@ -72,24 +72,26 @@ class SeedContractTest < Minitest::Test
   # 34 → 39 (I20 corroborate) → 47 (quest restructure stage 2, I21
   # `explore-survey`): the eight explore/survey rows — and every any-* row
   # now sits BELOW every specific row (the reorder law, I01 DR-26; the
-  # transition_reorder_census_test proves the move behavior-preserving).
-  def test_47_transition_rows_in_file_order
+  # transition_reorder_census_test proves the move behavior-preserving) →
+  # 48 (I01 DR-29, 2026-12-04): the report-mode decompose repeat row above
+  # the report hand-off — the build loops while staged sources remain unmined.
+  def test_48_transition_rows_in_file_order
     rows = conn[:phase_transitions].order(:ordinal).to_a
-    assert_equal 47, rows.size
+    assert_equal 48, rows.size
     rows.each_with_index do |row, i|
       assert_equal i + 1, row[:ordinal], "ordinal is not the file order at row #{i}"
     end
-    assert_equal 40, rows.first(40).count { |r| !r[:from_phase].start_with?("any-") },
-                 "ordinals 1..40 are specific rows"
+    assert_equal 41, rows.first(41).count { |r| !r[:from_phase].start_with?("any-") },
+                 "ordinals 1..41 are specific rows"
     assert rows.last(7).all? { |r| r[:from_phase].start_with?("any-") },
-           "ordinals 41..47 are the wildcard block"
+           "ordinals 42..48 are the wildcard block"
   end
 
   def test_the_graph_invalid_stop_row_leads_the_wildcard_block
     # I21: the wildcard rows moved from the top to the bottom of the table
     # (first applicable row fires — a kind-specific budget row must sit
     # above the wildcard it competes with); graph_invalid still leads them.
-    row = conn[:phase_transitions].where(ordinal: 41).first
+    row = conn[:phase_transitions].where(ordinal: 42).first
     refute_nil row
     assert_equal "any-phase", row[:from_phase]
     assert_equal "graph_invalid", row[:event]

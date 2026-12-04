@@ -148,22 +148,40 @@ class PhaseRunnerTest < Minitest::Test
     assert_match(/FRONTIER_BUILD/, @stderr.string, "the entry event is loud (I06 §2.2)")
   end
 
-  # I21 explore-survey: the hand-off covers every mode — a completed agenda
-  # round hands off to the mode's kind EVEN WHILE SOURCES REMAIN UNMINED: the
-  # hand-off row sits above the legacy counter-exit, so the ×83 self-loop is
-  # unreachable (the ONE agenda round). The counter-exit's own machinery is
-  # still proven from the drain (drain_phase_test (6)).
-  def test_decompose_boundary_hands_off_before_the_counter_exit_while_sources_remain_unmined
-    OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
-                                     snapshot: "unmined fixture text")
+  # I21 explore-survey: the hand-off covers every mode. I01 DR-29
+  # (2026-12-04 — the second fresh quest's premature synthesis,
+  # note-20261204T0855Z §3.3/§9(d)): in REPORT mode the hand-off is reached
+  # only at v_decompose_remaining = 0 — while any staged source is unmined
+  # the decompose round REPEATS (the build loops before `settle`; one
+  # "one or two directions" round cannot build a six-question skeleton).
+  # The counter-exit's own machinery is still proven from the drain
+  # (drain_phase_test (6)).
+  def test_decompose_boundary_repeats_while_sources_remain_unmined_and_hands_off_at_zero
+    source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: "unmined fixture text")
+    phase_id = complete_phase("decompose")
+    verdict = boundary(phase_id)
+
+    assert_equal :entered, verdict
+    next_phase = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:created_at)).first
+    assert_equal "decompose", next_phase[:kind],
+                 "the report quest BUILDS first — the DR-29 repeat row re-entered decompose"
+    assert_equal "pending", next_phase[:state]
+    assert_equal 2, conn[:phases].where(quest_id: @quest_id, kind: "decompose").count,
+                 "r1 complete + the minted r2 pending"
+
+    # Mine the staged source: the counter reads 0 and the same boundary hands off.
+    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                           source_id: source[:id], reading: "a reading",
+                           byte_start: 0, byte_end: 8,
+                           snapshot_byte_count: "unmined fixture text".bytesize)
     phase_id = complete_phase("decompose")
     verdict = boundary(phase_id)
 
     assert_equal :entered, verdict
     next_phase = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:created_at)).first
     assert_equal "settle", next_phase[:kind],
-                 "the report quest hands off to settle — the counter-exit never re-entered decompose"
-    assert_equal 1, conn[:phases].where(quest_id: @quest_id, kind: "decompose").count
+                 "v_decompose_remaining = 0 — the report hand-off fires; the counter-exit never re-entered decompose"
   end
 
   def test_descent_boundary_exits_through_mass_decay_primary
