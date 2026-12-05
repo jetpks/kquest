@@ -25,7 +25,7 @@ One directory per component. Each is produced by its second-edition lane as that
 | `I03-retrieval/` | I03 retrieval | the ruled layout — archived by its lane when it lands |
 | `I04-agent-loop/` | I04 agent-loop | the ruled layout — archived by its lane when it lands |
 | `I05-tool-surface/` | I05 tool-surface | the ruled layout — archived by its lane when it lands |
-| `I06-quest-process/` | I06 quest-process | the ruled layout — archived by its lane when it lands |
+| [I06-quest-process/](I06-quest-process/) | I06 quest-process | archived 2026-12-05 (the `archivist` lane of `design-v2-quest-process`): [DESIGN.md](I06-quest-process/DESIGN.md) sha256 `bab2171e…` (50,345 bytes); [DECISIONS.md](I06-quest-process/DECISIONS.md) sha256 `1e0a0cd1…` (28,274 bytes) |
 | `I07-assurance/` | I07 assurance | the ruled layout — archived by its lane when it lands |
 | `I08-app-architecture/` | I08 app-architecture | the ruled layout — archived by its lane when it lands |
 

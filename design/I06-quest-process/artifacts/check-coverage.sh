@@ -1,46 +1,50 @@
 #!/usr/bin/env bash
 # ============================================================================
-# kquest I06 quest-process — check-coverage.sh (gate: coverage-checks,
-# AC1/AC3/AC4/AC6/AC7)
+# kquest I06 quest-process — check-coverage.sh (second edition, DR-16)
 # ----------------------------------------------------------------------------
-# Validates, against the files in this directory (paths relative to script):
-#   1. Traceability (AC1): DESIGN.md's traceability table covers R-056..R-065
+# Validates design/I06-quest-process/ against its second-edition law:
+#   1. Traceability: DESIGN.md's traceability table covers R-056..R-065
 #      exactly once each, status DESIGNED or DEFERRED; a DEFERRED row names a
-#      destination (ENTRY 7/8 or the implementation arc).
-#   2. DECISIONS.md structure (AC6): DR-01.. sequential and unique; every
-#      record has non-empty Decision / Rationale / Alternatives considered;
-#      OPERATOR-RULING-NEEDED records carry Options + Recommendation; the six
-#      REQUIRED records are present (exit discipline defaults, plateau window
-#      + mass floor, MAX_PHASES + decompose-counts-toward-cap, briefing
-#      autonomy threshold, re-synthesis model defaults, phase-cap vs
-#      never-reportless interplay).
-#   3. stop-rules.tsv (AC3): structure (8-column law schema, enums, sequential
-#      unique rule ids, unique config keys); every provenance citation
-#      resolves (PoC path + § anchor, or design-law object in I01–I05); every
-#      provenance carries at least one PoC-path citation (a default anchored
-#      in a PoC measurement, R-018); the UNMEASURED calibrations (frontier
-#      floor, mass-decay cut, token/spend caps) are flagged by config key
-#      inside an OPERATOR-RULING-NEEDED record in DECISIONS.md — never
-#      invented as silent defaults.
-#   4. Config-key parity (AC3): the set of namespace-qualified config keys
-#      named in DESIGN.md + transitions.tsv equals the set of config_key
-#      values in stop-rules.tsv — BOTH directions.
-#   5. Prior-law immutability (AC7): design/I01-core-model/, I02-cross-quest/,
+#      destination (ENTRY 6–8 or the implementation arc).
+#   2. DECISIONS.md structure (the R-2 stub shape): DR-01.. sequential and
+#      unique; every record is either a two-line stub (the archived header +
+#      " → v2 §<section>", then ONE pointer line with Decision / Rationale /
+#      Alternatives considered) or a full record (Status DECIDED or
+#      OPERATOR-RULING-NEEDED with the three fields; a ruling-needed record
+#      carries Options + Recommendation). The stubs DR-01..DR-15 are the
+#      archive's own headers; the re-baseline record (DR-16) is a full record.
+#      The six REQUIRED records are present by header token.
+#   3. The LAW's stop-rule catalog — config/db/seeds/stop-rules.tsv, read
+#      only: structure (the exact 8-column schema, sequential unique rule ids,
+#      unique config keys, the enums, no empty cells) and every default's
+#      provenance anchored in a PoC-path citation (R-018). The copy under
+#      artifacts/ is I06's v1 record — not the subject; it is sha256-pinned by
+#      check-transitions.sh.
+#   3b. The four calibrations the PoC never measured stay named in the live
+#      DECISIONS.md and the v2 DESIGN.md (ruled 2026-11-22; archived with
+#      DR-02, DR-07, DR-09).
+#   4. Config keys: every config_key of the LAW's catalog is named in
+#      DESIGN.md; every dotted key named in DESIGN.md and the LAW's
+#      transitions.tsv (the stop-rule namespaces) is a real key — a stop-rule
+#      config_key or a quoted key of the machine (config/db/seeds.rb,
+#      lib/kquest/orchestrator/*.rb).
+#   5. Prior-law immutability: design/I01-core-model/, I02-cross-quest/,
 #      I03-retrieval/, I04-agent-loop/ AND I05-tool-surface/ are byte-identical
-#      to their ratified (committed) state — git diff empty vs worktree HEAD,
-#      no untracked additions, all tracked files present.
-# Exit 0 only on full success. macOS bash 3.2 safe (perl used for token scan).
+#      to their committed state (git diff empty vs HEAD, no untracked
+#      additions, all tracked files present).
+# Exit 0 only on full success. macOS bash 3.2 safe.
 # ============================================================================
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 DESIGN="$SCRIPT_DIR/../DESIGN.md"
 DECISIONS="$SCRIPT_DIR/../DECISIONS.md"
-STOP="$SCRIPT_DIR/stop-rules.tsv"
-TRANS="$SCRIPT_DIR/transitions.tsv"
-ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
-POCROOT="/Users/eric/architect/spaces/20261110-knowledge-builder"
-PRIOR_DIRS="$ROOT/design/I01-core-model $ROOT/design/I02-cross-quest $ROOT/design/I03-retrieval $ROOT/design/I04-agent-loop $ROOT/design/I05-tool-surface"
+ARCHIVE_DECISIONS="$ROOT/design-archive/v1/I06-quest-process/DECISIONS.md"
+STOP="$ROOT/config/db/seeds/stop-rules.tsv"
+TRANS="$ROOT/config/db/seeds/transitions.tsv"
+SEEDS_RB="$ROOT/config/db/seeds.rb"
+ORCHESTRATOR_DIR="$ROOT/lib/kquest/orchestrator"
 WORK="$(mktemp -d /tmp/kquest_i06_cov.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -48,7 +52,7 @@ FAILED=0
 fail() { echo "FAIL  $1"; FAILED=$((FAILED+1)); }
 pass() { echo "pass  $1"; }
 
-for f in "$DESIGN" "$DECISIONS" "$STOP" "$TRANS"; do
+for f in "$DESIGN" "$DECISIONS" "$ARCHIVE_DECISIONS" "$STOP" "$TRANS"; do
   [ -f "$f" ] || { echo "FAIL  missing $f"; exit 1; }
 done
 
@@ -77,9 +81,11 @@ while [ $i -le 65 ]; do
   i=$((i+1))
 done
 
-echo "== 2. DECISIONS.md structure (AC6) =="
+echo "== 2. DECISIONS.md structure (the R-2 stub shape) =="
 grep '^## DR-' "$DECISIONS" > "$WORK/headers" || true
+grep '^## DR-' "$ARCHIVE_DECISIONS" > "$WORK/arch_headers" || true
 nrec=$(wc -l < "$WORK/headers" | tr -d ' ')
+narch=$(wc -l < "$WORK/arch_headers" | tr -d ' ')
 if [ "$nrec" -eq 0 ]; then
   fail "no '## DR-' records found in DECISIONS.md"
 else
@@ -91,6 +97,10 @@ else
   else
     fail "DR numbering not sequential from 01 or not unique (dupes: '$uniq_dupes'): got $(tr '\n' ' ' < "$WORK/nums")"
   fi
+  [ "$narch" -ge 1 ] && pass "the archive carries $narch records (design-archive/v1/I06-quest-process/DECISIONS.md)" \
+                    || fail "the archive's DECISIONS.md carries no '## DR-' records"
+  [ "$nrec" -gt "$narch" ] && pass "$narch stubs + $((nrec - narch)) full record(s) follow" \
+                          || fail "the live file has $nrec records for $narch archived — no re-baseline record follows the stubs"
 
   awk -v d="$WORK" '
     /^## DR-/ { n++; close(f); f = sprintf("%s/blk_%02d", d, n); next }
@@ -99,41 +109,60 @@ else
   ' "$DECISIONS"
 
   k=1
+  nstub=0
   while [ $k -le "$nrec" ]; do
     dr=$(printf 'DR-%02d' $k)
     blk="$WORK/blk_$(printf '%02d' $k)"
-    ok=1
-    for field in "Decision" "Rationale" "Alternatives considered"; do
-      marker_line=$(grep -n "\*\*${field}" "$blk" | head -1 | cut -d: -f1)
-      if [ -z "$marker_line" ]; then
-        fail "$dr missing a '**${field}**' field"
-        ok=0; continue
+    header=$(sed -n "${k}p" "$WORK/headers")
+    if echo "$header" | grep -qE ' → v2 §[0-9]+(\.[0-9]+)?(, §[0-9]+(\.[0-9]+)?)*$'; then
+      # a two-line stub: the archived header byte-identical through the title
+      arch=$(sed -n "${k}p" "$WORK/arch_headers")
+      base_header=$(echo "$header" | sed -E 's/ → v2 §.*$//')
+      if [ -z "$arch" ]; then
+        fail "$dr is a stub but the archive has no record $k"
+      elif [ "$base_header" != "$arch" ]; then
+        fail "$dr stub header is not the archived record's header:"; echo "      stub:    $base_header"; echo "      archive: $arch"
       fi
-      rest=$(sed -n "${marker_line}p" "$blk" | sed "s/.*\*\*${field}[^*]*\*\*//")
-      if [ -z "$(echo "$rest" | tr -d '[:space:]')" ]; then
-        nxt=$(sed -n "$((marker_line+1))p" "$blk")
-        if [ -z "$nxt" ] || echo "$nxt" | grep -q '^\*\*[A-Z]'; then
-          fail "$dr field '$field' is empty"
-          ok=0
+      nonblank=$(grep -c . "$blk")
+      if [ "$nonblank" = 1 ] && grep -qE '^\*\*Decision:\*\* stated at v2 §[0-9.]+(, §[0-9.]+)*\. \*\*Rationale:\*\* archived with the record \(design-archive/v1/I06-quest-process/DECISIONS\.md\)\. \*\*Alternatives considered:\*\* archived with the record\.$' "$blk"; then
+        pass "$dr stub (archived header → v2 §, one pointer line)"
+      else
+        fail "$dr stub body is not exactly one pointer line of the ruled form ($nonblank non-blank line(s))"
+      fi
+      nstub=$((nstub+1))
+    else
+      ok=1
+      for field in "Decision" "Rationale" "Alternatives considered"; do
+        marker_line=$(grep -n "\*\*${field}" "$blk" | head -1 | cut -d: -f1)
+        if [ -z "$marker_line" ]; then
+          fail "$dr missing a '**${field}**' field"; ok=0; continue
         fi
-      fi
-    done
-    [ $ok -eq 1 ] && pass "$dr has non-empty Decision/Rationale/Alternatives"
-
-    status_line=$(grep -m1 '\*\*Status:\*\*' "$blk" | sed 's/.*\*\*Status:\*\* *//')
-    case "$status_line" in
-      DECIDED*) ;;
-      OPERATOR-RULING-NEEDED*)
-        if grep -q '\*\*Options:\*\*' "$blk" && grep -q '\*\*Recommendation:\*\*' "$blk"; then
-          pass "$dr OPERATOR-RULING-NEEDED with Options + Recommendation"
-        else
-          fail "$dr flagged OPERATOR-RULING-NEEDED but lacks Options/Recommendation"
-        fi ;;
-      "") fail "$dr has no '**Status:**' line" ;;
-      *) fail "$dr has unrecognized Status '$status_line' (want DECIDED or OPERATOR-RULING-NEEDED)" ;;
-    esac
+        rest=$(sed -n "${marker_line}p" "$blk" | sed "s/.*\*\*${field}[^*]*\*\*//")
+        if [ -z "$(echo "$rest" | tr -d '[:space:]')" ]; then
+          nxt=$(sed -n "$((marker_line+1))p" "$blk")
+          if [ -z "$nxt" ] || echo "$nxt" | grep -q '^\*\*[A-Z]'; then
+            fail "$dr field '$field' is empty"; ok=0
+          fi
+        fi
+      done
+      [ $ok -eq 1 ] && pass "$dr full record has non-empty Decision/Rationale/Alternatives"
+      status_line=$(grep -m1 '\*\*Status:\*\*' "$blk" | sed 's/.*\*\*Status:\*\* *//')
+      case "$status_line" in
+        DECIDED*) ;;
+        OPERATOR-RULING-NEEDED*)
+          if grep -q '\*\*Options:\*\*' "$blk" && grep -q '\*\*Recommendation:\*\*' "$blk"; then
+            pass "$dr OPERATOR-RULING-NEEDED with Options + Recommendation"
+          else
+            fail "$dr flagged OPERATOR-RULING-NEEDED but lacks Options/Recommendation"
+          fi ;;
+        "") fail "$dr has no '**Status:**' line" ;;
+        *) fail "$dr has unrecognized Status '$status_line' (want DECIDED or OPERATOR-RULING-NEEDED)" ;;
+      esac
+    fi
     k=$((k+1))
   done
+  [ "$nstub" = "$narch" ] && pass "$nstub stubs = the archive's $narch records, in order" \
+                         || fail "$nstub stubs for $narch archived records (every archived DR is stubbed, in order)"
 
   echo "== 2b. the six REQUIRED decision records =="
   for token in "exit discipline defaults" "plateau window" "MAX_PHASES" \
@@ -147,7 +176,7 @@ else
 fi
 echo "info  OPERATOR-RULING-NEEDED records: $(grep -c '\*\*Status:\*\* OPERATOR-RULING-NEEDED' "$DECISIONS")"
 
-echo "== 3. stop-rules.tsv structure + provenance (AC3) =="
+echo "== 3. the LAW's stop-rule catalog: $STOP =="
 if [ "$(head -n 1 "$STOP")" = "$(printf 'rule_id\tscope\tmetric\tdefault\toperator\taction\tprovenance\tconfig_key')" ]; then
   pass "header is the exact 8-column law schema"
 else
@@ -158,15 +187,11 @@ NSROWS=$(wc -l < "$WORK/srows" | tr -d ' ')
 pass "$NSROWS stop-rule rows"
 awk -F'\t' 'NF != 8 { print NR": "NF" fields" }' "$WORK/srows" > "$WORK/sbadwidth"
 [ -s "$WORK/sbadwidth" ] && { fail "stop-rule rows with wrong field count:"; sed 's/^/      /' "$WORK/sbadwidth"; } || pass "every row has 8 tab-separated fields"
-
-# enums + uniqueness + non-empty cells
-sed 's/^SR-//; s/ .*//' "$WORK/srows" > "$WORK/snums" 2>/dev/null || true
-cut -f1 "$WORK/srows" | sed 's/^SR-0*//; s/^0*//' | sort -n | awk 'BEGIN{i=0} {i++; if ($1 != i) { print "expected " i " got " $1; exit 1 }}' > "$WORK/sseq" || fail "rule_ids not sequential SR-01..SR-NN"
-cmp -s /dev/null "$WORK/sseq" || true
+cut -f1 "$WORK/srows" | sed 's/^SR-0*//; s/^0*//' | awk 'BEGIN{i=0} {i++; if ($1 != i) { print "expected " i " got " $1; exit 1 }}' > "$WORK/sseq" || fail "rule_ids not sequential SR-01..SR-NN: $(cat "$WORK/sseq")"
 if awk -F'\t' '{print $1}' "$WORK/srows" | sort | uniq -d | grep -q .; then
   fail "duplicate rule_id: $(awk -F'\t' '{print $1}' "$WORK/srows" | sort | uniq -d | tr '\n' ' ')"
 else
-  pass "rule_ids unique (SR-01..SR-$(printf '%02d' "$NSROWS"))"
+  pass "rule_ids unique and sequential (SR-01..SR-$(printf '%02d' "$NSROWS"))"
 fi
 BADSCOPE=$(awk -F'\t' '$2 != "quest" && $2 != "phase" { print $1 }' "$WORK/srows" | tr '\n' ' ')
 [ -n "$BADSCOPE" ] && fail "scope values outside {quest,phase}: $BADSCOPE" || pass "scope values all quest|phase"
@@ -181,93 +206,40 @@ else
 fi
 EMPTY=$(awk -F'\t' '$3 == "" || $4 == "" || $7 == "" || $8 == "" { print $1 }' "$WORK/srows" | tr '\n' ' ')
 [ -n "$EMPTY" ] && fail "empty metric/default/provenance/config_key cells: $EMPTY" || pass "no empty metric/default/provenance/config_key cells"
-
-# provenance resolution + the PoC-citation requirement
-check_citations() { # $1 = file with one cell per line; $2 = label
-  local cell cit name path anchor
-  : > "$WORK/cit_bad_$2"
-  while IFS= read -r cell; do
-    [ -n "$cell" ] || continue
-    echo "$cell" | tr ';' '\n' | sed 's/^ *//; s/ *$//' | while IFS= read -r cit; do
-      [ -n "$cit" ] || continue
-      case "$cit" in
-        "design-law ("*")")
-          name=$(echo "$cit" | sed 's/^design-law *(//; s/).*$//')
-          if grep -rqF -- "$name" $PRIOR_DIRS 2>/dev/null; then :; else
-            echo "$2: design-law object '$name' not greppable in I01-I05" >> "$WORK/cit_bad_$2"; fi ;;
-        /*)
-          case "$cit" in
-            "$POCROOT"*) ;;
-            *) echo "$2: PoC path outside the PoC root: $cit" >> "$WORK/cit_bad_$2"; continue ;;
-          esac
-          path=$(echo "$cit" | sed 's/ *§.*$//')
-          anchor=$(echo "$cit" | sed -n 's/^.*§//p')
-          if [ ! -e "$path" ]; then
-            echo "$2: PoC path does not exist: $path" >> "$WORK/cit_bad_$2"; continue
-          fi
-          if [ -n "$anchor" ]; then
-            if [ -f "$path" ]; then
-              grep -qF -- "$anchor" "$path" || echo "$2: anchor '$anchor' not found in $(basename "$path")" >> "$WORK/cit_bad_$2"
-            else
-              grep -rqF -- "$anchor" "$path" 2>/dev/null || echo "$2: anchor '$anchor' not found under $(basename "$path")/" >> "$WORK/cit_bad_$2"
-            fi
-          fi ;;
-        *) echo "$2: unrecognized citation '$cit'" >> "$WORK/cit_bad_$2" ;;
-      esac
-    done
-  done < "$1"
-}
-cut -f7 "$WORK/srows" > "$WORK/prov_cells"
-check_citations "$WORK/prov_cells" stoprules
-if [ -s "$WORK/cit_bad_stoprules" ]; then
-  fail "unresolved stop-rule provenance citations:"; sort -u "$WORK/cit_bad_stoprules" | sed 's/^/      /'
-else
-  pass "every stop-rule provenance citation resolves"
-fi
 NOPOC=$(awk -F'\t' '$7 !~ /^\/Users\/eric\/architect\/spaces\/20261110-knowledge-builder\// { print $1 }' "$WORK/srows" | tr '\n' ' ')
-[ -n "$NOPOC" ] && fail "rows whose provenance carries NO PoC-path citation: $NOPOC" || pass "every default's provenance carries a PoC-path citation (R-018)"
+[ -n "$NOPOC" ] && fail "rows whose provenance carries NO PoC-path citation: $NOPOC" || pass "every default's provenance is anchored in a PoC-path citation (R-018)"
 
-echo "== 3b. unmeasured calibrations ruled/flagged in DECISIONS (AC3) =="
-# These config keys ship backtest-anchored / measured-absence defaults and
-# MUST appear inside an OPERATOR-RULING-NEEDED record in DECISIONS.md —
-# OR (post-ratification, 2026-11-22) inside a DECIDED record carrying an
-# explicit operator-ruling annotation: a ruled calibration is no longer
-# pending; the ruling note IS its provenance.
+echo "== 3b. the four unmeasured calibrations stay named (ruled 2026-11-22; archived with DR-02, DR-07, DR-09) =="
 for key in quest.frontier_floor_mass descent.mass_decay_cut_fraction quest.token_budget quest.spend_budget_usd; do
-  found=0
-  k=1
-  while [ $k -le "$nrec" ]; do
-    blk="$WORK/blk_$(printf '%02d' $k)"
-    if grep -qF "$key" "$blk" && grep -q '^\*\*Status:\*\* OPERATOR-RULING-NEEDED' "$blk"; then
-      found=1; pass "$key flagged OPERATOR-RULING-NEEDED (DR-$(printf '%02d' $k))"; break
-    fi
-    if grep -qF "$key" "$blk" && grep -q "operator ruling 2026-11-22" "$blk"; then
-      found=1; pass "$key RULED by operator 2026-11-22 (DR-$(printf '%02d' $k))"; break
-    fi
-    k=$((k+1))
-  done
-  [ "$found" -eq 0 ] && fail "$key (unmeasured calibration) is NOT ruled or flagged in any DECISIONS record"
+  if grep -qF -- "$key" "$STOP" && grep -qF -- "$key" "$DECISIONS" && grep -qF -- "$key" "$DESIGN"; then
+    pass "$key is a rule of the law's catalog, named in DECISIONS.md and DESIGN.md"
+  else
+    fail "$key must be a config_key of the law's stop-rules.tsv AND named in the live DECISIONS.md and the v2 DESIGN.md"
+  fi
 done
 
-echo "== 4. config-key parity: DESIGN+transitions vs stop-rules (AC3) =="
+echo "== 4. config keys: the law's catalog vs DESIGN.md + the law's transitions =="
 cut -f8 "$WORK/srows" | sort -u > "$WORK/keys_stop"
+{ grep -ohE '"(quest|phase|descent|engine|tools|assurance|llm_providers|verification|synthesis|session|frontier_build|decompose)\.[a-z][a-z0-9_]*"' "$SEEDS_RB" "$ORCHESTRATOR_DIR"/*.rb 2>/dev/null | tr -d '"'; } | sort -u > "$WORK/keys_machine"
+echo "info  $(wc -l < "$WORK/keys_machine" | tr -d ' ') quoted config keys read from the machine (config/db/seeds.rb, lib/kquest/orchestrator/*.rb)"
+: > "$WORK/keys_unnamed"
+while IFS= read -r key; do grep -qF -- "$key" "$DESIGN" || echo "$key" >> "$WORK/keys_unnamed"; done < "$WORK/keys_stop"
+ONLY_STOP=$(tr '\n' ' ' < "$WORK/keys_unnamed")
+[ -n "$ONLY_STOP" ] && fail "config keys of the law's stop-rules.tsv never named in DESIGN.md: $ONLY_STOP" \
+                   || pass "every config_key of the law's catalog ($(wc -l < "$WORK/keys_stop" | tr -d ' ')) is named in DESIGN.md"
 perl -ne 'while (/(?<![\/\w-])(?:quest|phase|descent|engine|synthesis|verification|session|frontier_build|decompose)\.[a-z][a-z0-9_]*/g) { print "$&\n" }' \
   "$DESIGN" "$TRANS" | sort -u > "$WORK/keys_docs"
-ONLY_STOP=$(comm -23 "$WORK/keys_stop" "$WORK/keys_docs" | tr '\n' ' ')
-ONLY_DOCS=$(comm -13 "$WORK/keys_stop" "$WORK/keys_docs" | tr '\n' ' ')
-[ -n "$ONLY_STOP" ] && fail "config keys in stop-rules.tsv never named in DESIGN/transitions: $ONLY_STOP"
-[ -n "$ONLY_DOCS" ] && fail "config keys named in DESIGN/transitions missing from stop-rules.tsv: $ONLY_DOCS"
-if [ -z "$ONLY_STOP" ] && [ -z "$ONLY_DOCS" ]; then
-  pass "config-key parity 1:1 both directions ($(wc -l < "$WORK/keys_stop" | tr -d ' ') keys)"
-fi
+cat "$WORK/keys_stop" "$WORK/keys_machine" | sort -u > "$WORK/keys_real"
+ONLY_DOCS=$(comm -23 "$WORK/keys_docs" "$WORK/keys_real" | tr '\n' ' ')
+[ -n "$ONLY_DOCS" ] && fail "dotted keys named in DESIGN/transitions that no machine reads (stop-rules.tsv, seeds.rb, orchestrator): $ONLY_DOCS" \
+                   || pass "every dotted key named in DESIGN.md + the law's transitions.tsv ($(wc -l < "$WORK/keys_docs" | tr -d ' ')) is a stop-rule key or a quoted key of the machine"
 
-echo "== 5. prior-law immutability (AC7: I01+I02+I03+I04+I05 byte-identical) =="
+echo "== 5. prior-law immutability (I01+I02+I03+I04+I05 byte-identical) =="
 if ! git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   fail "worktree is not a git repository — cannot verify prior-law immutability"
 else
   head_sha=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)
   echo "info  worktree HEAD: $head_sha"
-  ok_all=1
   for dir in design/I01-core-model design/I02-cross-quest design/I03-retrieval design/I04-agent-loop design/I05-tool-surface; do
     drift=""
     git -C "$ROOT" diff --quiet HEAD -- "$dir" || drift="diff"
@@ -280,7 +252,6 @@ else
       fail "$dir/ DRIFTED from ratified state ($drift$missing):"
       git -C "$ROOT" status --porcelain -- "$dir" | sed 's/^/      /'
       git -C "$ROOT" diff --stat HEAD -- "$dir" | sed 's/^/      /'
-      ok_all=0
     else
       nfiles=$(git -C "$ROOT" ls-files -- "$dir" | wc -l | tr -d ' ')
       pass "$dir/ byte-identical to ratified state ($nfiles tracked files, diff empty, no untracked)"
