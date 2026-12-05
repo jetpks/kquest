@@ -225,12 +225,14 @@ The legal transitions (the DESIGN §6 state diagram as a named CHECK):
 | active/paused | complete | verification passed (never-reportless finisher honored, ENTRY 6) |
 | active/paused | stopped | stop-rule/budget stop |
 | stopped | active | phase-cap restart precedent (llm-trading v4) |
+| complete | active | the re-open door (DR-18, 2026-12-02: a logged law amendment — further work is a legitimate section; the door mints the phase the work resumes onto) |
 | complete/stopped | archived | the freeze (once-only: `uq_quest_lifecycle_archive_once`) |
 
-Illegal by omission: complete→active (continuations are NEW quests, R-022 —
-a LEDGER law that survives the fingerprint amendment), archived→anything
+Illegal by omission: archived→anything
 (as a recorded transition; the quest COLUMN is not an immutability gate —
-see §6), active→archived (verification gate).
+see §6), active→archived (verification gate). complete→active was illegal
+until DR-18 (the continuations-are-new-quests reading, R-022) and is now the
+re-open door's pair.
 
 The ledger records transitions; keeping `quests.state` in sync is the
 lifecycle op's job (catalog §10 Q-SYNC, ENTRY 6).
@@ -366,9 +368,9 @@ schema or tools enforce.
 
 **The schema half** (what CHECK/FK/UNIQUE can hold, all probe-bitten):
 
-1. The state machine itself: `ck_quest_lifecycle_transition` (X15 refuses
-   complete→active — the continuations-are-new-quests ledger law as a named
-   constraint).
+1. The state machine itself: `ck_quest_lifecycle_transition` (X15 — the
+   legal pair set as a named constraint; since DR-18 the `complete→active`
+   pair is its positive control, reached through the re-open door).
 2. Archive is once-only: `uq_quest_lifecycle_archive_once` (X16).
 3. Archive requires a COMPLETED VERIFICATION phase:
    `ck_quest_lifecycle_archive_pair` + `fk_quest_lifecycle_verification`
@@ -559,7 +561,7 @@ excised tables (DR-16); Q-IMM dies with the archive-immutability law
 |---|---|---|---|
 | H-VIEW | the hub is a derived view; identity = (user_id, canonical_text, terminal_type); exact-text derivation; nothing adopted, nothing refused | SCHEMA: `v_canonical_claims` (the view IS the law; coverage/grouping/divergence proven by seed self-verification + M1/check-ddl) | schema-i02.sql; DR-16 |
 | H-DIV | type divergence (same text, >1 distinct non-null terminal_type) is an ENTRY 7 tripwire signal, adjudicated in the source quest — never a refusal | GATE: `type_divergent` flag surfaced by M1; TOOL: ENTRY 7 tripwire | queries-i02.sql M1; ENTRY 7 (R-068-class) |
-| Q-TR | quest lifecycle transitions follow the legal pair set | SCHEMA `ck_quest_lifecycle_transition` (X15) | schema-i02.sql |
+| Q-TR | quest lifecycle transitions follow the legal pair set (ten pairs incl. `complete → active` since DR-18) | SCHEMA `ck_quest_lifecycle_transition` (X15) + the re-open door | schema-i02.sql |
 | Q-ONCE | archive is once-only | SCHEMA `uq_quest_lifecycle_archive_once` (X16) | schema-i02.sql |
 | Q-VER | archive requires a COMPLETED VERIFICATION phase | SCHEMA `ck_quest_lifecycle_archive_pair` + `fk_quest_lifecycle_verification` (X17–X19) | schema-i02.sql; DR-09 |
 | Q-CNT | archive records graph counts at freeze (history; drift after freeze is legal and fingerprint-visible) | SCHEMA `ck_quest_lifecycle_archive_counts_pair` + nonneg (X20/X21) | schema-i02.sql |

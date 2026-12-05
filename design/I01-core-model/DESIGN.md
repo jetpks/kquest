@@ -515,8 +515,13 @@ adjudication workflow is ENTRY 7 (R-068). (DR-17.)
 ### 3.13 phases — process steps (R-012)
 
 `kind ∈ {decompose, frontier-build, descent, synthesis, verification}`
-(`ck_phases_kind` — the ENTRY 6 phase set, frozen here so the model and the
-process share one vocabulary); `round_no` counts re-entries (L4's re-entry
+at ratification (`ck_phases_kind` — the ENTRY 6 phase set, frozen here so the model
+and the process share one vocabulary). Amended since by DR-23 (`descent-drain`),
+DR-24 (`settle`), DR-25 (`corroborate`), DR-26 (`explore`, `survey`) and DR-32
+(`remediate`) — eleven kinds today, of which `frontier-build`, `descent` and
+`descent-drain` are retired and awaiting their census-verified deletion; the live
+constraint text is `config/db/structure.sql`'s `ck_phases_kind`;
+`round_no` counts re-entries (L4's re-entry
 transition law); `attempt_no` counts wall/retry attempts;
 `UNIQUE (quest_id, kind, round_no, attempt_no)`; `state ∈ {pending,
 running, complete, failed}`; `started_at`/`ended_at` ordered

@@ -51,9 +51,15 @@ the table wins and the prose is a defect.
 
 ### 2.1 The phase set
 
-Five phase kinds, frozen in I01 `ck_phases_kind` (the model and the process
-share one vocabulary): **decompose, frontier-build, descent, synthesis,
-verification**. Plus:
+Five phase kinds at ratification, frozen in I01 `ck_phases_kind` (the model
+and the process share one vocabulary): **decompose, frontier-build, descent,
+synthesis, verification**. Amended since by I01 DR-23 → DR-32 — `descent-drain`,
+the four mode kinds (`settle`, `corroborate`, `explore`, `survey`) and
+`remediate`; eleven today, of which `frontier-build`, `descent` and
+`descent-drain` are retired (their rows leave the seeds in a census-verified
+deletion). **This document describes the November machine**; the transition law
+as it runs is `config/db/seeds/transitions.tsv`, and the inversion's decisions
+are I01 DR-24 → DR-32 (`design/README.md` §3). Plus:
 
 - **briefing-init** — not a phase kind: the interactive entry state (§8).
   Initiation work runs as **decompose round 1 in an interactive session**
