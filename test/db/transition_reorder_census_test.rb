@@ -44,9 +44,21 @@ class TransitionReorderCensusTest < Minitest::Test
     # sources remain unmined, above the report hand-off. The one new row
     # that can fire for a base mode; the census admits exactly its guard.
     ["decompose", "phase_complete", "quest_mode = report AND v_decompose_remaining > 0",
+     "decompose", "counter-exit"],
+    # I01 DR-31 (2026-12-05, I26 coverage-gate — the plan's ENTRY 3; operator
+    # rulings (2) and (3), 2026-12-04): the build LOOPS while an ACTIVE
+    # chapter is unbuilt (none of the four coverage signals stands) — one
+    # row per mode that gets the coverage loop (report, depth), each
+    # directly above its hand-off. The TENTH and ELEVENTH new rows — both
+    # CAN fire for a base mode and the census admits exactly their guards.
+    ["decompose", "phase_complete", "quest_mode = report AND v_unbuilt_chapters > 0",
+     "decompose", "counter-exit"],
+    ["decompose", "phase_complete", "quest_mode = depth AND v_unbuilt_chapters > 0",
      "decompose", "counter-exit"]
   ].freeze
   DR29_REPEAT_GUARD = "quest_mode = report AND v_decompose_remaining > 0".freeze
+  COVERAGE_REPEAT_GUARDS = ["quest_mode = report AND v_unbuilt_chapters > 0",
+                            "quest_mode = depth AND v_unbuilt_chapters > 0"].freeze
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
@@ -86,8 +98,8 @@ class TransitionReorderCensusTest < Minitest::Test
     assert_equal 7, base_rows.count { |r| r[0].start_with?("any-") }
   end
 
-  def test_the_live_table_is_48_rows_and_every_base_row_is_byte_identical
-    assert_equal 48, live_rows.size
+  def test_the_live_table_is_50_rows_and_every_base_row_is_byte_identical
+    assert_equal 50, live_rows.size
     base_rows.each do |row|
       assert live_rows.include?(row), "a base row is missing or changed: #{row[0]} #{row[1]} → #{row[3]}"
     end
@@ -95,11 +107,11 @@ class TransitionReorderCensusTest < Minitest::Test
 
   def test_every_wildcard_row_sits_below_every_specific_row_in_its_base_order
     wild = live_rows.each_with_index.select { |row, _| row[0].start_with?("any-") }
-    assert_equal [41, 42, 43, 44, 45, 46, 47], wild.map(&:last), "ordinals 42..48"
+    assert_equal [43, 44, 45, 46, 47, 48, 49], wild.map(&:last), "ordinals 44..50"
     assert_equal base_rows.select { |r| r[0].start_with?("any-") }, wild.map(&:first),
                  "the seven wildcard rows, byte-identical, in their base relative order"
     specifics = live_rows.reject { |r| r[0].start_with?("any-") }
-    assert_equal 41, specifics.size, "ordinals 1..41 are all specific rows"
+    assert_equal 43, specifics.size, "ordinals 1..43 are all specific rows"
     base_specifics = base_rows.reject { |r| r[0].start_with?("any-") }
     assert_equal base_specifics, specifics.select { |r| base_specifics.include?(r) },
                  "the 32 base specific rows keep their relative order among the new rows"
@@ -130,7 +142,8 @@ class TransitionReorderCensusTest < Minitest::Test
         inserted = after - before
         inserted.each do |row|
           assert NEW_ROWS.include?(row[0, 5]), "#{kind} / #{event}: an undeclared row inserted"
-          declared = row[2] =~ /quest_mode = (breadth|library)/ || row[2] == DR29_REPEAT_GUARD
+          declared = row[2] =~ /quest_mode = (breadth|library)/ || row[2] == DR29_REPEAT_GUARD ||
+                     COVERAGE_REPEAT_GUARDS.include?(row[2])
           assert declared, "#{kind} / #{event}: an inserted row that could fire for a base mode"
         end
         inserted_pairs << [kind, event] unless inserted.empty?
@@ -181,12 +194,12 @@ class TransitionReorderCensusTest < Minitest::Test
     end
   end
 
-  def test_the_nine_new_rows_are_exactly_the_declared_set
+  def test_the_eleven_new_rows_are_exactly_the_declared_set
     new_rows = live_rows - base_rows
     assert_equal NEW_ROWS.sort, new_rows.map { |r| r[0, 5] }.sort
     new_rows.each do |r|
       refute_match(/bare_claims/, r[2], "no new row carries a zeros clause")
-      assert_match(/design-law \(I01\/DR-(26|29)\)/, r[5], "every new row cites its DR")
+      assert_match(/design-law \(I01\/DR-(26|29|31)\)/, r[5], "every new row cites its DR")
     end
   end
 
@@ -202,9 +215,11 @@ class TransitionReorderCensusTest < Minitest::Test
   # I01 DR-29: the report-mode build LOOPS before the hand-off — while any
   # staged source is unmined the decompose round repeats; the hand-off to
   # `settle` is the row reached only at v_decompose_remaining = 0. The repeat
-  # row sits directly above the report hand-off (nothing specific between),
-  # names report ONLY (every other mode's hand-off is untouched), and carries
-  # no zeros clause (the boundary's sweep owns the zeros for `decompose`).
+  # row sits above the report hand-off (since I01 DR-31, 2026-12-05, the
+  # report coverage repeat sits between them — the two repeat rows are one
+  # family: both fire → decompose, counter-exit), names report ONLY (every
+  # other mode's hand-off is untouched), and carries no zeros clause (the
+  # boundary's sweep owns the zeros for `decompose`).
   def test_the_report_build_loops_above_the_report_hand_off
     repeat = live_rows.find { |r| r[2] == DR29_REPEAT_GUARD }
     refute_nil repeat, "the DR-29 decompose repeat row"
@@ -212,8 +227,11 @@ class TransitionReorderCensusTest < Minitest::Test
                  [repeat[0], repeat[1], repeat[3], repeat[4]]
     handoff = live_rows.find { |r| r[0] == "decompose" && r[1] == "phase_complete" && r[2] == "quest_mode = report" }
     refute_nil handoff, "the report hand-off row"
-    assert_equal 1, live_rows.index(handoff) - live_rows.index(repeat),
-                 "the repeat row sits directly above the report hand-off"
+    assert_equal 2, live_rows.index(handoff) - live_rows.index(repeat),
+                 "the repeat row sits above the report hand-off, the DR-31 coverage repeat between"
+    between = live_rows[live_rows.index(repeat) + 1]
+    assert_equal ["decompose", "phase_complete", "decompose", "counter-exit"], [between[0], between[1], between[3], between[4]]
+    assert_equal COVERAGE_REPEAT_GUARDS.first, between[2], "the row between is the report coverage repeat"
     assert_match(/design-law \(I01\/DR-29\)/, repeat[5])
   end
 end

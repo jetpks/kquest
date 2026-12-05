@@ -64,7 +64,7 @@ CALIBRATED_FLOOR = 0.8387
 
 conn = Kquest::App["db.gateway"].connection
 
-# --- phase_transitions (48 rows, file order = ordinal 1..48; every any-* row is
+# --- phase_transitions (50 rows, file order = ordinal 1..50; every any-* row is
 # --- written BELOW every specific row — the first applicable row fires, so a
 # --- kind-specific budget row must sit above the wildcard; I21 reorder law) ---
 transitions_header = %w[from_phase event guard to_phase phase_kind_exit evidence]
@@ -227,7 +227,10 @@ PHASE_TASK_TEXTS = {
      "The citable corpus starts EMPTY: you build it — in SMALL bounded " \
      "phases (each phase is ONE context window: complete the goal, the " \
      "next phase continues fresh). THIS phase: pick ONE OR TWO directions " \
-     "from the staged agenda sources and topic questions. For each: " \
+     "from the staged agenda sources and topic questions. START from the " \
+     "UNBUILT CHAPTERS the boundary state lists — the questions no round " \
+     "has worked yet — and take your directions from them; when the line " \
+     "reads none, mine the UNMINED sources. For each: " \
      "web_search the primary sources (name authors/year/venue), web_fetch " \
      "the best ones, then cite byte-range evidence and claim " \
      "nodes from the FETCHED sources (a citation is the [byte_start, " \
@@ -235,8 +238,16 @@ PHASE_TASK_TEXTS = {
      "for those directions ONLY. Already-staged sources (ANY role) are " \
      "citable NOW — cite them directly with no re-fetch; web_search/web_fetch " \
      "only what is NOT yet staged. The agenda documents are likely your best " \
-     "primaries. When your directions are mined, END the phase with a " \
-     "short text summary (a text answer completes the phase).",
+     "primaries. LEAVE YOUR WORK ON THE CHAPTERS (each habit names the " \
+     "chapter by its position in the CHAPTERS list): mark every claim you " \
+     "add with the chapter it answers (pass chapter_position=<N>); file " \
+     "each need you pose beside the chapter whose answer hinges on it " \
+     "(frontier_add chapter_position=<N>); at round end declare each " \
+     "chapter you worked (chapter_build chapter_position=<N> note=<one " \
+     "sentence>). A chapter with none of these reads UNBUILT and the next " \
+     "decompose round starts there again. When your directions are mined, " \
+     "END the phase with a short text summary (a text answer completes the " \
+     "phase).",
      "I06 §9.1 (the decompose Task line; mode-conditioned per I06 §10.1) — " \
      "amended 2026-11-28 shakedown: the frozen line commanded anchoring to a " \
      "corpus that is empty by design with no instruction to build it — every " \
@@ -244,7 +255,14 @@ PHASE_TASK_TEXTS = {
      "(R-003): agenda sources are citable — the frontier-build phase owns " \
      "the breadth encouragement, not a citation-permission rule; amended " \
      "again 2026-11-29 (byte-citations): the citation anchor is the served " \
-     "byte range, never a reproduced verbatim span"],
+     "byte range, never a reproduced verbatim span; amended 2026-12-05 " \
+     "by I26 coverage-gate (ENTRY 3 of notes/plan-20261204T213039Z-" \
+     "skeleton-driven-build.md), a logged instrument change (I01 DR-31; " \
+     "truth quest K69): the coverage-gated hand-off — the round starts from " \
+     "the UNBUILT CHAPTERS and leaves its work on the chapters (the " \
+     "chapter_position on claims and filings, chapter_build at round end); " \
+     "the prompt names the parameter, the registry teaches the tool names " \
+     "(the domain split's abstraction pin)"],
   "phase_task_text.frontier-build" =>
     [nil,
      "Enumerate the topic's clusters against the listing surface. Each " \

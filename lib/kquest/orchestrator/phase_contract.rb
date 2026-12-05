@@ -184,6 +184,28 @@ module Kquest
           end
       end
 
+      # THE COVERAGE LINE (I01 DR-31 — the operator's coverage ruling (2),
+      # 2026-12-04: OR over the four signals): the ACTIVE chapters no round
+      # has worked, read through the ONE reader the guard variable
+      # `v_unbuilt_chapters` reads (Kquest::Queries::ChapterCoverage — the
+      # prompt and the gate cannot disagree), position order, capped with
+      # the honest (+N more); zero renders `none` — never silence. Decompose
+      # ONLY: the one kind whose boundary repeats while the count is
+      # positive. A fixed cap, like FRONTIER TOP's 5 — never a config
+      # dependency the decompose prompt's assembly would newly require.
+      UNBUILT_CHAPTERS_CAP = 12
+
+      def unbuilt_chapters_line
+        unbuilt = Kquest::Queries::ChapterCoverage.new(conn: @conn).unbuilt(quest_id: quest_id)
+        return "UNBUILT CHAPTERS: none" if unbuilt.empty?
+
+        shown = unbuilt.first(UNBUILT_CHAPTERS_CAP)
+        line = "UNBUILT CHAPTERS (#{unbuilt.size}): " \
+               "#{shown.map { |c| "#{c.fetch(:position)} \"#{c.fetch(:title)}\"" }.join(', ')}"
+        line += " (+#{unbuilt.size - shown.size} more)" if unbuilt.size > shown.size
+        line
+      end
+
       def topic_questions
         @conn[:phases].where(quest_id: quest_id)
                      .order(Sequel.desc(:created_at), Sequel.desc(:id))
@@ -300,6 +322,7 @@ module Kquest
         if kind == "decompose"
           unmined = @conn[:v_unmined_sources].where(quest_id: quest_id).to_a
           parts << "UNMINED: #{unmined.map { |r| "#{r.fetch(:urn)} #{r.fetch(:title)}" }.join('; ')}"
+          parts << unbuilt_chapters_line
         end
         if kind == "descent"
           top = @conn[:v_frontier_open].where(quest_id: quest_id).limit(5).to_a

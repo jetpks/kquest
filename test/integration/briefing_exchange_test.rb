@@ -181,14 +181,22 @@ class BriefingExchangeTest < Minitest::Test
     # (2026-12-04) added a FIFTH row to the family — the report-mode decompose
     # repeat that sits above the report hand-off — and it is set aside with
     # them (report-only, so it could not fire under this rig's breadth mode
-    # anyway; the family is one unit).
+    # anyway; the family is one unit). I01 DR-31 (2026-12-05, I26
+    # coverage-gate) added the SIXTH and SEVENTH — the report and the depth
+    # coverage repeats (`v_unbuilt_chapters > 0`), each above its hand-off —
+    # set aside with them by the same selector (report/depth-only, so
+    # neither could fire under breadth anyway). The COUNT below is the
+    # five-minute-hang tripwire: a new `quest_mode = …` decompose row that
+    # the selector caught silently would loop the scripted round forever —
+    # here it fails the count, loudly, before the worker starts.
     handoff = conn[:phase_transitions]
                        .where(from_phase: "decompose", event: "phase_complete")
                        .where { guard.like("quest_mode =%") }
                        .select(:ordinal, :from_phase, :event, :guard, :to_phase,
                                :phase_kind_exit, :evidence).to_a
-    assert_equal 5, handoff.size,
-                 "the four mode hand-off rows (I19 report, I20 depth, I21 breadth/library) + the DR-29 report repeat"
+    assert_equal 7, handoff.size,
+                 "the four mode hand-off rows (I19 report, I20 depth, I21 breadth/library) + the DR-29 report " \
+                 "repeat + the two DR-31 coverage repeats"
     conn[:phase_transitions].where(ordinal: handoff.map { |r| r[:ordinal] }).delete
     conn[:quests].where(id: quest_id).update(mode: "breadth")
     user = conn[:users].where(id: @user_id).first
@@ -333,9 +341,9 @@ class BriefingExchangeTest < Minitest::Test
         conn[:phase_transitions].insert(r)
       end
     end
-    assert_equal 5, conn[:phase_transitions].where(from_phase: "decompose", event: "phase_complete")
+    assert_equal 7, conn[:phase_transitions].where(from_phase: "decompose", event: "phase_complete")
                                          .where { guard.like("quest_mode =%") }.count,
-                 "the hand-off rows are restored (the four mode rows + the DR-29 report repeat)"
+                 "the hand-off rows are restored (the four mode rows + the DR-29 repeat + the two DR-31 repeats)"
   end
 
   # ── the no-agenda twin (the honest sign-off tail) ──────────────────────

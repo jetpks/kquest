@@ -233,13 +233,14 @@ class ExploreSurveySchemaTest < Minitest::Test
     conn.transaction do
       conn.run(migration_sql(:down))
       remaining = conn[:phase_transitions].to_a
-      # 48 − 8 = 40: the 39 base rows + the I01 DR-29 report-mode repeat row
-      # (2026-12-04), which is not this migration's and survives its down.
-      assert_equal 40, remaining.size, "the eight seeded I21 rows removed; every other row remains"
+      # 50 − 8 = 42: the 39 base rows + the I01 DR-29 report-mode repeat row
+      # (2026-12-04) + the two I01 DR-31 coverage repeat rows (2026-12-05),
+      # which are not this migration's and survive its down.
+      assert_equal 42, remaining.size, "the eight seeded I21 rows removed; every other row remains"
       assert remaining.none? { |r| r[:from_phase] == "explore" || r[:to_phase] == "survey" }
       raise Sequel::Rollback
     end
-    assert_equal 48, conn[:phase_transitions].count, "rolled back — the table is whole"
+    assert_equal 50, conn[:phase_transitions].count, "rolled back — the table is whole"
   end
 
   def test_the_down_refuses_to_delete_an_operator_authored_row_on_the_new_legs

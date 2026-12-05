@@ -1,0 +1,317 @@
+# frozen_string_literal: true
+
+require_relative "../test_helper"
+require "stringio"
+require "async/redis"
+require_relative "../support/orchestrator_fixtures"
+require_relative "../../lib/kquest/orchestrator/phase_runner"
+require_relative "../../lib/kquest/orchestrator/phase_contract"
+require_relative "../../lib/kquest/engine/session_supervisor"
+require_relative "../../lib/kquest/queries/chapter_coverage"
+
+# I26 `coverage-gate` (I01 DR-31 — the operator's rulings (2) and (3),
+# 2026-12-04): THE COVERAGE-GATED HAND-OFF, pinned BOTH WAYS on the REAL
+# runner and the live seeded `phase_transitions`. The build REPEATS while
+# an ACTIVE chapter is unbuilt (none of the four signals — declaration,
+# built-for claim, filed need open or closed, chapter_claims link — OR) OR
+# a staged source is unmined (DR-29's row, the structural backstop); the
+# hand-off is reached only when BOTH counters read zero. Report and depth
+# loop; breadth and library hand off UNCHANGED (ruling (3) — their terminus
+# is the budget). Which repeat row a state reaches first is immaterial: both
+# fire → decompose (counter-exit). The loop's backstops are the wildcards.
+class CoverageGateTest < Minitest::Test
+  def setup
+    @tenancy = OrchestratorFixtures.mint_tenancy(conn)
+    @user_id = @tenancy.fetch(:user_id)
+    @quest_id = @tenancy.fetch(:quest_id)
+    @stderr = StringIO.new
+    @prefix = OrchestratorFixtures.redis_prefix
+    @redis = OrchestratorFixtures.redis_client
+    @publisher = Kquest::Orchestrator::EventPublisher.new(redis: @redis, prefix: @prefix)
+    @runner = Kquest::Orchestrator::PhaseRunner.new(
+      conn: conn, supervisor: Kquest::Engine::SessionSupervisor.new(conn: conn),
+      publisher: @publisher, stderr: @stderr
+    )
+    @seq = 0
+  end
+
+  def teardown
+    Sync { OrchestratorFixtures.cleanup_redis(@redis, @prefix) } if @redis
+    @redis&.close
+    OrchestratorFixtures.cleanup(conn, user_id: @user_id)
+  end
+
+  def conn = @conn ||= Kquest::App["db.gateway"].connection
+
+  def quest_row = conn[:quests].where(id: @quest_id).first
+
+  def read_config = @runner.send(:read_config, quest_row)
+
+  def mode(name) = conn[:quests].where(id: @quest_id).update(mode: name)
+
+  def chapter(position, title: "chapter #{position}", state: "active")
+    conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: position,
+                           title: title, state: state, source: "test")
+    conn[:chapters].where(quest_id: @quest_id, position: position).first[:id]
+  end
+
+  # An ANCHORED TERMINAL claim (a mined source's evidence edge + a typed terminal):
+  # never bare, never unreferenced, never dual-arm — the three-zeros sweep stays
+  # green on the boundary, so the hand-off (not the sweep) is what these tests read.
+  def claim(text = "a fixture claim")
+    seq = (@seq += 1)
+    @anchor_source ||= OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                                        snapshot: "an anchored claim's source")
+    id = conn[:claims].insert(user_id: @user_id, quest_id: @quest_id, quest_seq: seq,
+                              text: "#{text} ##{seq}", terminal_type: "primary-empirical",
+                              terminal_basis: "fixture",
+                              urn: "kb:claim:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10])
+    evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: @anchor_source[:id],
+                                         reading: "a reading", byte_start: 0, byte_end: 8,
+                                         snapshot_byte_count: "an anchored claim's source".bytesize)
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: id, position: 1)
+    id
+  end
+
+  # A completed decompose round — the boundary under test. Returns its id.
+  def completed_decompose(round_no = 1)
+    at = Time.now - 600 + round_no
+    conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "decompose", round_no: round_no,
+                         state: "complete", started_at: at, ended_at: at + 30, created_at: at)
+  end
+
+  def complete_round(round_no)
+    at = Time.now - 600 + round_no
+    conn[:phases].where(quest_id: @quest_id, kind: "decompose", round_no: round_no)
+                 .update(state: "complete", started_at: at, ended_at: at + 30)
+    conn[:phases].where(quest_id: @quest_id, kind: "decompose", round_no: round_no).first[:id]
+  end
+
+  # The boundary of a completed round, exactly as the runner fires it.
+  def boundary(phase_id, event: "phase_complete")
+    @runner.evaluate_boundary(quest: quest_row, phase: conn[:phases].where(id: phase_id).first,
+                              config: read_config, event: event)
+  end
+
+  def matched(event: "phase_complete")
+    @runner.preview_boundary(quest_id: @quest_id, event: event).fetch(:transition)
+  end
+
+  def latest_kind = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:created_at)).first[:kind]
+
+  # The four signals, each alone (the ONE reader's vocabulary).
+  def declare(chapter_id, phase_id:)
+    conn[:chapter_builds].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: chapter_id,
+                                 phase_id: phase_id, note: "worked it")
+  end
+
+  def built_for(chapter_id)
+    id = claim("minted for the chapter")
+    conn[:claims].where(id: id).update(built_for_chapter_id: chapter_id)
+  end
+
+  def file_need(chapter_id, phase_id:, state: "open")
+    row = {user_id: @user_id, quest_id: @quest_id, claim_id: claim("a filed need's claim"), need: "a hinge question",
+           uncertainty: 3, relevance: 3, state: state, spawned_by_phase_id: phase_id,
+           chapter_id: chapter_id, chapter_set_by: "model", chapter_reason: "hinge"}
+    row.merge!(closed_at: Time.now, closure_type: "internal") if state == "closed"
+    conn[:frontier_entries].insert(row)
+  end
+
+  def link(claim_id, chapter_id)
+    conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: chapter_id,
+                                 claim_id: claim_id, role: "supporting", set_by: "operator")
+  end
+
+  def stage_unmined_source
+    OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                     snapshot: "an unmined primer")
+  end
+
+  # ── report mode: repeat while unbuilt OR unmined, hand off when both are zero ──
+
+  def test_a_report_quest_with_an_unbuilt_chapter_repeats_decompose_and_the_prompt_names_it
+    mode("report")
+    chapter(1, title: "the decay horizon")
+    chapter(2, title: "the decay rate")
+    chapter(3, title: "the worked one")
+    declare(conn[:chapters].where(quest_id: @quest_id, position: 3).first[:id], phase_id: completed_decompose)
+
+    assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)]
+    assert_equal 16, matched.fetch(:ordinal), "the DR-31 coverage row fires (nothing unmined — DR-29's row is guard-false)"
+
+    verdict = boundary(complete_round(1))
+    assert_equal :entered, verdict
+    next_round = conn[:phases].where(quest_id: @quest_id, kind: "decompose", round_no: 2).first
+    refute_nil next_round, "the build REPEATS — round 2 minted pending"
+    assert_equal "pending", next_round[:state]
+
+    text = instructions(next_round[:id])
+    assert_includes text, 'UNBUILT CHAPTERS (2): 1 "the decay horizon", 2 "the decay rate"',
+                    "the next round's prompt names the questions that have not been worked — the ONE reader's list"
+    refute_includes text.lines.map(&:chomp).find { |l| l.start_with?("UNBUILT CHAPTERS") }, "the worked one",
+                    "a built chapter is not listed as unbuilt (the CHAPTERS block still names it, as ever)"
+  end
+
+  def exit_label(transition) = conn[:phase_transitions].where(ordinal: transition.fetch(:ordinal)).first[:phase_kind_exit]
+
+  def seed_prompt_rows
+    %w[CALIBRATED_K CALIBRATED_FLOOR ENGINE_CONFIG_DEFAULTS TOOL_CONFIG_DEFAULTS
+       PHASE_TASK_TEXTS UI_LISTING_CAPS SURVEY_TOOLS OPERATOR_TOOLS].each do |const|
+      Object.send(:remove_const, const) if Object.const_defined?(const)
+    end
+    load File.expand_path("../../config/db/seeds.rb", __dir__)
+    OrchestratorFixtures.seed_preamble(conn)
+  end
+
+  def instructions(phase_id)
+    seed_prompt_rows
+    Kquest::Orchestrator::PhaseContract.new(
+      conn: conn, quest: quest_row, phase: conn[:phases].where(id: phase_id).first,
+      session: {id: SecureRandom.uuid, user_id: @user_id, quest_id: @quest_id,
+                phase_id: phase_id, model: "test-model"},
+      config: {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
+               process: {}, model_config: {}, stop_rules: []}
+    ).assemble_context(0).fetch(:instructions)
+  end
+
+  # Each of the four signals ALONE makes the chapter built — the hand-off fires.
+  { "a_chapter_builds_declaration" => :declare, "a_built_for_claim" => :built_for,
+    "a_filed_open_need" => :open_need, "a_filed_closed_need" => :closed_need,
+    "a_chapter_claims_link" => :link }.each do |signal, kind|
+    define_method("test_a_report_quest_whose_only_chapter_is_built_by_#{signal}_hands_off_to_settle") do
+      mode("report")
+      cid = chapter(1)
+      phase_id = completed_decompose
+      case kind
+      when :declare then declare(cid, phase_id: phase_id)
+      when :built_for then built_for(cid)
+      when :open_need then file_need(cid, phase_id: phase_id)
+      when :closed_need then file_need(cid, phase_id: phase_id, state: "closed")
+      when :link then link(claim("linked only"), cid)
+      end
+
+      assert_equal 0, Kquest::Queries::ChapterCoverage.new(conn: conn).count(quest_id: @quest_id), "#{signal} alone"
+      assert_equal ["settle", "autonomy-handoff"], [matched.fetch(:to_phase), exit_label(matched)], signal
+      assert_equal 17, matched.fetch(:ordinal), "the report hand-off row itself (not a repeat)"
+
+      assert_equal :entered, boundary(phase_id)
+      assert_equal "settle", latest_kind, "#{signal}: one built chapter, nothing unmined → settle"
+      assert_equal 1, conn[:phases].where(quest_id: @quest_id, kind: "decompose").count, "no repeat"
+    end
+  end
+
+  def test_a_built_report_quest_with_an_unmined_source_still_repeats_on_dr_29_s_row
+    mode("report")
+    chapter(1)
+    source = stage_unmined_source
+    phase_id = completed_decompose
+    declare(conn[:chapters].where(quest_id: @quest_id, position: 1).first[:id], phase_id: phase_id)
+
+    assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)]
+    assert_equal 15, matched.fetch(:ordinal), "DR-29's unmined row STILL fires — the structural backstop stays"
+
+    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], reading: "a reading",
+                           byte_start: 0, byte_end: 8, snapshot_byte_count: "an unmined primer".bytesize)
+    assert_equal "settle", matched.fetch(:to_phase), "mined AND built → the hand-off"
+  end
+
+  def test_the_repeat_is_repeat_while_unbuilt_or_unmined_and_the_row_order_is_immaterial
+    mode("report")
+    chapter(1)
+    source = stage_unmined_source
+    phase_id = completed_decompose
+
+    both = matched                                   # unbuilt + unmined → DR-29's row first (ordinal 15)
+    assert_equal [15, "decompose", "counter-exit"], [both[:ordinal], both[:to_phase], exit_label(both)]
+
+    declare(conn[:chapters].where(quest_id: @quest_id, position: 1).first[:id], phase_id: phase_id)
+    unmined_only = matched                           # built + unmined → still DR-29's row
+    assert_equal [15, "decompose", "counter-exit"], [unmined_only[:ordinal], unmined_only[:to_phase], exit_label(unmined_only)]
+
+    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], reading: "a reading",
+                           byte_start: 0, byte_end: 8, snapshot_byte_count: "an unmined primer".bytesize)
+    conn[:chapters].where(quest_id: @quest_id).update(state: "retired")
+    chapter(2)                                       # unbuilt + mined → the DR-31 row (ordinal 16)
+    unbuilt_only = matched
+    assert_equal [16, "decompose", "counter-exit"], [unbuilt_only[:ordinal], unbuilt_only[:to_phase], exit_label(unbuilt_only)]
+    assert_equal [both[:to_phase], exit_label(both)], [unbuilt_only[:to_phase], exit_label(unbuilt_only)],
+                 "whichever repeat row a state reaches first, the outcome is the same: → decompose, counter-exit"
+
+    declare(conn[:chapters].where(quest_id: @quest_id, position: 2).first[:id], phase_id: phase_id)
+    drained = matched                                # built + mined → the hand-off
+    assert_equal [17, "settle", "autonomy-handoff"], [drained[:ordinal], drained[:to_phase], exit_label(drained)]
+  end
+
+  # ── depth mode: the coverage loop only (ruling (3)) ────────────────────
+
+  def test_a_depth_quest_with_an_unbuilt_chapter_repeats_decompose_and_hands_off_to_corroborate_when_built
+    mode("depth")
+    cid = chapter(1)
+    phase_id = completed_decompose
+
+    assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)]
+    assert_equal 18, matched.fetch(:ordinal), "the depth twin"
+    assert_equal :entered, boundary(phase_id)
+    assert_equal "decompose", latest_kind, "the build REPEATS in depth mode"
+
+    declare(cid, phase_id: phase_id)
+    stage_unmined_source # DR-29's row is report-only: depth does not loop on the unmined counter (declared)
+    assert_equal ["corroborate", "autonomy-handoff"], [matched.fetch(:to_phase), exit_label(matched)]
+    assert_equal 19, matched.fetch(:ordinal)
+  end
+
+  # ── breadth and library: NO coverage row — the hand-off fires UNCHANGED ──
+
+  [["breadth", "explore", 20], ["library", "survey", 21]].each do |mode_name, kind, ordinal|
+    define_method("test_a_#{mode_name}_quest_with_an_unbuilt_chapter_hands_off_to_#{kind}_unchanged") do
+      mode(mode_name)
+      chapter(1)
+      phase_id = completed_decompose
+
+      assert_equal 1, Kquest::Queries::ChapterCoverage.new(conn: conn).count(quest_id: @quest_id)
+      assert_equal [kind, "autonomy-handoff"], [matched.fetch(:to_phase), exit_label(matched)], mode_name
+      assert_equal ordinal, matched.fetch(:ordinal), "#{mode_name}: its hand-off row, no coverage row above it"
+      assert_equal :entered, boundary(phase_id)
+      assert_equal kind, latest_kind
+    end
+  end
+
+  # ── the edges the predicate declares ───────────────────────────────────
+
+  def test_a_retired_or_further_work_chapter_with_nothing_does_not_repeat_the_build
+    mode("report")
+    chapter(1, state: "retired")
+    chapter(2, state: "further_work")
+    phase_id = completed_decompose
+
+    assert_equal ["settle", "autonomy-handoff"], [matched.fetch(:to_phase), exit_label(matched)]
+    assert_equal :entered, boundary(phase_id)
+    assert_equal "settle", latest_kind
+  end
+
+  def test_a_quest_with_no_chapters_reads_zero_and_hands_off
+    mode("report")
+    phase_id = completed_decompose
+
+    assert_equal 0, Kquest::Queries::ChapterCoverage.new(conn: conn).count(quest_id: @quest_id),
+                 "no skeleton → nothing unbuilt (the pre-backfill shape)"
+    assert_equal "settle", matched.fetch(:to_phase)
+    assert_equal :entered, boundary(phase_id)
+  end
+
+  def test_the_phase_cap_backstop_still_routes_an_unbuilt_build_to_synthesis
+    mode("report")
+    chapter(1)
+    conn[:quests].where(id: @quest_id)
+                 .update(process_config: Sequel.lit("?::jsonb", JSON.generate("quest.max_phases" => 1)))
+    phase_id = completed_decompose
+
+    assert_equal "decompose", matched.fetch(:to_phase), "the coverage row loops the build"
+    cap = matched(event: "phase_cap")
+    assert_equal "synthesis", cap.fetch(:to_phase), "the wildcard backstop is unchanged — the loop is bounded"
+    assert_equal :entered, boundary(phase_id, event: "phase_cap")
+    assert_equal "synthesis", latest_kind
+  end
+end

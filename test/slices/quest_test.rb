@@ -50,16 +50,18 @@ class SlicesQuestTest < Minitest::Test
   end
 
   # PhaseTransitionsRepo: the ENTRY 4 phase runner's ordered config read —
-  # the seeded rows come back in file order (ordinal 1..48; I21 moved every
+  # the seeded rows come back in file order (ordinal 1..50; I21 moved every
   # any-* row below every specific row, so the wildcard block is last; I01
-  # DR-29 added the report-mode decompose repeat above the report hand-off).
+  # DR-29 added the report-mode decompose repeat above the report hand-off;
+  # I01 DR-31 (I26) added the coverage repeats above the report and the
+  # depth hand-offs).
   def test_phase_transitions_repo_reads_seeded_rows_in_file_order
     rows = slice["repos.phase_transitions_repo"]
              .phase_transitions.order(:ordinal).to_a
-    assert_equal 48, rows.size
+    assert_equal 50, rows.size
     assert_equal 1, rows.first.ordinal
     assert_equal "briefing-init", rows.first.from_phase
-    assert_equal "graph_invalid", rows[41].event
-    assert_equal 48, rows.last.ordinal
+    assert_equal "graph_invalid", rows[43].event
+    assert_equal 50, rows.last.ordinal
   end
 end
