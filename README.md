@@ -288,14 +288,29 @@ OmniAuth's `developer` form strategy, enabled via `OAUTH_PROVIDERS` in
 GitHub sign-in locally, put `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` (and
 `OAUTH_PROVIDERS=github`) in `.env.development.local`.
 
-**The test suite** (712 runs / 3,045 assertions; 52 frontend tests):
+**The test suite** (1680 runs; 164 frontend tests):
 
 ```sh
 bundle exec hanami db prepare   # prepares the test database
-bundle exec rake test           # IS rake test:serial — the serial suite (the parallel runner is deleted, 2026-12-02)
+bundle exec rake test           # IS rake test:serial — the serial suite
 bundle exec rake test:perf      # the same suite under the per-test timing reporter (script/perf_plugin.rb) — a measurement, not a gate
 npm test && npm run check       # vitest + tsc
+bundle exec rake test:parallel # SECOND command: the same suite in N worker processes on per-worker DB clones — must agree with the serial summary (runs/assertions/0/0/0)
+bundle exec rake test:sweep     # every test method ALONE in a fresh process (the order-independence proof; ~minutes, sharded)
 ```
+
+**Two commands, one gate.** `bundle exec rake test` IS `test:serial` — THE Ruby gate (one strict run,
+`0 failures / 0 errors / 0 skips`, every failure real, never re-run past). `rake test:parallel` is a SECOND
+command, never the gate: the same files in N worker processes (`min(nproc, 8)`, capped by the free Redis
+indexes; `PARALLEL_WORKERS=` overrides), each on its own `createdb -T` clone of the exported `DATABASE_URL`'s
+prepared database and its own Redis database (`1..8` minus `REDIS_URL`'s own) — the collector's summary must
+AGREE with the serial summary; `rake test:sweep` runs every method alone in a fresh process on the
+fresh-prepare state (the order-independence proof). Laws: ONE database per process (a clone per worker),
+never two suites on ONE database, never `kquest_test` from a lane (export your own `DATABASE_URL`; the runner
+reads the EXPORTED value first), prepare the template before cloning (`hanami db prepare`), the clones are
+dropped after every run. Transactional isolation is the default (`test/support/test_isolation.rb`; a class
+opts out with `non_transactional! "<reason>"` and gets a per-test reset) — the 2026-12-02 ruling stands as to
+the GATE; the runner is resurrected only behind that isolation (I29).
 
 **The design gates.** The design is executable. Nineteen checkers verify
 it — and each was proven to *bite* before it was trusted (mutate the
