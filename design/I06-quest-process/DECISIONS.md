@@ -1,6 +1,6 @@
 # I06 — quest-process: decision records
 
-Fourteen records. Status is DECIDED or OPERATOR-RULING-NEEDED (those carry
+Fifteen records. Status is DECIDED or OPERATOR-RULING-NEEDED (those carry
 Options + Recommendation; the operator ratifies at the iteration gate).
 Prior law is consumed exactly as ratified; amendments are proposals only
 (DR-14: none).
@@ -420,3 +420,41 @@ the §5 ledger markers — rejected: the phases result jsonb (I01 §3.13:
 "result jsonb (phase deliverables; shape owned by ENTRY 6 phase
 contracts R-063)") is the designated carrier; this iteration's contracts
 define the marker shape inside it, no DDL change.
+
+## DR-15 — The citation-coverage boundary guard reads the binding pass's index (every staged source, any role)
+
+**Status:** DECIDED (landed inline 2026-12-05; operator-approved in session —
+*"yes please, go ahead and do it inline"* — on the diagnosis
+`notes/note-20261205T1745Z-crypto-quest-p-noreport-citation-coverage-drift.md`).
+Carries I02 DR-19's law into the boundary — the one site it never reached.
+**Decision:** `GuardValues#citation_coverage?` — the `citation_coverage` term
+of transitions row 41 (`synthesis → verification [citation-coverage-exit]`)
+— reads the SAME index the binding pass reads,
+`Kquest::Queries::ReportBinding#citation_index` (I02 DR-19: every
+`quest_sources` row of the quest, NO role predicate), and never re-derives
+it (the composed-constants law; the `@settle_queue ||=` reader precedent).
+The gate's law is otherwise unchanged: the standing version is bound AND
+every citation row is an explicit import or resolves to a staged source of
+THIS quest.
+**Rationale:** The guard kept the pre-DR-19 `role = 'citable'` filter while
+`report_bind` followed DR-19 — two gates over one report that disagreed: the
+bind pass ACCEPTED a briefing's `agenda`-role staged sources (`[^n]`
+resolves; the version binds standing) and the boundary refused the same
+report as unmatched → P-NOREPORT (the live crypto quest `b43fa9be`,
+2026-12-05 02:27: six agenda citations among eleven on a bound standing v2,
+the three zeros 0/0/0). The guard had no test. `role` is provenance — how a
+document entered the corpus — never a citation permission (DR-19's own
+words); a whitelist in the guard was the same defect DR-19 removed from the
+index. §3's "own-quest evidence" wording is subsumed: an evidence anchor is
+a staged source.
+**Alternatives considered:** re-adding the predicate to `citation_index`
+(make agenda sources non-citable) — rejected: reverses DR-19 and re-creates
+the EMPTY index on every fresh quest (a briefing stages `agenda`; no `[^n]`
+resolves); a guard-side SQL copy of the index — rejected: a second copy is
+the drift this record closes. Tests:
+`test/orchestrator/citation_coverage_guard_test.rb` — citable / agenda /
+mixed → covered; a source staged in ANOTHER quest → not; an explicit import →
+covered; an unbound or absent standing version → not; and the boundary end
+to end — a complete synthesis whose bound report cites an agenda source
+routes `citation-coverage-exit → verification` (RED at base:
+`Expected :entered  Actual :paused`, the P-NOREPORT note).

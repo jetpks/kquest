@@ -163,7 +163,7 @@ gate: mass_decay_sustained | frontier_mass <= descent.mass_decay_cut_fraction x 
 metric: running_peak_mass | max of the phases.frontier_mass snapshots over completed descent rounds (I01 §3.13; I20 shadow instrumentation made structural)
 gate: plateau_flat | plateau_range <= descent.plateau_range_max over descent.plateau_window completed descent phases each recording a frontier_open snapshot (PoC I16)
 metric: plateau_range | max minus min of phases.frontier_open over the plateau window (I01 §3.13 snapshots)
-gate: citation_coverage | every material claim in the draft is cited and every report citation resolves to own-quest evidence or an explicitly marked import (I02 §3.4 report_citations, §9 binding pass; R-026/R-027)
+gate: citation_coverage | every material claim in the draft is cited and every report citation resolves to own-quest evidence or an explicitly marked import (I02 §3.4 report_citations, §9 binding pass; R-026/R-027; the index is the binding pass's own — every staged source of the quest, ANY role, never re-derived: DR-15, carrying I02 DR-19)
 gate: verification_clean | verification path-checking + spot checks found zero uncorrected violations (R-063; v4 astra precedent: corrections made IN phase)
 metric: web_calls_used | rollup over web tool_calls for the quest at the phase boundary (I01 §3.15; I04 FM-17 rollup point)
 metric: tokens_used | rollup over usage_events tokens for the quest (I01 §3.16; D10)

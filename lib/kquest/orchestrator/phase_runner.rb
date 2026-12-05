@@ -13,6 +13,7 @@ require_relative "../engine/retry_governor"
 require_relative "../engine/tool_harness"
 require_relative "../tools"
 require_relative "../queries/status_snapshot"
+require_relative "../queries/report_binding"
 require_relative "phase_contract"
 require_relative "briefing_executor"
 require_relative "verification_phase"
@@ -1504,6 +1505,14 @@ module Kquest
                                               .count(quest_id: @quest.fetch(:id))
       end
 
+      # The citation index's ONE reader (Kquest::Queries::ReportBinding — the
+      # binding pass's own index, I02 DR-19: every quest_sources row of the
+      # quest, NO role predicate). The citation-coverage guard reads it and
+      # never re-derives it (I06 DR-15 — the composed-constants law).
+      def report_binding
+        @report_binding ||= Kquest::Queries::ReportBinding.new(conn: @conn)
+      end
+
       # The coverage count (Kquest::Queries::ChapterCoverage — the ONE
       # reader of the skeleton's built/unbuilt predicate, I01 DR-31; the
       # prompt's UNBUILT CHAPTERS line reads the same object — never a
@@ -1658,19 +1667,20 @@ module Kquest
       end
 
       # The citation gate (see PHASE 0 note 5): the standing version is bound
-      # and every citation row resolves to a corpus source or an explicit
-      # import.
+      # and every citation row resolves to a STAGED source of the quest — ANY
+      # role — or an explicit import. The index is the binding pass's own
+      # (`report_binding.citation_index`, I02 DR-19: `role` is provenance, never
+      # a citation permission). The pre-DR-19 `role = 'citable'` filter that
+      # lived here refused the very reports `report_bind` accepted — the live
+      # crypto quest's P-NOREPORT pause of 2026-12-05 (I06 DR-15).
       def citation_coverage?
         standing = @conn[:report_versions].where(quest_id: @quest.fetch(:id), standing: true)
                                           .order(Sequel.desc(:version_seq)).first
         return false unless standing&.fetch(:bound_at)
 
-        index_ids = @conn[:quest_sources]
-                     .join(:sources, Sequel[:sources][:id] => Sequel[:quest_sources][:source_id])
-                     .where(Sequel[:quest_sources][:quest_id] => @quest.fetch(:id),
-                            Sequel[:quest_sources][:user_id] => @quest.fetch(:user_id),
-                            Sequel[:sources][:role] => "citable")
-                     .select_map(Sequel[:sources][:id])
+        index_ids = report_binding.citation_index(user_id: @quest.fetch(:user_id),
+                                                  quest_id: @quest.fetch(:id))
+                                   .map { |row| row.fetch(:id) }
         @conn[:report_citations].where(report_version_id: standing.fetch(:id)).each do |c|
           return false unless c.fetch(:imported) || index_ids.include?(c.fetch(:source_id))
         end
