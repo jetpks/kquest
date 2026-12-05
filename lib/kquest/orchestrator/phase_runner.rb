@@ -1311,6 +1311,7 @@ module Kquest
         when "v_explore_queue" then explore_queue
         when "v_survey_queue" then survey_queue
         when "v_decompose_remaining" then status[:decompose_remaining]
+        when "v_unbuilt_chapters" then unbuilt_chapters
         when "v_frontier_open" then status[:frontier_open]
         when "v_frontier_mass" then status[:frontier_mass]
         when "fb_eligible" then fb_eligible?
@@ -1372,6 +1373,15 @@ module Kquest
       def survey_queue
         @survey_queue ||= Kquest::Queries::SurveyQueue.new(conn: @conn)
                                               .count(quest_id: @quest.fetch(:id))
+      end
+
+      # The coverage count (Kquest::Queries::ChapterCoverage — the ONE
+      # reader of the skeleton's built/unbuilt predicate, I01 DR-31; the
+      # prompt's UNBUILT CHAPTERS line reads the same object — never a
+      # second definition).
+      def unbuilt_chapters
+        @unbuilt_chapters ||= Kquest::Queries::ChapterCoverage.new(conn: @conn)
+                                                     .count(quest_id: @quest.fetch(:id))
       end
 
       def status
