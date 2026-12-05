@@ -635,6 +635,59 @@ PHASE_TASK_TEXTS = {
      "I06 §9.5 (the verification Task line; I07 DR-01 ruling A cadence) — " \
      "amended 2026-11-29 (byte-citations): the mechanical spot check proves " \
      "the cited byte range against the snapshot blob, not a reproduced span"],
+  # I30 `remediate` (ENTRY 2 of the suite-remediate-wall plan; I01 DR-32): the
+  # eleventh kind's task text — the operator's standing manual recovery step
+  # (a repair session over the refused graph) automated as ONE bounded round,
+  # taught in the tools' own words (texts.rb's BARE_NOTE / UNREFERENCED_NOTE;
+  # the three fixes in THREE_ZERO_DEFINITIONS' vocabulary). The cap row rides
+  # beside it: the orchestrator's constants live in this hash (the I15
+  # precedent — verification.spot_check_n, assurance.poll_interval_s).
+  "phase_task_text.remediate" =>
+    [nil,
+     "REMEDIATE — the boundary's three-zeros sweep refused the previous " \
+     "phase. THIS phase is ONE context window with ONE goal: clear the " \
+     "VIOLATIONS block below honestly, and fix whatever else you find broken " \
+     "while you are in the graph. K-names are the claims' quest_seq (the " \
+     "status tool lists the same three counts). (1) UNREFERENCED — a claim " \
+     "with NO evidence anchor (claims need at least 1 evidence node before " \
+     "the phase gate; derived claims too): anchor it with an evidence node " \
+     "on a saved source — a reading you have READ (read or grep the passage " \
+     "first), cited by its byte range, carrying a reading that SUPPORTS the " \
+     "claim. NEVER attach a reading that does not support the claim to move " \
+     "the count: if no saved passage supports it, say so in your summary and " \
+     "pose the need on the frontier. (2) BARE — a claim that satisfies nothing " \
+     "(no terminal, no derives_from edge, no open frontier entry): give it " \
+     "exactly ONE of a typed terminal (its type and basis), a derives_from " \
+     "edge from the parent it derives from, or an open frontier entry naming " \
+     "the open question. (3) DUAL-ARM — a claim carrying BOTH a terminal and " \
+     "derives_from edges: decide whether it TERMINATES or DERIVES; the " \
+     "surface clears the terminal arm (set the claim's terminal to null and " \
+     "it derives) and carries no edge-removal tool — a claim that should " \
+     "TERMINATE keeps its terminal, and you report the edge you could not " \
+     "remove. FIX WHAT YOU FIND with the same tools — a wrong terminal, a " \
+     "mis-derived edge, a duplicate claim, a mis-cited reading; never delete " \
+     "or re-word a claim only to silence a zero. END the phase with a text " \
+     "REPAIR SUMMARY: what changed, claim by claim (K-name, what you did, " \
+     "why), then what you could not fix and why.",
+     "I01 DR-32 (I30 `remediate`, ENTRY 2 of notes/plan-20261205T0842Z-suite-" \
+     "remediate-wall.md) — operator rulings 2026-12-05, verbatim: \"preferably " \
+     "it clears the violation by referencing the unreferenced, un-bare-ing " \
+     "the bare, and fixing whatever the third one is. but we should also give " \
+     "it the ability to fix errors that may have occurred.\" The three fixes " \
+     "are THREE_ZERO_DEFINITIONS' vocabulary and the tools' own notes " \
+     "(lib/kquest/tools/texts.rb BARE_NOTE, UNREFERENCED_NOTE); every claim " \
+     "carries >= 1 evidence node, derived claims included (the truth quest " \
+     "56/56, the Ruby quest 294/294 — notes/note-20261205T0700Z-kg-quest-" \
+     "reopen-onto-decompose.md); the measured refusal that motivated the " \
+     "kind: bare=0 unreferenced=9 dual_arm=0 at decompose r2. A logged " \
+     "instrument change (truth quest K69): every edit to this row is recorded " \
+     "in a DR"],
+  "quest.remediate_max_rounds" =>
+    [4, nil, "I01 DR-32 (I30 `remediate`) — operator ruling 2026-12-05, verbatim: " \
+             "\"cap before stop-loud should be 4 consecutive remediate rounds\"; the " \
+             "consecutive-round cap the transition guard v_remediate_streak < " \
+             "quest.remediate_max_rounds reads (quest-local via process_config); " \
+             "the code fallback REMEDIATE_MAX_ROUNDS_DEFAULT mirrors it"],
   "verification.spot_check_n" =>
     [20, nil, "I07 DR-02 ruling A (fixed n = 20, seeded, stratified per " \
               "verification phase)"],

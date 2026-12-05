@@ -76,9 +76,12 @@ class CoverageRowsTest < Minitest::Test
                  "report, depth, breadth, library — the I21 order, the two repeats interleaved above their own hand-off"
     assert_equal ["quest_mode = report", "quest_mode = depth", "quest_mode = breadth", "quest_mode = library"],
                  [17, 19, 20, 21].map { |o| row_at(o)[:guard] }
-    assert_equal 50, rows.size
+    # I30 (I01 DR-32): the zeros-refusal route row leads the wildcard block at
+    # ordinal 50; the base seven follow byte-identical at 51..57.
+    assert_equal 57, rows.size
+    assert_equal %w[any-phase graph_invalid remediate], rows[49].values_at(:from_phase, :event, :to_phase)
     assert_equal %w[any-phase any-phase any-phase any-phase any-work-phase any-finisher-phase any-work-phase],
-                 rows.last(7).map { |r| r[:from_phase] }, "ordinals 44..50 are the wildcard block"
+                 rows.last(7).map { |r| r[:from_phase] }, "ordinals 51..57 are the base wildcard block"
     coverage = rows.select { |r| r[:guard].include?("v_unbuilt_chapters") }
     assert_equal [16, 18], coverage.map { |r| r[:ordinal] }, "exactly the two coverage rows (ruling (3): no breadth/library twin)"
   end

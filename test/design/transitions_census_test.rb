@@ -36,10 +36,12 @@ class TransitionsCensusTest < Minitest::Test
 
   # The live table's closed leg extensions beyond the I06 checker enums, with
   # their introducing iterations: the phase kinds (I19 `settle`, I21
-  # `explore-survey`, descent-drain, corroborate) and their exit disciplines.
-  LIVE_FROM_TO_EXTENSIONS = %w[corroborate descent-drain explore settle survey].freeze
+  # `explore-survey`, descent-drain, corroborate, I30 `remediate` — I01 DR-32)
+  # and their exit disciplines (`graph-remediate`, `remediated-return`).
+  LIVE_FROM_TO_EXTENSIONS = %w[corroborate descent-drain explore remediate settle survey].freeze
   LIVE_EXIT_EXTENSIONS = %w[budget-done corroborate-repeat drain-entry drain-repeat
-                            explore-repeat queue-drained-exit settle-repeat survey-repeat].freeze
+                            explore-repeat graph-remediate queue-drained-exit remediated-return
+                            settle-repeat survey-repeat].freeze
 
   ENUM_NAMES = %w[FROM_ENUM EVENT_ENUM TO_ENUM EXIT_ENUM].freeze
 

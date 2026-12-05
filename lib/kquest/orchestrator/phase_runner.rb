@@ -55,11 +55,24 @@ module Kquest
       # BOTTOM of the transition table, so a kind-specific row (the
       # budget-done rows) is evaluated before the wildcard it competes with
       # (first applicable row fires — evaluate_transition).
+      #
+      # I30 `remediate` (I01 DR-32): the eleventh kind joins BOTH work lists —
+      # the zeros-refused boundary routes through the any-phase graph_invalid
+      # row to a fresh remediate round, a refused remediate round routes the
+      # same way (the consecutive-round chain), and the work backstops (budget,
+      # phase cap, retry) fire from it like any work phase. It is never a
+      # finisher (any-finisher-phase does not list it).
       WILDCARDS = {
-        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain settle corroborate explore survey synthesis verification],
-        "any-work-phase" => %w[decompose frontier-build descent descent-drain settle corroborate explore survey],
+        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain settle corroborate explore survey synthesis verification remediate],
+        "any-work-phase" => %w[decompose frontier-build descent descent-drain settle corroborate explore survey remediate],
         "any-finisher-phase" => %w[synthesis verification]
       }.freeze
+
+      # Every phase kind the wildcards cover — the LITERAL vocabulary a
+      # transition guard's right-hand side may name (`resumes_kind = <kind>`,
+      # I01 DR-32 — the `quest_mode = <mode>` precedent, GuardValues::QUEST_MODES).
+      # Derived from the wildcards, never a second literal list.
+      PHASE_KIND_LITERALS = (WILDCARDS.fetch("any-phase") + WILDCARDS.fetch("any-finisher-phase")).uniq.freeze
 
       # The drain loud law (I06 §4.3 ENDGAME DRAIN, I12 — the dead loud-exits
       # constant superseded at its own site): the drain firings are LOUD
@@ -611,7 +624,7 @@ module Kquest
           perform_stop!(quest, phase, rule_id, reason, row)
           :stopped
         else
-          enter_phase!(quest, row, config)
+          enter_phase!(quest, row, config, refused_phase: phase)
           :entered
         end
       end
@@ -735,12 +748,22 @@ module Kquest
           "never-worked=#{values.value('v_survey_queue')} (I01 DR-26)"
       end
 
-      def enter_phase!(quest, row, config)
+      # `refused_phase:` is the boundary phase whose refusal routed here (I01
+      # DR-32, I30 `remediate`): when the target is `remediate`, the refused
+      # kind rides the mint as `result.resumes_kind` — the return row's guard
+      # reads it (`resumes_kind = <kind> → <kind>`), so the return is DATA
+      # and the runner encodes no kind. Through a remediate chain (a refused
+      # remediate row) the ORIGINAL refused kind is carried, never
+      # `remediate` itself. Every other target mints exactly as before.
+      def enter_phase!(quest, row, config, refused_phase: nil)
         kind = row.fetch(:to_phase)
         round = @conn[:phases].where(quest_id: quest.fetch(:id), kind: kind).count + 1
-        phase_id = @conn[:phases].insert(user_id: quest.fetch(:user_id),
-                                         quest_id: quest.fetch(:id), kind: kind,
-                                         round_no: round, state: "pending")
+        mint = {user_id: quest.fetch(:user_id), quest_id: quest.fetch(:id), kind: kind,
+                round_no: round, state: "pending"}
+        if kind == "remediate"
+          mint[:result] = Sequel.lit("?::jsonb", JSON.generate("resumes_kind" => resumes_kind_for(quest, config, refused_phase)))
+        end
+        phase_id = @conn[:phases].insert(**mint)
         if row.fetch(:phase_kind_exit) == "mass-floor-gate"
           values = GuardValues.new(conn: @conn, quest: quest, phase: nil, config: config,
                                    session_id: nil, watcher: @watcher)
@@ -751,6 +774,21 @@ module Kquest
                        "floor #{fmt(floor)})"
         end
         phase_id
+      end
+
+      # The refused kind a minted remediate round resumes (I01 DR-32): the
+      # SAME guard value the return rows read — `GuardValues#resumes_kind`
+      # over the boundary phase — so the mint and the gate cannot disagree:
+      # the boundary phase's kind, or (when it is itself a remediate row) the
+      # `result.resumes_kind` it carries (the chain keeps the ORIGINAL refused
+      # kind). nil when there is no boundary phase: the row is unreachable
+      # from briefing-init, and a nil is a value the return rows never match
+      # (the loud fallback, never a silent route).
+      def resumes_kind_for(quest, config, refused_phase)
+        return nil unless refused_phase
+
+        GuardValues.new(conn: @conn, quest: quest, phase: refused_phase, config: config,
+                        session_id: nil, watcher: @watcher).value("resumes_kind")
       end
 
       def fire_unmatched_pause(quest, phase, event, reason: nil)
@@ -1262,6 +1300,15 @@ module Kquest
       # itself, so the guard reads the mode with no Ruby list per row.
       QUEST_MODES = %w[report depth breadth library].freeze
 
+      # The consecutive-remediate cap's code fallback (I01 DR-32 — the
+      # `phase.repair_teach_cap` / `descent.drain_rounds_max` precedent): the
+      # seeded `quest.remediate_max_rounds` tool_config row is the operator's
+      # handle and a quest's process_config override wins over both; when
+      # neither exists (an unseeded database, the suite's config teardowns)
+      # the boundary still carries the ruled cap. Operator ruling 2026-12-05:
+      # "cap before stop-loud should be 4 consecutive remediate rounds".
+      REMEDIATE_MAX_ROUNDS_DEFAULT = 4
+
       def initialize(conn:, quest:, phase:, config:, session_id:, watcher:)
         @conn = conn
         @quest = quest
@@ -1312,6 +1359,9 @@ module Kquest
         when "v_survey_queue" then survey_queue
         when "v_decompose_remaining" then status[:decompose_remaining]
         when "v_unbuilt_chapters" then unbuilt_chapters
+        when "v_remediate_streak" then remediate_streak
+        when "resumes_kind" then resumes_kind
+        when "quest.remediate_max_rounds" then config_key("quest.remediate_max_rounds") || REMEDIATE_MAX_ROUNDS_DEFAULT
         when "v_frontier_open" then status[:frontier_open]
         when "v_frontier_mass" then status[:frontier_mass]
         when "fb_eligible" then fb_eligible?
@@ -1340,6 +1390,7 @@ module Kquest
         when "phase_elapsed_s" then phase_elapsed_s
         when /\A(quest|phase|descent|engine|tools|assurance)\.[a-z_]+\z/ then config_key(name)
         when *QUEST_MODES then name # an entry row's `quest_mode = <mode>` literal
+        when *PhaseRunner::PHASE_KIND_LITERALS then name # a return row's `resumes_kind = <kind>` literal (I01 DR-32)
         else raise Kquest::Engine::Error,
                   "unresolvable guard identifier #{name.inspect} — the I06 §3 vocabulary, a " \
                   "config key, or a law view are the legal resolutions"
@@ -1387,6 +1438,44 @@ module Kquest
       def status
         @status ||= @snapshot.status_fields(user_id: @quest.fetch(:user_id),
                                             quest_id: @quest.fetch(:id))
+      end
+
+      # The consecutive-remediate ledger (I01 DR-32): the number of TRAILING
+      # `remediate` rows in the quest's phase sequence — the runner's own
+      # latest_phase order (created_at, round_no) walked from the newest row.
+      # 0 right after a refused work phase; n while n remediate rounds in a
+      # row have been refused; any non-remediate row resets it. The fifth
+      # consecutive refusal reads the cap and falls to the stop-loud row.
+      def remediate_streak
+        @remediate_streak ||= @conn[:phases].where(quest_id: @quest.fetch(:id))
+                                            .order(Sequel.desc(:created_at), Sequel.desc(:round_no))
+                                            .select_map(:kind)
+                                            .take_while { |kind| kind == "remediate" }.size
+      end
+
+      # The refused kind a remediate round returns to (I01 DR-32) — read at
+      # the boundary phase: a refused WORK phase names its own kind (the
+      # value the mint writes); a remediate row names the `result.resumes_kind`
+      # its mint wrote (the chain keeps the ORIGINAL refused kind). nil when
+      # there is no boundary phase or the remediate row carries none (an
+      # operator-minted row) — every `resumes_kind = <kind>` clause compares
+      # false and the boundary takes the loud fallback pause.
+      def resumes_kind
+        return nil unless @phase
+
+        kind = @phase.fetch(:kind)
+        return kind unless kind == "remediate"
+
+        # The jsonb→ruby typing varies by extension load order across
+        # connections (a JSONBHash is NOT a Hash) — the TEXT form is the
+        # honest constant (the terminal_artifact? / verification_clean?
+        # precedent).
+        text = @conn[:phases].where(id: @phase.fetch(:id)).get(Sequel.lit("result::text"))
+        return nil unless text
+
+        JSON.parse(text)["resumes_kind"]
+      rescue JSON::ParserError
+        nil
       end
 
       def agenda_staged?

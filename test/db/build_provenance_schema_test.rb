@@ -140,9 +140,12 @@ class BuildProvenanceSchemaTest < Minitest::Test
     assert_equal 1, builds.count, "rolled back — the declaration survives"
   end
 
-  def test_the_migration_is_the_thirty_second
+  # I30 (I01 DR-32) added the remediate kind's migration after this one — the
+  # I25 migration is present and followed by later law (a floor, never a pin
+  # on whatever migration is newest).
+  def test_the_migration_is_recorded_and_followed_only_by_later_law
     names = Dir[File.expand_path("../../config/db/migrate/*.rb", __dir__)].sort
-    assert_equal "20261205010000_add_build_provenance.rb", File.basename(names.last)
-    assert_equal 32, names.size
+    assert_includes names.map { |n| File.basename(n) }, "20261205010000_add_build_provenance.rb"
+    assert_operator names.size, :>=, 33
   end
 end

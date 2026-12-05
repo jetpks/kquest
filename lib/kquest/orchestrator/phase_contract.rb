@@ -449,9 +449,54 @@ module Kquest
           entries = ["none owed"] if entries.empty?
           parts << "#{label} (#{queue.fetch(:count)} owed, production order): #{entries.join('; ')}"
         end
+        if kind == "remediate"
+          # THE VIOLATIONS (I30 `remediate`, I01 DR-32): the three zeros NAMED
+          # — each zero's claims by K-name (quest_seq), the counts the STATUS
+          # line's own (StatusSnapshot#zero_violations reads the same three
+          # datasets the counts read — the prompt and the gate cannot
+          # disagree), capped at a fixed 12 per zero with the honest
+          # (+N more) (the UNBUILT CHAPTERS shape); `none` at zero — never
+          # silence. Then the refused kind this round returns to when the
+          # zeros hold (the return row's own guard value, read through the
+          # SAME GuardValues the boundary reads), never a guessed kind.
+          parts.concat(violations_lines)
+        end
         markers = carried_stop_markers
         parts << "STOP MARKERS: #{markers.join(' | ')}" unless markers.empty?
         parts.join("\n")
+      end
+
+      VIOLATIONS_CAP = 12
+      VIOLATION_LABELS = {bare_claims: "BARE CLAIMS", unreferenced: "UNREFERENCED CLAIMS",
+                          dual_arm_claims: "DUAL-ARM CLAIMS"}.freeze
+
+      def violations_lines
+        violations = Kquest::Queries::StatusSnapshot.new(conn: @conn)
+                                                    .zero_violations(quest_id: quest_id, cap: VIOLATIONS_CAP)
+        lines = ["VIOLATIONS (the three zeros this round must clear — K<n> is the claim's quest_seq; " \
+                 "the counts are the STATUS line's own):"]
+        VIOLATION_LABELS.each do |zero, label|
+          set = violations.fetch(zero)
+          shown = set.fetch(:seqs).map { |seq| "K#{seq}" }
+          line = "#{label} (#{set.fetch(:count)}): "
+          line += if shown.empty?
+                    "none"
+                  else
+                    shown.join(" ") + (set.fetch(:count) > shown.size ? " (+#{set.fetch(:count) - shown.size} more)" : "")
+                  end
+          lines << line
+        end
+        values = Kquest::Orchestrator::GuardValues.new(conn: @conn, quest: @quest, phase: @phase,
+                                                       config: @config, session_id: nil, watcher: nil)
+        resumes = values.value("resumes_kind")
+        lines << if resumes
+                   "RESUMES: #{resumes} — when the zeros hold, the boundary returns to a NEW round of this kind; " \
+                     "while they are red it starts another remediate round, up to the cap."
+                 else
+                   "RESUMES: none — no refused kind is recorded on this row; when the zeros hold the " \
+                     "boundary pauses loudly for the operator."
+                 end
+        lines
       end
 
       # The stop markers carried as provenance (I06 §5 item 4): the quest's

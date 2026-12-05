@@ -14,14 +14,42 @@ module Kquest
         @conn = conn
       end
 
+      # The THREE ZEROS' predicates, defined ONCE (I30 `remediate`, I01 DR-32):
+      # the `status` counts and the remediate prompt's VIOLATIONS lists read
+      # the SAME three datasets over v_claim_closure — the prompt and the
+      # gate cannot disagree about which claims a zero names. Each predicate
+      # is byte-identical to the one the landed counts carried.
+      ZERO_PREDICATES = {
+        bare_claims: ->(closure) { closure.where(bare: true) },
+        unreferenced: ->(closure) { closure.where(Sequel.lit("evidence_count = 0")) },
+        dual_arm_claims: ->(closure) { closure.where(Sequel.lit("has_terminal AND derives_from_count > 0")) }
+      }.freeze
+
+      # {zero => dataset} for one quest's claims — the ONE definition of the
+      # three zeros' membership.
+      def zero_sets(quest_id:)
+        closure = @conn[:v_claim_closure].where(quest_id: quest_id)
+        ZERO_PREDICATES.transform_values { |predicate| predicate.call(closure) }
+      end
+
+      # The zeros NAMED (I01 DR-32): per zero, its count and the first `cap`
+      # claim quest_seqs in quest_seq order — the remediate prompt's
+      # VIOLATIONS block renders them by K-name with the honest (+N more);
+      # the counts are the STATUS line's own (zero_sets).
+      def zero_violations(quest_id:, cap:)
+        zero_sets(quest_id: quest_id).to_h do |zero, set|
+          [zero, {count: set.count, seqs: set.order(:quest_seq).limit(cap).select_map(:quest_seq)}]
+        end
+      end
+
       # The `status` dashboard: the eight frozen fields.
       def status_fields(user_id:, quest_id:)
         claims = @conn[:claims].where(user_id: user_id, quest_id: quest_id).count
         evidence = @conn[:evidence].where(user_id: user_id, quest_id: quest_id).count
-        closure = @conn[:v_claim_closure].where(quest_id: quest_id)
-        bare = closure.where(bare: true).count
-        unreferenced = closure.where(Sequel.lit("evidence_count = 0")).count
-        dual_arm = closure.where(Sequel.lit("has_terminal AND derives_from_count > 0")).count
+        sets = zero_sets(quest_id: quest_id)
+        bare = sets.fetch(:bare_claims).count
+        unreferenced = sets.fetch(:unreferenced).count
+        dual_arm = sets.fetch(:dual_arm_claims).count
         decompose_remaining =
           @conn[:v_decompose_remaining].where(quest_id: quest_id).get(:unmined_citable) || 0
         mass_row = @conn[:v_frontier_mass].where(quest_id: quest_id).first
