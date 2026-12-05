@@ -498,3 +498,124 @@ semantics to gain one field; the honest path is the patch; (b) wrapping
 `Client#stream` directly and hand-rolling the tool batch — rejected:
 duplicates Chat's concurrency/join/cancel discipline (the hardest-won part
 of the gem, per its D5/D7/D8 spec annotations).
+## DR-14 — The context window is the bound: the turn cap is a 128 backstop for every phase kind, and the hard wall on a work phase ends the session and the boundary routes (end-and-route); finishers keep pause-and-present — I31 `turn-cap-and-wall`, operator rulings 2026-12-05
+
+**Status:** DECIDED (operator, 2026-12-05; the plan ENTRY 3 of
+notes/plan-20261205T0842Z-suite-remediate-wall.md; I31 `turn-cap-and-wall`)
+**Ruling (operator, recorded verbatim):** "we should raise the turn cap to
+128 as well. the bounding shouldn't be turns, it should be the context
+window"; and, of the five numbered rulings of the same session, "4. should
+be end-and-route 5. finishers cap riding to 128 yes".
+**Decision:**
+1. **The turn cap is a backstop, not the bound.** `PhaseContract::DEFAULT_MAX_TURNS`
+   is 128 for every autonomous phase kind — the finishers (`synthesis`,
+   `verification`) ride (ruling 5); the quest-local `phase.max_turns`
+   override keeps its shape (`process_config["phase.max_turns"]`, an
+   Integer). Measured grounds: across all 28 autonomous sessions on both
+   live quests the cap (64) ended four (crypto synthesis r1/r2, kg decompose
+   r2, crypto settle r9) and the wall was never reached (peak 158k of 229k
+   usable = 69 %); the kg round died at 40 % mid-anchoring with nine
+   unanchored claims → `graph_invalid`. Scope boundary: the cap law covers
+   the AUTONOMOUS phase kinds. The operator's interactive briefing and
+   repair exchanges (`BriefingContract` / `RepairContract`) keep their own
+   64 — a human is present there, a wall in an operator-driven exchange is
+   pause-and-present by construction, and end-and-route has no meaning in a
+   conversation the operator drives.
+2. **The wall on a WORK phase is end-and-route (ruling 4).** A work phase is
+   the `any-work-phase` family — the transition table's own expansion
+   (`decompose frontier-build descent descent-drain settle corroborate
+   explore survey remediate`; I01 DR-32's kind included). When the hard band
+   (FM-02; `context_tokens >= ceiling_hard_tokens`, measured by the
+   provider's own tokenizer over the assembled context) fires at a turn
+   boundary, the session ends there; the LoopDriver makes NO supervisor call
+   (no DR-06 menu record, no pause); the runner banks the session, marks the
+   phase row `complete` — the turn cap's own classification, so the
+   E-zero-delta law holds: a completed work round plus a boundary plus the
+   monotone coverage signals — and records the wall as PROVENANCE on the
+   row: `result.ceiling` = the driver's hard-band note verbatim (the measured
+   context tokens, the usable window, the percent, the ceiling menu record)
+   and `result.note` names the wall and the law. The quest stays `active`
+   — no pause — and the boundary evaluates `phase_complete` normally: the
+   transition table decides (loop, hand-off, or `graph_invalid → remediate`
+   under I01 DR-32). A fresh round cold-boots a fresh context.
+3. **The wall on a FINISHER keeps pause-and-present, byte-identically.** On
+   `synthesis` and `verification` the hard band is the 2026-11-28 churn fix
+   unchanged: the session ends with the DR-06 menu recorded on the phase row,
+   the quest is paused, the runner writes the `failed` row with the landed
+   pause-and-present note, and resume is the resume door's `model_config`
+   merge. The warn band (SR-15) is unchanged — pressure, never a stop.
+4. **One law, two sites, one predicate.** The wall is decided at two sites
+   and both read the SAME family membership (`PhaseRunner#finisher_phase?`,
+   the `any-finisher-phase` wildcard — never a second list): (a) the
+   driver's hard arm — `LoopDriver` knows no phase kind; the caller states
+   the law (`pause_at_ceiling:`, default true = pause-and-present, so every
+   constructor that states nothing — the briefing/repair exchanges, the
+   ladder, the finishers — keeps today's behavior; `PhaseRunner#drive_session`
+   passes `finisher_phase?(kind)`); (b) the boundary's stop-rule sweep —
+   SR-16 (`context_window_fraction >= 1.0`, the just-ended session's
+   `context_tokens_peak` over the provider's usable window) is the wall's
+   backstop and is kind-conditional: on a work phase the crossing is
+   REPORTED (`crossed_rules` + the advisory boundary-crossing signal) and
+   NEVER routed — without this arm the completed round's boundary would run
+   with the peak still over the band and pause the quest, voiding ruling 4;
+   on a finisher, and at every phase-less boundary, it routes
+   `transcript_ceiling → paused` exactly as before. The `action` cell of the
+   stop-rules TSV is DISPLAY-ONLY (the console's stop-rules reference renders
+   it; no code path branches on it — routeability keys on `HARD_BY_NATURE`
+   and the rule's mode), and `ck_stop_rules_action` admits exactly
+   `route-to-synthesis / pause-and-present / stop-loud / adjust`: it stays
+   `pause-and-present` — the finisher's outcome. The description cell states
+   the kind-conditionality (a data change with provenance, this DR cited).
+5. **Amendments to prior law, recorded here (the texts stay as ratified
+   artifacts; this DR is the amendment of record):** FM-02's action text
+   ("at the hard ceiling END the session at the boundary, then the RUNTIME
+   OPERATOR DECIDES per DR-06") and I06 §5's table row ("transcript hard
+   ceiling → paused (pause-and-present)") hold for finishers and
+   phase-less boundaries; on a work phase the end routes (decision 2).
+   DR-06's never-truncate-a-live-context law holds everywhere.
+**Rationale:** The cap was bounding sessions that the window could have
+carried: four of 28 live sessions ended at the cap while none reached the
+wall, and the one that mattered died mid-anchoring and was refused at the
+boundary for it. Raising the cap alone would have traded the cap stop for a
+wall pause — at 128 turns the heavier sessions reach the wall, and the
+2026-11-28 fix made the wall a pause. The churn that fix killed was a
+FAILED row re-running with no progress accounting; a COMPLETED round plus a
+boundary plus the monotone coverage signals is a different shape — the
+boundary already decides what a finished work round means.
+**Alternatives considered:** (a) raise the cap and keep the wall's pause —
+rejected: the wall would pause every heavy session (the operator: "the
+bounding shouldn't be turns, it should be the context window"); (b) make
+end-and-route apply to the finishers too — rejected by ruling 5's
+companion ("finishers cap riding to 128" — the finishers' wall stays
+pause-and-present: a half-written report is preserved and the operator
+disposes); (c) express the kind-conditionality as data — a stop-rules row
+per family or a changed `action` cell — rejected: the stop-rules table has
+no phase-kind dimension, `action` is display-only, and the CHECK admits
+four fixed values (a migration for a label); (d) drop SR-16 from the
+boundary sweep entirely (the driver is the wall's only site) — rejected:
+it is the backstop for a session that ended by terminal or cap over the
+band on a finisher; the kind-conditional arm keeps that backstop where it
+belongs; (e) let the driver read the phase kind from the database —
+rejected: the engine layer never reads the transition vocabulary; the
+caller states the law (the `terminal_remediation` seam's shape).
+**Consequences declared:** (1) **The declared limit (accepted under ruling
+4):** a round that cannot progress within one context window loops — the
+wall completes it, the boundary loops (or refuses into `remediate`), the
+next round reaches the wall again — until SR-01's phase cap
+(`any-work-phase phase_cap → synthesis`) ends the loop; the boundary lines
+(`PROCESS_STOP: … route: …`, the carried markers, the `result.ceiling`
+provenance on every walled round) carry the honesty, and the operator reads
+the pattern. (2) `result.ceiling` on a work phase carries the DR-06 menu
+record as PROVENANCE only — no menu is presented and the operator is not
+asked; the `rule` text inside that record is the finisher path's. (3) The
+operator's interactive briefing/repair contracts keep 64 (decision 1) —
+one constant each if the operator wants them to ride. (4) No migration: the
+cap is a code constant, the SR-16 description is a seeded config row healed
+at every `hanami db prepare` (dev is seeded by the operator after
+landing); the running `bin/dev` keeps the old law until it is restarted.
+(5) The tests: the classifier table (`[:ceiling_ended, <work kind>] →
+:completed`, the finishers' rows kept), the driver's hard arm under both
+laws, the wall → `complete` + provenance + the boundary's three outcomes
+(loop, hand-off, `graph_invalid → remediate`) through the real runner, the
+finisher twins' pause byte-identical, SR-16 reported-not-routed on a work
+phase and routed on a finisher, the 128 default and the override's shape.

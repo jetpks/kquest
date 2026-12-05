@@ -26,12 +26,27 @@ module Kquest
     #   assemble_context(turn)  → {instructions: String, messages: [Message]}
     #   terminal?(turn:, chat:) → Boolean
     #   max_turns               → Integer
+    #
+    # `pause_at_ceiling:` — the hard wall's LAW for this session (I04 DR-14, I31
+    # `turn-cap-and-wall`; operator ruling 2026-12-05: "4. should be
+    # end-and-route"). The driver knows no phase kind (the engine layer never
+    # reads the transition vocabulary): the CALLER states the law. `true` (the
+    # default — every constructor that states nothing keeps today's behavior
+    # byte-identically: the finishers' phase sessions, the operator's briefing
+    # and repair exchanges, the ladder) is pause-and-present — the DR-06 menu
+    # recorded on the phase row, the session ended at the ceiling, the quest
+    # paused. `false` — PhaseRunner#drive_session passes it for a WORK phase —
+    # is end-and-route: the session ends at the turn boundary with NO supervisor
+    # call (no menu record, no pause); the runner banks the session, marks the
+    # round COMPLETE with the wall as provenance, and the boundary routes.
+    # The warn band is not this seam's (pressure, never a stop — unchanged).
     class LoopDriver
       attr_reader :chat, :turns
 
       def initialize(conn:, desk:, harness:, ledger:, budgeter:, watch:, governor:,
                      supervisor:, contract:, config:, tools: [], chat: nil,
-                     publisher: nil, sleeper: ->(s) { sleep s }, tokenizer: nil)
+                     publisher: nil, sleeper: ->(s) { sleep s }, tokenizer: nil,
+                     pause_at_ceiling: true)
         @conn = conn
         @config = config
         @desk = desk
@@ -62,6 +77,7 @@ module Kquest
         # warn note (warn is pressure, not a stop — it never ends anything)
         @ceiling_signal_band = nil
         @warn_noted = false
+        @pause_at_ceiling = pause_at_ceiling
         # The pane's tool-result cursor: results ride agent.turn (the same
         # event as the blocks, in the blob's own order — final, then its
         # tool_result lines; ConsoleAgentLog renders the same shape). The
@@ -576,8 +592,20 @@ module Kquest
                                     "at 100% pauses for the operator)"}
           end
         when :hard
-          # THE WALL — and pause-and-present FOR REAL (the 2026-11-28 churn
-          # fix): the hard arm ends the session with the DR-06 menu AND
+          # THE WALL (I04 DR-14, I31 — end-and-route on a work phase):
+          # the session ends at the turn boundary, and the CALLER's law
+          # decides what the end means. `pause_at_ceiling: false` (a WORK
+          # phase): no supervisor call at all — the runner banks the session,
+          # marks the round complete with the wall as provenance and the
+          # boundary routes (the transition table decides: loop, hand-off, or
+          # graph_invalid → remediate); the quest is NOT paused. Raising the
+          # cap to 128 without this arm would have traded the cap stop for a
+          # wall pause — the operator's ruling: "the bounding shouldn't be
+          # turns, it should be the context window".
+          # `pause_at_ceiling: true` — pause-and-present FOR REAL (the
+          # 2026-11-28 churn fix, byte-identical): the finishers, and every
+          # session whose caller states nothing (the briefing/repair
+          # exchanges). The hard arm ends the session with the DR-06 menu AND
           # pauses the quest. Before the fix the ceiling arms returned
           # :ceiling_ended without pausing — the runner wrote a
           # pause-and-present note on an ACTIVE quest, the failed phase
@@ -586,17 +614,23 @@ module Kquest
           # every 4-9 minutes for two hours).
           tokens = @budgeter.context_tokens
           window = @desk.ceiling_hard_tokens
+          percent = (100.0 * tokens / window).round
           menu = @budgeter.ceiling_menu_record
-          @supervisor.end_at_ceiling!(session_id: @desk.session.fetch(:id),
-                                      phase_id: @desk.session.fetch(:phase_id), menu_record: menu)
-          @supervisor.pause_quest!(user_id: @desk.session.fetch(:user_id),
-                                   quest_id: @desk.session.fetch(:quest_id),
-                                   note: "FM-02: context window exhausted (#{tokens} of " \
-                                         "#{window} usable tokens, " \
-                                         "#{(100.0 * tokens / window).round}%) at the turn " \
-                                         "boundary — pause-and-present; the swap/compact routing " \
-                                         "rides the resume door's model_config merge")
-          @result_notes << {ceiling: "hard", menu: menu}
+          if @pause_at_ceiling
+            @supervisor.end_at_ceiling!(session_id: @desk.session.fetch(:id),
+                                        phase_id: @desk.session.fetch(:phase_id), menu_record: menu)
+            @supervisor.pause_quest!(user_id: @desk.session.fetch(:user_id),
+                                     quest_id: @desk.session.fetch(:quest_id),
+                                     note: "FM-02: context window exhausted (#{tokens} of " \
+                                           "#{window} usable tokens, #{percent}%) at the turn " \
+                                           "boundary — pause-and-present; the swap/compact routing " \
+                                           "rides the resume door's model_config merge")
+          end
+          # The wall's evidence — the returned record (the runner writes it
+          # to the work phase's result as provenance): the measured tokens,
+          # the usable window, the percent, and the ceiling menu record.
+          @result_notes << {ceiling: "hard", context_tokens: tokens, window_tokens: window,
+                            percent: percent, menu: menu}
           return :ceiling_ended
         end
 

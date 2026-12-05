@@ -34,8 +34,12 @@ class LoopDriverTest < Minitest::Test
     def encode(_payload) = [0] * tokens
   end
 
+  # `pause_at_ceiling:` (I31 — the hard wall's law is the CALLER's statement):
+  # nil omits the keyword, so every other case proves the DEFAULT (true =
+  # pause-and-present, today's behavior) — only the end-and-route case passes
+  # false, the value PhaseRunner#drive_session states for a work phase.
   def build_engine(contract:, tools: [], config_overrides: {}, max_retries: 0, tenancy: nil,
-                   publisher: nil, sleeper: nil, context_tokens: nil)
+                   publisher: nil, sleeper: nil, context_tokens: nil, pause_at_ceiling: nil)
     tenancy ||= mint_user!(PipelineFixtures.mint_tenancy(conn))
     @user_id = tenancy[:user_id]
     conn[:llm_providers].where(name: "driver-test-provider").delete
@@ -81,6 +85,7 @@ class LoopDriverTest < Minitest::Test
                                             # = 8192−512 = 7680, warn = 6912
                                             tokenizer: context_tokens ? FakeTokenizer.new(context_tokens) : nil,
                                             publisher: publisher,
+                                            **(pause_at_ceiling.nil? ? {} : {pause_at_ceiling: pause_at_ceiling}),
                                             # the drain window's sleeper records like the
                                             # governor's — no test ever sleeps for real
                                             sleeper: sleeper || ->(s) { @sleeps << s })
@@ -263,6 +268,43 @@ class LoopDriverTest < Minitest::Test
                "the session is banked at the boundary"
     assert_equal 8000, conn[:sessions].where(id: @session_id).get(:context_tokens_peak),
                  "the real observed peak lands on the session row (the tripwire reads it)"
+  end
+
+  # I31 (I04 DR-14 — END-AND-ROUTE, operator ruling 2026-12-05: "4. should
+  # be end-and-route" / "the bounding shouldn't be turns, it should be the
+  # context window"): when the CALLER states the work-phase law
+  # (`pause_at_ceiling: false` — what PhaseRunner#drive_session passes for a
+  # work phase), the hard wall ends the session at the turn boundary with NO
+  # supervisor call — the quest is NOT paused, no lifecycle row, no DR-06
+  # menu record on the phase row (the runner banks the session and writes the
+  # wall as provenance on the COMPLETED round) — and the driver's hard-band
+  # note carries the record: the measured tokens, the usable window, the
+  # percent, the ceiling menu record. The default (omitted) stays
+  # pause-and-present — the case above.
+  def test_FM02_the_hard_wall_ends_the_session_without_a_pause_when_the_caller_states_end_and_route
+    @mock.script([{type: :text, content: "one turn is enough to cross the hard wall"}])
+    driver, = build_engine(contract: text_contract, context_tokens: 8000, pause_at_ceiling: false)
+
+    verdict = nil
+    Sync { verdict = driver.run }
+
+    assert_equal :ceiling_ended, verdict, "the same raw verdict — the classification is the runner's"
+    assert_equal "active", conn[:quests].where(id: @quest_id).get(:state),
+                 "end-and-route: NO pause — the quest never leaves active"
+    assert_empty conn[:quest_lifecycle_events].where(quest_id: @quest_id),
+                 "no lifecycle transition — nothing stopped or paused"
+    refute conn[:phases].where(id: @phase_id).first[:result].to_s.include?('"ceiling"'),
+           "no DR-06 menu record on the phase row — the wall's provenance is the runner's write"
+    assert_equal 8000, conn[:sessions].where(id: @session_id).get(:context_tokens_peak),
+                 "the real observed peak still lands on the session row (SR-16's measure)"
+    wall = driver.result_notes.find { |n| n[:ceiling] == "hard" }
+    refute_nil wall, "the hard-band note — the wall's evidence"
+    assert_equal 8000, wall[:context_tokens]
+    assert_equal 7680, wall[:window_tokens], "hard = 8192 − 512 for the test provider"
+    assert_equal 104, wall[:percent]
+    assert_equal "A swap-at-the-wall", wall[:menu][:options].first, "the ceiling menu record rides the note as provenance"
+    assert_equal "DR-06: the RUNTIME OPERATOR DECIDES — never truncate a live context mid-flight", wall[:menu][:rule]
+    assert_equal 1, driver.result_notes.count { |n| n[:ceiling] == "hard" }, "once"
   end
 
   # The 2026-11-28 ruling: WARN IS NOT A STOP. The warn band (6912-7679

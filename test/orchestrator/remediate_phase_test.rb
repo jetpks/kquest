@@ -246,7 +246,7 @@ class RemediatePhaseTest < Minitest::Test
         session: {id: SecureRandom.uuid, user_id: @user_id, quest_id: @quest_id,
                   phase_id: new_round[:id], model: "test-model"}
       )
-      assert_equal 64, contract.max_turns, "#{kind}: the landed finisher turn cap (ENTRY 3's constant untouched)"
+      assert_equal 128, contract.max_turns, "#{kind}: the finishers ride the 128 turn cap (I31, operator ruling 5)"
       assert_equal :failed, @runner.send(:classify_verdict, :turn_cap, kind: kind),
                    "#{kind}: the I13 finisher classification is unchanged"
       err = assert_raises(Kquest::Engine::Error) do

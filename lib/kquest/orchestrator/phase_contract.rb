@@ -21,7 +21,14 @@ module Kquest
     # assembled prompt is a pure function of durable state + then-current
     # config (L13: config reads live at boundaries).
     class PhaseContract
-      DEFAULT_MAX_TURNS = 64
+      # The per-session turn cap — a BACKSTOP, never the bound (I04 DR-14, I31
+      # `turn-cap-and-wall`; operator ruling 2026-12-05: "we should raise the
+      # turn cap to 128 as well. the bounding shouldn't be turns, it should be
+      # the context window" / "finishers cap riding to 128 yes"). 64 ended four
+      # of 28 live sessions before any reached the wall; the context wall
+      # (FM-02 hard) is the bound for EVERY kind — the finishers ride the same
+      # cap. The quest-local `phase.max_turns` override keeps its shape.
+      DEFAULT_MAX_TURNS = 128
 
       # The THREE-ZERO DEFINITIONS (I06-RS A4 — defined ONCE here;
       # RepairContract and the turn-end remediation message reference this

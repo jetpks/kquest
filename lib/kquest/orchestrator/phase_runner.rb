@@ -270,12 +270,20 @@ module Kquest
         begin
           contract = @contract_factory.call(conn: @conn, quest: quest, phase: phase,
                                             session: session, config: config)
-          _ledger, raw_verdict = drive_session(session:, provider_row:, contract:, config:)
+          # The wall's law is stated by the CALLER (I04 DR-14, I31): the driver
+          # knows no phase kind — a finisher's session pauses at the hard
+          # ceiling (pause-and-present, byte-identical), a work phase's ends
+          # at the turn boundary and routes.
+          _ledger, raw_verdict, result_notes = drive_session(
+            session:, provider_row:, contract:, config:,
+            pause_at_ceiling: finisher_phase?(phase.fetch(:kind))
+          )
           # The classification runs HERE — where the attempt's phase kind is
           # known (P-CLASS): the raw loop verdict reaches classify_verdict
           # unmodified, so a seam double returning :turn_cap flows through
           # the REAL classifier. Zero delta outside finishers: a work phase's
-          # :turn_cap still classifies :completed (the E-zero-delta law).
+          # :turn_cap still classifies :completed (the E-zero-delta law), and
+          # so does its :ceiling_ended (I04 DR-14 — end-and-route).
           verdict = classify_verdict(raw_verdict, kind: phase.fetch(:kind))
         ensure
           @supervisor.bank_session!(session_id: session_id)
@@ -288,12 +296,18 @@ module Kquest
           if phase.fetch(:kind) == "verification"
             run_verification_machinery!(quest, phase)
           end
-          mark_phase!(phase, state: "complete")
+          # I04 DR-14 (I31): a work phase's context wall is a COMPLETE round —
+          # the turn cap's own classification — with the wall recorded on the
+          # row as provenance (`result.ceiling` + `result.note`); every other
+          # completed attempt marks exactly as before (note nil).
+          mark_phase!(phase, state: "complete",
+                      note: record_ceiling_wall!(phase, raw_verdict, result_notes))
           evaluate_boundary(quest: quest, phase: fresh_phase(phase), config: config,
                             event: "phase_complete", session_id: session_id)
         when :budget_paused, :paused, :ceiling_ended
-          # The engine's own turn-boundary stop (FM-17/FM-19/FM-02 hard —
-          # warn is pressure and never returns here) already
+          # The engine's own turn-boundary stop (FM-17/FM-19/FM-02 hard on a
+          # FINISHER — warn is pressure and never returns here; a work
+          # phase's wall classifies :completed above, I04 DR-14) already
           # performed the ledgered pause/bank — pause-and-present IS the
           # outcome; the operator disposes (ENTRY 5's menus). The attempt
           # ends loudly-but-unrouted; resume is a fresh attempt.
@@ -459,7 +473,7 @@ module Kquest
         zeros = %w[bare_claims unreferenced dual_arm_claims]
                 .to_h { |m| [m.to_sym, values.value(m)] }
         zeros_ok = zeros.values.all?(&:zero?) || zeros_exempt?(phase)
-        crossed = collect_stop_crossings(config, values)
+        crossed = collect_stop_crossings(config, values, phase: phase)
         firing = crossed.find { |c| c.fetch(:routeable) }
         from_phase = phase ? phase.fetch(:kind) : "briefing-init"
         matched = nil
@@ -830,14 +844,20 @@ module Kquest
       #
       # The landed semantics are preserved verbatim: SR-15's adjust is the
       # warn band — it signals and NEVER routes (the 2026-11-28 ruling: warn
-      # is PRESSURE, not a stop); SR-09..SR-14 are consumed through the
+      # is PRESSURE, not a stop); SR-16 — the hard wall's BOUNDARY half — is
+      # kind-conditional (I04 DR-14, I31 end-and-route: on a work phase the
+      # driver already ended the session at the wall and the boundary
+      # evaluates `phase_complete` normally, so the crossing is REPORTED and
+      # signals but never routes; on a finisher — and every phase-less
+      # boundary — it routes `transcript_ceiling → paused` exactly as
+      # before); SR-09..SR-14 are consumed through the
       # transition guards / the fb gate (firing them here would double-route
       # — the descent exit rows own these); the SR-17/18/19 composite crosses
       # only when ALL THREE arms hold; routeable = HARD_BY_NATURE or a hard
       # mode, AND the rule's event is in ROUTE_EVENTS (a hard rule without a
       # route event — SR-05/06/07 — signals, exactly as the landed sweep
       # did).
-      def collect_stop_crossings(config, values)
+      def collect_stop_crossings(config, values, phase: nil)
         slow_stall = {growth_ok: nil, window_ok: nil, unattended_ok: nil}
         crossings = []
         config.fetch(:stop_rules).each do |rule|
@@ -849,6 +869,11 @@ module Kquest
           case rule_id
           when "SR-15"
             crossings << crossing_for(rule, value, threshold, config, routeable: false)
+          when "SR-16"
+            routeable = (HARD_BY_NATURE.include?(rule_id) || rule_mode(rule, config) == "hard") &&
+                        wall_pauses?(phase)
+            crossings << crossing_for(rule, value, threshold, config, routeable: routeable,
+                                      event: routeable ? ROUTE_EVENTS.fetch(rule_id) : nil)
           when "SR-09", "SR-10", "SR-11", "SR-12", "SR-13", "SR-14"
             # Consumed through the transition guards / the fb gate — firing
             # them here would double-route (the descent exit rows own these).
@@ -1062,7 +1087,7 @@ module Kquest
 
       # ── the phase attempt machinery ─────────────────────────────────────
 
-      def drive_session(session:, provider_row:, contract:, config:)
+      def drive_session(session:, provider_row:, contract:, config:, pause_at_ceiling: true)
         desk = Kquest::Engine::ProviderDesk.new(conn: @conn, provider_row: provider_row,
                                                 session: session)
         ledger = Kquest::Engine::TranscriptLedger.new(conn: @conn, session: session)
@@ -1089,11 +1114,44 @@ module Kquest
                                                 governor: governor, supervisor: @supervisor,
                                                 contract: contract, config: config.fetch(:engine),
                                                 tools: tools, chat: build_chat(desk, contract),
-                                                publisher: @publisher)
+                                                publisher: @publisher,
+                                                pause_at_ceiling: pause_at_ceiling)
         verdict = driver.run
         # The RAW loop verdict (the classification is the caller's —
-        # run_phase_attempt classifies with the attempt's phase kind).
-        [ledger, verdict]
+        # run_phase_attempt classifies with the attempt's phase kind) and the
+        # driver's observability notes (the wall's record rides them to the
+        # work phase's result — I04 DR-14; the turn cap and the terminal
+        # carry none).
+        [ledger, verdict, driver.result_notes]
+      end
+
+      # I04 DR-14 (I31): the context wall's provenance on a WORK phase's
+      # completed round. Called ONLY from the completed arm when the raw
+      # verdict is :ceiling_ended (a work phase — a finisher's wall never
+      # classifies :completed). The driver's hard-band note IS the record —
+      # never a second rendering: `result.ceiling` = the note verbatim (the
+      # measured context tokens, the usable window, the percent, the ceiling
+      # menu record the finisher path presents and this path records as
+      # provenance). Returns the `result.note` text (tokens, window, percent
+      # when the record rode the notes — a seam double may carry none); every
+      # other completed attempt passes nil and writes no note, exactly as
+      # before.
+      def record_ceiling_wall!(phase, raw_verdict, result_notes)
+        return nil unless raw_verdict == :ceiling_ended
+
+        wall = Array(result_notes).find { |n| n.is_a?(Hash) && n[:ceiling] == "hard" }
+        if wall
+          @conn[:phases].where(id: phase.fetch(:id))
+                        .update(result: Sequel.lit("coalesce(result, '{}'::jsonb) || ?::jsonb",
+                                                   JSON.generate("ceiling" => wall)))
+        end
+        note = "the session ended at the context wall (ceiling_ended)"
+        if wall
+          note += " — #{wall[:context_tokens]} of #{wall[:window_tokens]} usable tokens " \
+                  "(#{wall[:percent]}%)"
+        end
+        "#{note} at the turn boundary — the round is complete and the boundary routes " \
+         "(end-and-route; the quest is not paused)"
       end
 
       # The day-one registered surface: the operator profile's full 24 tools
@@ -1133,7 +1191,12 @@ module Kquest
       # exhausted, and a complete-but-unbound finisher is the wedge this
       # mapping closes; on a work phase it maps :completed (the
       # byte-for-byte zero-delta law: today's cap-and-continue behavior is
-      # unchanged). :terminal maps :completed for EVERY kind — the
+      # unchanged). A :ceiling_ended — the context wall — is kind-conditional
+      # the same way (I04 DR-14, I31 end-and-route): a work phase's wall maps
+      # :completed (the round ends at the turn boundary and the boundary
+      # routes; the wall is recorded as provenance), a finisher's passes
+      # through to the pause-and-present arm byte-identically.
+      # :terminal maps :completed for EVERY kind — the
       # artifact law is the mark_phase! guard's, not the classifier's. The
       # engine's own pause verdicts pass through; anything else is
       # :completed exactly as today.
@@ -1142,9 +1205,24 @@ module Kquest
         when :terminal then :completed
         when :turn_cap
           finisher_phase?(kind) ? :failed : :completed
-        when :budget_paused, :paused, :ceiling_ended then verdict
+        when :ceiling_ended
+          finisher_phase?(kind) ? :ceiling_ended : :completed
+        when :budget_paused, :paused then verdict
         else :completed
         end
+      end
+
+      # I04 DR-14 (I31): the context wall's law at the BOUNDARY. The driver
+      # is the wall's firing site; SR-16's crossing here is the backstop that
+      # routes a session that ended over the band. On a work phase the wall
+      # ended the session and the boundary evaluates `phase_complete` — the
+      # crossing reports and signals, never routes (a fresh round cold-boots
+      # a fresh context; the operator's ruling: "the bounding shouldn't be
+      # turns, it should be the context window" / "4. should be
+      # end-and-route"). On a finisher, and at every phase-less boundary,
+      # pause-and-present holds exactly as before.
+      def wall_pauses?(phase)
+        phase.nil? || finisher_phase?(phase.fetch(:kind))
       end
 
       # "Finisher" is the code's own wildcard vocabulary (I06 §2.2's
