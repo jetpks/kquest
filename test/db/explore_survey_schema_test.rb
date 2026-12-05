@@ -43,8 +43,14 @@ class ExploreSurveySchemaTest < Minitest::Test
     )
   end
 
-  def migration_sql(block)
-    text = File.read(File.join(__dir__, "..", "..", "config", "db", "migrate", MIGRATION))
+  # I30 (I01 DR-32) runs FIRST in every down case that completes — the real
+  # rollback order (newest first): its down removes its own seven seeded rows
+  # and restores the I21-era CHECKs, so the I21 down's narrowed CHECKs can be
+  # re-added on a SEEDED database exactly as this test always has.
+  MIGRATION_I30 = "20261205140000_add_remediate_phase_kind.rb"
+
+  def migration_sql(block, migration = MIGRATION)
+    text = File.read(File.join(__dir__, "..", "..", "config", "db", "migrate", migration))
     part = block == :up ? text.split("up do").fetch(1).split("down do").first : text.split("down do").fetch(1)
     part.split("<<~'SQL'\n").fetch(1).split("\n    SQL\n").first
   end
@@ -80,12 +86,12 @@ class ExploreSurveySchemaTest < Minitest::Test
 
   # ── the phase kinds and the transition legs ───────────────────────────
 
-  def test_the_two_kinds_are_admitted_and_the_catalog_has_ten_kinds
+  def test_the_two_kinds_are_admitted_and_the_catalog_has_eleven_kinds
     %w[explore survey].each { |k| refute_nil phase(k) }
     assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { phase("mining") } }
     kinds = constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten
     assert_equal %w[decompose frontier-build descent synthesis verification descent-drain settle corroborate
-                    explore survey], kinds
+                    explore survey remediate], kinds, "I30 (I01 DR-32) added remediate last"
   end
 
   def test_the_transition_checks_admit_the_new_legs_and_refuse_unknown_ones
@@ -201,7 +207,8 @@ class ExploreSurveySchemaTest < Minitest::Test
     assert_includes dump, "closure_note ~ '\\S'::text"
     assert_includes dump, "closure_note text,"
     assert_includes dump, "'undetermined'::text, 'not-checkable'::text"
-    assert_includes dump, "'corroborate'::text, 'explore'::text, 'survey'::text]))"
+    assert_includes dump, "'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text]))",
+                    "I30 (I01 DR-32) appended the eleventh kind after survey"
     assert_includes dump, "'explore-repeat'::text, 'survey-repeat'::text, 'budget-done'::text"
   end
 
@@ -237,16 +244,17 @@ class ExploreSurveySchemaTest < Minitest::Test
     assert_equal 8, seeded, "the eight I21 seed rows carry the DR-26 citation"
 
     conn.transaction do
+      conn.run(migration_sql(:down, MIGRATION_I30)) # I30 first — the rollback order (57 → 50)
       conn.run(migration_sql(:down))
       remaining = conn[:phase_transitions].to_a
-      # 50 − 8 = 42: the 39 base rows + the I01 DR-29 report-mode repeat row
-      # (2026-12-04) + the two I01 DR-31 coverage repeat rows (2026-12-05),
+      # 57 − 7 (I30's down, run first) − 8 = 42: the 39 base rows + the I01
+      # DR-29 report-mode repeat row + the two I01 DR-31 coverage repeat rows,
       # which are not this migration's and survive its down.
       assert_equal 42, remaining.size, "the eight seeded I21 rows removed; every other row remains"
       assert remaining.none? { |r| r[:from_phase] == "explore" || r[:to_phase] == "survey" }
       raise Sequel::Rollback
     end
-    assert_equal 50, conn[:phase_transitions].count, "rolled back — the table is whole"
+    assert_equal 57, conn[:phase_transitions].count, "rolled back — the table is whole (50 + I30's seven)"
   end
 
   def test_the_down_refuses_to_delete_an_operator_authored_row_on_the_new_legs
@@ -263,6 +271,7 @@ class ExploreSurveySchemaTest < Minitest::Test
 
   def test_the_down_restores_the_i20_era_law_when_nothing_would_be_pruned
     conn.transaction do
+      conn.run(migration_sql(:down, MIGRATION_I30)) # I30 first — the rollback order
       conn.run(migration_sql(:down))
       kinds = constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten
       assert_equal 8, kinds.size
@@ -277,6 +286,7 @@ class ExploreSurveySchemaTest < Minitest::Test
       assert_equal 10, constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten.size
       raise Sequel::Rollback
     end
-    assert_equal 10, constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten.size
+    # the live database carries I30's eleventh kind (I01 DR-32)
+    assert_equal 11, constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten.size
   end
 end

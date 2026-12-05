@@ -205,10 +205,13 @@ class PhaseRunnerTest < Minitest::Test
     assert_equal "synthesis", next_phase[:kind], "mass-decay-primary routes to synthesis"
   end
 
-  def test_three_zeros_violation_stops_loud_graph_invalid
+  def test_three_zeros_violation_routes_to_a_fresh_remediate_round_loud_but_routed
     # A bare claim (no terminal, no derivation, no open frontier entry)
-    # refuses the boundary: graph_invalid → stopped (the ONE stop that
-    # cannot route to synthesis).
+    # refuses the boundary: graph_invalid — and since I30 (I01 DR-32) the
+    # table routes the refusal to a fresh `remediate` round LOUDLY (the four
+    # parts of the stop shape fire; the quest stays active; the refused kind
+    # rides the mint). The stop-loud `stopped` outcome is the cap's (four
+    # consecutive remediate rounds) — remediate_phase_test owns that proof.
     conn[:claims].insert(user_id: @user_id, quest_id: @quest_id, quest_seq: 1,
                          text: "a bare fixture claim",
                          urn: "kb:claim:" + Kquest::Pipeline::Base58.encode(
@@ -216,12 +219,19 @@ class PhaseRunnerTest < Minitest::Test
     phase_id = complete_phase("decompose")
     verdict = boundary(phase_id)
 
-    assert_equal :stopped, verdict
-    assert_equal "stopped", conn[:quests].where(id: @quest_id).get(:state)
-    lifecycle = conn[:quest_lifecycle_events].where(quest_id: @quest_id)
-                                             .order(Sequel.desc(:occurred_at)).first
-    assert_equal %w[active stopped], [lifecycle[:from_state], lifecycle[:to_state]]
+    assert_equal :entered, verdict
+    assert_equal "active", conn[:quests].where(id: @quest_id).get(:state)
+    minted = conn[:phases].where(quest_id: @quest_id, kind: "remediate").first
+    refute_nil minted, "the remediate round"
+    assert_equal "pending", minted[:state]
+    assert_equal "decompose", (minted[:result].is_a?(String) ? JSON.parse(minted[:result]) : minted[:result])["resumes_kind"]
+    assert_empty conn[:quest_lifecycle_events].where(quest_id: @quest_id), "nothing stopped or paused"
     assert_includes @stderr.string, "PROCESS_STOP:", "the loud line is on the stderr channel"
+    assert_includes @stderr.string, "route: graph-remediate"
+    refused = conn[:phases].where(id: phase_id).first
+    assert_equal "complete", refused[:state]
+    marker = (refused[:result].is_a?(String) ? JSON.parse(refused[:result]) : refused[:result])["stop"]
+    assert_equal "graph-remediate", marker["route"]
   end
 
   # ── the stop-rule sweep: modes, signals, routes ───────────────────────

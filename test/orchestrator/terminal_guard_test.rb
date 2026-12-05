@@ -204,9 +204,11 @@ class TerminalGuardTest < Minitest::Test
                    "every phase kind carries the definitions (the round-4 misdefinition case)"
   end
 
-  def test_at_cap_the_terminal_is_accepted_and_the_boundary_refuses_as_today
+  def test_at_cap_the_terminal_is_accepted_and_the_boundary_refuses_into_remediate
     # cap 0: the FIRST terminal is accepted (no remediation) — and the
-    # still-invalid graph refuses at the boundary exactly as today.
+    # still-invalid graph is still REFUSED at the boundary; since I30 (I01
+    # DR-32) the refusal routes loudly to a fresh `remediate` round instead of
+    # stopping the quest (the sweep itself is unchanged).
     mint_rig(process_config: {"phase.repair_teach_cap" => 0})
     @completions.script([{type: :text, content: "the phase summary — done"}])
     driver, = build_driver(phase_contract(process_config: {"phase.repair_teach_cap" => 0}))
@@ -217,8 +219,8 @@ class TerminalGuardTest < Minitest::Test
     assert_equal 1, @completions.captured_requests.size, "no remediation turn ran"
     assert_empty assurance_alerts.select { |_, d| d["predicate"] == "graph_invalid_terminal" }
 
-    # The boundary refuses exactly as today — the phase is marked complete
-    # first (the real flow: the boundary runs AFTER the attempt completes).
+    # The boundary refuses — the phase is marked complete first (the real
+    # flow: the boundary runs AFTER the attempt completes).
     conn[:phases].where(id: @phase_id).update(state: "complete", ended_at: Time.now)
     runner = Kquest::Orchestrator::PhaseRunner.new(
       conn: conn, supervisor: Kquest::Engine::SessionSupervisor.new(conn: conn)
@@ -228,8 +230,9 @@ class TerminalGuardTest < Minitest::Test
     verdict = runner.evaluate_boundary(quest: quest, phase: phase,
                                        config: runner.send(:read_config, quest),
                                        event: "phase_complete")
-    assert_equal :stopped, verdict, "the boundary refuses exactly as today"
-    assert_equal "stopped", conn[:quests].where(id: @quest_id).get(:state)
+    assert_equal :entered, verdict, "the refusal routes to remediate (I30) — never a silent continue"
+    assert_equal "active", conn[:quests].where(id: @quest_id).get(:state)
+    refute_nil conn[:phases].where(quest_id: @quest_id, kind: "remediate").first
   end
 
   def test_over_cap_remediations_stop_remediating

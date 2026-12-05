@@ -228,7 +228,7 @@ CREATE TABLE phases (
   user_id        uuid NOT NULL,
   quest_id       uuid NOT NULL,
   kind           text NOT NULL CONSTRAINT ck_phases_kind
-                 CHECK (kind IN ('decompose', 'frontier-build', 'descent', 'synthesis', 'verification', 'descent-drain', 'settle', 'corroborate', 'explore', 'survey')),
+                 CHECK (kind IN ('decompose', 'frontier-build', 'descent', 'synthesis', 'verification', 'descent-drain', 'settle', 'corroborate', 'explore', 'survey', 'remediate')),
   round_no       integer NOT NULL DEFAULT 1 CONSTRAINT ck_phases_round CHECK (round_no >= 1),
   attempt_no     integer NOT NULL DEFAULT 1 CONSTRAINT ck_phases_attempt CHECK (attempt_no >= 1),
   state          text NOT NULL DEFAULT 'pending' CONSTRAINT ck_phases_state

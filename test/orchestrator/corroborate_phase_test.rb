@@ -405,7 +405,7 @@ class CorroboratePhaseTest < Minitest::Test
                  "corroborate-repeat still mints the next round under a red sweep"
   end
 
-  def test_the_same_bare_claim_still_stops_a_descent_drain_boundary
+  def test_the_same_bare_claim_still_refuses_a_descent_drain_boundary_into_remediate
     plant_open_claim # the SAME bare claim under a descent-drain phase
     conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "descent",
                          round_no: 1, state: "complete", created_at: Time.now - 1200)
@@ -422,11 +422,15 @@ class CorroboratePhaseTest < Minitest::Test
 
     verdict = boundary(drain_id)
 
-    assert_equal :stopped, verdict, "graph_invalid exactly as today"
-    assert_equal "stopped", conn[:quests].where(id: @quest_id).get(:state)
+    # I30 (I01 DR-32): the refusal is still LOUD and still refuses — but the
+    # table now routes it into a fresh remediate round instead of stopping.
+    assert_equal :entered, verdict, "graph_invalid routes to remediate"
+    assert_equal "active", conn[:quests].where(id: @quest_id).get(:state)
+    refute_nil conn[:phases].where(quest_id: @quest_id, kind: "remediate").first
     line = @stderr.string.lines.find { |l| l.start_with?("PROCESS_STOP:") }
     refute_nil line
     assert_includes line, "the three-zeros sweep refused the boundary"
+    assert_includes line, "route: graph-remediate"
   end
 
   # ── (v) the prompt: preamble, the question, the settle queue, the lines ─
