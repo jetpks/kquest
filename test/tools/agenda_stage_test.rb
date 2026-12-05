@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require_relative "../support/mock_exa_server"
 
 # agenda_stage — the I18 briefing staging tool (the §8 amendment): a
@@ -12,6 +12,9 @@ require_relative "../support/mock_exa_server"
 # the description is the in-code canonical call and the refusals are
 # in-code teaching refusals with census-able error_class tokens.
 class AgendaStageTest < Minitest::Test
+  # agenda_stage — the budget echo beside the staging fetch (nfields/cmd_tuples for nil)
+  non_transactional! "the budget echo beside the staging fetch (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   def setup

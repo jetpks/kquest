@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # Kquest::Queries::ServedRanges — the ONE read-receipt containment
 # implementation (ENTRY 2): merged-interval containment (two reads may

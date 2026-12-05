@@ -3,7 +3,7 @@
 require_relative "../test_helper"
 require "fast/completions"
 require_relative "../support/pipeline_fixtures"
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # The write-funnel rig (I08, the 2026-11-30T0215Z deadlock-ring dig): the
 # TRULY-PARALLEL regression gate for the allocation-exclusion class. The
@@ -56,6 +56,9 @@ require_relative "../tools/texts_test"
 # UniqueViolation or loses a call is a rig FINDING about the funnel — never
 # a tolerance to loosen.
 class WriteFunnelRigTest < Minitest::Test
+  # write_funnel_rig — the funnel's concurrent writers on separate connections (nfields/cmd_tuples for nil)
+  non_transactional! "the funnel's concurrent writers on separate connections (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   N_FIBERS = 4 # DB_POOL=5 under fiber_concurrency: 4 fibers + the test fiber

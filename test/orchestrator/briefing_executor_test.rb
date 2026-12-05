@@ -21,6 +21,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # OWN ledger instance (captured via a contract-factory spy — the MemorySink
 # is per-instance in test, Grounds §4.3).
 class BriefingExecutorTest < Minitest::Test
+  # briefing_executor — the operator session turn ran on another connection
+  non_transactional! "the operator session turn ran on another connection"
+
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def setup

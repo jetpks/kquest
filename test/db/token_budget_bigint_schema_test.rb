@@ -48,7 +48,9 @@ class TokenBudgetBigintSchemaTest < Minitest::Test
   # before any wire round-trip) — this probe is the DATABASE's own wall.
   def test_the_int8_ceiling_still_binds_at_the_database
     assert_raises(Sequel::DatabaseError, "the TYPE is the upper bound") do
-      conn.execute("UPDATE quests SET token_budget = 9223372036854775808 WHERE id = '#{ @quest_id }'")
+      conn.transaction do
+        conn.execute("UPDATE quests SET token_budget = 9223372036854775808 WHERE id = '#{ @quest_id }'")
+      end
     end
     assert_equal 5_000_000_000, conn[:quests].where(id: @quest_id).first[:token_budget],
                  "the refused UPDATE wrote nothing"

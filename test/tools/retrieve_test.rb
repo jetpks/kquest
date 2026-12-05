@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require_relative "../support/mock_embeddings_server"
 
 # retrieve — hybrid dense+FTS, RRF fusion; NO model parameter EVER.

@@ -9,6 +9,9 @@ require_relative "../support/mock_completions_server"
 # supervisor leg / FM-16 / FM-19 / FM-21 / E-1W / E-PAUSE / E-CEIL land here.
 # All keyless.
 class SessionSupervisorTest < Minitest::Test
+  # session_supervisor — FM16 racing launches on separate connections (the loser's FK cannot see the winner's quest)
+  non_transactional! "FM16 racing launches on separate connections (the loser's FK cannot see the winner's quest)"
+
   HARNESS_FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/harness.md", __dir__)
 
   def self.frozen_refusal(section)

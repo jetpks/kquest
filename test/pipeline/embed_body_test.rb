@@ -6,6 +6,9 @@ require_relative "../support/pipeline_fixtures"
 # The embed body — the iteration's core, one named property per frozen law.
 # All keyless: the hermetic mock IS the wire.
 class EmbedBodyTest < Minitest::Test
+  # embed_body — a killed job resumed from a second connection
+  non_transactional! "a killed job resumed from a second connection"
+
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def setup

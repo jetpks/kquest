@@ -14,6 +14,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # L7). Keyless: the phase machinery underneath is exercised by the runner's
 # own tests and the scripted quest; these pins are the worker's OWN law.
 class QuestWorkerTest < Minitest::Test
+  # quest_worker — the worker's periodic Reaper#sweep queries beside the engine loop's own queries
+  non_transactional! "the worker's periodic Reaper#sweep queries beside the engine loop's own queries"
+
   def setup
     @prefix = OrchestratorFixtures.redis_prefix
     @redis = OrchestratorFixtures.redis_client

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # citation_ancestry — I01 Q2 (L3 independence data), transcribed.
 class CitationAncestryQueryTest < Minitest::Test

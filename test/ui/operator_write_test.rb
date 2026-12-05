@@ -12,6 +12,9 @@ require "json"
 # tool_calls-shaped record! for tool-less writes, and the ended_at stamp
 # (the DR-04 sign-off).
 class OperatorWriteTest < Minitest::Test
+  # operator_write — the open-session door bound a phase read on another connection
+  non_transactional! "the open-session door bound a phase read on another connection"
+
   def setup
     OrchestratorFixtures.sweep_all(conn)
     Kquest::Engine::SessionSupervisor.registry_clear

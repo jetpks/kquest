@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 require_relative "../../lib/kquest/queries/chapter_adjacency_proposer"
 
 # ChapterAdjacencyProposer — triage as a PROPOSAL (stage 1 step (4), the

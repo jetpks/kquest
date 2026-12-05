@@ -10,6 +10,9 @@ require "json"
 # adopted backlog-then-live transport with Last-Event-ID resume; the I15
 # frozen URL contract is untouched.
 class WatchUserStreamTest < Minitest::Test
+  # watch_user_stream — the stream action's reactor fibers query beside the subscription
+  non_transactional! "the stream action's reactor fibers query beside the subscription"
+
   include ActionTestHelper
 
   def setup

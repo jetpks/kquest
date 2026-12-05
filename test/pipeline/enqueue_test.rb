@@ -6,6 +6,9 @@ require_relative "../support/pipeline_fixtures"
 # The caller-side mint: the seed's example key forms, idempotency, the
 # failed-key exemption, and the full Inline round.
 class EnqueueTest < Minitest::Test
+  # enqueue — the concurrent mint race adopts winners on a second connection
+  non_transactional! "the concurrent mint race adopts winners on a second connection"
+
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def setup

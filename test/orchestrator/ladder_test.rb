@@ -9,6 +9,9 @@ require_relative "../../lib/kquest/orchestrator/ladder"
 # machinery proof), the PASS record seeds `ladder_passes`, and the live leg
 # LOUD-SKIPS keyless (never a silent pass, never fabricated numbers).
 class LadderTest < Minitest::Test
+  # ladder — the smoke gate reads a state the runner wrote from its own thread/connection
+  non_transactional! "the smoke gate reads a state the runner wrote from its own thread/connection"
+
   def setup
     @conn = Kquest::App["db.gateway"].connection
     @ladder = Kquest::Orchestrator::Ladder.new(conn: @conn, passed_by: "ladder-test")

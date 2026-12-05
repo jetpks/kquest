@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require "kernel/sync"
 
 # subagent_status — poll a run by id; a missing result NEVER implies death.

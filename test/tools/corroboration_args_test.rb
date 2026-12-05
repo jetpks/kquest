@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # corroboration_args — the I20 corroborate arguments: edge_add's `kind` (the
 # deriving claim's derivation kind) and evidence_add's `independence` /
@@ -14,6 +14,9 @@ require_relative "texts_test"
 # landing beside an existing supports edge; the skip-guard reading the
 # call's relation).
 class CorroborationArgsTest < Minitest::Test
+  # corroboration_args — concurrent attach fibers each hold their own connection (nfields/cmd_tuples for nil)
+  non_transactional! "concurrent attach fibers each hold their own connection (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   def setup

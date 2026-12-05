@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # source_read — CHUNK-PARCEL reads; the hard-mode cap refusal; the fetch
 # handle (`chunk`) opens the window; every parcel carries its absolute byte

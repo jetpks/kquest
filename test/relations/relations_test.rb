@@ -13,7 +13,8 @@ class RelationsTest < Minitest::Test
   end
 
   def setup
-    conn[:users].delete
+    # No blind `users` delete (D23): the transactional default rolls every
+    # test's writes back — a fresh-per-test database is the default's own law.
   end
 
   def test_users_relation_queryable

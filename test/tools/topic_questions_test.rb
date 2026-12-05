@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # topic_questions — the I18 briefing questions carrier (the §8 amendment;
 # I03 DR-14): ONE audited transaction merging `{"topic_questions": […]}` into

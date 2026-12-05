@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require "stringio"
 
 # report_bind — the deterministic finalization pass (I02 §9, transcribed):

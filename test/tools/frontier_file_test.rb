@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # frontier_file — file an OPEN frontier question BESIDE the chapter whose
 # answer hinges on it (quest restructure stage 2, I19; I05 DR-11). The

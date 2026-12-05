@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # frontier_close — the FILED NOTE (quest restructure stage 2, I21
 # `explore-survey`; I05 DR-13): the two VERDICT closures (`undetermined`,

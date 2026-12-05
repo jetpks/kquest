@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # I25 `build-provenance` (I01 DR-30 — ruling B′, γ; I05 DR-17): `chapter_build
 # chapter_position=<N> note=<one sentence>` = "this round worked question N".

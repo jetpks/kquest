@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 require_relative "../../lib/kquest/queries/chapter_seed"
 
 # I25 `build-provenance` (I01 DR-30): `ChapterSeed#referenced?` learns the

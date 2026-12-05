@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # v_path_status — the closure predicate for the DERIVED arm of the dual-arm
 # law (stage 1 step 1 of the quest restructure; migration

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # The neighborhood query object's own guard + builder law (BACKLOG H4 /
 # I14 G2): `hood` raises ArgumentError for an empty or unknown relation

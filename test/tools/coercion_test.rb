@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # The T1–T6 coercion battery (I05 §4 / DR-02), re-expressed against the I01
 # schema: parse ONCE at the boundary, the PARSED value is what every storage
@@ -8,6 +8,9 @@ require_relative "texts_test"
 # leaves the refusal voice unchanged; a JSON-looking string-RULE value is
 # stored verbatim (T6).
 class CoercionTest < Minitest::Test
+  # coercion — concurrent fibers each hold their own connection (nfields/cmd_tuples for nil)
+  non_transactional! "concurrent fibers each hold their own connection (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/claim_add.md", __dir__)

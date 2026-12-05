@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # I23 `citation-index` (I02 DR-19) — the citation index over a FRESH quest:
 # a briefing stages every source as `agenda`, and the index must read them

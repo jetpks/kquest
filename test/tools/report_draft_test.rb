@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # report_draft — structured sectioned authoring on the session's DRAFT
 # version (the version chain per I02 §7).

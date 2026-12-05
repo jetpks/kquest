@@ -82,7 +82,7 @@ class ExploreSurveySchemaTest < Minitest::Test
 
   def test_the_two_kinds_are_admitted_and_the_catalog_has_ten_kinds
     %w[explore survey].each { |k| refute_nil phase(k) }
-    assert_raises(Sequel::CheckConstraintViolation) { phase("mining") }
+    assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { phase("mining") } }
     kinds = constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten
     assert_equal %w[decompose frontier-build descent synthesis verification descent-drain settle corroborate
                     explore survey], kinds
@@ -100,16 +100,22 @@ class ExploreSurveySchemaTest < Minitest::Test
     insert_transition(from: "decompose", event: "phase_complete", guard: "none", to: "survey",
                       exit_kind: "autonomy-handoff")
     assert_raises(Sequel::CheckConstraintViolation) do
-      insert_transition(from: "explore", event: "phase_complete", guard: "none", to: "gather",
-                        exit_kind: "explore-repeat")
+      conn.transaction do
+        insert_transition(from: "explore", event: "phase_complete", guard: "none", to: "gather",
+                          exit_kind: "explore-repeat")
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      insert_transition(from: "explore", event: "phase_complete", guard: "none", to: "explore",
-                        exit_kind: "budget-finished")
+      conn.transaction do
+        insert_transition(from: "explore", event: "phase_complete", guard: "none", to: "explore",
+                          exit_kind: "budget-finished")
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      insert_transition(from: "forage", event: "phase_complete", guard: "none", to: "explore",
-                        exit_kind: "autonomy-handoff")
+      conn.transaction do
+        insert_transition(from: "forage", event: "phase_complete", guard: "none", to: "explore",
+                          exit_kind: "autonomy-handoff")
+      end
     end
     assert_equal 5, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count
   end
@@ -131,15 +137,15 @@ class ExploreSurveySchemaTest < Minitest::Test
   def test_a_verdict_closure_without_a_note_is_refused
     spawned = phase("decompose")
     entry = open_need(spawned_by: spawned, claim_id: claim)
-    assert_raises(Sequel::CheckConstraintViolation) { close(entry_id: entry, type: "undetermined") }
+    assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { close(entry_id: entry, type: "undetermined") } }
     assert_raises(Sequel::CheckConstraintViolation) do
-      close(entry_id: entry, type: "not-checkable", note: nil)
+      conn.transaction { close(entry_id: entry, type: "not-checkable", note: nil) }
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      close(entry_id: entry, type: "undetermined", note: "   ")
+      conn.transaction { close(entry_id: entry, type: "undetermined", note: "   ") }
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      close(entry_id: entry, type: "undetermined", note: "\t\n")
+      conn.transaction { close(entry_id: entry, type: "undetermined", note: "\t\n") }
     end
     assert_equal "open", conn[:frontier_entries].where(id: entry).first[:state],
                  "every refused close left the entry untouched"
@@ -151,13 +157,13 @@ class ExploreSurveySchemaTest < Minitest::Test
     %w[fetch internal refusal].each do |type|
       entry = open_need(spawned_by: spawned, claim_id: claim_id)
       assert_raises(Sequel::CheckConstraintViolation) do
-        close(entry_id: entry, type: type, note: "a note a mechanism closure may not carry")
+        conn.transaction { close(entry_id: entry, type: type, note: "a note a mechanism closure may not carry") }
       end
       close(entry_id: entry, type: type)
       assert_nil conn[:frontier_entries].where(id: entry).first[:closure_note]
     end
     entry = open_need(spawned_by: spawned, claim_id: claim_id)
-    assert_raises(Sequel::CheckConstraintViolation) { close(entry_id: entry, type: "probably") }
+    assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { close(entry_id: entry, type: "probably") } }
     assert_equal "open", conn[:frontier_entries].where(id: entry).first[:state]
   end
 
@@ -167,7 +173,7 @@ class ExploreSurveySchemaTest < Minitest::Test
     spawned = phase("decompose")
     entry = open_need(spawned_by: spawned, claim_id: claim)
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:frontier_entries].where(id: entry).update(closure_note: "a stray note on an open entry")
+      conn.transaction { conn[:frontier_entries].where(id: entry).update(closure_note: "a stray note on an open entry") }
     end
     assert_nil conn[:frontier_entries].where(id: entry).first[:closure_note]
     assert_includes constraint_def("ck_frontier_closure_note", "frontier_entries"), "COALESCE"

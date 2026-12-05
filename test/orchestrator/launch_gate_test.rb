@@ -17,6 +17,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # reaper's), reaping re-opens the gate, and operator + orchestrator launches
 # compete for the SAME gate (L13).
 class LaunchGateTest < Minitest::Test
+  # launch_gate — racing launches serialize through a second connection (SessionSupervisor#launch)
+  non_transactional! "racing launches serialize through a second connection (SessionSupervisor#launch)"
+
   def setup
     @tenancy = OrchestratorFixtures.mint_tenancy(conn)
     @user_id = @tenancy[:user_id]

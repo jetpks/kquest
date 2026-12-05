@@ -17,6 +17,7 @@ require "async"
 require "async/redis"
 require "async/redis/endpoint"
 require_relative "factories"
+require_relative "support/test_isolation"
 
 OmniAuth.config.logger = Logger.new(File::NULL)
 Console.logger.level = :fatal

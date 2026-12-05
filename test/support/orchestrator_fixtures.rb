@@ -115,7 +115,11 @@ module OrchestratorFixtures
 
   # A full-table sweep (the substrate action tests' setup_db discipline,
   # extended): for the tests whose view is GLOBAL (the launcher, the slice
-  # routes) — the shared test db starts empty.
+  # routes) — the shared test db starts empty. The sweep's deletes roll back
+  # with each test under the transactional default (I29), so it can never
+  # clear another test's rows — and its callers' views are quest/graph-scoped,
+  # so no blind `users` delete (D23): a fresh-per-test database is the
+  # default's own law.
   def sweep_all(conn)
     conn[:report_citations].delete
     conn[:report_versions].delete
@@ -144,7 +148,6 @@ module OrchestratorFixtures
     conn[:sessions].delete
     conn[:phases].delete
     conn[:quests].delete
-    conn[:users].delete
     nil
   end
 

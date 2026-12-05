@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require "kernel/sync"
 
 # The ONE cursor law (BACKLOG H3 / I14 G1): every row of the 0708Z audit

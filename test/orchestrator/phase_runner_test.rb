@@ -16,6 +16,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # the I05 parity fields. All keyless (the transition table is mutated and
 # restored inside the tests — it is config data, the seeds re-heal).
 class PhaseRunnerTest < Minitest::Test
+  # phase_runner — the boundary reads a phase row the runner wrote from another connection
+  non_transactional! "the boundary reads a phase row the runner wrote from another connection"
+
   def setup
     @tenancy = OrchestratorFixtures.mint_tenancy(conn)
     @user_id = @tenancy[:user_id]

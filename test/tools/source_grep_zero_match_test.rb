@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # The zero-match answer's rig (I15 G5 — the RULED-IN explicit zero-match
 # answer): a grep with no matches answers EXACTLY the frozen `### answer:`
