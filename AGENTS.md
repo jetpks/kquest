@@ -12,22 +12,29 @@ Run all of these before calling work done — backend and frontend both gate:
 
 ```
 bundle exec rake test:serial  # THE Ruby gate (one process — `rake test` IS `test:serial`;
-                             # the parallel runner is DELETED, see below)
+                             # see "Two commands, one gate" below)
 npm run check              # tsc over both tsconfigs
 npm test                   # vitest (frontend component tests)
 npm run build              # production vite build sanity
 bundle exec rake test:perf # MEASUREMENT, not a gate: the serial suite under the per-test timing
                            # reporter (script/perf_plugin.rb) — the wall/CPU split + per-class and
                            # per-test tables (PERF_OUT=<prefix>); the suite's budget is ≤ 60 s wall
+bundle exec rake test:parallel # SECOND command: the same suite in N worker processes on per-worker DB clones — must agree with the serial summary (runs/assertions/0/0/0)
+bundle exec rake test:sweep     # every test method ALONE in a fresh process (the order-independence proof; ~minutes, sharded)
 ```
 
-**Serial is the only Ruby gate.** Operator rulings, 2026-12-02 — first *"parallel tests were a
-mistake for this project… default to just running the serial tests."*, then the runner itself was struck:
-*"delete the parallel test path and the census. parallel will never work well because of the database. it's a failed experiment."*
-The parallel runner is DELETED — not optional, not dormant: `bundle exec rake test` is an alias of
-`bundle exec rake test:serial` (the `Rakefile` says so), there is no run census to compare, and no
-parallel reading rule of any kind survives. Never run two suites concurrently (there is ONE test
-database), and every failure the serial suite prints is real — fix it, never re-run past it.
+**Two commands, one gate.** `bundle exec rake test` IS `test:serial` — THE Ruby gate (one strict run,
+`0 failures / 0 errors / 0 skips`, every failure real, never re-run past). `rake test:parallel` is a SECOND
+command, never the gate: the same files in N worker processes (`min(nproc, 8)`, capped by the free Redis
+indexes; `PARALLEL_WORKERS=` overrides), each on its own `createdb -T` clone of the exported `DATABASE_URL`'s
+prepared database and its own Redis database (`1..8` minus `REDIS_URL`'s own) — the collector's summary must
+AGREE with the serial summary; `rake test:sweep` runs every method alone in a fresh process on the
+fresh-prepare state (the order-independence proof). Laws: ONE database per process (a clone per worker),
+never two suites on ONE database, never `kquest_test` from a lane (export your own `DATABASE_URL`; the runner
+reads the EXPORTED value first), prepare the template before cloning (`hanami db prepare`), the clones are
+dropped after every run. Transactional isolation is the default (`test/support/test_isolation.rb`; a class
+opts out with `non_transactional! "<reason>"` and gets a per-test reset) — the 2026-12-02 ruling stands as to
+the GATE; the runner is resurrected only behind that isolation (I29).
 
 ## kquest is mission control, not CRUD
 
