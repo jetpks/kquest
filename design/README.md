@@ -44,7 +44,7 @@ application that hosts it all.
 
 | Component | Covers | Amended most by | Key artifacts |
 |---|---|---|---|
-| [I01 core-model](I01-core-model/) | The domain model: sources, chunks, claims, evidence, edges, the frontier, sessions, the spend ledger; URN identity; tenancy | **DR-23 → DR-32** — the phase set (eleven kinds), the mode column, the skeleton (`chapters`, `chapter_claims`, `chapter_builds`), the independence field, the derivation kinds, the coverage predicate, `remediate` | `schema.sql`, `canonical-queries.sql`, `check-constraints.sh` |
+| [I01 core-model](I01-core-model/) | The domain model: sources, chunks, claims, evidence, edges, the map, the skeleton, the mode, sessions, the spend ledger; URN identity; tenancy | **v2 (second edition) — re-baselined** 2026-12-05 under BRIEF v2; **DR-33** is the record. The amendments DR-01 → DR-32 are folded into the v2 text (indexed by two-line stubs in `DECISIONS.md`); the November design and its decision records are archived under `design-archive/v1/I01-core-model/` | `schema.sql`, `canonical-queries.sql`, `check-constraints.sh` |
 | [I02 cross-quest](I02-cross-quest/) | What spans quests: the canonical-claims view, lineage, fingerprints, report versioning, citation binding, visibility, the quest lifecycle | DR-16 (the hub is a view), DR-17 (fingerprints), **DR-18** (`complete → active`), **DR-19** (every staged source is citable) | `schema-i02.sql`, `queries-i02.sql` |
 | [I03 retrieval](I03-retrieval/) | The embedding-model registry, per-model vector tables, the fetch → chunk → embed pipeline, hybrid retrieval with RRF, dedup | DR-13 (dedup by construction), DR-16 | `schema-i03.sql`, `queries-i03.sql` |
 | [I04 agent-loop](I04-agent-loop/) | The native Ruby loop: provider dialects, session lifecycle, subagents, context budgets, seed policy | **DR-14** — the context window is the bound (128-turn cap; the wall ends and routes a work round) | `failure-modes.tsv` |
@@ -92,7 +92,7 @@ checkers and the fidelity harness on every push.
 The identity-reconciliation arc (December 2026) re-baselines this corpus:
 a new `DESIGN.md` and artifacts per component that fold their decision
 records in, with a fresh `DECISIONS.md`; the November corpus is archived
-under `design.v1/` — preserved, never required reading. The clause-by-clause
+under `design-archive/v1/` — preserved, never required reading. The clause-by-clause
 ledger from the founding contracts to the second edition lives in the
 project brief (`BRIEF.md` §9, in the design workspace).
 

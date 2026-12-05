@@ -1,63 +1,322 @@
 # I01 — core-model: DESIGN
+> Second edition — re-baselined 2026-12-05 from the November ratification (2026-11-22/23) and its
+> 32 decision records under BRIEF v2. The first edition is archived byte-identical at
+> `design-archive/v1/I01-core-model/` and is not required reading. Every section names its
+> sources. Where this document and the machine disagree, the machine wins.
 
-Design document for kquest's core domain model. Everything later iterations
-build on (cross-quest, retrieval, engine, tools, process, assurance, app)
-consumes the entities, constraints, and placement decided here.
+This is the core model as it now stands: the rows that carry the six nouns every other component cites — source, claim, evidence, the skeleton, the map and the report's grade — plus the quests, phases, sessions and ledgers that bracket them. It is written against the machine (`config/db/structure.sql`, the migrations, the seeds and the query objects), not against the November DDL artifact, which lags it (§4.2). Each section ends with its sources: the v1 sections it replaces, the decision records folded in and the BRIEF clauses it derives from. `I01 DR-nn` resolves from the live `DECISIONS.md`, where each record is a two-line stub naming the section that now states it; the full records are in the [archive](../../design-archive/v1/I01-core-model/). [§5](#5-retired--superseded) lists what was retired or superseded; [§6](#6-open) what is still open.
 
-- Law: space BRIEF (§3 L1–L15, §4 D1–D10). Requirements owned: catalog §A
-  R-001–R-018 (traceability in §11).
-- Provenance: the PoC's proven schema
-  (`20261110-knowledge-builder:repos/hermit-kb/quest/schemas/claim-graph-schema.json`)
-  is the starting point — its field semantics are carried into DDL where
-  schema-expressible and into the constraint catalog (§5) where not.
-- Artifacts: `artifacts/schema.sql` (DDL + views), `artifacts/seed.sql`
-  (self-verifying fixtures), `artifacts/canonical-queries.sql` (R-016),
-  `artifacts/check-{ddl,constraints,coverage}.sh` (gates).
-- Decision records: `DECISIONS.md` (DR-01…DR-21; DR-03 carries
-  OPERATOR-RULING-NEEDED).
+## 1. What this component is for
 
-## 1. Scope and method
+kquest turns a question into a **warranted claim graph** and the graph into a **citable report**. The defensible claim is that fabrication cannot happen for free or silently: every claim has a return address — which span, which fetch, which session, which phase, which question (BRIEF §1). I01 owns that return address's data model: twenty tables and six views, the constraints a row can prove about itself, and the derived sets the process reads.
 
-In scope: the entity/relationship set, schema-expressible constraints,
-blob/row placement (D8), identity (URNs), tenancy posture (D6), the spend
-ledger shape (D10), per-phase mass persistence (L4/I20), and executable
-drafts of the four canonical queries (D2/R-016).
+In scope: the fetched corpus and its chunking (`sources`, `quest_sources`, `chunk_strategies`, `chunks`); the graph (`claims`, `evidence`, `evidence_edges`, `claim_derivations`); the map (`frontier_entries`); the skeleton (`chapters`, `chapter_claims`, `chapter_builds`); conflicts (`conflicts`, `conflict_sources`); the quest and its phases (`quests`, `phases`); sessions, tool calls and the spend ledger (`sessions`, `tool_calls`, `usage_events`); the tenant root (`users`) — with identity (two URNs, the canonical URL and text), blob-versus-row placement, the enumerations and the five query objects that read the derived sets.
 
-Out of scope (each with destination in §12): hub/merge/lineage semantics
-beyond the R-011 provenance stamps (ENTRY 2), embedding registry and
-chunk/embed pipeline mechanics (ENTRY 3 — the chunk/strategy ENTITIES are
-here), session pause mechanics beyond the R-013 shape (ENTRY 4), tool-surface
-behavior (ENTRY 5), phase transition law and stop rules (ENTRY 6),
-verification machinery (ENTRY 7), anything application-shaped (ENTRY 8).
+Out of scope, each with its home: what spans quests — the canonical-claims view, lineage, the lifecycle ledger, report versions, visibility (I02); embeddings and retrieval (I03); the loop, cold boot and the one-writer enforcement (I04); the tools and their refusal texts (I05); the transition law, the stop rules and the task texts (I06); verification and tripwires (I07); slices, jobs and surfaces (I08). This document asserts only what the BRIEF, a decision record or the machine warrants.
 
-Method: every PoC schema element was mapped (§5.2 carry-over table); new
-entities beyond the PoC (users, sources-with-roles, quest corpus membership,
-phases, sessions, tool_calls, usage ledger, chunk strategies, blob keys,
-provenance fields) were designed fresh against D1–D10 and the catalog. Every
-law claim made in this document is either (a) enforced by a named constraint
-in `schema.sql` (proven by `check-constraints.sh`), or (b) recorded in the
-constraint catalog (§5) with its enforcement point and destination artifact.
+**Sources:** v1 DESIGN §1 (scope and method), §2 (model overview), §7, §12 (deferrals); BRIEF §1, §2, §3, §11.
 
-## 2. Model overview
+## 2. The design
 
-Sixteen domain tables and one config table, in five groups:
+The model in ten views. Names are the machine's: columns, constraints and views as `config/db/structure.sql` carries them; the query objects as `lib/kquest/queries/` names them. Three things moved furthest since v1 and run through every subsection: evidence is a byte range, not a stored span; a source's role is provenance, never a citation permission; and what is owed is derived from the skeleton, never from the map's shape.
 
-1. **Tenancy**: `users`; every domain row carries `user_id` (R-001 law,
-   DR-01).
-2. **Corpus** (shared per user, D3): `sources` (immutable snapshots in
-   object storage; roles `citable`/`agenda`), `quest_sources` (a quest's
-   staged corpus), `chunk_strategies` (config), `chunks` (derived, L10).
-3. **Graph** (quest-scoped, D3 hermetic build unit): `claims`,
-   `evidence`, `evidence_edges` (supports/contradicts), `claim_derivations`
-   (derives_from), `frontier_entries`, `conflicts` + `conflict_sources`.
-4. **Process**: `quests` (topic, state, budgets, model/process config,
-   provenance), `phases` (kind/round/attempt, boundary mass snapshots).
-5. **Audit/economics**: `sessions` (L13 modes, transcript blob),
-   `tool_calls` (L8 verbatim), `usage_events` (D10 ledger).
+**Sources:** v1 DESIGN §2–§4, §6, §7; I01 DR-24–DR-32; BRIEF §3, §4, §9.
 
-Plus `chunk_strategies`, the one config table (R-005).
+### 2.1 Source — the fetched corpus
 
-### 2.1 ERD
+A source is fetched once per user, content-addressed and kept as an immutable snapshot; chunks and embeddings are rebuildable derivatives (BRIEF §3). The `sources` row is the citation anchor. `url` is the URL as fetched; `canonical_url` is its canonical form (§2.10). `urn` is `kb:src:` plus the first ten base58 characters of a hash over the canonical URL and the snapshot's hash — the same snapshot is the same source everywhere, a changed page a new one. `snapshot_sha256` and `raw_sha256` pin the stored bytes; `snapshot_blob_key` and `raw_blob_key` are GENERATED from them (`blobs/sha256/<2>/<64>`, so a key cannot drift). `published_at` is what the page claims (nullable); `fetched_at` is when the fetch completed. `snapshot_byte_count` is the snapshot's size in bytes — the bound every range is checked against.
+
+`role` is `citable` or `agenda` and is **provenance** — how the source arrived — never a citation permission: every staged source of a quest is citable (BRIEF L1; the R-003 amendment of 2026-11-28). The machine carries no discriminator: no `anchorable` column exists, and `evidence` and `conflict_sources` reference a source by `(source_id, user_id)` with no role condition.
+
+A quest's corpus is the explicit `quest_sources` set (`(quest_id, source_id)` key, `user_id` coherence by composite FKs): staged seeds, agenda documents, fetches made for the quest and inherited corpora all write rows here. **`v_unmined_sources`** lists a quest's staged sources of either role that carry no evidence row in that quest; **`v_decompose_remaining`** is its count per quest (the count column keeps its historical name `unmined_citable`). In report mode the decompose round repeats while the count is above zero.
+
+Chunking is byte-denominated and configured, never hard-coded. A `chunk_strategies` row is `(name, version)`-unique global config with no `user_id`: `target_bytes > 0`, `0 ≤ overlap_bytes < target_bytes`, `paragraph_aligned`, a `notes` field. A `chunks` row is `(source_id, strategy_id, ordinal)`-unique and carries `byte_start`, `byte_end` (0-based, half-open, bounded by the snapshot) and a pinned `snapshot_byte_count`, joined to its source by the composite FK `fk_chunks_source` so the bound cannot drift; `ck_chunks_len_coherent` proves `octet_length(text) = byte_end − byte_start`. A generated `search_tsv` is retrieval's slot (I03). Re-chunking is a new strategy version and new rows; old chunks are retained.
+
+**Sources:** v1 DESIGN §3.2, §3.4, §3.5, §3.6, §3.17, §4, §6; I01 DR-04, DR-07 (retired), DR-08, DR-18, DR-21, DR-29; BRIEF §3 (Source), §6 L1, §9 (the source-role clause), §11.
+
+### 2.2 Claim — terminates or derives
+
+A claim is a proposition the quest earns. The `claims` row: `quest_seq` (≥ 1, unique per quest — the K-alias ordinal, assigned at mint); `text` (non-blank); `canonical_text`, GENERATED as NFC with ASCII-whitespace runs collapsed and stripped — uniqueness is enforced on the generated value (`uq_claims_quest_canonical`), so raw-text variants collide at write time and are refused; `terminal_type` in `definitional-mathematical`, `primary-empirical` or `residual-uncertainty`, paired with a non-blank `terminal_basis` (`ck_claims_terminal_pair`); `urn` — `kb:claim:` plus ten base58 characters of a hash over the quest's id and the canonical text, quest-salted so that two quests may hold the same canonical claim until the hub decides (I02); `origin_quest_id` (a lineage stamp, I02's to interpret); `created_session_id` (same quest — the session half of the return address); and `built_for_chapter_id` (the question it was minted for, §2.4). All ids are uuids.
+
+**The dual-arm law** (BRIEF L2): a claim either **terminates** at one of the three typed terminals or **derives** from parent claims through `claim_derivations` — never both. `edge_add` and `claim_set` refuse the mix (`dual-arm`), and every boundary sweeps `dual_arm_claims` over `v_claim_closure`.
+
+Closure is read from the graph, never from the model's confidence. **`v_path_status`** walks a deriving claim's parents transitively and classifies the leaves: `terminal` closes its path; `pending` is a non-terminal leaf carrying an open question on the map (not a violation, not closed); `dangling` is neither. Per claim it exposes `has_terminal`, `derived_arm`, the leaf counts, `cyclic` (deriving, with no leaf at all) and `path_closed` (deriving, at least one leaf, every leaf terminal). The derived work queue's claims side is exactly those claims, bounded to the ones linked under active chapters (§2.4). **`v_claim_closure`** is the status-and-gate parity view (`has_terminal`, `terminal_type`, `derives_from_count`, `evidence_count`, `open_frontier_count`, `bare`). Its `bare` — no terminal, no derivation and no open question — is the first of the three zeros (§3.3); an open question filed on a claim exempts it from `bare`, which is declared unfinished business, not a completion. What is *owed* is read from the skeleton, never from this flag.
+
+A claim may be minted before it is anchored: `claim_add` takes a text, an optional terminal and an optional chapter position, and the fused `evidence_add` form mints claim, evidence and edges in one call. The grade — `residual`, `open`, `circular`, `established`, `single-source`, `synthesis`, `independent-attested`, first match wins — is computed from the graph at the instant of the read (`Kquest::Queries::ClaimGrade`) and never stored.
+
+**Sources:** v1 DESIGN §3.7, §3.10, §3.17, §4, §5.2; I01 DR-05, DR-06, DR-15; BRIEF §3 (Claim), §6 L2, §6 L11.
+
+### 2.3 Evidence and edges — the return address
+
+Evidence is a byte-exact span of an immutable snapshot, and the witness is the **(source, byte range) pair**. The `evidence` row carries `source_id`, `byte_start`, `byte_end` and a pinned `snapshot_byte_count` (the composite FK `fk_evidence_source` makes drift impossible). `ck_evidence_range_start`, `ck_evidence_range_order` and `ck_evidence_range_bounded` prove the range starts at or after zero, ends after it starts and ends inside the snapshot. `reading` is non-blank — what the span says. There is **no stored span text**: the snapshot is content-addressed and immutable, so the range *is* the quotation. `uq_evidence_quest_range (quest_id, source_id, byte_start, byte_end)` dedupes the witness, so re-attachment never inflates the count: a re-cited exact range that names edges attaches them to the existing node; an exact duplicate with nothing to attach is refused.
+
+The tool proves what the schema cannot (§3.3): that the range does not split a multibyte character, and that a serving tool actually rendered it to this quest — the read-receipt containment (`serve_receipts`; I05 §3.8) that makes a fabricated citation impossible to submit.
+
+An **edge** attaches a witness to a claim under a relation: `supports`, `contradicts`, `undercuts` or `explains-away` (`ck_evidence_edges_relation`; the two non-support relations arrived with I01 DR-25). `evidence_edges` is `(evidence_id, relation, position)`-unique, both endpoints pinned to the same quest by composite FKs — a cross-quest edge is structurally impossible. A **derivation** is a claim-to-claim edge: `claim_derivations (claim_id, parent_claim_id, position)`, positions unique per deriving claim, self-loops refused, same-quest by composite FKs, each row carrying the claim's derivation `kind` (§2.7). Two typed edge tables, never one polymorphic table: the classes have different endpoints, laws and canonical queries.
+
+The return address, assembled: a claim → its edges → (source, byte range) → the fetch; plus the session that minted it, the phase that session attempted, and the question it was built for.
+
+**Sources:** v1 DESIGN §3.8, §3.9, §3.10, §4, §5.2, §6; I01 DR-07 (retired), DR-08, DR-16, DR-25; BRIEF §3 (Evidence), §6 L1, §6 L7.
+
+### 2.4 The skeleton — the scope
+
+The skeleton is the quest's chapters — one per briefing question, operator-editable — and **the skeleton is the scope** (BRIEF L3). A `chapters` row is `"position"` ≥ 1 (unique per quest — `uq_chapters_quest_position`), a non-blank `title`, an optional `intent`, a `state` in `active`, `further_work` or `retired` (default `active`) and a `source`: `topic_questions[i]` while it is an untouched briefing seed, `operator` once edited. It is seeded the moment the briefing records its questions (`ChapterSeed#seed!(resync:)`); a revised agenda replaces prior seeds only while every chapter is an untouched, unreferenced seed — otherwise the chapters are the operator's. A chapter is retired, never deleted.
+
+Two facts about the build are production-time and the builder's to record. The association is not:
+
+- **`claims.built_for_chapter_id`** — which question the builder was answering when it minted the claim (`claim_add chapter_position=`, the chapter resolved before the write). Provenance, never the analysis association.
+- **`chapter_builds`** — a declaration `{chapter, phase, note}` (`chapter_build chapter_position=<N> note=<one sentence>`): "this round worked question N". One per chapter per phase (`uq_chapter_builds_chapter_phase`); the note is non-blank; appended, never overwritten.
+- **`chapter_claims`** — the chapter↔claim **association**, analysis-time: synthesis's write (`(chapter_id, claim_id)` unique; `role` in `intended` or `supporting`; `position`; `set_by` in `model` or `operator`; a `reason`; a `cosine` hint for the linker). Nothing in the build writes it.
+
+**Coverage.** An *active* chapter is **built** iff any of four signals stands — a declaration, a built-for claim, a filed need (open or closed), a link. ONE reader owns the predicate, `Kquest::Queries::ChapterCoverage` (`signals`, `unbuilt`, `count`), and the **effective association** the per-chapter rollups read: `chapter_claims ∪ built_for` — a claim minted for chapter N counts under N while unlinked; once linked, the link wins and nothing is double-counted. `ChapterMap` and `ClaimGrade#by_chapter` read it, so the skeleton has a shape during the build. The gate is `v_unbuilt_chapters` = `ChapterCoverage#count`: decompose repeats while any active chapter is unbuilt (report and depth); breadth and library have no coverage row; a quest with no chapters reads zero and hands off.
+
+**The derived queue.** `Kquest::Queries::SettleQueue` is the one reader of what `settle` owes: open questions **filed beside a chapter** (mass order), plus claims linked under active chapters that neither terminate nor close by derivation. `v_settle_queue` is its count. A `further_work` or `retired` chapter owes nothing. To the build, the unfiled map is never owed: a question becomes owed when it is filed (§2.5).
+
+**Sources:** v1 DESIGN §3.7, §3.11, §3.11.1; I01 DR-28, DR-29, DR-30, DR-31; BRIEF §3 (The skeleton), §4.2, §6 L3, §9 (ruling B, amended by B′).
+
+### 2.5 The map — questions as the agent met them
+
+The map (the frontier) is the field's open questions as the agent met them: stored, unbounded, unowed (BRIEF L4). A `frontier_entries` row is a **need** riding a claim: `need` (non-blank, unique per quest — `uq_frontier_need`), the agent's `uncertainty` and `relevance` scores (1..5), a `state` of `open` or `closed`, the phase that posed it (`spawned_by_phase_id`), `opened_at`, and on closure `closed_at` with a typed `closure_type`. `uq_frontier_open_per_claim` (a partial unique index over open rows) refuses a second open question on the same claim. Closed rows are never deleted: the history stays.
+
+**Filed or unfiled.** `chapter_id` — with `chapter_set_by` (`model` or `operator`) and a `chapter_reason`, the three set together — is the adjacency. NULL is **unfiled**: the map proper. Setting it — at posing (`frontier_add chapter_position=`, pose-and-file in one call) or later (`frontier_file`, which resolves the chapter before the entry) — is **the promotion from map to queue**: that chapter's next round owes the question. No build queue reads an unfiled entry. The budget-terminated kinds have their own queues over *untouched* open entries — a question no write-tool call has worked since it was posed, read from the audit trail: `survey`'s `v_survey_queue` is every untouched entry on the map, unfiled and filed alike (production order); `explore`'s `v_explore_queue` is the same predicate bounded to the entries filed beside a chapter, so it never exceeds the other.
+
+**Five closure types** (`ck_frontier_closure_type`): three mechanisms — a `fetch`, an `internal` derivation, a `refusal` — and two verdicts, `undetermined` and `not-checkable`, which are honest results, not failures. A verdict closure carries a `closure_note` and a mechanism closure carries none (`ck_frontier_closure_note`, a biconditional).
+
+**Mass is reported, never owed.** Each entry's mass is `uncertainty × relevance`. `v_frontier_open` lists the open entries per quest in that descending order (then `quest_seq`, then entry id — a principled order for a listing surface; `idx_frontier_open_order` covers its leading keys; callers cap), and **`v_frontier_mass`** sums it with the open count. Each phase row snapshots both at its boundary (`phases.frontier_open`, `phases.frontier_mass`, paired by `ck_phases_mass_pair`, set only on a completed or failed phase). The scores are the agent's self-assessment and carry no warrant (BRIEF L7): no transition row routes a mode-bearing quest on mass, and the stop rules that once did belong to the retired kinds (§2.6).
+
+**Sources:** v1 DESIGN §3.11, §3.17, §5.1 (the L4, L12 and L15 rows), §9; I01 DR-10, DR-11, DR-12, DR-26; BRIEF §3 (The map), §5, §6 L4, §6 L17, §6 L19, §9.
+
+### 2.6 The mode and the phase kinds
+
+**The mode is the question** (BRIEF L5). `quests.mode` — `report`, `depth`, `breadth` or `library` (`ck_quests_mode`, default `report`) — is a column of the quest: the question the whole quest asks. It is read exactly once per entry — by the `briefing-init` rows, by the decompose hand-off rows or by the re-open door's kind — and the create door validates a new quest's value against the live catalog; switching it is pause → set → resume. One phase kind answers each mode:
+
+| mode | the question | kind | what is owed | ends when |
+|---|---|---|---|---|
+| `report` | does this warrant P? | `settle` | the skeleton's unterminated paths + filed needs (`v_settle_queue`) | queue empty → `synthesis` |
+| `depth` | what independent lines support P? | `corroborate` | the settle queue + derived claims under active chapters reaching fewer than two channels (`v_corroborate_queue`) | queue empty → `synthesis`; budget → the operator |
+| `breadth` | what else could explain this? | `explore` | posed questions filed beside active chapters, worked lightly (`v_explore_queue`) | budget → `done (budget)` |
+| `library` | what is here? | `survey` | the unexplored map, full effort (`v_survey_queue`) | budget → `done (budget)` |
+
+Every mode begins in `decompose` (BRIEF §4.2; the briefing's own session binds decompose round 1, §2.9), minting claims beside the chapters. Report and depth loop until every chapter is built; breadth and library hand off after one round.
+
+**The phase row.** `phases` carries `kind`, `round_no` (re-entries), `attempt_no` (wall and retry attempts; `(quest_id, kind, round_no, attempt_no)` unique), a `state` in `pending`, `running`, `complete` or `failed`, ordered `started_at`/`ended_at`, an optional `wall_timeout_s`, a `result` jsonb, the two boundary snapshots (§2.5) and three extra unique keys (`uq_phases_id_quest`, `uq_phases_id_quest_kind`, `uq_phases_id_quest_kind_state`) that exist as composite-FK targets.
+
+**The kind catalog.** `ck_phases_kind` carries eleven kinds: `decompose`, `frontier-build`, `descent`, `synthesis`, `verification`, `descent-drain`, `settle`, `corroborate`, `explore`, `survey` and `remediate`. Three of them — `frontier-build`, `descent` and `descent-drain`, the PoC's control chain — are **retired** (BRIEF §4; the operator's ruling (b), 2026-12-05): unreachable for every mode-bearing quest, with their transition rows, codebook rows and six frontier-shape stop rules leaving the seeds in the Retire entry (§6). The catalog is stated as the machine carries it, retirement included. What runs: `decompose` (the build), the four mode kinds, the two finishers (`synthesis`, `verification`) and `remediate`.
+
+**Exempt kinds.** A work kind bounded by a derived queue — `settle`, `corroborate`, `explore`, `survey` — is not halted by the three zeros: what it cannot close honestly stays open and the next round sees it. `decompose` and the finishers are swept (§3.3).
+
+**`remediate`.** A red boundary on a swept kind routes to a bounded repair round — at most four consecutive (`v_remediate_streak < quest.remediate_max_rounds`) — and returns to a **new** round of the refused kind (`resumes_kind`); a fifth refusal in a row falls to the stop-loud row and the quest stops for the operator (BRIEF L8).
+
+**The lifecycle.** `quests.state` is `active`, `paused`, `complete`, `stopped` or `archived` (`ck_quests_state`); `paused` is the steering door. The audited ledger is `quest_lifecycle_events` (I02): ten legal pairs, including `complete → active` — a re-open is a logged law amendment through the ledgered door, which mints the phase the work resumes onto. `archived` never re-opens; reports are never touched by re-opening (BRIEF L18).
+
+**The boundary's guard variables.** The transition law is I06's ([the transition law](../../design-archive/v1/I06-quest-process/DESIGN.md#22-the-transition-law)); the model supplies the values the guards read, through `PhaseRunner::GuardValues`: `v_settle_queue` (SettleQueue), `v_corroborate_queue` (CorroborateQueue), `v_explore_queue`, `v_survey_queue`, `v_decompose_remaining`, `v_unbuilt_chapters` (ChapterCoverage), `v_remediate_streak` and `v_frontier_open`. Each is read from one reader, never re-derived. The live seeds' `transitions.tsv` (57 rows) is the law of record, and each prompt's boundary state shows the same values the gate enforces. The context window is the bound on a round (BRIEF L16; [I04](../../design-archive/v1/I04-agent-loop/DESIGN.md#7-context-budget-policy-r-042)).
+
+**Sources:** v1 DESIGN §3.3, §3.13, §5.1 (the L13 row), §9; I01 DR-19, DR-23, DR-24, DR-25, DR-26, DR-31, DR-32; BRIEF §4, §6 L5, §6 L6, §6 L8, §6 L16, §6 L18.
+
+### 2.7 Independence and derivation kinds — lines, not copies
+
+**Repetition is not corroboration** (BRIEF L7). Independence is a typed, per-source field, not a count of citations. `sources.independence_kind` is `independent`, `derives-from`, `same-sphere` or `unknown`, and the default is `unknown` — never `independent`. `independence_of` names the source a referencing kind derives from or shares a sphere with (required exactly for those two kinds, never the source itself, always a source of the same user); `independence_set_by` records `unknown`, `model` or `operator`. The model proposes at `evidence_add`; the operator disposes on a later surface; an omitted argument never clobbers a declaration. A structural cross-check through shared ancestry is a flag on a grade, never a refusal.
+
+A **channel** is a set of sources connected through `independence_of` in either direction: a cycle is one channel, a source with no reference is its own channel whatever its kind, and an `unknown` source stands apart — independence is never assumed. Lines are counted by channels, structurally, in the depth queue and the grade.
+
+A **derivation kind** is declared at the edge: `claim_derivations.kind` is `restatement` (one parent), `accumulation` (independent lines) or `synthesis` (a structure none of the parents asserts), with `kind_set_by`; every row of a claim carries the claim's kind. The parent-count law — a restatement has exactly one parent — is tool-time (§3.3): `edge_add` refuses `lines-required` and `restatement-one-parent`. A restatement adds no warrant and is never owed; it inherits its one parent's lines.
+
+**The depth queue.** `Kquest::Queries::CorroborateQueue` is the one reader of what `corroborate` owes: the settle side plus closed (`accumulation` or `synthesis`) claims under active chapters whose terminal leaves reach fewer than two channels through `supports` edges. `v_corroborate_queue` is its count. Citation ancestry — the canonical query Q2 and `Kquest::Queries::CitationAncestry` — remains the structural cross-check.
+
+**Sources:** v1 DESIGN §3.10, §5.1 (the L3 row), §8 (Q2); I01 DR-25; BRIEF §3 (Claim), §6 L7, §9 (the independence clause), §10 (independence elicitation).
+
+### 2.8 The quest — state, budgets, configuration
+
+The `quests` row is the hermetic build unit (BRIEF §8 D3). `topic` is non-blank; `state` and `mode` are §2.6's. `provenance_kind` is `fresh`, `from_corpus` or `graph_graft`, paired with `source_quest_id` by `ck_quests_provenance_pair` (a fresh quest has no source quest) and same-user by composite FK — the lineage stamp I02 interprets. `awaiting_inference_since` is a nullable marker, never a lifecycle state: the quest stays `active` while parked behind a saturated inference thread (I11).
+
+**Three budgets, three columns**: `web_call_budget` (integer ≥ 0), `token_budget` (bigint ≥ 0 — widened after the operator typed a budget past the 32-bit ceiling on a quest whose own ledger stood near five hundred million tokens) and `spend_budget_usd` (numeric(12,4) ≥ 0). The columns are the ceilings; the used values are **derived, never stored** — web calls from `tool_calls` (the web tools' successful rows), tokens from `usage_events` (input + output + cache reads + cache writes), spend from `usage_events.cost_usd` — and every boundary re-reads them. **Budgets are steering** (BRIEF L14): checkpoints the operator sees on report and depth; the declared terminus on breadth and library, honestly `done (budget)` and never `paused`; a budget spent on a work phase routes to synthesis, never reportless (BRIEF §4). A budget past its column's ceiling is the teaching refusal on the create door (I08); the ceiling is read from the live catalog, never from a second list.
+
+**Two configuration maps.** `model_config` is the per-phase-kind routing map; `process_config` is the quest-local law overlay — the carrier of every override a quest makes over the seeded defaults (I01 DR-20) — re-read at every boundary because steering happens through pause (BRIEF L15; [I06](../../design-archive/v1/I06-quest-process/DESIGN.md#62-live-re-readable-config-at-boundaries-r-060-l13-l7l9)). The PoC extraction economics v1 carried as routing defaults no longer route any mode-bearing quest (§5).
+
+**Sources:** v1 DESIGN §3.3, §9; I01 DR-20, DR-24, DR-27; BRIEF §4, §5, §6 L6, §6 L14, §6 L15, §8 (D3, D10).
+
+### 2.9 Sessions, tool calls and the spend ledger
+
+**A session is always a phase attempt**: `sessions.phase_id` is NOT NULL and pinned to the quest, so initiation work runs as decompose round 1 and the cost chain session → phase → quest → user is total. A session records `mode` (`autonomous` or `interactive`) and `driver` (`orchestrator` or `operator`): same tools, same constraints and the same audit either way (BRIEF L13). `model` is the model actually served; the transcript is an append-only blob at `sessions/<uuid>/transcript.jsonl` (`ck_sessions_transcript_key`); `context_tokens_peak` is the evidence the context ceiling leaves (BRIEF L16). **One active writer per quest** is not a schema constraint: a killed session leaves an unfinished row until reaped, which a partial unique key would refuse (I01 DR-12). It is enforced by the orchestrator's launch path and reaper ([I04](../../design-archive/v1/I04-agent-loop/DESIGN.md#53-one-writer-per-quest-enforcement-d5)). Every session reconstructs from committed rows.
+
+**Every tool call is recorded verbatim.** `tool_calls` is one row per call, `(session_id, seq)`-unique, with `tool`, `op`, `args` and `result` jsonb NOT NULL — refusals included — and an `ok`/`error_class` pair whose shape is checked (`ck_tool_calls_error_shape`). The row is written in the same transaction as the mutation (BRIEF L9), and this audit trail is the one source the map's "untouched" predicate reads (I01 DR-26).
+
+**The spend ledger** (BRIEF §8 D10). `usage_events` is one row per LLM or embedding API call; retries and failed-but-billed calls each get their own row. `kind` is `llm` or `embedding`; `model`; `input_tokens`/`output_tokens` (≥ 0); the four provider-token columns — `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens` (default 0, ≥ 0) and `seed` (nullable, ≥ 0) — record what the provider actually returned and the seed served (I01 DR-22); `cost_usd` is numeric(12,6), NULL for a local or free call. The chain is pinned: the session must belong to the row's phase, the phase to the quest, the quest to the user.
+
+**Sources:** v1 DESIGN §3.14, §3.15, §3.16, §6; I01 DR-12, DR-13, DR-14, DR-22; BRIEF §5, §6 L9, §6 L13, §6 L16, §8 (D10).
+
+### 2.10 Tenancy, identity and conflicts
+
+**Tenancy** (R-001; BRIEF §8 D6). Every domain row carries `user_id NOT NULL`, and coherence is a real schema law: composite FKs to `(id, user_id)` unique keys pin each row's user to its owner's (`fk_claims_quest`, `fk_evidence_quest`, `fk_frontier_quest`, `fk_sources_user`, `fk_usage_user` and their kin) — a cross-tenant citation is structurally impossible (probe C14). Config and registry rows (`chunk_strategies`) are global and carry no `user_id`. Sources are per-user; sharing is a visibility layer over the same rows (I02), never a schema change. `users` is the tenant root: `handle` (`ck_users_handle`, unique), `display_name`, and the six sign-in columns the users-table unification added (`github_uid`, unique; `username`, `name`, `email`, `avatar_url`, `updated_at`).
+
+**Identity** is two URNs and two canonical forms. The **source URN**: `kb:src:` plus the first ten base58 characters of `sha256(utf8(canonical_url) || utf8(hex(sha256(snapshot_bytes))))` — no separator, safe because the digest suffix is fixed-length; `ck_sources_urn_format`; one row per `(user_id, urn)`. The **claim URN**: `kb:claim:` plus ten base58 characters of a hash over the quest's uuid string and the canonical text — deterministic and cold-boot stable; `uq_claims_quest_urn`. The seed re-derives every URN through these algorithms and fails the load on a mismatch. The **canonical URL** (the operator's Option A, 2026-11-22): lowercase scheme and host, default port and fragment dropped, percent-encoding normalized, dot-segments removed, query parameters sorted, a fixed tracking-parameter list stripped — no `www` stripping and no scheme rewriting, because silently merging distinct content is the dearer error; `url` preserves the URL as fetched. The **canonical text** is the generated column of §2.2; blob keys are generated from the content hashes (§2.1; [I08](../../design-archive/v1/I08-app-architecture/DESIGN.md#7-shrine-specialization-r-078--sources-are-fetched-not-uploaded)). In prose, sources are cited by their staging ordinal (`C<n>`) and the binder resolves ordinals mechanically ([I02](../../design-archive/v1/I02-cross-quest/DESIGN.md#9-the-citation-binding-pass-r-026-r-027)) — the model never transcribes a hash.
+
+**Conflicts.** `conflicts` records a divergence on a claim: `claim_id` (same quest), a non-blank `divergence`, an optional non-blank `resolution_hypothesis`, and the session that found it. `conflict_sources` is the junction (`(conflict_id, source_id)` key — distinctness by construction) over any source of the same user. The floor of two distinct sources is the conflict-creation path's to enforce — conflicts are detector-owned, not model-authored — and it is tool-time because a CHECK cannot count children (§3.3). Adjudication is I07's ([conflict adjudication](../../design-archive/v1/I07-assurance/DESIGN.md#3-conflict-adjudication-workflow-r-068)).
+
+**Sources:** v1 DESIGN §3.1, §3.12, §4, §7; I01 DR-01, DR-02, DR-03, DR-04, DR-06, DR-17; BRIEF §3 (Source), §6 L1, §8 (D3, D6).
+
+## 3. Laws and invariants
+
+The executable law's prose twin: the nineteen laws and where each lands (§3.1), the constraints and keys by table (§3.2), the laws the schema cannot see and where they are enforced (§3.3), and the refused-when list (§3.4). Each law has one primary enforcement point; defense-in-depth is named after it. The rule that places them (I01 DR-09): a CHECK cannot see other rows, so a law that needs other rows lives either at the tool surface — a refusal that names the fix — or at the phase boundary, shown to the agent exactly as enforced.
+
+**Sources:** v1 DESIGN §5.1, §5.2; I01 DR-09, DR-24, DR-32; BRIEF §4, §6, §7, §9.
+
+### 3.1 The component's share of the nineteen laws
+
+| Law | Where it lands in the model | Enforcement point |
+|---|---|---|
+| L1 Verbatim anchoring | `evidence` is the (source, byte range) witness into the immutable snapshot; every staged source citable (§2.1, §2.3) | Tool-time: the range proof at `evidence_add` (I05); schema: `ck_evidence_range_*`, the pinned `snapshot_byte_count`; boundary: the `unreferenced` zero |
+| L2 Done is a property of the graph | Terminates or derives, never both; `v_path_status` closes the derived arm (§2.2) | Tool-time: `edge_add`/`claim_set` refuse `dual-arm`; boundary: `dual_arm_claims`; the finisher's path check (I07) |
+| L3 The skeleton is the scope | `chapters`, the four build signals, `ChapterCoverage`, `v_unbuilt_chapters` (§2.4) | The transition rows reading the one reader (I06) |
+| L4 The frontier is the map | `frontier_entries`: unfiled is the map, filed is owed; mass on the phase row (§2.5) | The build's queues never read an unfiled entry (SettleQueue, CorroborateQueue) |
+| L5 The mode is the question | `quests.mode`, one kind per mode (§2.6) | The transition rows and the task texts (I05, I06) |
+| L6 Termination is practical | Queue-empty and budget rows; no shape rule in the model (§2.6, §2.8) | I06 (the rows); nothing here reads the map's shape to end a quest |
+| L7 Repetition is not corroboration | `independence_kind`, channels, `claim_derivations.kind` (§2.7) | `CorroborateQueue` and `ClaimGrade` count channels; the cross-check (I07) flags |
+| L8 Integrity at the boundary | The three zeros over `v_claim_closure`; the exempt kinds; the `remediate` route (§2.6, §3.3) | One definition (`StatusSnapshot::ZERO_PREDICATES`); the boundary sweep and the route rows (I04, I06) |
+| L9 Refusals that teach; fused atomic writes; dedup by construction | `uq_claims_quest_canonical`, `uq_evidence_quest_range`, `uq_frontier_need`, `uq_frontier_open_per_claim` (§3.2) | The fused `evidence_add` form and the frozen refusal texts ([I05](../../design-archive/v1/I05-tool-surface/DESIGN.md#6-refusal-locates-r-055)) |
+| L10 The prompt is the codebook | Nothing in the model — task texts are versioned config rows (`tool_config`, `phase_task_text.*`) | I05, I06 |
+| L11 The graph is the product; the report is a view | No report table in I01; the grade is computed, never stored (§2.2) | `report_versions`/`report_citations` ([I02](../../design-archive/v1/I02-cross-quest/DESIGN.md#33-report_versions--the-version-chain-about-views-r-023-l11-d8)); `ClaimGrade` |
+| L12 Verification is continuous and final | The view grades every claim at every instant (§2.2) | `ClaimGrade`; the finisher phase ([I06](../../design-archive/v1/I06-quest-process/DESIGN.md#3-gate-vocabulary-guards-resolve-here), [I07](../../design-archive/v1/I07-assurance/DESIGN.md#2-verification-machinery-r-067)) |
+| L13 Durable state, audited calls | `sessions` (always a phase attempt), `tool_calls` verbatim, the transcript blob (§2.9) | The tool harness's same-transaction write; cold boot (I04) |
+| L14 Budgets are steering | The three budget columns; the used values derived from the ledgers (§2.8) | The budget rows (I06); the teaching refusal (I08) |
+| L15 Participation is pull-based; steering through pause | `quests.state = 'paused'` is the door; `sessions.driver` recorded (§2.6, §2.9) | One active writer per quest (I04); the console (I08) |
+| L16 The context window is the bound | `sessions.context_tokens_peak`; `phases.wall_timeout_s` (§2.9) | The wall rules (SR-15, SR-16) and end-and-route (I04) |
+| L17 Derived-ness; no blind spots | Generated keys, text and `search_tsv`; the derived queues and budget lines; `v_frontier_open`'s principled order (§2.1, §2.5, §2.8) | The rebuild jobs (I03); listing caps (I05) |
+| L18 The lifecycle supports the work | `ck_quests_state`; the ten lifecycle pairs including `complete → active` (§2.6) | The ledgered re-open door ([I02](../../design-archive/v1/I02-cross-quest/DESIGN.md#32-quest_lifecycle_events--the-audited-state-machine-r-022)) |
+| L19 The parallelism door stays open | The map is a partitionable work set — independent rows; dedup by construction (§2.3, §2.5) | Unbuilt, preserved (I06) |
+
+**Sources:** v1 DESIGN §5.1, §5.2; I01 DR-24, DR-32; BRIEF §4, §6 (L1–L19), §9.
+
+### 3.2 The CHECK constraints and unique keys
+
+Enumerations are `text` with a named CHECK, never a PostgreSQL enum type (I01 DR-19): adding a value is a one-line constraint swap, and a CHECK's name appears verbatim in a refusal. By table, as `config/db/structure.sql` carries them. The `(id, …)` unique keys are the composite-FK targets (§2.10); the rest are dedup and ordering laws.
+
+| Table | CHECK constraints | Unique keys and indexes |
+|---|---|---|
+| `users` | `ck_users_handle` | `uq_users_handle`; `index_users_on_github_uid` |
+| `sources` | `ck_sources_canonical_url`, `ck_sources_independence_kind`, `ck_sources_independence_not_self`, `ck_sources_independence_of`, `ck_sources_independence_set_by`, `ck_sources_raw_sha`, `ck_sources_role`, `ck_sources_snapshot_bytes`, `ck_sources_snapshot_sha`, `ck_sources_title_nonempty`, `ck_sources_url`, `ck_sources_urn_format` | `uq_sources_id_user`, `uq_sources_id_user_bytes`, `uq_sources_user_urn` |
+| `quests` | `ck_quests_mode`, `ck_quests_provenance`, `ck_quests_provenance_pair`, `ck_quests_spend_budget`, `ck_quests_state`, `ck_quests_token_budget`, `ck_quests_topic_nonempty`, `ck_quests_web_budget` | `uq_quests_id_user` |
+| `quest_sources` | — (the key is the law) | `pk_quest_sources` |
+| `chunk_strategies` | `ck_chunk_strategies_name`, `ck_chunk_strategies_overlap`, `ck_chunk_strategies_overlap_lt_target`, `ck_chunk_strategies_target`, `ck_chunk_strategies_version` | `uq_chunk_strategies_name_version` |
+| `chunks` | `ck_chunks_len_coherent`, `ck_chunks_offsets`, `ck_chunks_ordinal`, `ck_chunks_snapshot_bytes`, `ck_chunks_span_bounded`, `ck_chunks_start`, `ck_chunks_text_nonempty` | `uq_chunks_id_user`, `uq_chunks_source_strategy_ordinal` |
+| `claims` | `ck_claims_seq`, `ck_claims_terminal_basis_nonempty`, `ck_claims_terminal_pair`, `ck_claims_terminal_type`, `ck_claims_text_nonempty`, `ck_claims_urn_format` | `uq_claims_id_quest`, `uq_claims_id_user`, `uq_claims_quest_canonical`, `uq_claims_quest_seq`, `uq_claims_quest_urn` |
+| `evidence` | `ck_evidence_range_bounded`, `ck_evidence_range_order`, `ck_evidence_range_start`, `ck_evidence_reading_nonempty`, `ck_evidence_snapshot_bytes` | `uq_evidence_id_quest`, `uq_evidence_quest_range` |
+| `evidence_edges` | `ck_evidence_edges_position`, `ck_evidence_edges_relation` | `uq_evidence_edges_positions` |
+| `claim_derivations` | `ck_claim_derivations_kind`, `ck_claim_derivations_kind_set_by`, `ck_claim_derivations_no_self`, `ck_claim_derivations_position` | `uq_claim_derivations_positions` |
+| `frontier_entries` | `ck_frontier_closure_note`, `ck_frontier_closure_pair`, `ck_frontier_closure_type`, `ck_frontier_entries_chapter_provenance`, `ck_frontier_entries_chapter_set_by`, `ck_frontier_need_nonempty`, `ck_frontier_relevance`, `ck_frontier_state`, `ck_frontier_uncertainty` | `uq_frontier_id_user`, `uq_frontier_need`; the partial unique index `uq_frontier_open_per_claim` |
+| `chapters` | `ck_chapters_position`, `ck_chapters_state`, `ck_chapters_title` | `uq_chapters_id_quest`, `uq_chapters_id_user`, `uq_chapters_quest_position` |
+| `chapter_claims` | `ck_chapter_claims_cosine`, `ck_chapter_claims_position`, `ck_chapter_claims_role`, `ck_chapter_claims_set_by` | `uq_chapter_claims_pair` |
+| `chapter_builds` | `ck_chapter_builds_note` | `uq_chapter_builds_chapter_phase` |
+| `conflicts` | `ck_conflicts_divergence_nonempty`, `ck_conflicts_hypothesis_nonempty` | — |
+| `conflict_sources` | — (the key is the law) | `pk_conflict_sources` |
+| `phases` | `ck_phases_attempt`, `ck_phases_frontier_mass`, `ck_phases_frontier_open`, `ck_phases_kind`, `ck_phases_mass_pair`, `ck_phases_round`, `ck_phases_snapshots_only_after_start`, `ck_phases_state`, `ck_phases_times`, `ck_phases_wall` | `uq_phases_id_quest`, `uq_phases_id_quest_kind`, `uq_phases_id_quest_kind_state`, `uq_phases_quest_kind_round_attempt` |
+| `sessions` | `ck_sessions_driver`, `ck_sessions_mode`, `ck_sessions_model_nonempty`, `ck_sessions_times`, `ck_sessions_transcript_key` | `uq_sessions_id_phase`, `uq_sessions_id_quest` |
+| `tool_calls` | `ck_tool_calls_error_shape`, `ck_tool_calls_seq`, `ck_tool_calls_tool_nonempty` | `uq_tool_calls_session_seq` |
+| `usage_events` | `ck_usage_cache_read`, `ck_usage_cache_write`, `ck_usage_cost`, `ck_usage_input`, `ck_usage_kind`, `ck_usage_model_nonempty`, `ck_usage_output`, `ck_usage_reasoning`, `ck_usage_seed` | `uq_usage_events_id_user` |
+
+**Sources:** v1 DESIGN §3 (the per-table constraint columns), §5.1, §7; I01 DR-01, DR-19; `config/db/structure.sql` (the regenerated dump) and the migrations under `config/db/migrate/`.
+
+### 3.3 Tool-time laws — what the schema cannot see
+
+A CHECK cannot see other rows. The laws that need them live at two enforcement points — the tool surface (a refusal that names the fix; the frozen texts are I05's) and the phase boundary (shown to the agent exactly as enforced) — and the schema backstops each with what a single row can prove:
+
+- **The range proof** (L1). The schema proves a range is in-snapshot, ordered and pinned to its source's byte count; `evidence_add` proves it does not split a multibyte character and that a serving tool rendered it to this quest (`serve_receipts`; `invalid-range`, `unread-range`).
+- **The dual-arm exclusion** (L2). `edge_add` and `claim_set` refuse `dual-arm`; `edge_add` refuses `self-derivation`; the boundary sweeps `dual_arm_claims`.
+- **At least one witness per claim** (L1; BRIEF §7). A claim may be minted ahead of its anchor (`claim_add` carries no evidence argument); the law is the boundary's `unreferenced` zero — `v_claim_closure.evidence_count = 0` — computed for every swept kind. The fused `evidence_add` form mints a claim and its witness in one call.
+- **The derivation kind's parent count** (L7). `edge_add` refuses `lines-required` (a first parent declared `accumulation` or `synthesis`) and `restatement-one-parent` (a second parent left a `restatement`).
+- **The conflict floor** (R-010). Two distinct sources per conflict is the conflict-creation path's to count; `pk_conflict_sources` gives the distinctness.
+- **Position assignment** (R-008). Edge and derivation positions are assigned dense by the fused op; `uq_evidence_edges_positions` and `uq_claim_derivations_positions` backstop.
+- **The three zeros at the boundary** (L8). `bare_claims` (`v_claim_closure.bare`), `unreferenced` (`evidence_count = 0`) and `dual_arm_claims` (`has_terminal AND derives_from_count > 0`) have ONE definition (`Kquest::Queries::StatusSnapshot::ZERO_PREDICATES`); the sweep runs for every kind outside the exempt set before any transition row is consulted, and the prompt's violations block reads the same sets.
+- **The remediate route** (L8; I01 DR-32). A red boundary routes to `remediate` while `v_remediate_streak < quest.remediate_max_rounds` (seeded at 4) and returns to a new round of the refused kind; the fifth refusal in a row stops loud.
+- **The chapter before the write** (L3). `claim_add chapter_position=`, `frontier_add`, `frontier_file` and `chapter_build` resolve the chapter first (`unknown-chapter`, then `chapter-retired`); a verdict closure requires its note (`closure-note-required`) and a mechanism closure forbids it (`closure-note-forbidden`), with `ck_frontier_closure_note` as the backstop.
+
+**Sources:** v1 DESIGN §3.8, §3.9, §3.12, §5.1 (the L1, L2, L5 and L6 rows), §5.2; I01 DR-09, DR-17, DR-25, DR-28, DR-32; BRIEF §4, §6 L1, §6 L2, §6 L7, §6 L8, §6 L9, §7.
+
+### 3.4 The refused-when list
+
+By law, in the tools' own refusal classes (I05's fixtures). A refusal creates nothing and names the fix; every refusal precedes the write.
+
+| Law | A write is refused when | The refusal |
+|---|---|---|
+| L9 Dedup by construction | A claim's canonical text already exists in the quest | `duplicate-label` |
+| L1, L9 The witness | An exact byte range is already cited with nothing to attach; a range is outside the snapshot or splits a character; bytes were never served to this quest | `duplicate-range`; `invalid-range`; `unread-range` |
+| L2 The dual arm | A terminal is set on a deriving claim or an edge on a terminal claim; a claim derives from itself | `dual-arm`; `self-derivation` |
+| L7 Lines, not copies | A first parent is declared `accumulation` or `synthesis`; a second parent leaves a `restatement`; an unknown kind or relation; an independence declaration that is unknown, names no reference, names a forbidden reference or names itself | `lines-required`; `restatement-one-parent`; `kind-unknown`; `relation-unknown`; `independence-unknown`; `independence-of-required`; `independence-of-forbidden`; `independence-of-self` |
+| L3 The skeleton | A chapter position that does not exist or is retired, on a claim, a need, a filing or a declaration; a blank build note | `unknown-chapter`; `chapter-retired`; `note-empty` |
+| L4 The map | A second open question on a claim; a duplicate need; a score outside 1..5; filing a closed entry or one already filed; an empty filing reason; closing with no open entry | `frontier-re-add`; `duplicate-need`; `score-range`; `entry-closed`; `already-beside`; `reason-empty`; `no-open-entry` |
+| Typed closure | A verdict closure without its note; a note on a mechanism closure; an unknown closure type | `closure-note-required`; `closure-note-forbidden`; `closure-type-unknown`; `closure-violation` |
+| L9 Shape | An unknown node or field; a wrong endpoint; a stamped (immutable) field; a nested key colliding with a flat one; a malformed terminal; a text over the length cap; a malformed fused form | `unknown-node`; `unknown-field`; `wrong-endpoint`; `stamped-field`; `flat-nested-collision`; `terminal-shape`; `text-too-long`; `fused-shape` |
+| L14 Budgets (I08) | A budget past its column's ceiling on the create door | the teaching 422 |
+| L8 Boundaries (not a tool refusal) | A swept kind's boundary with a zero above zero; a context wall on a work round | `graph_invalid` → `remediate` (the cap → `stopped`); end-and-route |
+
+**Sources:** v1 DESIGN §3.8, §3.9, §5.1 (the L5 row), §7; I01 DR-09, DR-25, DR-27, DR-28, DR-30, DR-32; BRIEF §6 L1–L9, §6 L14; I05 §3.8 and the `artifacts/fixtures/*.md` refusal classes.
+
+## 4. Artifacts and checkers
+
+What proves this document's claims, and where the proof stops: the artifacts and how to run them (§4.1), the DDL artifact's measured lag (§4.2), and the two structural blocks the coverage checker reads — the traceability table (§4.3) and the entity-relationship diagram (§4.4).
+
+**Sources:** v1 DESIGN §1 (the artifacts list), §8, §11, §12; BRIEF §10, §11.
+
+### 4.1 What is machine-checked here, and how to run it
+
+| Artifact | What it proves | How to run |
+|---|---|---|
+| `artifacts/schema.sql` | The design DDL: twenty tables and five views, loading clean on a scratch PostgreSQL with pgvector. It lags the machine (§4.2) | applied by the two checkers below |
+| `artifacts/seed.sql` | Self-verifying fixtures: every URN re-derived in SQL through the frozen algorithm; the load fails on a mismatch | via `check-ddl.sh` |
+| `artifacts/canonical-queries.sql` | Four recursive CTEs, each asserted non-empty: Q1 and Q1V, derivation paths to typed terminals and their violations (L2); Q2, citation-ancestry independence (L7's structural cross-check); Q3, a bounded-radius neighborhood read; Q4, dedup candidates through quest lineage | `psql -f`, after the schema and the seed |
+| `artifacts/check-ddl.sh` | The schema and the seed apply on scratch database `kquest_i01_check` and the minimums hold | `bash design/I01-core-model/artifacts/check-ddl.sh` |
+| `artifacts/check-constraints.sh` | Thirty-two probes (C01–C32): each law-bearing constraint refuses its violating row on the artifact DDL | `bash design/I01-core-model/artifacts/check-constraints.sh` |
+| `artifacts/check-coverage.sh` | This file's R-001…R-018 table (each exactly once, a known status); `DECISIONS.md`'s record law; the ERD's entity set equals the DDL's twenty tables | `bash design/I01-core-model/artifacts/check-coverage.sh` |
+| `script/design_fidelity_check.sh` | The app's own migrations produce the design DDL's law-bearing catalog — judged by its mismatch set's delta, never by a green word (§4.2) | `bash script/design_fidelity_check.sh` |
+| `test/design/*_test.rb` | The design census: the suite's readers of this corpus as ordinary Minitest — coverage, constraints, DDL, transitions, consumption, failure modes, fixtures, fidelity (35 cases) | `TEST='test/design/*_test.rb' bundle exec rake test:serial` |
+
+The four canonical queries have named query objects (BRIEF §8 D2): `Kquest::Queries::DerivationPaths`, `CitationAncestry`, `Neighborhood` and `DedupCandidates`. `SettleQueue`, `CorroborateQueue`, `ChapterCoverage`, `ChapterMap` and `ClaimGrade` are the five readers of the derived sets (§2). The shell run loop is `for s in design/*/artifacts/check-*.sh; do bash "$s" || echo "FAILED: $s"; done`; the checkers create and drop their own scratch databases and touch no existing one. Two facts about the neighbours: I02–I08's `check-coverage.sh` pin this directory against `HEAD`, so a change to I01's prose trips them until it lands; and I06's `check-transitions.sh` requires every `v_*` guard token of its design table to be named in this file (§2.6).
+
+**Sources:** v1 DESIGN §1 (the artifacts list), §8, §11, §12; `design/I01-core-model/artifacts/`; `script/design_fidelity_check.sh`; `test/design/`; BRIEF §8 (D2), §11.
+
+### 4.2 What the design DDL does not carry — the fidelity residue
+
+`artifacts/schema.sql` is the November DDL plus what later records moved into it: the DR-30 chapter objects and the later enumerations (the mode column, the eleven kinds, the independence field, the derivation kind, the four relations, the five closure types, `closure_note`, and a `v_unmined_sources` that already counts both roles). It **lags the machine**, and the machine wins (§1). Read against `config/db/structure.sql`, the residue is four kinds:
+
+- **The byte law.** The artifact still chunks and anchors in characters (`char_start`, `char_end`, `snapshot_char_count`, `target_chars`, `overlap_chars`); the machine is byte-denominated (`byte_start`, `byte_end`, `snapshot_byte_count`, `target_bytes`, `overlap_bytes`, `uq_evidence_quest_range`, `uq_sources_id_user_bytes`).
+- **The citable discriminator.** The artifact still carries `anchorable` (generated from the role), the `source_anchorable` mirrors and the conditional FKs that refused an agenda source as evidence; the machine has none of them — every staged source is citable (L1).
+- **The stored span.** The artifact's witness still stores `span_text` and proves its length; the machine stores no span text (§2.3).
+- **Later objects.** `quests.awaiting_inference_since` and `sessions.context_tokens_peak` exist only in the machine.
+
+The migration fidelity harness measures this continuously: its mismatch set is **130 lines** today (sorted-set sha256 `fab0b82b…`), and it is judged by its delta. The I01-owned lines of that set are the four kinds above and no others. Reconciling them — rewriting the artifact to the machine's truth — is the named post-arc item (BRIEF §10; BACKLOG D28), not this document's work: no DDL artifact moves with the re-baseline. Until then, note what the constraint checker proves: the artifact's laws, two of which the BRIEF has retired — probes C02 and C24 show an agenda source refused as evidence, a refusal the machine no longer makes (§5).
+
+**Sources:** v1 DESIGN §3.2, §3.6, §3.8, §6; `design/I01-core-model/artifacts/schema.sql` and `check-constraints.sh`; `config/db/structure.sql`; `script/design_fidelity_check.sh` (130 lines, sha256 `fab0b82b…` at the base); I01 DR-30; BRIEF §10, §11.
+
+### 4.3 The traceability table — R-001 to R-018
+
+The requirement identifiers I01 owned in the design phase, each with the section that now carries it. The catalog itself is archived with v1 (BRIEF §9); the identifiers survive as the coverage checker's rows (§5).
+
+| R-item | Status | Carried by | Destination |
+|---|---|---|---|
+| R-001 | DESIGNED | §2.10, §3.2 — tenancy by composite FKs | — |
+| R-002 | DESIGNED | §2.1, §2.10 — sources, the URN, the canonical URL, blob keys | — |
+| R-003 | DESIGNED | §2.1, §2.3 — role is provenance; every staged source citable | — |
+| R-004 | DESIGNED | §2.1 — byte-denominated chunks: bounds, length coherence | — |
+| R-005 | DESIGNED | §2.1 — `chunk_strategies` | — |
+| R-006 | DESIGNED | §2.2, §2.10 — canonical text, terminals, the URN, the lineage stamp | effect-size door → I07 |
+| R-007 | DESIGNED | §2.3 — the byte-range witness | — |
+| R-008 | DESIGNED | §2.3, §2.7 — edges and derivations | — |
+| R-009 | DESIGNED | §2.5 — the map: history, closure types, one open question per claim, boundary snapshots | — |
+| R-010 | DESIGNED | §2.10 — conflicts; the floor at tool-time | adjudication → I07 |
+| R-011 | DESIGNED | §2.8 — the quest row | routing map contents → I06 |
+| R-012 | DESIGNED | §2.6 — phases: kinds, rounds, attempts, walls, snapshots | — |
+| R-013 | DESIGNED | §2.9 — sessions and tool calls | pause and cold boot → I04 |
+| R-014 | DESIGNED | §2.9 — `usage_events` | — |
+| R-015 | DESIGNED | §2.1, §2.10 — blob-versus-row placement | — |
+| R-016 | DESIGNED | §4.1 — `canonical-queries.sql` and the named query objects | — |
+| R-017 | DESIGNED | §4.1, §4.2 — the DDL artifact and its residue | D28 (§6) |
+| R-018 | DESIGNED | §2.8 — `process_config` as the override carrier | consumption → I06 |
+
+**Sources:** v1 DESIGN §11 (the traceability table), §12; `artifacts/check-coverage.sh`; BRIEF §9 (the catalog's verdict).
+
+### 4.4 The entity-relationship diagram
+
+The twenty tables of `artifacts/schema.sql` — the coverage checker requires the entity set to equal the DDL's `CREATE TABLE` set. Each entity's key attributes are shown with the machine's truth in their comments (§4.2 names where the artifact's own columns differ); the six views are not entities.
 
 ```mermaid
 erDiagram
@@ -68,25 +327,17 @@ erDiagram
   sources {
     uuid id PK
     uuid user_id FK
-    text canonical_url
     text urn UK
-    text role "citable | agenda"
-    char snapshot_sha256
-    text snapshot_blob_key "generated"
-    integer snapshot_char_count
-    boolean anchorable "generated role=citable"
+    text role "citable or agenda, provenance only"
+    integer snapshot_byte_count "the anchor bound"
+    text independence_kind "default unknown"
   }
   quests {
     uuid id PK
     uuid user_id FK
-    text topic
-    text state
-    text provenance_kind
-    uuid source_quest_id FK "lineage"
-    integer web_call_budget
+    text state "5 states"
+    text mode "report depth breadth library"
     bigint token_budget
-    numeric spend_budget_usd
-    jsonb model_config
     jsonb process_config
   }
   quest_sources {
@@ -98,54 +349,49 @@ erDiagram
     uuid id PK
     text name
     integer version
-    integer target_chars
-    integer overlap_chars
-    boolean paragraph_aligned
+    integer target_bytes
+    integer overlap_bytes
   }
   chunks {
     uuid id PK
     uuid source_id FK
     uuid strategy_id FK
     integer ordinal
-    text text "verbatim substring"
-    integer char_start
-    integer char_end
-    integer snapshot_char_count "pinned"
+    integer byte_start
+    integer byte_end
+    integer snapshot_byte_count "pinned"
   }
   claims {
     uuid id PK
     uuid quest_id FK
-    integer quest_seq UK "K-alias"
-    text text
+    integer quest_seq UK "the K-alias ordinal"
     text canonical_text "generated"
     text terminal_type "3 types"
-    text terminal_basis
     text urn UK
-    uuid origin_quest_id FK
-    uuid created_session_id FK
+    uuid built_for_chapter_id FK "minted for a chapter"
   }
   evidence {
     uuid id PK
     uuid quest_id FK
-    uuid source_id FK "citable only"
-    integer span_start
-    integer span_end
-    text span_text
+    uuid source_id FK "any staged source"
+    integer byte_start
+    integer byte_end
+    integer snapshot_byte_count "pinned"
     text reading
-    uuid created_session_id FK
   }
   evidence_edges {
     uuid id PK
     uuid evidence_id FK
-    text relation "supports | contradicts"
+    text relation "supports contradicts undercuts explains-away"
     uuid claim_id FK
     integer position
   }
   claim_derivations {
     uuid id PK
-    uuid claim_id FK "deriving claim"
+    uuid claim_id FK "the deriving claim"
     uuid parent_claim_id FK
     integer position
+    text kind "restatement accumulation synthesis"
   }
   frontier_entries {
     uuid id PK
@@ -153,24 +399,25 @@ erDiagram
     text need UK "per quest"
     integer uncertainty "1..5"
     integer relevance "1..5"
-    text state "open | closed"
-    uuid spawned_by_phase_id FK
-    uuid chapter_id FK "nullable — filed beside (I01 DR-30)"
-    text closure_type "fetch | internal | refusal"
+    text state "open or closed"
+    uuid chapter_id FK "nullable, filed beside"
+    text closure_type "5 types"
+    text closure_note "verdict closures only"
   }
   chapters {
     uuid id PK
     uuid user_id FK
     uuid quest_id FK
-    integer position UK "per quest"
+    integer position UK "per quest, 1 or more"
     text title
-    text state "active | further_work | retired"
+    text state "active further_work retired"
   }
   chapter_claims {
     uuid id PK
     uuid chapter_id FK
     uuid claim_id FK
-    text role "intended | supporting"
+    text role "intended or supporting"
+    text set_by "model or operator"
   }
   chapter_builds {
     uuid id PK
@@ -186,12 +433,12 @@ erDiagram
   }
   conflict_sources {
     uuid conflict_id PK_FK
-    uuid source_id PK_FK "citable only"
+    uuid source_id PK_FK
   }
   phases {
     uuid id PK
     uuid quest_id FK
-    text kind "5 kinds"
+    text kind "11 kinds, 3 retired"
     integer round_no
     integer attempt_no
     text state
@@ -202,10 +449,10 @@ erDiagram
     uuid id PK
     uuid quest_id FK
     uuid phase_id FK
-    text mode "autonomous | interactive"
-    text driver "orchestrator | operator"
+    text mode "autonomous or interactive"
+    text driver "orchestrator or operator"
     text model
-    text transcript_blob_key
+    integer context_tokens_peak
   }
   tool_calls {
     uuid id PK
@@ -214,7 +461,6 @@ erDiagram
     jsonb args "verbatim"
     jsonb result "verbatim"
     boolean ok
-    text error_class
   }
   usage_events {
     uuid id PK
@@ -222,14 +468,11 @@ erDiagram
     uuid quest_id FK
     uuid phase_id FK
     uuid session_id FK
-    text kind "llm | embedding"
+    text kind "llm or embedding"
     integer input_tokens
     integer output_tokens
     numeric cost_usd "nullable"
-    integer cache_read_tokens "default 0 (DR-22)"
-    integer cache_write_tokens "default 0 (DR-22)"
-    integer reasoning_tokens "default 0 (DR-22)"
-    integer seed "nullable (DR-22, L14 audit)"
+    integer seed "nullable (DR-22)"
   }
 
   users ||--o{ sources : "fetches once per user"
@@ -244,7 +487,7 @@ erDiagram
   quests ||--o{ claims : "scopes"
   sessions |o--o{ claims : "coins"
   quests ||--o{ evidence : "scopes"
-  sources ||--o{ evidence : "anchors (citable only)"
+  sources ||--o{ evidence : "anchors, any staged source"
   sessions |o--o{ evidence : "records"
   evidence ||--o{ evidence_edges : "orders"
   claims ||--o{ evidence_edges : "targeted by"
@@ -270,518 +513,52 @@ erDiagram
   quests ||--o{ usage_events : "budgeted"
   phases ||--o{ usage_events : "attributed"
   sessions ||--o{ usage_events : "spent in"
+  sources |o--o{ sources : "independence_of"
   quests |o--o| quests : "lineage source_quest_id"
 ```
 
-## 3. Entity specifications
+**Sources:** v1 DESIGN §2.1 (the ERD), §3 (the entity specifications), §6; `artifacts/schema.sql`; `config/db/structure.sql`; I01 DR-30.
 
-Notation: constraints are named as they appear in `schema.sql`
-(`ck_` CHECK, `fk_` foreign key, `uq_` unique) so every claim here is
-checkable against `check-constraints.sh` output. All timestamps are
-`timestamptz`. All ids are `uuid` (DR-15).
+## 5. Retired / superseded
 
-### 3.1 users — tenant root (R-001, D6)
+What v1 stated as law and no longer is. Each row names the v1 clause in this document's words, the verdict and its authority; where v1 and the BRIEF disagree the BRIEF wins (BRIEF §9), and where v1 and the machine disagree the machine wins (BRIEF §11). The full v1 text is in the archive (`design-archive/v1/I01-core-model/`); the reasoning, in its decision records.
 
-| column | type | law |
+| v1 clause, in this document's words | Verdict | Authority |
 |---|---|---|
-| id | uuid PK | |
-| handle | text | `ck_users_handle` `^[a-z0-9][a-z0-9_-]{1,31}$`, `uq_users_handle` |
-| display_name | text nullable | |
-| created_at | timestamptz | |
-
-`handle` is the login-facing name; `id` is the tenancy key every domain row
-carries. No visibility/scoping columns live here — access/visibility is an
-additive layer (R-025, ENTRY 2), never baked scoping.
-
-### 3.2 sources — fetched corpus units (R-002, R-003, D3, D6, D8)
-
-| column | type | law |
-|---|---|---|
-| id | uuid PK | |
-| user_id | uuid | `fk_sources_user` |
-| url | text | `ck_sources_url` `^https?://` — the URL as fetched |
-| canonical_url | text | `ck_sources_canonical_url` — DR-03 canonical form |
-| urn | text | `ck_sources_urn_format` `^kb:src:[1-9A-HJ-NP-Za-km-z]{10}$`; `uq_sources_user_urn` — one row per (user, snapshot), D3 fetch-once per user |
-| title | text | `ck_sources_title_nonempty` |
-| role | text | `ck_sources_role` ∈ {citable, agenda} |
-| published_at | timestamptz nullable | what the page claims |
-| fetched_at | timestamptz | fetch completion time (DR-21) |
-| snapshot_sha256 | char(64) | `ck_sources_snapshot_sha` lowercase hex |
-| raw_sha256 | char(64) | `ck_sources_raw_sha` — raw HTTP response envelope |
-| snapshot_blob_key | text GENERATED | `'blobs/sha256/<2>/<64>'` from snapshot_sha256 (DR-04) |
-| raw_blob_key | text GENERATED | same template from raw_sha256 |
-| snapshot_char_count | integer | `ck_sources_snapshot_chars` > 0 — the anchor bound (DR-08) |
-| anchorable | boolean GENERATED | `role = 'citable'` — the citable discriminator (DR-07) |
-
-Extra FK-target unique keys (DR-01/DR-07/DR-08): `uq_sources_id_user`,
-`uq_sources_id_user_anchorable`, `uq_sources_id_user_anchorable_chars`.
-
-Placement: this row is PG; the snapshot and raw bodies are object-storage
-blobs (D8), addressed by the generated keys. **The snapshot blob is the
-anchoring target of L1** — chunks and evidence spans carry char offsets into
-THIS text, never into a chunk.
-
-Role semantics (R-003): `agenda` sources are readable, chunkable, and
-retrievable — and never anchorable or citable: `evidence` and
-`conflict_sources` reference sources through a conditional FK that only
-matches `anchorable = true` rows (DR-07), and the decompose gate view
-(`v_unmined_sources`) filters `role = 'citable'` — both natively in schema,
-no driver surgery (the C43 lesson, bitten twice).
-
-Role mutability: a citable→agenda flip after evidence exists is refused
-tool-time (the conditional FK would orphan existing evidence); catalog row
-L1-note, enforcement at the graph ops layer (ENTRY 5).
-
-### 3.3 quests — hermetic build units (R-011, D3, D5/L13)
-
-| column | type | law |
-|---|---|---|
-| id | uuid PK | |
-| user_id | uuid | `fk_quests_user`; `uq_quests_id_user` FK target |
-| topic | text | `ck_quests_topic_nonempty` |
-| state | text | `ck_quests_state` ∈ {active, paused, complete, stopped, archived} — `paused` is the D5 interactive-pause door |
-| provenance_kind | text | `ck_quests_provenance` ∈ {fresh, from_corpus, graph_graft} |
-| source_quest_id | uuid nullable | `fk_quests_source_quest` composite (same-user lineage); `ck_quests_provenance_pair` ties it to kind |
-| web_call_budget | integer | `ck_quests_web_budget` ≥ 0; int4 ceiling (DR-27) |
-| token_budget | bigint | `ck_quests_token_budget` ≥ 0; widened from integer (DR-27) |
-| spend_budget_usd | numeric(12,4) | `ck_quests_spend_budget` ≥ 0 |
-| model_config | jsonb | per-phase-kind routing map (contents shaped by ENTRY 6, R-061) |
-| process_config | jsonb | stop-rule/metabolism overlay (R-018 carrier; ENTRY 6 reads it) |
-| created_at | timestamptz | |
-
-Claims/evidence/edges/frontier/conflicts carry `quest_id` (D3: the quest is
-the hermetic build unit; cross-quest reads work pre-merge, the hub is
-ENTRY 2). Lineage stamps exist here for ENTRY 2 to build on; this iteration
-only guarantees they are coherent (same-user, paired with kind).
-
-### 3.4 quest_sources — quest corpus membership (DR-18, discovered mid-design)
-
-PK `(quest_id, source_id)`; `user_id` coherence pinned by composite FKs to
-both parents. Sources are fetched once **per user** (D3/D6), so a quest's
-corpus must be an explicit set: staged seeds, agenda docs (R-062), fetches
-made for the quest, and `from_corpus` inheritance (R-021) all write rows
-here. The decompose gate reads this table (see `v_unmined_sources`).
-
-### 3.5 chunk_strategies — chunking config rows (R-005)
-
-`(name, version)` unique; `target_chars > 0`, `0 ≤ overlap_chars <
-target_chars` (`ck_chunk_strategies_overlap_lt_target`), `paragraph_aligned`
-flag. Re-chunking = a new version row + new chunk rows; old chunks are
-retained in place (never deleted) — both generations coexist (demonstrated
-in the seed: `para-800` v1 and `para-400` v1 over the same source).
-
-Config-table posture (DR-01 scope note): `chunk_strategies` rows are global
-registry/config, not tenant domain rows — they carry no `user_id`. The same
-posture applies to the embedding registry in ENTRY 3.
-
-### 3.6 chunks — verbatim substrings of the snapshot (R-004, L1, L10)
-
-`(source_id, strategy_id, ordinal)` unique. `char_start`/`char_end` are
-0-based half-open **character** offsets into the snapshot blob text
-(`ck_chunks_start`, `ck_chunks_offsets`); bounds and length coherence are
-write-time schema law: `ck_chunks_span_bounded` (`char_end ≤
-snapshot_char_count`) and `ck_chunks_len_coherent` (`char_length(text) =
-char_end − char_start`). `snapshot_char_count` is a pinned copy of the
-source's value — the composite FK `fk_chunks_source` makes drift impossible
-(DR-08). `source_anchorable` mirrors the source role (agenda sources ARE
-chunkable — the mirror participates in the same conditional FK, unconstrained
-in value). Exact-substring proof against blob bytes is tool-time (§5, L1
-row); chunks are derivable from (blob, strategy) and rebuildable (L10).
-
-### 3.7 claims — K-nodes (R-006)
-
-| column | type | law |
-|---|---|---|
-| id | uuid PK | |
-| user_id / quest_id | uuid | composite FKs (DR-01) |
-| quest_seq | integer | `ck_claims_seq` ≥ 1; `uq_claims_quest_seq` — the K-alias ordinal (DR-15), assigned tool-time |
-| text | text | `ck_claims_text_nonempty` (ASCII-trim nonempty) |
-| canonical_text | text GENERATED | NFC + collapse ASCII-whitespace runs + ASCII strip — the PoC normalization, schema-enforced (DR-05) |
-| terminal_type | text nullable | `ck_claims_terminal_type` ∈ {definitional-mathematical, primary-empirical, residual-uncertainty} |
-| terminal_basis | text nullable | `ck_claims_terminal_pair` (iff type), `ck_claims_terminal_basis_nonempty` |
-| urn | text | `ck_claims_urn_format`; `uq_claims_quest_urn`; minted per DR-06 |
-| origin_quest_id | uuid nullable | `fk_claims_origin_quest` (same-user); non-NULL ⇒ grafted (R-021 stamp; semantics ENTRY 2) |
-| created_session_id | uuid nullable | `fk_claims_created_session` (same quest) — the session half of the return address |
-| built_for_chapter_id | uuid nullable | `fk_claims_built_for_chapter` (same quest, composite) — β of ruling B′ (I01 DR-30): WHICH QUESTION the builder was answering when it minted the claim (`claim_add chapter_position=`). PROVENANCE, never the analysis association; `idx_claims_built_for_chapter` (partial) serves the per-chapter read |
-
-The PoC's `unique_per_label` becomes `uq_claims_quest_canonical` on the
-generated canonical text: raw-text variants (extra spaces, wrapped lines)
-collapse and collide — refusal at write time, not review. Extension door
-(R-006, I21 seed): effect-size/SE fields on evidence and a pooled-estimate
-terminal type are additive (nullable columns + one enum value); deferred to
-ENTRY 7 where the verification machinery that consumes them lives.
-
-### 3.8 evidence — E-nodes, verbatim spans (R-007, L1)
-
-| column | type | law |
-|---|---|---|
-| id / user_id / quest_id | uuid | composite FKs |
-| source_id | uuid | `fk_evidence_source` — **conditional FK** over (id, user_id, anchorable, snapshot_char_count) |
-| source_anchorable | boolean | `ck_evidence_citable` forces TRUE — the R-003 anchorable-only law |
-| snapshot_char_count | integer | pinned copy (DR-08) |
-| span_start / span_end | integer | `ck_evidence_span_start` ≥ 0; `ck_evidence_span_order` end > start |
-| span_text | text | `ck_evidence_span_nonempty`; `ck_evidence_span_len` = end − start |
-| reading | text | `ck_evidence_reading_nonempty` — what the span says |
-| created_session_id | uuid nullable | same-quest session |
-
-Span semantics: `span_start`/`span_end` are 0-based half-open character
-offsets **into the snapshot blob**, never into a chunk (the offsets law).
-Schema proves the span is bounded, ordered, and length-coherent;
-byte-exactness against blob bytes is proven at write time by the tool layer
-(storage seam reads the blob and compares — the primary L1 enforcement
-point, §5). `uq_evidence_quest_span` refuses re-anchoring an identical span
-in the same quest: near-duplicates ATTACH edges, never clone rows (PoC
-duplicate-span refusal class). Single-line vs multi-line spans are tool
-policy, not schema (ENTRY 5, R-055 refusal-locates).
-
-### 3.9 evidence_edges — supports / contradicts (R-008)
-
-One row per ordered edge: `(evidence_id, relation, position)` unique
-(`uq_evidence_edges_positions`), `relation ∈ {supports, contradicts}`
-(`ck_evidence_edges_relation`). Both endpoints are pinned to the same quest
-by composite FKs (`fk_evidence_edges_evidence`, `fk_evidence_edges_claim`) —
-cross-quest edges are structurally impossible (probe C09). Ordering mirrors
-the PoC `edge_out` arrays; positions are assigned by the fused creation op
-(ENTRY 5). The PoC `edge_min` (≥1 support/contradicts per evidence) is
-tool-time: the fused `node_add` for evidence creates node + edges
-atomically and refuses edge-less evidence (L5, §5).
-
-### 3.10 claim_derivations — derives_from (R-008, L2)
-
-`(claim_id, parent_claim_id, position)`; `claim_id` is the deriving claim;
-`uq_claim_derivations_positions` keeps the ordered list dense;
-`ck_claim_derivations_no_self` refuses self-loops; both endpoints same-quest
-by composite FKs. The PoC `exclude [["terminal","derives_from"]]` (a claim
-must not have BOTH a terminal and derivations) is cross-table — tool-time
-refusal + phase-gate sweep (DR-09, §5).
-
-### 3.11 frontier_entries — the scored work queue (R-009, L4, L15)
-
-| column | type | law |
-|---|---|---|
-| claim_id | uuid | `fk_frontier_claim` (same quest) — the posed claim |
-| need | text | `ck_frontier_need_nonempty`; `uq_frontier_need` per quest — the distinct-needs law (duplicate need strings corrupt mass ranking; arc-run-20261121T §1 class f/(i)) |
-| uncertainty / relevance | integer | `ck_frontier_uncertainty` / `ck_frontier_relevance`, 1..5 each (PoC range) |
-| state | text | `ck_frontier_state` ∈ {open, closed}; closed rows RETAINED (history) |
-| spawned_by_phase_id | uuid | `fk_frontier_spawned_phase` — which phase instance posed it |
-| closed_at / closure_type | nullable | `ck_frontier_closure_pair`: closed ⇒ both present; closure_type ∈ {fetch, internal, refusal} |
-| opened_at | timestamptz | |
-| chapter_id / chapter_set_by / chapter_reason | nullable | the map/queue ADJACENCY and its provenance (stage 1; I01 DR-30 carries it into the DDL): `fk_frontier_entries_chapter` (same quest, composite), `ck_frontier_entries_chapter_set_by` ∈ {model, operator}, `ck_frontier_entries_chapter_provenance` (the pair is set together) — NULL = unfiled, the map; filing is the PROMOTION from map to queue (I05 DR-16) |
-
-Mass = `uncertainty × relevance` (integers; Σ per quest in `v_frontier_mass`).
-Per-phase persistence (I20 shadow instrumentation made structural):
-`phases.frontier_open` + `phases.frontier_mass` snapshot the boundary values
-— history retained because phase rows are never deleted; the transition law
-(ENTRY 6) reads them (DR-10). `uq_frontier_open_per_claim` (partial unique
-index, `WHERE state = 'open'`) refuses re-posing a currently-open claim —
-the PoC class-f storm, killed structurally; closed history does not block
-future re-entry rounds. Ordering law: `v_frontier_open` implements the PoC
-order `uncertainty*relevance DESC, claim ASC` (claim = `quest_seq`), with
-entry id as final tiebreak; the listing index
-`idx_frontier_open_order` covers its leading keys (quest_id, u×r DESC);
-the `quest_seq`/id tiebreaks resolve in the view's small per-quest sort
-(prefix-matching index, not a full match — the third index key is
-`claim_id`, a random uuid). Listing caps are applied by callers
-(ENTRY 5) — ordering is owned by the schema layer (L15).
-
-### 3.11.1 chapters, chapter_claims, chapter_builds — the skeleton and the builder's provenance (I01 DR-30)
-
-| table | law |
-|---|---|
-| chapters | one row per question the quest is asking, in order (`uq_chapters_quest_position`); `state` ∈ {active, further_work, retired}; composite FKs pin quest scope and tenancy (`uq_chapters_id_quest`, `uq_chapters_id_user`); no cascades — a chapter is retired, never deleted. Carried into this DDL verbatim from migration `20261202040000` (stage 1 never wrote it here) |
-| chapter_claims | the chapter↔claim ASSOCIATION, many-to-many with a role — ANALYSIS-time, synthesis's write (ruling B keeps its subject; nothing in the build writes it). `uq_chapter_claims_pair`; verbatim from `20261202040000` |
-| chapter_builds | γ of ruling B′: one row per DECLARATION `{quest, chapter, phase, note}` (`chapter_build chapter_position=<N> note=<one sentence>` = "this round worked question N"); `uq_chapter_builds_chapter_phase` (one per chapter per PHASE — a round's re-declaration is idempotent-legal; the history is per round); `ck_chapter_builds_note` (non-blank); composite FKs to chapters and phases. The `frontier_entries.spawned_by_phase_id` process-note shape: appended, never overwritten |
-
-The coverage predicate (the operator's ruling (2), OR): an ACTIVE chapter is
-built iff ANY of {a declaration, a `built_for` claim, a filed need
-(`frontier_entries.chapter_id`, open or closed), a `chapter_claims` link}.
-ONE reader — `Kquest::Queries::ChapterCoverage` — owns the predicate and the
-EFFECTIVE association the per-chapter rollups read (`chapter_claims ∪
-built_for`: a claim minted for chapter N counts under N while unlinked; once
-linked the link wins — no double count). The GATE that reads the predicate
-(`v_unbuilt_chapters`, its rows, its prompt line) is a later entry's.
-
-### 3.12 conflicts + conflict_sources (R-010)
-
-`conflicts`: `claim_id` (same quest), `divergence` (nonempty — what the
-disagreement is), `resolution_hypothesis` (nullable, nonempty when present),
-`created_session_id`. `conflict_sources`: PK `(conflict_id, source_id)` —
-distinctness by construction of the key; agenda sources refused via the
-citable-only conditional FK (R-003 "never … citable"). The ≥2-sources floor
-is enforced tool-time by the conflict-detection routine that constructs
-rows (it cannot arise from model authoring — conflicts are detector-owned);
-adjudication workflow is ENTRY 7 (R-068). (DR-17.)
-
-### 3.13 phases — process steps (R-012)
-
-`kind ∈ {decompose, frontier-build, descent, synthesis, verification}`
-at ratification (`ck_phases_kind` — the ENTRY 6 phase set, frozen here so the model
-and the process share one vocabulary). Amended since by DR-23 (`descent-drain`),
-DR-24 (`settle`), DR-25 (`corroborate`), DR-26 (`explore`, `survey`) and DR-32
-(`remediate`) — eleven kinds today, of which `frontier-build`, `descent` and
-`descent-drain` are retired and awaiting their census-verified deletion; the live
-constraint text is `config/db/structure.sql`'s `ck_phases_kind`;
-`round_no` counts re-entries (L4's re-entry
-transition law); `attempt_no` counts wall/retry attempts;
-`UNIQUE (quest_id, kind, round_no, attempt_no)`; `state ∈ {pending,
-running, complete, failed}`; `started_at`/`ended_at` ordered
-(`ck_phases_times`); `wall_timeout_s` (config; elapsed wall is derived from
-timestamps, L10); `result` jsonb (phase deliverables; shape owned by
-ENTRY 6 phase contracts R-063); `frontier_open`/`frontier_mass` boundary
-snapshots — `ck_phases_mass_pair` keeps them paired,
-`ck_phases_snapshots_only_after_start` keeps them boundary-only.
-
-### 3.14 sessions — agent runs (R-013, L7, L13, D5)
-
-`mode ∈ {autonomous, interactive}` and `driver ∈ {orchestrator, operator}`
-(L13: same tools, same constraints, same audit either way);
-`model` (the model actually served); `transcript_blob_key`
-(`sessions/<uuid>/transcript.jsonl`, object storage — the verbatim session
-log); `phase_id NOT NULL` so the D10 chain session→phase→quest→user is
-total (DR-13 — initiation work runs as decompose round 1). Pause semantics,
-one-active-writer-per-quest, and cold-boot mechanics are ENTRY 4 (R-043);
-the schema carries the door (`quests.state = 'paused'`) and the durable
-state every reconstruction reads (L7). A partial unique "one unfinished
-session per quest" was considered and rejected — killed sessions leave
-unfinished rows until reaped, which would block cold-boot restarts (DR-12).
-
-### 3.15 tool_calls — verbatim audit (R-013, L8)
-
-One row per tool call: `(session_id, seq)` unique; `tool`, `op`; `args` and
-`result` jsonb NOT NULL **verbatim** (refusals included — the PoC refusal
-census ran on exactly this shape); `ok` + `error_class` shape-checked
-(`ck_tool_calls_error_shape`). Quest coherence via `fk_tool_calls_session`
-(probe C15). The wrapper writes the row in the same transaction as the
-mutation (ENTRY 5 tool harness); tripwire predicates (ENTRY 7, R-069) run
-over this table.
-
-### 3.16 usage_events — the spend ledger (R-014, D10)
-
-One row per LLM/embedding API call (DR-14): `kind ∈ {llm, embedding}`,
-`model`, `input_tokens`/`output_tokens` ≥ 0, `cost_usd` numeric(12,6)
-nullable (NULL = local/free — seeded example present). **AMENDED
-2026-11-22 (DR-22, I04 DR-12, operator-ruled):** four additive
-columns — `cache_read_tokens`/`cache_write_tokens`/`reasoning_tokens`
-(integer NOT NULL DEFAULT 0, CHECK ≥ 0) and `seed` (integer NULL,
-CHECK ≥ 0) — recording what the provider actually returns (providers
-differ in which keys they return; absent keys stay default) and the
-served seed per call (L14 audit). The chain
-session→phase→quest→user is total and pinned: `fk_usage_session` requires
-the session to belong to the row's phase, `fk_usage_phase` the phase to the
-quest, `fk_usage_quest` the quest to the user (probe C22). Budget
-enforcement (web calls AND token spend, L9) reads rollups over this table
-plus `tool_calls` — used counters are derived, never stored (L10). Retries
-and failed calls each record their own row (they cost tokens too).
-
-### 3.17 Schema-owned query surface (L6, L15, R-003)
-
-Five views, each the single definition its consumers share:
-
-- **`v_unmined_sources`** — a quest's staged **citable** sources with no
-  evidence anchored in that quest; **`v_decompose_remaining`** — the count.
-  The decompose gate reads this; agenda exclusion lives in the SQL
-  (R-003: excluded by schema, not surgery).
-- **`v_frontier_open`** — the work queue in the principled order (L15).
-- **`v_frontier_mass`** — Σ(u×r) and open count per quest (L4).
-- **`v_claim_closure`** — per claim: has_terminal, terminal_type,
-  derives_from_count, evidence_count, open_frontier_count, and `bare` (=
-  closure violation). **L6 status parity:** the agent's status surface and
-  the phase gate SELECT from this ONE view — there is no second validator;
-  what the agent sees is exactly what the gate enforces. The mid-flight
-  bare-claim signal the PoC lacked (2026-11-17 review Q2: 7 of 8 claims
-  bare at kill, invisible in status) is one query over this view.
-
-## 4. Identity: URNs and citations
-
-- **Source URN (DR-02, frozen):** `kb:src:` + first 10 base58 chars of
-  `sha256( utf8(canonical_url) || utf8(hex(sha256(snapshot_bytes))) )`.
-  Same snapshot ⇒ same ID everywhere; changed page ⇒ new ID. Preimage
-  ambiguity is impossible in practice because the suffix is fixed-length
-  (64 hex chars); harmless anyway under SHA-256. The seed re-derives every
-  URN through this exact algorithm in SQL (recursive-CTE base58, verified
-  against a python reference) and fails the load on mismatch.
-- **Claim URN (DR-06):** `kb:claim:` + first 10 base58 chars of
-  `sha256( utf8(quest_uuid_string) || utf8(canonical_text) )` —
-  quest-salted (D3: claims are quest-scoped pre-merge; two quests may hold
-  the same canonical claim until the hub merge decides). Deterministic and
-  cold-boot stable; the hub (ENTRY 2) re-addresses on merge.
-- **Citations in prose (ENTRY 2, R-026):** local ordinals inline, a
-  deterministic binding pass resolves ordinals → URNs at finalization; the
-  model never transcribes hashes. The core model's obligation — globally
-  merge-stable source identity — is discharged by DR-02.
-
-## 5. Constraint catalog
-
-### 5.1 The law L1–L15 → enforcement points
-
-Each invariant maps to exactly one PRIMARY enforcement point; secondary
-defense-in-depth noted after the artifact. This is the AC5 map.
-
-| Law | Invariant | Primary enforcement point | Implementing artifact |
-|---|---|---|---|
-| L1 | Evidence spans quote the snapshot blob byte-exact; offsets law (chunks/spans anchor against the blob, never a chunk) | TOOL-TIME: storage seam reads the blob and proves `substring(blob, span) = span_text` before the write commits; refuses with nearest-fragment location | Graph ops spec ENTRY 5 (R-047 evidence_add, R-055 refusal-locates). Schema assists: `ck_evidence_span_*`, `ck_chunks_span_bounded`, `ck_chunks_len_coherent`, conditional FK pins `snapshot_char_count` (bounds half is write-time law). Seed self-verifies byte-exactness |
-| L2 | Done = derivation paths reach typed terminals | PHASE-GATE: verification gate fails on `q1_l2_violations` (dangling derivation leaves with no open frontier) | `canonical-queries.sql` Q1/Q1V; gate wiring ENTRY 6 (R-063). Schema assists: typed-terminal CHECKs |
-| L3 | Independence = citation ancestry | PHASE-GATE: verification/synthesis independence audit runs Q2 | `canonical-queries.sql` Q2; ENTRY 7 (R-067) samples; reports cite the pairs |
-| L4 | Frontier as mass Σ(u×r); floors; re-entry transition law | PHASE-GATE: transition law reads `v_frontier_mass` and persisted `phases.frontier_mass` history | Views + phase snapshot columns here; transition table ENTRY 6 (R-056/R-059) |
-| L5 | Mutation-time constraints, refusals-that-teach, fused atomic forms, dedup guard | TOOL-TIME: the graph ops layer refuses at the call and teaches | ENTRY 5 (R-047/R-048). Schema carries the dedup guard structurally: `uq_claims_quest_canonical`, `uq_evidence_quest_span`, `uq_frontier_need` |
-| L6 | Closure contract (terminal ∨ derives_from ∨ open frontier; every closed claim named by ≥1 evidence); three-zeros; status shows exactly what the gate enforces | PHASE-GATE: three-zeros over `v_claim_closure`; the named-by-≥1-evidence arm is TOOL-TIME at fused evidence-edge creation (the atomic claim+evidence+edge form refuses evidence-free claims, ENTRY 5 R-047) with a PHASE-GATE sweep over `v_claim_closure.evidence_count = 0` as backstop | `v_claim_closure` is the ONE view both status and gate read — no asymmetric validator (§3.17); gate wiring ENTRY 6 (R-063); status op parity ENTRY 5 (R-051) |
-| L7 | Cold-boot resumability | SCHEMA: every mutation is a committed transaction over durable rows; no in-memory-only state exists | This DDL (all ops transactional); cold-boot session mechanics + kill/reap rehearsal ENTRY 4 (R-043) |
-| L8 | Transcript as audit log — every tool call verbatim | SCHEMA: `tool_calls` NOT NULL verbatim args/result, `(session_id, seq)` unique | This DDL; same-transaction write by the tool harness ENTRY 5; tripwire predicates over it ENTRY 7 (R-069) |
-| L9 | Budgets as steering (web caps, phase walls, spend caps) | TOOL-TIME + PHASE-GATE: caps read from quests columns; walls/timeouts from phase config | `quests` budget columns here; enforcement points ENTRY 6 (R-059 stop-rule catalog) |
-| L10 | Derived-ness: chunks from (blob, strategy); embeddings from (chunk, model); anything derivable rebuildable | SCHEMA: blob keys GENERATED from sha (DR-04); wall-clock derived from timestamps; usage counters derived from ledger | This DDL; re-chunk/re-embed jobs ENTRY 3 (R-031) |
-| L11 | Reports are views; the graph is the asset | SCHEMA (posture): no report tables in the core model; reports are ENTRY 2 projections over this graph | ENTRY 2 (R-023) |
-| L12 | Parallelism door stays open (frontier = partitionable scored queue) | SCHEMA: frontier entries are independent rows ordered by a score — the fan-out/reconcile shape composes on this | This DDL (`v_frontier_open`); parallel decompose/reconcile design ENTRY 4/ENTRY 6 |
-| L13 | Autonomous/interactive same tools, constraints, audit; one active writer per quest | SCHEMA (modes): `sessions.mode`/`driver` recorded, no tool asymmetry | Pause + one-writer enforcement ENTRY 4 (R-043, D5) — schema partial-unique rejected in DR-12 because it conflicts with L7 cold-boot |
-| L14 | Determinism awareness; dedup guard breaks replay loops | SCHEMA (dedup half): the canonical-text uniqueness IS the loop-breaker for replay storms | Seed/vary-seed policy ENTRY 4 (R-041) |
-| L15 | No systematic blind spots: principled ordering + caps on every listing surface | SCHEMA (ordering): every view has a deterministic ORDER BY; caps applied by callers | Views here; listing caps + "never saw" metrics ENTRY 5 (R-047) / ENTRY 7 (R-071) |
-
-### 5.2 PoC schema → kquest DDL carry-over
-
-| PoC element (claim-graph-schema.json) | kquest home |
-|---|---|
-| `text.canonical {normalize: nfc, collapse_ascii_ws_runs, strip}` | `claims.canonical_text` GENERATED column, identical semantics (DR-05) |
-| `unique_per_label` on canonical text | `uq_claims_quest_canonical` (quest scope per D3) |
-| `terminal {type enum, basis nonempty}` | `terminal_type` CHECK enum + `ck_claims_terminal_pair`/`basis_nonempty` |
-| `exclude [["terminal","derives_from"]]` | constraint catalog, tool-time + phase-gate (DR-09) — cross-table |
-| `closure satisfy_one [terminal ∨ derives_from ∨ frontier_state=open]` | `v_claim_closure.bare` (gate + status share it) |
-| `span substring_of corpus.snapshot_bytes` | offsets/bounds/length in schema; byte proof tool-time (L1 row) |
-| `edge_min any_of supports/contradicts min 1` | tool-time fused creation op (L5) |
-| edges `ordered` | `position` + unique positions on both edge tables |
-| frontier `uncertainty/relevance 1..5`, `order u*r DESC, claim ASC` | CHECK ranges + `v_frontier_open` ordering + matching partial index |
-| frontier `history: closed_entries_retained` | rows never deleted; closed state carries `closed_at`/`closure_type` |
-| urn-stamped nodes | DR-02 (sources) / DR-06 (claims), minting verified in seed |
-| corpus index as source of identity | `sources` + `quest_sources` (per-user sources, per-quest membership) |
-
-## 6. Blob / row placement map (D8, R-015; AC7)
-
-| Entity | PG rows | Object-storage blobs | Notes |
-|---|---|---|---|
-| users, quests, quest_sources, chunk_strategies | ✓ | — | |
-| sources | ✓ (row = citation anchor) | snapshot blob (anchoring target) + raw response blob | keys GENERATED from sha256 (DR-04); unbounded content ⇒ blobs |
-| chunks | ✓ | — | bounded by strategy (target_chars); text is a verbatim substring — offsets into the SNAPSHOT blob, per L1 |
-| claims, evidence, evidence_edges, claim_derivations | ✓ | — | evidence spans carry offsets into the snapshot blob — never into a chunk |
-| frontier_entries, conflicts, conflict_sources | ✓ | — | |
-| phases | ✓ | — | result jsonb bounded by phase contract (ENTRY 6) |
-| sessions | ✓ | transcript blob (`sessions/<uuid>/transcript.jsonl`) | full verbatim LLM session log |
-| tool_calls | ✓ | — | args/result verbatim, size-capped at the tool layer (ENTRY 5 result-size caps; PoC Q8 result economy) |
-| usage_events | ✓ | — | append-only ledger |
-| report bodies (ENTRY 2) | metadata later | report blobs | placement decided now, tables later |
-
-The offsets law, stated once: **`chunks.char_start/char_end` and
-`evidence.span_start/span_end` are character offsets into the immutable
-snapshot blob of the cited source.** No offset in this schema addresses a
-chunk, a rendering, or anything mutable.
-
-## 7. Tenancy and sharing posture (R-001, D6)
-
-- Every domain row carries `user_id` NOT NULL; coherence is enforced by
-  composite FKs to `(id, user_id)` unique keys on owners (DR-01). A
-  cross-tenant citation is structurally impossible (probe C14).
-- Sources are per-user; the content-addressed URN makes the same snapshot
-  dedup to one row per user (fetch-once per user, D3) — cross-user sharing
-  is a future access layer over the same rows (R-025, ENTRY 2), never a
-  schema change.
-- Quest lineage (from_corpus) is same-user by composite FK; cross-user
-  graft is the sharing layer's problem, later.
-- Config/registry rows (chunk_strategies now; embedding registry ENTRY 3)
-  are global and carry no user_id (DR-01 scope note).
-
-## 8. Canonical queries (R-016, D2)
-
-Executable drafts in `artifacts/canonical-queries.sql`, each a recursive
-CTE, each asserted non-empty against the seed:
-
-1. **Q1 derivation paths to typed terminals (L2)** — walks `derives_from`
-   transitively; positive half returns terminal-anchored paths; **Q1V**
-   returns dangling-leaf violations (non-terminal, no derivations, no open
-   frontier) — the query a phase gate fails on.
-2. **Q2 citation-ancestry independence (L3)** — ancestry closure per claim
-   (reflexive + derives_from), then evidence pairs sharing a source where
-   one hangs off the other's claim-ancestry. Returns the audit agenda
-   ("Morningstar and Fidelity both citing Bogle").
-3. **Q3 neighborhood read (L15)** — bounded-radius (2), cycle-safe walk
-   from a claim over the undirected graph (derivations both ways, evidence
-   edges, frontier, sources), min-depth projection.
-4. **Q4 dedup candidates via quest lineage (L5)** — for each claim in a
-   quest, exact canonical-text matches among claims of ANCESTOR quests.
-   ENTRY 3 (R-036) extends candidate generation with embedding near-dup;
-   this structural seed stays the pre-embedding floor.
-
-Cross-consistency assertions ride along: Q1V must be 0 on a healthy graph,
-and persisted phase mass snapshots must equal live `v_frontier_mass`.
-
-The named-query-object wrapper (storage seam, D2) is application shape —
-ENTRY 8; the SQL here is the contract those objects run.
-
-## 9. Metabolism constants (R-018)
-
-Measured PoC economics (reference-claim-graph-mechanics §5), carried as
-CONFIG DEFAULTS — never hard-coded behavior — via `quests.process_config`
-overrides with the defaults below (documented values, consumed by ENTRY 6
-stop rules/budgets; DR-20):
-
-| constant | default | provenance |
-|---|---|---|
-| EVIDENCE_PER_SOURCE | 5.0 (4.6–5.1) | PoC extraction equilibrium |
-| CLAIMS_PER_SOURCE | 2.7 (2.6–2.75) | PoC extraction equilibrium |
-| EVIDENCE_TO_CLAIMS | 2.0 (≈2:1) | two corroborating spans per claim |
-| FRONTIER_SEEDS_PER_SOURCE | 0.9 (0.8–1.0) | PoC decompose |
-| SOURCES_PER_DECOMPOSE_PHASE | 3.5 (3–4) | PoC session/context economy |
-| WEB_CALLS_PER_FETCH_CLOSURE | 6.11 | PoC descent closures |
-| WEB_CALLS_PER_INTERNAL_CLOSURE | 1.21 | PoC descent closures |
-| FRONTIER_FLOOR_MASS | 200 (0 = off) | muse-20261122T (I20 obverse) |
-| FRONTIER_BUILD_MAX_ROUNDS | 3 | muse-20261122T build ruling |
-
-## 10. Prior art and positioning
-
-- **Nanopublications** (Mons et al.): assertion + provenance + publication
-  info as machine-checkable triples — kquest's claim/evidence/session chain
-  is the same shape with verbatim anchors instead of trust in curators.
-- **Argumentation** (Toulmin; Dung): claim/grounds/warrant/rebuttal maps to
-  claim/evidence/derives_from/conflict+residual; Dung's admissibility is
-  the eventual semantics for the conflict ledger (ENTRY 7).
-- **DARPA AIDA hypothesis graphs**: typed edges with strong provenance
-  chains over documents; the closest engineering precedent for
-  evidence-anchored multi-document graphs.
-- **Wikidata statement ranking**: preferred/normal/deprecated ranks are the
-  reference for the hub's canonical-claim merge semantics (ENTRY 2).
-- Positioning (BRIEF §8): a systematic-review engine with argument-level
-  synthesis — Cochrane's methodology at software marginal cost.
-
-## 11. Traceability — R-001–R-018 (machine-checked by check-coverage.sh)
-
-| R-item | Status | Carried by | Destination |
-|---|---|---|---|
-| R-001 | DESIGNED | §3.1, §7, DR-01 (user_id law + composite FKs; probe C14) | — |
-| R-002 | DESIGNED | §3.2 sources + §4 URNs; DR-02/DR-03/DR-04 | — |
-| R-003 | DESIGNED | §3.2 role semantics, conditional FK (DR-07), `v_unmined_sources` (probes C02/C24) | — |
-| R-004 | DESIGNED | §3.6 chunks (offsets law, bounds, length coherence) | — |
-| R-005 | DESIGNED | §3.5 chunk_strategies; seed demonstrates coexisting generations | — |
-| R-006 | DESIGNED | §3.7 claims (canonical_text, terminals, urn, origin); DR-05/DR-06 | effect-size/SE door → ENTRY 7 |
-| R-007 | DESIGNED | §3.8 evidence (span semantics; probe C03/C04/C21) | — |
-| R-008 | DESIGNED | §3.9/§3.10 edges + derivations (DR-16; probes C09/C10/C11/C23) | — |
-| R-009 | DESIGNED | §3.11 frontier (mass, history, closure types, distinct-needs, per-phase persistence; DR-10/DR-11) | — |
-| R-010 | DESIGNED | §3.12 conflicts (junction, citable-only, ≥2 floor tool-time; DR-17) | — |
-| R-011 | DESIGNED | §3.3 quests (state, budgets, provenance, model/process config) | routing map contents → ENTRY 6 |
-| R-012 | DESIGNED | §3.13 phases (kinds, rounds, attempts, walls, boundary snapshots) | — |
-| R-013 | DESIGNED | §3.14/§3.15 sessions + tool_calls (L8 verbatim; DR-13) | pause/cold-boot mechanics → ENTRY 4 |
-| R-014 | DESIGNED | §3.16 usage_events (D10 chain pinned; DR-14; DR-22 provider-token detail + seed columns, amended 2026-11-22) | — |
-| R-015 | DESIGNED | §6 placement map (D8) | — |
-| R-016 | DESIGNED | §8 + artifacts/canonical-queries.sql (four recursive CTEs, non-empty asserted) | storage-seam wrapper → ENTRY 8 |
-| R-017 | DESIGNED | artifacts/schema.sql (runs clean on scratch PG 18 + pgvector) | — |
-| R-018 | DESIGNED | §9 metabolism constants + process_config carrier (DR-20) | enforcement → ENTRY 6 |
-
-## 12. Deferrals and handoffs
-
-| Concern | Destination |
-|---|---|
-| Canonical hub, merge workflow, exactMatch propose/approve, reversibility | ENTRY 2 (R-019, R-020) |
-| Quest lineage semantics beyond provenance stamps; archive immutability | ENTRY 2 (R-021, R-022) |
-| Report versioning, citation binding pass, cross-quest provenance in reports | ENTRY 2 (R-023, R-026, R-027) |
-| Sharing/visibility access layer (workspaces, public doors) | ENTRY 2 (R-025) |
-| Embedding registry, per-model pgvector tables, hybrid search, pipeline jobs | ENTRY 3 (R-028–R-037); schema leaves the door open (no conflicting objects) |
-| Session pause, one-writer enforcement, cold-boot rehearsal, seed policy | ENTRY 4 (R-039–R-043) |
-| Graph/corpus/web/report tool ops, fused atomic forms, refusal texts, listing caps | ENTRY 5 (R-047–R-055) |
-| Phase transition table, stop-rule catalog, phase contracts, model routing map | ENTRY 6 (R-056–R-065) |
-| Verification machinery, conflict adjudication, tripwires, metrics, qualification ladder | ENTRY 7 (R-066–R-072) |
-| Storage seam + named query objects, job topology, SSE, UI, deployment | ENTRY 8 (R-073–R-081) |
+| The frontier *is* its mass — the sum of uncertainty times relevance — with mass floors and a re-entry law routing the build (v1 §5.1 L4, §9) | Retired | BRIEF §6 L4, §6 L6; ruling 2; Reading B (2026-12-01). The arithmetic is kept as reported metadata (§2.5) |
+| The frontier as a scored work queue that the build drains, its ordering a routing law (v1 §3.11, §3.17, §5.1 L12) | Superseded | BRIEF §6 L4, §6 L19: the map is a partitionable work set, never a queue; what is owed derives from the skeleton (§2.4) |
+| Agenda sources not citable; the conditional foreign key that refused them as evidence; the decompose gate admitting one role only (v1 §3.2, §3.8, §3.12, §3.17) | Retired | BRIEF §6 L1; the R-003 amendment (2026-11-28); I01 DR-29; migration `20261128000002`. Every staged source is citable (§2.1, §2.3) |
+| Evidence edges of two relations only (v1 §3.9) | Superseded | I01 DR-25; BRIEF §3 (Evidence): four relations |
+| Three closure types for a question (v1 §3.11) | Superseded | I01 DR-26: five, two of them honest verdicts |
+| Independence defined as citation ancestry (v1 §5.1 L3, §8 Q2) | Amended | BRIEF §6 L7; I01 DR-25: a typed per-source field; ancestry remains the structural cross-check (§2.7) |
+| A claim held closed by an open question; the three zeros as a phase's condition of completion (v1 §5.1 L6) | Amended | BRIEF §6 L2, §6 L8; I01 DR-24, DR-32: the zeros exempt the queue-bounded work kinds and a red boundary routes to a repair round (§2.2, §3.3) |
+| Five phase kinds at ratification (v1 §3.13 and its ERD) | Superseded | I01 DR-23–DR-26, DR-32: eleven, three of them retired (§2.6) |
+| The `descent-drain` kind's catch-up round (v1 §3.13, §9) | Retired | The operator's ruling (b), 2026-12-05 (BRIEF §4) |
+| A quest's lifecycle with no return from complete to active (v1 §3.3) | Amended | BRIEF §6 L18; I02 DR-18; migration `20261202070000` (§2.6) |
+| Character offsets into the snapshot; a stored span text; the generated citable discriminator and its keys (v1 §3.2, §3.6, §3.8, §6) | Superseded by the machine | `config/db/structure.sql`; migrations `20261129150000`, `20261130120000`, `20261128000002` (§2.1, §2.3, §4.2) |
+| The fused write's refusal of a claim without evidence and of a witness without edges (v1 §3.9, §5.1 L6) | Superseded by the tool surface | I05's `claim_add` and `evidence_add` fixtures as built: a claim may be minted ahead of its anchor, a witness ahead of its edges; the boundary's zeros are the law (§3.3) |
+| The chapter-to-claim link as the only chapter-to-claim fact (v1 §3.11.1) | Amended | I01 DR-30, DR-31: two production-time facts join it; the link stays analysis-time (§2.4) |
+| The unconditional decompose hand-off, and "every staged source mined" as the coverage proxy (v1 §3.17) | Superseded | I01 DR-29, DR-31: the coverage-gated hand-off (§2.4); the proxy row stays as a backstop |
+| Steering while a run is live; budgets as steering only (v1 §3.14, §5.1 L9 and L13) | Amended | BRIEF §6 L14, §6 L15: steering through pause, participation pull-based; the budget is the terminus on breadth and library (§2.8) |
+| The PoC extraction economics as the build's routing defaults (v1 §9; I01 DR-20's constants) | Historical | BRIEF §2 (exhaustiveness retired), §9 (the process clause retired); `process_config` remains the override carrier (§2.8) |
+| The R-001…R-081 catalog as the anti-re-merge device (v1 §11) | Archived with v1 | BRIEF §9: the second-edition documents carry their own traceability (§4.3) |
+
+**Sources:** v1 DESIGN §3.2, §3.6, §3.8, §3.9, §3.11, §3.13, §3.17, §5.1, §6, §8, §9, §11; I01 DR-07, DR-10, DR-11, DR-12, DR-20, DR-23, DR-24, DR-26, DR-29, DR-30, DR-31; BRIEF §2, §4, §6, §9.
+
+## 6. Open
+
+BRIEF §10 carries the named-but-unruled questions. Those that touch the model, in the BRIEF's words, with the component that owns the fix where it is not I01's:
+
+- **The briefing over-produces** — many chapters and questions even on a narrow prompt. The fix is codebook and skeleton work (a thin skeleton widened by proposal): I05's task texts and I08's briefing surface. The seeder (§2.4) already handles a revised agenda.
+- **The finisher's contract** (BACKLOG D35): a report-completeness term (every chapter has a section in the standing body), a durable verification artifact, an `evidence_detach` primitive, report-version carry-forward. I06's and I07's; the model needs no change to detach an edge.
+- **The Retire entry**: the three retired kinds' rows, codebook rows and SR-09..14 leave the seeds, with D14. Until then the catalog (§2.6) carries the three kinds, unreachable. Precondition: the two legacy quests are exported (ruling (b)).
+- **Use-class on reports** (STATEMENT vs TRACE) — deferred until the first quest whose sources are artifacts rather than prose; it would grade a terminal claim's kind (§2.2).
+- **The K279 audit gate** — when the loop asks "is this decomposition right, is more needed?" I06's; `v_unbuilt_chapters` (§2.4) is its structural half.
+- **Independence elicitation** — who sets `independence_kind` beyond the model's proposal (§2.7). The field and its provenance column are ready; the operator surface is I08's.
+- **Relatedness cross-check** — flag a filing the anchor-sharing cross-check contradicts (I07); `chapter_claims.reason` and `cosine` (§2.4) carry the hint.
+- **Saturation** — structural candidates only; no terminator (I06).
+- **Whether depth should also loop on unmined sources** (BACKLOG D29 (3)) — today the unmined row names report alone (I01 DR-31).
+- **The design ↔ migration fidelity residue** (BACKLOG D28) — the 130-line mismatch set and the artifact's lag (§4.2); Phase C's measured target.
+- **Where the honesty bound is enforced in time.** BRIEF §7 places "no claim without a verbatim span" at write time; the machine mints a claim ahead of its anchor and enforces the law at the boundary (§3.3). The machine wins; whether the surface grows a mint-time refusal is I05's question and is not ruled.
+
+**Sources:** BRIEF §7, §10; BACKLOG D14, D28, D29, D35; I01 DR-29, DR-31.
