@@ -43,11 +43,13 @@ module Kquest
             stream << SSE.frame(entry_id, fields)
           end
 
-          # Live tail. HEARTBEAT_SECONDS is read at pop time (tests swap the
-          # constant without redefining the action). The cursor compare is
-          # the numeric tuple, never a string compare — see SSE.entry_key.
+          # Live tail. The heartbeat is the FANOUT's own value (its
+          # constructor default IS Fanout::HEARTBEAT_SECONDS; a test
+          # pre-registers a short one through Fanout.for — no constant is
+          # ever swapped). The cursor compare is the numeric tuple, never a
+          # string compare — see SSE.entry_key.
           loop do
-            item = queue.pop(timeout: SSE::Fanout::HEARTBEAT_SECONDS)
+            item = queue.pop(timeout: fanout.heartbeat_seconds)
             if item.nil?
               stream << ": ping\n\n"
               next

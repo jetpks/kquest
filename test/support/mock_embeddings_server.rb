@@ -154,7 +154,7 @@ class MockEmbeddingsServer
     when :error then respond_error(io, spec)
     when :raw then respond_raw(io, spec)
     when :multi_frame then respond_multi_frame(io, spec)
-    when :never_respond then sleep 30 # never reply; the test tears it down
+    when :never_respond then sleep 30 # never reply — the held connection IS the subject; the test tears the server down
     when :hang_up then nil # close without responding (ensure below)
     else respond_embeddings(io, spec)
     end
@@ -196,7 +196,7 @@ class MockEmbeddingsServer
       (0...payload.bytesize).step(slice) do |offset|
         io.write(payload.byteslice(offset, slice))
         io.flush
-        sleep(pause || 0.02)
+        sleep(pause || 0.02) # the scripted slow-body slice cadence — the subject (slow-stall detection reads real time)
       end
     else
       io.write(payload)

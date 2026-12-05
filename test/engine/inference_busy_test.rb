@@ -276,9 +276,10 @@ class InferenceBusyTest < Minitest::Test
   # after the registry clears (the E-WEDGE law intact — the never-busy
   # shape is pinned unamended in subagent_runner_test.rb).
   def test_the_subagent_deadline_suspends_while_the_child_session_is_busy
+    deadline_s = 0.05
     runner = Kquest::Engine::SubagentRunner.new(
       conn: conn,
-      config: {"engine.subagent_timeout_s" => {value: 0.5, mode: "advisory"},
+      config: {"engine.subagent_timeout_s" => {value: deadline_s, mode: "advisory"},
                "engine.subagent_status_poll_s" => {value: 30, mode: "advisory"}}
     )
     tenancy = PipelineFixtures.mint_tenancy(conn)
@@ -286,20 +287,38 @@ class InferenceBusyTest < Minitest::Test
     parent_session = {id: tenancy[:session_id], user_id: tenancy[:user_id],
                       quest_id: tenancy[:quest_id], phase_id: tenancy[:phase_id],
                       driver: "orchestrator", model: "engine-test-model"}
+    # The choreography is HAND-SHAKED, never clocked: the child holds the
+    # busy marker until the parent releases it, so "busy past the deadline"
+    # is a fact the parent ESTABLISHES rather than races.
+    marker_held = Queue.new   # child → parent: the busy marker is set
+    release = Queue.new       # parent → child: the marker may clear
     run_id = nil
     Sync do
       run_id = runner.spawn(parent_session: parent_session, profile: "survey",
                             tools: %w[status],
                             runnable: lambda { |run|
                               Kquest::Engine::InferenceBusy.busy!(run.session_id)
-                              sleep 0.9 # the deadline (0.5s) burns while suspended
+                              marker_held << true
+                              release.pop
                               Kquest::Engine::InferenceBusy.clear!(run.session_id)
-                              sleep 0.6 # the countdown resumes and fires past the deadline
+                              Async::Task.current.sleep(30) # parks until the deadline cancels the child
                             })
-      sleep 0.7 # 0.2s PAST the deadline — the child must still be running
+      marker_held.pop
+      # Models engine.subagent_timeout_s (deadline_s above): the countdown
+      # consumes REAL slices and consults the live registry after each — no
+      # seam can replace the wait, so the marker is held through MORE than a
+      # whole deadline's worth of slices (3 × deadline_s), then the child
+      # must still be running.
+      sleep(deadline_s * 3) # models engine.subagent_timeout_s (deadline_s above): the countdown consumes real slices and consults the live registry — no seam can replace this wait
       assert_equal "running", runner.status(run_id).fetch(:status),
                    "busy past the deadline: the countdown is suspended, the child is not cancelled"
-      sleep 1.1 # the registry cleared at 0.9s; the countdown resumes and fires ~1.4s
+      release << true
+      # The registry cleared: the countdown resumes and fires — bounded poll,
+      # never a fixed sleep (the fire is the event, not the clock).
+      limit = Async::Clock.now + 5
+      until runner.status(run_id).fetch(:status) != "running" || Async::Clock.now > limit
+        Async::Task.current.sleep(0.005) # the poll interval of the bounded wait above — the fire is the event, never the clock
+      end
     end
 
     assert_equal "deadline_exceeded", runner.status(run_id).fetch(:status),

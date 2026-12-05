@@ -55,7 +55,7 @@ class QuestWorkerExitOrderTest < Minitest::Test
     def unregister!
       @events << :unregister
       @real.unregister!
-      6.times { sleep 0.005 } # reactor turns — a live, spinning heartbeat beats here
+      6.times { sleep 0.005 } # reactor turns — a live, spinning heartbeat beats here (its cadence is the registry's heartbeat_s; the beat is the event, this only yields the reactor)
       @events << :unregister_settled
       nil
     end
@@ -134,7 +134,7 @@ class QuestWorkerExitOrderTest < Minitest::Test
       after = @events.drop_while { |e| e != :unregister }
       refute_includes after, :heartbeat, "a heartbeat landed AFTER the unregister began — the D6b resurrection"
       assert_equal %i[unregister unregister_settled], after
-      sleep 0.02 # reactor turns: a late beat would re-create the key here
+      sleep 0.02 # reactor turns (the heartbeat_s cadence is the subject): a late beat would re-create the key here
       refute real_registry(quest_id).live?, "no beat re-created the worker's key after the exit"
       assert_empty live_workers, "no orphan registry entry"
     end
@@ -153,7 +153,7 @@ class QuestWorkerExitOrderTest < Minitest::Test
         after = @events.drop_while { |e| e != :unregister }
         refute_includes after, :heartbeat, "#{verdict}: a heartbeat landed after the unregister began"
         assert_equal %i[unregister unregister_settled], after, "#{verdict}: the exit's log tail"
-        sleep 0.01
+        sleep 0.01 # reactor turns (the heartbeat_s cadence is the subject): lets a late beat land before the orphan check
         assert_empty live_workers, "#{verdict}: no orphan registry entry"
       end
     end
@@ -166,7 +166,7 @@ class QuestWorkerExitOrderTest < Minitest::Test
       error = assert_raises(RuntimeError) { worker(quest_id, RaisingRunner.new).run }
       assert_match(/the runner died mid-attempt/, error.message)
       settled = beats
-      sleep 0.02
+      sleep 0.02 # reactor turns (the heartbeat_s cadence is the subject): a late beat would show here
       assert_equal settled, beats, "the ensure stopped the heartbeat on the exception path"
     end
   end

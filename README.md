@@ -293,6 +293,7 @@ GitHub sign-in locally, put `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` (and
 ```sh
 bundle exec hanami db prepare   # prepares the test database
 bundle exec rake test           # IS rake test:serial — the serial suite (the parallel runner is deleted, 2026-12-02)
+bundle exec rake test:perf      # the same suite under the per-test timing reporter (script/perf_plugin.rb) — a measurement, not a gate
 npm test && npm run check       # vitest + tsc
 ```
 

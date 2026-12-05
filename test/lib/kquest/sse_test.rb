@@ -79,28 +79,36 @@ class SseTest < Minitest::Test
 end
 
 # --- the fanout's resilient loop (the 2026-11-28 ops-feed death) -----------
+#
+# The loop's clocks are CONSTRUCTOR seams (lib/kquest/sse/fanout.rb — I28):
+# `heartbeat_seconds:` (default HEARTBEAT_SECONDS), `failure_cap:` (default
+# FAILURE_CAP), `backoff:` (default DEFAULT_BACKOFF — n × 0.25 s capped at
+# 2.0 s) and `sleeper:` (default the reactor's own sleep). These tests inject
+# a recording sleeper and a recording backoff and assert the SCHEDULE at
+# millisecond values — nothing sleeps; the production defaults are pinned by
+# the defaults test below and smoked end to end by the ONE real-route test
+# (WatchQuestStreamTest#test_the_production_constants_smoke_…).
 
-# One transient redis error used to kill the fanout's reader task outright:
-# every existing subscriber's queue went silent forever while their SSE
-# connections stayed open (a dead feed that looks live — the console's
-# "no transcript growth" lie while the transcript visibly worked). The loop
-# retries: delivery to the SAME subscriber queue resumes after failures.
+# Speaks xread's result shape: [[key, [[entry_id, fields], ...]]]. The
+# script's steps: :raise (a transient redis blip), :block (a parked BLOCK —
+# interruptible by task stop), or an xread result to deliver.
 class FlakyFanoutClient
-  # Speaks xread's result shape: [[key, [[entry_id, fields], ...]]].
-  # The script's steps: :raise (a transient redis blip), :block (a parked
-  # BLOCK — interruptible by task stop), or an xread result to deliver.
   def initialize(key, script)
     @key = key
     @script = script.dup
     @closed = false
+    @raises = 0
   end
 
-  attr_reader :closed
+  attr_reader :closed, :raises
 
   def xread(*_args)
     step = @script.shift
-    raise "redis blip (scripted)" if step == :raise
-    Async::Task.current.sleep(30) if step == :block
+    if step == :raise
+      @raises += 1
+      raise "redis blip (scripted)"
+    end
+    Async::Task.current.sleep(30) if step == :block # a parked XREAD BLOCK — the subject (interruptible by task stop), never a wait the test outlives
     [[@key, [step]]]
   end
 
@@ -109,58 +117,89 @@ class FlakyFanoutClient
   end
 end
 
+# Records every backoff the loop ASKS FOR and never sleeps: the schedule is
+# the assertion, not the wait.
+class RecordingSleeper
+  attr_reader :waits
+
+  def initialize = @waits = []
+
+  def call(seconds) = (@waits << seconds)
+end
+
 class FanoutResilienceTest < Minitest::Test
   KEY = "kquest:sse:fanout-test"
+
+  # The PRODUCTION defaults ARE the constants the app runs: a fanout built
+  # with no options carries the heartbeat and the cap, and its backoff is the
+  # landed schedule (n × 0.25 s, capped at 2.0 s) — the same numbers the loop
+  # always slept.
+  def test_the_production_defaults_are_the_constants
+    fanout = Kquest::SSE::Fanout.new(KEY, redis_double)
+    assert_equal 15, Kquest::SSE::Fanout::HEARTBEAT_SECONDS
+    assert_equal 10, Kquest::SSE::Fanout::FAILURE_CAP
+    assert_equal Kquest::SSE::Fanout::HEARTBEAT_SECONDS, fanout.heartbeat_seconds
+    backoff = Kquest::SSE::Fanout::DEFAULT_BACKOFF
+    assert_equal [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.0, 2.0],
+                 (1..10).map { |n| backoff.call(n) }, "n × 0.25 s capped at 2.0 s"
+    assert_equal 0.05, Kquest::SSE::Fanout.new(KEY, redis_double, heartbeat_seconds: 0.05).heartbeat_seconds,
+                 "the heartbeat is constructor-injectable"
+  end
 
   # The 2026-11-28 ops-feed death: one transient redis error used to kill
   # the fanout's reader task — every existing subscriber's queue went
   # silent forever while their SSE connections stayed open (a dead feed
   # that looks live — the console's "no transcript growth" lie while the
   # transcript visibly worked). The loop retries; delivery to the SAME
-  # subscriber queue resumes after the blips.
+  # subscriber queue resumes after the blips — after EXACTLY the scheduled
+  # backoff for each failure in a row (0.25 s, then 0.5 s).
   def test_the_xread_loop_survives_transient_failures_and_delivery_resumes
     flaky = FlakyFanoutClient.new(KEY, [:raise, :raise, ["entry-1", %w[type t]], :block])
-    fanout = Kquest::SSE::Fanout.new(KEY, redis_double, client_factory: -> { flaky })
+    sleeper = RecordingSleeper.new
+    fanout = Kquest::SSE::Fanout.new(KEY, redis_double, client_factory: -> { flaky },
+                                     backoff: Kquest::SSE::Fanout::DEFAULT_BACKOFF, sleeper: sleeper)
 
     received = nil
-    Sync do
+    Sync do |task|
       queue = fanout.subscribe
-      consumer = Async do
-        entry, = queue.dequeue
-        received = entry
-      end
-      deadline = Async::Clock.now + 5
-      until received || Async::Clock.now > deadline
-        Async::Task.current.sleep(0.05)
-      end
-      consumer.stop
+      received = task.with_timeout(5) { queue.dequeue }.first
       fanout.stop
     end
 
     assert_equal "entry-1", received,
                  "delivery resumed to the same subscriber after two transient xread failures"
+    assert_equal [0.25, 0.5], sleeper.waits, "the backoff SCHEDULE — one wait per consecutive failure"
     assert flaky.closed, "the failed dedicated client was closed (the pool law)"
   ensure
     fanout&.stop
   end
 
-  # The give-up law: after FAILURE_CAP consecutive failures the task ends
-  # (no infinite tight retry against a dead redis) — and the NEXT
-  # subscribe() revives it (alive? is false; the start guard rebuilds).
+  # The give-up law: after EXACTLY FAILURE_CAP consecutive failures the task
+  # ends (no infinite tight retry against a dead redis) — the (cap + 1)th
+  # failure is the one that breaks, after cap backoffs on the landed schedule
+  # — and the NEXT subscribe() revives it immediately (alive? is false; the
+  # start guard rebuilds — there is no revival delay in the loop).
   def test_the_loop_gives_up_after_the_failure_cap_and_a_resubscribe_revives_it
-    fanout = Kquest::SSE::Fanout.new(KEY, redis_double, client_factory: -> {
-      FlakyFanoutClient.new(KEY, [:raise] * 40)
-    })
+    # Eleven raises then a parked BLOCK: the first run gives up on the
+    # eleventh; the revived run's first xread parks (alive) — with no real
+    # sleep anywhere the revival must be asserted after ONE reactor turn.
+    flaky = FlakyFanoutClient.new(KEY, [:raise] * 11 + [:block])
+    sleeper = RecordingSleeper.new
+    fanout = Kquest::SSE::Fanout.new(KEY, redis_double, client_factory: -> { flaky }, sleeper: sleeper)
 
     Sync do
       fanout.subscribe
-      deadline = Async::Clock.now + 30
-      until !fanout.instance_variable_get(:@task)&.alive? || Async::Clock.now > deadline
-        Async::Task.current.sleep(0.1)
-      end
-      refute fanout.instance_variable_get(:@task)&.alive?,
-             "the loop gave up after the failure cap (no infinite tight retry)"
-      fanout.subscribe # a fresh subscriber revives the dead fanout
+      task = fanout.instance_variable_get(:@task)
+      task.wait
+
+      refute task.alive?, "the loop gave up after the failure cap (no infinite tight retry)"
+      assert_equal Kquest::SSE::Fanout::FAILURE_CAP + 1, flaky.raises,
+                   "exactly FAILURE_CAP consecutive failures, then one more ends the loop"
+      assert_equal [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.0, 2.0], sleeper.waits,
+                   "one backoff per failure BEFORE the cap — the cap itself adds none"
+
+      fanout.subscribe # a fresh subscriber revives the dead fanout — at once
+      Async::Task.current.sleep(0) # one reactor turn (no time passes): the new task starts and parks in BLOCK
       assert fanout.instance_variable_get(:@task)&.alive?,
              "a fresh subscribe revives a given-up fanout"
       fanout.stop
@@ -169,7 +208,52 @@ class FanoutResilienceTest < Minitest::Test
     fanout&.stop
   end
 
-def redis_double
-    @redis_double ||= Struct.new(:endpoint, :protocol).new("redis://localhost:6379", 2)
+  # CONSECUTIVE is the word: a delivered entry between two bursts resets the
+  # streak, so twenty failures with one success in the middle never reach
+  # the cap — and the second burst's schedule restarts at the first step.
+  def test_a_delivered_entry_resets_the_failure_streak_so_the_cap_counts_consecutive_failures_only
+    flaky = FlakyFanoutClient.new(KEY, [:raise] * 10 + [["entry-1", %w[type t]]] + [:raise] * 10 + [:block])
+    sleeper = RecordingSleeper.new
+    fanout = Kquest::SSE::Fanout.new(KEY, redis_double, client_factory: -> { flaky }, sleeper: sleeper)
+
+    Sync do |task|
+      queue = fanout.subscribe
+      received = task.with_timeout(5) { queue.dequeue }.first
+      assert_equal "entry-1", received, "the entry between the bursts was delivered"
+      # Let the loop run its second burst to the parked BLOCK (no real sleep
+      # anywhere — one reactor turn per step).
+      Async::Task.current.sleep(0) until flaky.raises == 20 && sleeper.waits.size == 20 # one reactor turn per step — no time passes
+      assert fanout.instance_variable_get(:@task)&.alive?,
+             "twenty failures with one success between them never reach the cap"
+      assert_equal [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.0, 2.0] * 2, sleeper.waits,
+                   "the second burst restarts the schedule at the first step"
+      fanout.stop
+    end
+  ensure
+    fanout&.stop
   end
+
+  # The cap is a constructor value too: a fanout built with failure_cap: 2
+  # gives up after three consecutive failures on the same schedule's first
+  # two steps.
+  def test_the_failure_cap_is_constructor_injectable
+    flaky = FlakyFanoutClient.new(KEY, [:raise] * 40)
+    sleeper = RecordingSleeper.new
+    fanout = Kquest::SSE::Fanout.new(KEY, redis_double, client_factory: -> { flaky },
+                                     failure_cap: 2, sleeper: sleeper)
+
+    Sync do
+      fanout.subscribe
+      fanout.instance_variable_get(:@task).wait
+      assert_equal 3, flaky.raises
+      assert_equal [0.25, 0.5], sleeper.waits
+      fanout.stop
+    end
+  ensure
+    fanout&.stop
+  end
+
+def redis_double
+  @redis_double ||= Struct.new(:endpoint, :protocol).new("redis://localhost:6379", 2)
+end
 end
