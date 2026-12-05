@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 require_relative "../../lib/kquest/queries/chapter_seed"
 
 # ChapterSeed — the skeleton seeded from the briefing's topic_questions (stage

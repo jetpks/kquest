@@ -1,12 +1,15 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # evidence_add — evidence byte-range citation + the fused claims (the
 # fixture IS the acceptance test; every refusal class a named byte-match
 # test — AC3). The fused evidence form of the split creation union; the
 # plain claim form lives in claim_add_test.rb.
 class EvidenceAddTest < Minitest::Test
+  # evidence_add — concurrent attach fibers each hold their own connection (nfields/cmd_tuples for nil)
+  non_transactional! "concurrent attach fibers each hold their own connection (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/evidence_add.md", __dir__)

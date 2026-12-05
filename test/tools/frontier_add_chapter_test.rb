@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # I24 `map-visibility` (I05 DR-16) — frontier_add's `chapter_position=`:
 # the one-call pose-and-file form. The entry is opened ALREADY FILED beside

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # derivation_paths — I01 Q1 (+ Q1V), transcribed.
 class DerivationPathsQueryTest < Minitest::Test

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # I25 `build-provenance` (I01 DR-30 — ruling B′): the migration
 # 20261205010000_add_build_provenance's two objects under test —
@@ -70,14 +70,18 @@ class BuildProvenanceSchemaTest < Minitest::Test
     foreign = chapter(quest_id: second_quest, position: 1)
     id = claim(seq: 1)
     assert_raises(Sequel::ForeignKeyConstraintViolation) do
-      conn[:claims].where(id: id).update(built_for_chapter_id: foreign)
+      conn.transaction do
+        conn[:claims].where(id: id).update(built_for_chapter_id: foreign)
+      end
     end
   end
 
   def test_the_fk_rejects_an_unknown_chapter
     id = claim(seq: 1)
     assert_raises(Sequel::ForeignKeyConstraintViolation) do
-      conn[:claims].where(id: id).update(built_for_chapter_id: "00000000-0000-4000-8000-000000000001")
+      conn.transaction do
+        conn[:claims].where(id: id).update(built_for_chapter_id: "00000000-0000-4000-8000-000000000001")
+      end
     end
   end
 
@@ -97,7 +101,7 @@ class BuildProvenanceSchemaTest < Minitest::Test
   def test_one_declaration_per_chapter_per_phase
     ch = chapter
     build(chapter_id: ch, note: "first")
-    assert_raises(Sequel::UniqueConstraintViolation) { build(chapter_id: ch, note: "second") }
+    assert_raises(Sequel::UniqueConstraintViolation) { conn.transaction { build(chapter_id: ch, note: "second") } }
     other_phase = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "decompose",
                                        round_no: 2, attempt_no: 1, state: "pending")
     build(chapter_id: ch, phase_id: other_phase, note: "the next round declares again")
@@ -106,19 +110,19 @@ class BuildProvenanceSchemaTest < Minitest::Test
 
   def test_a_blank_note_is_no_note
     ch = chapter
-    assert_raises(Sequel::CheckConstraintViolation) { build(chapter_id: ch, note: "   ") }
+    assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { build(chapter_id: ch, note: "   ") } }
   end
 
   def test_the_chapter_fk_is_quest_scoped
     foreign = chapter(quest_id: second_quest, position: 1)
-    assert_raises(Sequel::ForeignKeyConstraintViolation) { build(chapter_id: foreign) }
+    assert_raises(Sequel::ForeignKeyConstraintViolation) { conn.transaction { build(chapter_id: foreign) } }
   end
 
   def test_the_phase_fk_is_quest_scoped
     ch = chapter
     foreign_phase = conn[:phases].insert(user_id: @user_id, quest_id: second_quest, kind: "decompose",
                                          round_no: 1, attempt_no: 1, state: "pending")
-    assert_raises(Sequel::ForeignKeyConstraintViolation) { build(chapter_id: ch, phase_id: foreign_phase) }
+    assert_raises(Sequel::ForeignKeyConstraintViolation) { conn.transaction { build(chapter_id: ch, phase_id: foreign_phase) } }
   end
 
   def test_the_down_restores_the_prior_shape_and_the_up_reapplies

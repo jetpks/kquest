@@ -18,6 +18,9 @@ require_relative "../support/mock_exa_server"
 # mock-served registry row (the landed set_tool_config +
 # PipelineFixtures.register_test_model precedent — config data, never code).
 class ProductionChainTest < Minitest::Test
+  # production_chain — the tool door's web_fetch budget echo queries beside the wire call
+  non_transactional! "the tool door's web_fetch budget echo queries beside the wire call"
+
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def setup

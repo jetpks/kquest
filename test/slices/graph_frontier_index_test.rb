@@ -43,7 +43,7 @@ class GraphFrontierIndexTest < Minitest::Test
                               provenance: "test data (the seeds re-heal at the next prepare)")
   end
 
-  def mint_frontier(need:, uncertainty: 3, relevance: 3, state: "open", seq: nil)
+  def mint_frontier(need:, uncertainty: 3, relevance: 3, state: "open", seq: nil, opened_at: nil)
     claim_id = PipelineFixtures.mint_claim(conn, user_id: @tenancy[:user_id],
                                            quest_id: @tenancy[:quest_id],
                                            seq: seq || (conn[:claims].where(quest_id: @tenancy[:quest_id]).count + 1),
@@ -51,11 +51,16 @@ class GraphFrontierIndexTest < Minitest::Test
     phase_id = conn[:phases].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
                                     kind: "descent",
                                     round_no: conn[:phases].where(quest_id: @tenancy[:quest_id]).count + 1)
-    conn[:frontier_entries].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
-                                   claim_id: claim_id, need: need, uncertainty: uncertainty,
-                                   relevance: relevance, spawned_by_phase_id: phase_id,
-                                   state: state, closed_at: state == "closed" ? Time.now : nil,
-                                   closure_type: state == "closed" ? "fetch" : nil)
+    row = {user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+           claim_id: claim_id, need: need, uncertainty: uncertainty,
+           relevance: relevance, spawned_by_phase_id: phase_id,
+           state: state, closed_at: state == "closed" ? Time.now : nil,
+           closure_type: state == "closed" ? "fetch" : nil}
+    # Under the transactional default `now()` is transaction-START time, so
+    # rows minted within one test tie — an explicit opened_at pins the age
+    # order the sort=age assertion reads (I29 ruling).
+    row[:opened_at] = opened_at if opened_at
+    conn[:frontier_entries].insert(row)
   end
 
   def test_owner_renders_the_frontier_page_object
@@ -180,8 +185,11 @@ class GraphFrontierIndexTest < Minitest::Test
 
   def test_the_qualified_order_and_age_filter_hold_on_the_joined_map
     c1, = seed_chapters("first")
-    mint_frontier(need: "beside one", uncertainty: 2, relevance: 2)
-    mint_frontier(need: "filed one", seq: 2, uncertainty: 5, relevance: 5)
+    # Staggered opened_at: under the transactional default now() is
+    # transaction-START time — the two minted entries would tie and the age
+    # order the assertion reads would be arbitrary (I29 ruling).
+    mint_frontier(need: "beside one", uncertainty: 2, relevance: 2, opened_at: Time.now - 2)
+    mint_frontier(need: "filed one", seq: 2, uncertainty: 5, relevance: 5, opened_at: Time.now - 1)
     conn[:frontier_entries].where(id: entry_for("beside one")).update(chapter_id: c1, chapter_set_by: "operator")
     _, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/frontier",
                              params: {sort: "uncertainty", where: "onpath", age_days: "30"})

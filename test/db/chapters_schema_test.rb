@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # The skeleton tables (stage 1 step (2); migration 20261202040000_add_chapters):
 # chapters, chapter_claims, frontier_entries.chapter_id. The house laws under
@@ -38,25 +38,27 @@ class ChaptersSchemaTest < Minitest::Test
 
   def test_positions_are_unique_per_quest
     chapter(position: 1)
-    assert_raises(Sequel::UniqueConstraintViolation) { chapter(position: 1) }
+    assert_raises(Sequel::UniqueConstraintViolation) { conn.transaction { chapter(position: 1) } }
     chapter(position: 2)
     chapter(quest_id: second_quest, position: 1)
   end
 
   def test_state_is_a_closed_vocabulary
-    assert_raises(Sequel::CheckConstraintViolation) { chapter(state: "done") }
+    assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { chapter(state: "done") } }
     chapter(position: 1, state: "further_work")
     chapter(position: 2, state: "retired")
   end
 
   def test_title_must_be_non_blank
-    assert_raises(Sequel::CheckConstraintViolation) { chapter(title: "   ") }
+    assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { chapter(title: "   ") } }
   end
 
   def test_tenancy_a_chapter_cannot_name_a_quest_the_user_does_not_own
     other = PipelineFixtures.mint_tenancy(conn)
     assert_raises(Sequel::ForeignKeyConstraintViolation) do
-      conn[:chapters].insert(user_id: @user_id, quest_id: other[:quest_id], position: 1, title: "x")
+      conn.transaction do
+        conn[:chapters].insert(user_id: @user_id, quest_id: other[:quest_id], position: 1, title: "x")
+      end
     end
   ensure
     PipelineFixtures.cleanup(conn, user_id: other[:user_id]) if other
@@ -67,8 +69,10 @@ class ChaptersSchemaTest < Minitest::Test
     foreign_claim = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: second_quest,
                                                 seq: 1, text: "a claim in another quest")
     assert_raises(Sequel::ForeignKeyConstraintViolation) do
-      conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: ch,
-                                   claim_id: foreign_claim, role: "supporting")
+      conn.transaction do
+        conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: ch,
+                                     claim_id: foreign_claim, role: "supporting")
+      end
     end
   end
 
@@ -77,8 +81,10 @@ class ChaptersSchemaTest < Minitest::Test
     claim = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id,
                                         seq: 1, text: "a claim here")
     assert_raises(Sequel::ForeignKeyConstraintViolation) do
-      conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: foreign_chapter,
-                                   claim_id: claim, role: "supporting")
+      conn.transaction do
+        conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: foreign_chapter,
+                                     claim_id: claim, role: "supporting")
+      end
     end
   end
 
@@ -89,14 +95,18 @@ class ChaptersSchemaTest < Minitest::Test
     conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: ch,
                                  claim_id: claim, role: "intended")
     assert_raises(Sequel::UniqueConstraintViolation) do
-      conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: ch,
-                                   claim_id: claim, role: "supporting")
+      conn.transaction do
+        conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: ch,
+                                     claim_id: claim, role: "supporting")
+      end
     end
     other = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id,
                                         seq: 2, text: "cited under it")
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: ch,
-                                   claim_id: other, role: "tangential")
+      conn.transaction do
+        conn[:chapter_claims].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: ch,
+                                     claim_id: other, role: "tangential")
+      end
     end
   end
 
@@ -138,7 +148,9 @@ class ChaptersSchemaTest < Minitest::Test
     claim = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id,
                                         seq: 1, text: "here")
     assert_raises(Sequel::ForeignKeyConstraintViolation) do
-      frontier(claim, chapter_id: foreign_chapter, need: "adjacent to a foreign chapter")
+      conn.transaction do
+        frontier(claim, chapter_id: foreign_chapter, need: "adjacent to a foreign chapter")
+      end
     end
   end
 end

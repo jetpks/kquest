@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # I25 `build-provenance` (I01 DR-30 — ruling B′, β): `claim_add
 # chapter_position=` records WHICH QUESTION the builder was answering when it

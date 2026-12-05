@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # paths — derivation descent to typed terminals (Q1's shape); the depth belt.
 class PathsTest < Minitest::Test

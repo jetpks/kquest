@@ -12,7 +12,8 @@ class StructsTest < Minitest::Test
   def setup
     Faker::Internet.unique.clear
     Faker::Number.unique.clear
-    conn[:users].delete
+    # No blind `users` delete (D23): the transactional default rolls every
+    # test's writes back — a fresh-per-test database is the default's own law.
   end
 
   def users_repo = Kquest::Repos::UsersRepo.new

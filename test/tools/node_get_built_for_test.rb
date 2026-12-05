@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # I25 `build-provenance` (I01 DR-30 — β rendered): `node_get` carries
 # `built for ch.N "<title>"` on a claim minted for a question, and nothing

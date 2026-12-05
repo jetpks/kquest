@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require_relative "../support/mock_embeddings_server"
 
 # I24 `map-visibility` (I05 DR-16) — retrieve's zero-match answer. Two fresh

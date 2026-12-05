@@ -26,6 +26,9 @@ require_relative "../../lib/kquest/ui/operator_write"
 # The I13 injected-sink pattern reads the transcript back (the MemorySink is
 # per-instance in test — Grounds §4.3).
 class BriefingExchangeTest < Minitest::Test
+  # briefing_exchange — the runner's load_quest beside the worker's own queries (nfields/cmd_tuples for nil)
+  non_transactional! "the runner's load_quest beside the worker's own queries (nfields/cmd_tuples for nil)"
+
   PAGE = {"url" => "https://example.test/briefing-primer",
           "title" => "The briefing primer",
           "text" => "The momentum decay horizon is measurable out of sample."}.freeze

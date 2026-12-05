@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require "kernel/sync"
 
 # The mismatched-chunk law (BACKLOG H7 / I14 G3): the renamed class names

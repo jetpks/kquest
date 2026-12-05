@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # status_snapshot — the §5 parity reads (T-GATE).
 class StatusSnapshotQueryTest < Minitest::Test

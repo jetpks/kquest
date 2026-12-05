@@ -126,7 +126,7 @@ class CorroborateSchemaTest < Minitest::Test
     id = source.fetch(:id)
     %w[derives-from same-sphere].each do |kind|
       err = assert_raises(Sequel::CheckConstraintViolation) do
-        conn[:sources].where(id: id).update(independence_kind: kind)
+        conn.transaction { conn[:sources].where(id: id).update(independence_kind: kind) }
       end
       assert_includes err.message, "ck_sources_independence_of"
     end
@@ -138,7 +138,7 @@ class CorroborateSchemaTest < Minitest::Test
     other = source.fetch(:id)
     %w[independent unknown].each do |kind|
       assert_raises(Sequel::CheckConstraintViolation) do
-        conn[:sources].where(id: id).update(independence_kind: kind, independence_of: other)
+        conn.transaction { conn[:sources].where(id: id).update(independence_kind: kind, independence_of: other) }
       end
     end
     assert_nil source_row(id)[:independence_of]
@@ -147,7 +147,7 @@ class CorroborateSchemaTest < Minitest::Test
   def test_a_self_reference_is_refused
     id = source.fetch(:id)
     err = assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:sources].where(id: id).update(independence_kind: "derives-from", independence_of: id)
+      conn.transaction { conn[:sources].where(id: id).update(independence_kind: "derives-from", independence_of: id) }
     end
     assert_includes err.message, "ck_sources_independence_not_self"
   end
@@ -158,8 +158,10 @@ class CorroborateSchemaTest < Minitest::Test
                                                quest_id: other_tenancy[:quest_id],
                                                snapshot: "another user's source")
     assert_raises(Sequel::ForeignKeyConstraintViolation) do
-      conn[:sources].where(id: own).update(independence_kind: "derives-from",
-                                           independence_of: foreign.fetch(:id))
+      conn.transaction do
+        conn[:sources].where(id: own).update(independence_kind: "derives-from",
+                                             independence_of: foreign.fetch(:id))
+      end
     end
     assert_nil source_row(own)[:independence_of]
   end
@@ -167,13 +169,13 @@ class CorroborateSchemaTest < Minitest::Test
   def test_an_unknown_independence_kind_or_provenance_is_refused
     id = source.fetch(:id)
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:sources].where(id: id).update(independence_kind: "verified")
+      conn.transaction { conn[:sources].where(id: id).update(independence_kind: "verified") }
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:sources].where(id: id).update(independence_set_by: "system")
+      conn.transaction { conn[:sources].where(id: id).update(independence_set_by: "system") }
     end
     assert_raises(Sequel::NotNullConstraintViolation) do
-      conn[:sources].where(id: id).update(independence_kind: nil)
+      conn.transaction { conn[:sources].where(id: id).update(independence_kind: nil) }
     end
     assert_equal "unknown", source_row(id)[:independence_kind]
   end
@@ -195,10 +197,10 @@ class CorroborateSchemaTest < Minitest::Test
     parent = claim(seq: 1)
     id = claim(seq: 2)
     assert_raises(Sequel::CheckConstraintViolation) do
-      derive(id, parent, position: 1, kind: "guess")
+      conn.transaction { derive(id, parent, position: 1, kind: "guess") }
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      derive(id, parent, position: 1, kind: "restatement", set_by: "system")
+      conn.transaction { derive(id, parent, position: 1, kind: "restatement", set_by: "system") }
     end
     assert_empty conn[:claim_derivations].where(claim_id: id).to_a
   end
@@ -231,7 +233,7 @@ class CorroborateSchemaTest < Minitest::Test
     end
     assert_equal 4, conn[:evidence_edges].where(claim_id: target).count
     assert_raises(Sequel::CheckConstraintViolation) do
-      edge(evidence(src, seq: 9), target, relation: "weakens", position: 5)
+      conn.transaction { edge(evidence(src, seq: 9), target, relation: "weakens", position: 5) }
     end
   end
 
@@ -242,8 +244,10 @@ class CorroborateSchemaTest < Minitest::Test
                               round_no: 1, state: "pending")
     assert_equal "corroborate", conn[:phases].where(id: id).first[:kind]
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "mining",
-                           round_no: 2, state: "pending")
+      conn.transaction do
+        conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "mining",
+                             round_no: 2, state: "pending")
+      end
     end
   end
 
@@ -264,16 +268,22 @@ class CorroborateSchemaTest < Minitest::Test
     assert_equal 5, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count
 
     assert_raises(Sequel::CheckConstraintViolation) do
-      insert_transition(from: "corroborating", event: "phase_complete", guard: "none",
-                        to: "corroborate", exit_kind: "corroborate-repeat")
+      conn.transaction do
+        insert_transition(from: "corroborating", event: "phase_complete", guard: "none",
+                          to: "corroborate", exit_kind: "corroborate-repeat")
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      insert_transition(from: "corroborate", event: "phase_complete", guard: "none",
-                        to: "accumulate", exit_kind: "corroborate-repeat")
+      conn.transaction do
+        insert_transition(from: "corroborate", event: "phase_complete", guard: "none",
+                          to: "accumulate", exit_kind: "corroborate-repeat")
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      insert_transition(from: "corroborate", event: "phase_complete", guard: "v_corroborate_queue = 0",
-                        to: "synthesis", exit_kind: "corroborate-repeat-x")
+      conn.transaction do
+        insert_transition(from: "corroborate", event: "phase_complete", guard: "v_corroborate_queue = 0",
+                          to: "synthesis", exit_kind: "corroborate-repeat-x")
+      end
     end
     assert_equal 5, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count
   end

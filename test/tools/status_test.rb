@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # status — the gate dashboard (EXACTLY the parity fields; the frozen answer
 # shape with this quest's values).

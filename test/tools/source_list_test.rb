@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # source_list — the staged-corpus listing (the frozen answer shape; C-id =
 # the staging ordinal).

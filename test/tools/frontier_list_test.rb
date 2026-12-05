@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require_relative "../../lib/kquest/orchestrator/phase_runner"
 
 # I24 `map-visibility` (I05 DR-16) — frontier_list: the frontier LISTING.

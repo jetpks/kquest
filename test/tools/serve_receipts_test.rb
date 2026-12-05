@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require_relative "../support/mock_embeddings_server"
 
 # The serve-receipts law (chunk-substrate §6, carried through the ENTRY 2
@@ -89,8 +89,13 @@ class ServeReceiptsTest < Minitest::Test
     big = "x" * 9000
     big_source = mint_source(snapshot: big) # C2
     mint_chunks(big_source, [[0, big.bytesize]])
-    conn[:engine_config].insert(key: "engine.read_slice_cap_chars", value: 8000, mode: "hard",
-                                provenance: "test-minted hard line")
+    # The seeds carry this config row (8000/hard) and the rollback keeps it
+    # present — the mint must tolerate it (source_read_test's insert_conflict
+    # form; the upsert is value-identical to the seeded row).
+    conn[:engine_config].insert_conflict(constraint: :engine_config_pkey).insert(
+      key: "engine.read_slice_cap_chars", value: 8000, mode: "hard",
+      provenance: "test-minted hard line"
+    )
     assert_raises(Kquest::Engine::Error) do
       execute_tool(build_tool("source_read", config: Kquest::Engine.config(conn)), src: "C2")
     end

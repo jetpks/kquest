@@ -107,13 +107,18 @@ class ExplorePhaseTest < Minitest::Test
   end
 
   # An OPEN need posed by `spawner`, filed beside a chapter when `beside`.
-  def plant_need(spawner:, beside: true, need: "a posed-but-untouched question")
+  def plant_need(spawner:, beside: true, need: "a posed-but-untouched question", opened_at: nil)
     claim_id = claim
-    id = conn[:frontier_entries].insert(user_id: @user_id, quest_id: @quest_id, claim_id: claim_id,
-                                        need: "#{need} ##{claim_id[0, 8]}", uncertainty: 3, relevance: 3,
-                                        state: "open", spawned_by_phase_id: spawner,
-                                        chapter_id: beside ? chapter : nil,
-                                        chapter_set_by: beside ? "operator" : nil)
+    row = {user_id: @user_id, quest_id: @quest_id, claim_id: claim_id,
+           need: "#{need} ##{claim_id[0, 8]}", uncertainty: 3, relevance: 3,
+           state: "open", spawned_by_phase_id: spawner,
+           chapter_id: beside ? chapter : nil,
+           chapter_set_by: beside ? "operator" : nil}
+    # Under the transactional default `now()` is transaction-START time, so
+    # rows minted within one test tie — an explicit opened_at pins the
+    # production order the prompt-ordering assertions read (I29 ruling).
+    row[:opened_at] = opened_at if opened_at
+    id = conn[:frontier_entries].insert(row)
     conn[:frontier_entries].where(id: id).first
   end
 
@@ -392,8 +397,11 @@ class ExplorePhaseTest < Minitest::Test
       seed_prompt_rows
       conn[:quests].where(id: @quest_id).update(mode: mode)
       spawner = plant("decompose", at: Time.now - 300)
-      entry = plant_need(spawner: spawner, beside: true)
-      plant_need(spawner: spawner, beside: false)
+      # Staggered opened_at: under the transactional default now() is
+      # transaction-START time — the two planted entries would tie and the
+      # production order the queue line greps for would be arbitrary (I29).
+      entry = plant_need(spawner: spawner, beside: true, opened_at: Time.now - 2)
+      plant_need(spawner: spawner, beside: false, opened_at: Time.now - 1)
       phase_id = plant(kind, at: Time.now - 100)
       fresh_runner
 

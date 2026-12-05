@@ -76,9 +76,11 @@ class QuestLifecycleReopenSchemaTest < Minitest::Test
     [["archived", "active"], ["complete", "paused"],
      ["complete", "stopped"], ["archived", "paused"]].each do |from, to|
       assert_raises(Sequel::CheckConstraintViolation) do
-        conn[:quest_lifecycle_events].insert(user_id: @user_id, quest_id: @quest_id,
-                                             from_state: from, to_state: to,
-                                             actor: "operator", occurred_at: Time.now)
+        conn.transaction do
+          conn[:quest_lifecycle_events].insert(user_id: @user_id, quest_id: @quest_id,
+                                               from_state: from, to_state: to,
+                                               actor: "operator", occurred_at: Time.now)
+        end
       end
     end
     assert_equal 0, lifecycle_row_count, "nothing was recorded"
@@ -86,24 +88,30 @@ class QuestLifecycleReopenSchemaTest < Minitest::Test
 
   def test_the_archive_pairs_refuse_a_reopen_row_that_carries_archive_fields
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:quest_lifecycle_events].insert(user_id: @user_id, quest_id: @quest_id,
-                                           from_state: "complete", to_state: "active",
-                                           actor: "operator",
-                                           verification_phase_id: verification_phase_id,
-                                           occurred_at: Time.now)
+      conn.transaction do
+        conn[:quest_lifecycle_events].insert(user_id: @user_id, quest_id: @quest_id,
+                                             from_state: "complete", to_state: "active",
+                                             actor: "operator",
+                                             verification_phase_id: verification_phase_id,
+                                             occurred_at: Time.now)
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:quest_lifecycle_events].insert(user_id: @user_id, quest_id: @quest_id,
-                                           from_state: "complete", to_state: "active",
-                                           actor: "operator", claims_at_archive: 0,
-                                           evidence_at_archive: 0,
-                                           frontier_open_at_archive: 0, occurred_at: Time.now)
+      conn.transaction do
+        conn[:quest_lifecycle_events].insert(user_id: @user_id, quest_id: @quest_id,
+                                             from_state: "complete", to_state: "active",
+                                             actor: "operator", claims_at_archive: 0,
+                                             evidence_at_archive: 0,
+                                             frontier_open_at_archive: 0, occurred_at: Time.now)
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:quest_lifecycle_events].insert(user_id: @user_id, quest_id: @quest_id,
-                                           from_state: "complete", to_state: "active",
-                                           actor: "operator",
-                                           graph_fingerprint: "a" * 64, occurred_at: Time.now)
+      conn.transaction do
+        conn[:quest_lifecycle_events].insert(user_id: @user_id, quest_id: @quest_id,
+                                             from_state: "complete", to_state: "active",
+                                             actor: "operator",
+                                             graph_fingerprint: "a" * 64, occurred_at: Time.now)
+      end
     end
     assert_equal 0, lifecycle_row_count, "no row survives"
   end

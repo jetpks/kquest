@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require_relative "../support/mock_exa_server"
 
 # web_search — keyless-mocked (the Exa-shaped rig IS the wire); the budget

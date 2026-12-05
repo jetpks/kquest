@@ -1,11 +1,14 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require_relative "../support/mock_exa_server"
 
 # web_fetch — fetch + save through the landed FetchBody (auto-indexing in
 # ONE transaction); duplicate-fetch refuses re-fetches.
 class WebFetchTest < Minitest::Test
+  # web_fetch — the fetch's budget echo queries beside the wire call (nfields/cmd_tuples for nil)
+  non_transactional! "the fetch's budget echo queries beside the wire call (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/web_fetch.md", __dir__)

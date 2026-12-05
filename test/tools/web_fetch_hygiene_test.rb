@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require_relative "../support/mock_exa_server"
 require "fast/completions"
 
@@ -15,6 +15,9 @@ require "fast/completions"
 # legs use the write-funnel chassis (live_sessions.add + the REAL
 # write_guard_for — web_fetch and agenda_stage are MUTATION tools).
 class WebFetchHygieneTest < Minitest::Test
+  # web_fetch_hygiene — the fetch's budget echo queries beside the wire call (nfields/cmd_tuples for nil)
+  non_transactional! "the fetch's budget echo queries beside the wire call (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   def setup

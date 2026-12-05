@@ -3,7 +3,7 @@
 require_relative "../test_helper"
 require "fast/completions"
 require_relative "../support/pipeline_fixtures"
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # The attach rig (I10, ENTRY 3): the gate for the evidence-attach path — the
 # duplicate-range refusal's promise made exactly true. An edges-requesting
@@ -37,6 +37,9 @@ require_relative "../tools/texts_test"
 # the refusal-creates-nothing row counts asserted. A raw violation, a lost
 # call, or a cloned row is a rig FINDING — never a tolerance to loosen.
 class EvidenceAttachTest < Minitest::Test
+  # evidence_attach — concurrent attach fibers each hold their own connection (nfields/cmd_tuples for nil)
+  non_transactional! "concurrent attach fibers each hold their own connection (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   def setup

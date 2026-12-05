@@ -17,6 +17,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # a spinning heartbeat (the no-op sleeper), so the old order fails EVERY run
 # instead of one run in ten.
 class QuestWorkerExitOrderTest < Minitest::Test
+  # quest_worker_exit_order — the worker's periodic Reaper#sweep queries beside the engine loop's own queries
+  non_transactional! "the worker's periodic Reaper#sweep queries beside the engine loop's own queries"
+
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def setup

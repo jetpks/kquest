@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # neighborhood — I01 Q3, transcribed.
 class NeighborhoodQueryTest < Minitest::Test

@@ -101,19 +101,25 @@ class EngineConfigTest < Minitest::Test
   # AC4's negative probes — the CHECKs BITE.
   def test_the_schema_checks_bite
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:engine_config].insert(key: "probe", value: 1, mode: "bogus", provenance: "probe")
+      conn.transaction { conn[:engine_config].insert(key: "probe", value: 1, mode: "bogus", provenance: "probe") }
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:llm_providers].insert(name: "", base_url: "http://x", model_id: "m",
-                                  reasoning: true, context_window: 1)
+      conn.transaction do
+        conn[:llm_providers].insert(name: "", base_url: "http://x", model_id: "m",
+                                    reasoning: true, context_window: 1)
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:llm_providers].insert(name: "p", base_url: "http://x", model_id: "m",
-                                  reasoning: true, context_window: 1, api_key_ref: "file:/nope")
+      conn.transaction do
+        conn[:llm_providers].insert(name: "p", base_url: "http://x", model_id: "m",
+                                    reasoning: true, context_window: 1, api_key_ref: "file:/nope")
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:llm_providers].insert(name: "p", base_url: "http://x", model_id: "m",
-                                  reasoning: true, context_window: 0)
+      conn.transaction do
+        conn[:llm_providers].insert(name: "p", base_url: "http://x", model_id: "m",
+                                    reasoning: true, context_window: 0)
+      end
     end
   end
 

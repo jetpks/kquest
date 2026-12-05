@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require "kernel/sync"
 
 # The node-address seam (BACKLOG H10 / I14 G5): ONE composer (`find_node!`)

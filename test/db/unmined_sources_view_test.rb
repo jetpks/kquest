@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 require_relative "../support/orchestrator_fixtures"
 
 # v_unmined_sources counts EVERY staged source (I01 DR-29, 2026-12-04 —

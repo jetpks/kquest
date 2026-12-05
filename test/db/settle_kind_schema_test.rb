@@ -90,8 +90,10 @@ class SettleKindSchemaTest < Minitest::Test
                               round_no: 1, state: "pending")
     assert_equal "settle", conn[:phases].where(id: id).first[:kind]
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "mining",
-                           round_no: 2, state: "pending")
+      conn.transaction do
+        conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "mining",
+                             round_no: 2, state: "pending")
+      end
     end
   end
 
@@ -112,16 +114,22 @@ class SettleKindSchemaTest < Minitest::Test
 
   def test_the_transition_checks_refuse_unknown_legs_and_labels
     assert_raises(Sequel::CheckConstraintViolation) do
-      insert_transition(from: "no-such-phase", event: "phase_complete", guard: "none",
-                        to: "settle", exit_kind: "settle-repeat")
+      conn.transaction do
+        insert_transition(from: "no-such-phase", event: "phase_complete", guard: "none",
+                          to: "settle", exit_kind: "settle-repeat")
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      insert_transition(from: "settle", event: "phase_complete", guard: "none",
-                        to: "no-such-phase", exit_kind: "queue-drained-exit")
+      conn.transaction do
+        insert_transition(from: "settle", event: "phase_complete", guard: "none",
+                          to: "no-such-phase", exit_kind: "queue-drained-exit")
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      insert_transition(from: "settle", event: "phase_complete", guard: "v_settle_queue = 0",
-                        to: "synthesis", exit_kind: "settle-repeat-x")
+      conn.transaction do
+        insert_transition(from: "settle", event: "phase_complete", guard: "v_settle_queue = 0",
+                          to: "synthesis", exit_kind: "settle-repeat-x")
+      end
     end
     assert_empty conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).to_a
   end
@@ -147,10 +155,10 @@ class SettleKindSchemaTest < Minitest::Test
 
   def test_quests_mode_refuses_an_unknown_word_and_null
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn[:quests].where(id: @quest_id).update(mode: "fast")
+      conn.transaction { conn[:quests].where(id: @quest_id).update(mode: "fast") }
     end
     assert_raises(Sequel::NotNullConstraintViolation) do
-      conn[:quests].where(id: @quest_id).update(mode: nil)
+      conn.transaction { conn[:quests].where(id: @quest_id).update(mode: nil) }
     end
     assert_equal "report", conn[:quests].where(id: @quest_id).first[:mode]
   end
