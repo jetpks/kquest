@@ -15,6 +15,19 @@ module Kquest
     # (a raw blow before I09, reachable single-threaded) — the loser triages
     # by re-read (an open entry for the same claim → frontier-re-add; else
     # the any-state need row → duplicate-need) and refuses in-band.
+    #
+    # `chapter_position=` (optional; I05 DR-16) is pose-and-file in ONE call:
+    # the hinge question is opened ALREADY FILED beside the chapter whose
+    # answer hinges on it — the same three columns `frontier_file` writes
+    # (chapter_id, chapter_set_by "model", chapter_reason), the chapter
+    # resolved and validated BEFORE the write in the `frontier_file` order
+    # (unknown-chapter, then chapter-retired). FILING IS THE PROMOTION from
+    # map to queue: the unfiled are the map; a filed question is owed by its
+    # chapter's next settle round (SettleQueue's needs side IS the filed
+    # set). `reason=` (optional) is the filing's audit trail; omitted, the
+    # provenance sentence names the pose. Omitted `chapter_position=`, the
+    # row is UNFILED exactly as before — the re-add / duplicate-need laws
+    # are untouched.
     class FrontierAdd < Base
       tool_name "frontier_add"
 
@@ -24,7 +37,9 @@ module Kquest
            "claim" => {"type" => "string"},
            "need" => {"type" => "string"},
            "uncertainty" => {"type" => "integer", "minimum" => 1, "maximum" => 5},
-           "relevance" => {"type" => "integer", "minimum" => 1, "maximum" => 5}
+           "relevance" => {"type" => "integer", "minimum" => 1, "maximum" => 5},
+           "chapter_position" => {"type" => "integer", "minimum" => 1},
+           "reason" => {"type" => "string"}
          },
          "required" => %w[claim need uncertainty relevance]}
       end
@@ -40,6 +55,10 @@ module Kquest
           refuse("frontier_add", "score-range")
         end
 
+        # The chapter is the structural referent: resolved BEFORE the write
+        # (and before the open-state pre-checks), the `frontier_file` order.
+        chapter = resolve_chapter!(args)
+
         if conn[:frontier_entries].where(quest_id: quest_id, claim_id: claim[:id],
                                          state: "open").first
           refuse("frontier_add", "frontier-re-add", alias: claim_alias(claim))
@@ -53,9 +72,16 @@ module Kquest
                  located: "\"#{need}\" on #{claim_alias(existing_claim)}")
         end
 
+        filing = if chapter
+                   reason = args[:reason].to_s.strip
+                   {chapter_id: chapter[:id], chapter_set_by: "model",
+                    chapter_reason: reason.empty? ? "posed beside chapter #{chapter.fetch(:position)}" : reason}
+                 else
+                   {}
+                 end
         id = conn[:frontier_entries].insert_conflict(do_nothing: true).insert(
           user_id: user_id, quest_id: quest_id, claim_id: claim[:id], need: need,
-          uncertainty: u, relevance: r, state: "open", spawned_by_phase_id: phase_id
+          uncertainty: u, relevance: r, state: "open", spawned_by_phase_id: phase_id, **filing
         )
         # The conflict triage (the pre-checks missed — a racing sibling, or
         # the closed-need re-pose the open-only pre-checks cannot see):
@@ -73,8 +99,34 @@ module Kquest
                  located: "\"#{need}\" on #{claim_alias(existing_claim)}")
         end
         entry = conn[:frontier_entries].where(id: id).first
+        filed = chapter ? " — filed beside chapter #{chapter.fetch(:position)} " \
+                          "(\"#{chapter.fetch(:title)}\") (chapter_set_by=model)" : ""
         "frontier entry opened: #{claim_alias(claim)} uncertainty=#{entry[:uncertainty]} " \
-          "relevance=#{entry[:relevance]} mass=#{entry[:uncertainty] * entry[:relevance]}"
+          "relevance=#{entry[:relevance]} mass=#{entry[:uncertainty] * entry[:relevance]}#{filed}"
+      end
+
+      private
+
+      # The chapter `chapter_position=` names — nil when the parameter is
+      # omitted; resolved in the `frontier_file` order (I01 DR-28): the
+      # chapter is the structural referent, and when it is missing or
+      # retired that is the first thing wrong. A second site of the
+      # `frontier_file` resolution (the ONE-helper extraction is the third
+      # site's — claim_add, the next entry — never a third copy).
+      def resolve_chapter!(args)
+        return nil unless args.key?(:chapter_position)
+
+        position = Integer(args[:chapter_position].to_s, 10) rescue nil
+        chapter = position && conn[:chapters].where(quest_id: quest_id, position: position).first
+        unless chapter
+          refuse("frontier_add", "unknown-chapter", chapter: args[:chapter_position].to_s)
+        end
+
+        if chapter.fetch(:state) != "active"
+          refuse("frontier_add", "chapter-retired", position: chapter.fetch(:position),
+                 title: chapter.fetch(:title), state: chapter.fetch(:state))
+        end
+        chapter
       end
     end
   end

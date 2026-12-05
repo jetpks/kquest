@@ -24,7 +24,7 @@ module Kquest
         "claim_set"      => %w[node fields].freeze,
         "node_get"       => %w[node].freeze,
         "edge_add"       => %w[from type to].freeze,
-        "frontier_add"   => %w[claim need uncertainty relevance].freeze,
+        "frontier_add"   => %w[claim need uncertainty relevance chapter_position reason].freeze,
         "frontier_close" => %w[claim closure_type].freeze,
         "search"         => %w[text label after].freeze,
         "list"           => %w[label after].freeze,

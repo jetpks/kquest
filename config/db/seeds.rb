@@ -281,20 +281,26 @@ PHASE_TASK_TEXTS = {
      "chapter by chapter. A claim closes in ONE of two ways: it TERMINATES in " \
      "evidence (a typed terminal on byte ranges served from a saved source) " \
      "or it DERIVES from parent claims — never both. The frontier of open " \
-     "questions is the MAP: it is honest about what is still unknown. " \
+     "questions is the MAP: it is honest about what is still unknown. Filing " \
+     "is the PROMOTION from map to queue: a question filed beside a chapter " \
+     "is owed by that chapter's next work round; a question nobody has filed " \
+     "is the map (frontier_list lists the frontier, filed or unfiled). " \
      "What IS owed is the QUEUE, listed in this prompt — nothing outside the " \
      "queue is owed. In report and depth mode the queue is derived from each " \
-     "chapter's question and the map is never owed: nobody works the map. In " \
+     "chapter's question — its FILED questions and the open claims under it " \
+     "— and an unfiled question is never owed: nobody works it; it is FILED " \
+     "beside a chapter to become queue. In " \
      "breadth mode the queue is the map's posed-but-untouched questions, " \
      "worked lightly; in library mode it is the map's never-worked entries. " \
      "Repetition is not corroboration: a second " \
      "copy of one source is one witness, not two — weigh independence, never " \
      "count copies. When a question cannot be settled honestly, close it as " \
      "undetermined and say why — that is a result, not a failure. When a " \
-     "question arises that a chapter's answer hinges on, pose it as an open " \
-     "question first, then file that open entry beside that chapter with " \
-     "frontier_file and move on; in report and depth mode filed " \
-     "questions are the map — do not work them.",
+     "question arises that a chapter's answer hinges on, pose it beside that " \
+     "chapter in one call (frontier_add chapter_position=<chapter position>) " \
+     "or pose it as an open question first and file that open entry with " \
+     "frontier_file, and move on; a filed question is QUEUE, not map — the " \
+     "chapter's next work round owes it.",
      "quest restructure stage 2, I19 settle (ENTRY 2) — the SHARED PREAMBLE " \
      "every kind's task text carries: notes/plan-20261202T021930Z-quest-" \
      "restructure.md §2 (the kinds decision; the preamble sketch) + notes/" \
@@ -315,14 +321,18 @@ PHASE_TASK_TEXTS = {
      "filing clause teaches the two-step — a new hinge question is POSED as an " \
      "open question first, then filed — the first fresh quest's settle found a " \
      "real hinge, tried to file it with no open entry to file, and was refused " \
-     "ENTRY-CLOSED"],
+     "ENTRY-CLOSED" \
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
   "phase_task_text.settle" =>
     [nil,
      "THE QUESTION — does this warrant P? You are the SETTLE phase (report " \
      "mode): for each chapter, are its claims warranted by what the sources " \
-     "actually say? Work ONLY the SETTLE QUEUE listed in this prompt — this " \
-     "phase closes the queue, it does not grow it (never re-pose a closed " \
-     "need, never build the queue). An open NEED: fetch and mine to close it " \
+     "actually say? Work ONLY the SETTLE QUEUE listed in this prompt: close " \
+     "what's filed; file what you find — the MAP (unfiled) line lists the " \
+     "unfiled map, and filing is the PROMOTION from map to queue (a filed " \
+     "question is owed by its chapter's next settle round); pose a new " \
+     "question only when a chapter's answer hinges on it (never re-pose a " \
+     "closed need). An open NEED: fetch and mine to close it " \
      "— resolve it from the saved corpus when the target is already staged, " \
      "else web_search the primary (authors, year, venue) and web_fetch it; " \
      "cite the served byte ranges as evidence, wire the claim, then close " \
@@ -333,10 +343,13 @@ PHASE_TASK_TEXTS = {
      "uncertainty, not a grind target: set the target claim's terminal to " \
      "residual-uncertainty and close its entry with closure_type refusal. " \
      "When a question arises that a chapter's ANSWER " \
-     "hinges on, pose it as an open question first, then file that open " \
-     "entry beside that chapter — frontier_file claim=<K-alias> " \
+     "hinges on, pose it beside that chapter in one call — frontier_add " \
+     "claim=<K-alias> need=<the question> uncertainty=<1–5> relevance=<1–5> " \
+     "chapter_position=<chapter position> — or pose it as an open question " \
+     "first and file that open entry — frontier_file claim=<K-alias> " \
      "chapter_position=<chapter position> reason=<one sentence> — and move " \
-     "on; filed questions are the map: do not work them (frontier_file " \
+     "on; a filed question is QUEUE, not map: the chapter's next settle " \
+     "round owes it (frontier_file " \
      "files an existing open entry — a claim with none is refused " \
      "entry-closed). What you cannot settle " \
      "honestly stays open — the next round sees it. END the phase with a " \
@@ -366,7 +379,8 @@ PHASE_TASK_TEXTS = {
      "the fields' renamed names (claim= / chapter_position=, I05 DR-14 — " \
      "named for what they accept) and teaches the two-step — a new hinge " \
      "question is POSED first, then filed — the first fresh quest's settle " \
-     "followed the old example literally and was refused ENTRY-CLOSED"],
+     "followed the old example literally and was refused ENTRY-CLOSED" \
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
   "phase_task_text.corroborate" =>
     [nil,
      "THE QUESTION — what independent LINES support P? You are the " \
@@ -401,10 +415,13 @@ PHASE_TASK_TEXTS = {
      "claim whose second line cannot be found after a genuine attempt " \
      "stays on the list — say so in the summary and never manufacture a " \
      "copy. When a question arises that a chapter's ANSWER hinges on, " \
-     "pose it as an open question first, then file that open entry beside " \
-     "that chapter — frontier_file claim=<K-alias> chapter_position=<chapter " \
-     "position> reason=<one sentence> — and move on; " \
-     "filed questions are the map: do not work them. What you cannot " \
+     "pose it beside that chapter in one call — frontier_add " \
+     "claim=<K-alias> need=<the question> uncertainty=<1–5> relevance=<1–5> " \
+     "chapter_position=<chapter position> — or pose it as an open question " \
+     "first and file that open entry — frontier_file claim=<K-alias> " \
+     "chapter_position=<chapter position> reason=<one sentence> — and move " \
+     "on; a filed question is QUEUE, not map: the chapter's next work " \
+     "round owes it. What you cannot " \
      "close honestly stays open — the next round sees it. END the phase " \
      "with a short text summary of what gained a second line and what " \
      "remains owed.",
@@ -435,7 +452,8 @@ PHASE_TASK_TEXTS = {
      "58020251 (I01 DR-28, a logged instrument change): the frontier_file " \
      "example uses the fields' renamed names (claim= / chapter_position=, " \
      "I05 DR-14 — named for what they accept) and teaches the two-step — a " \
-     "new hinge question is POSED first, then filed"],
+     "new hinge question is POSED first, then filed" \
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
   "phase_task_text.explore" =>
     [nil,
      "THE QUESTION — what else could explain this? You are the EXPLORE phase " \
@@ -460,11 +478,15 @@ PHASE_TASK_TEXTS = {
      "the chapter's claims. If a close is refused because the claim itself " \
      "satisfies nothing, leave the question open — that is settle work, not " \
      "yours. A question that genuinely surprised you while reading, or that " \
-     "the source could not answer, is posed as an open question first (on " \
-     "the claim it bears on), then that open entry is filed beside the " \
-     "chapter whose answer hinges on it — frontier_file claim=<K-alias> " \
+     "the source could not answer, is posed beside the chapter whose answer " \
+     "hinges on it in one call — frontier_add claim=<K-alias> " \
+     "need=<the question> uncertainty=<1–5> relevance=<1–5> " \
+     "chapter_position=<chapter position> — or posed as an open question " \
+     "first (on the claim it bears on), then that open entry is filed — " \
+     "frontier_file claim=<K-alias> " \
      "chapter_position=<chapter position> reason=<one sentence> — never " \
-     "generated on purpose. The budget is the " \
+     "generated on purpose; a filed question is QUEUE, not map: the " \
+     "chapter's next work round owes it. The budget is the " \
      "DECLARED TERMINUS of this mode: when it is reached the quest completes " \
      "done (budget) with the map as what remains — the honest end of " \
      "breadth, never a failure. When the queue is empty and the budget " \
@@ -502,7 +524,8 @@ PHASE_TASK_TEXTS = {
      "the frontier_file example uses the fields' renamed names (claim= / " \
      "chapter_position=, I05 DR-14 — named for what they accept) and teaches " \
      "the two-step — a surprise question is POSED on the claim it bears on " \
-     "first, then that open entry is filed"],
+     "first, then that open entry is filed" \
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
   "phase_task_text.survey" =>
     [nil,
      "THE QUESTION — what is here? You are the SURVEY phase (library mode): " \
@@ -525,10 +548,14 @@ PHASE_TASK_TEXTS = {
      "Documents are understood with their siblings — when a source speaks " \
      "to several entries, cite it on each. A question that genuinely " \
      "surprised you while reading, or that the source could not answer, is " \
-     "posed as an open question first, then that open entry is filed beside " \
-     "the chapter whose answer hinges on it — frontier_file claim=<K-alias> " \
+     "posed beside the chapter whose answer hinges on it in one call — " \
+     "frontier_add claim=<K-alias> need=<the question> uncertainty=<1–5> " \
+     "relevance=<1–5> chapter_position=<chapter position> — or posed as an " \
+     "open question first, then that open entry is filed — " \
+     "frontier_file claim=<K-alias> " \
      "chapter_position=<chapter position> reason=<one sentence> — never " \
-     "generated on purpose. The budget is the DECLARED TERMINUS of " \
+     "generated on purpose; a filed question is QUEUE, not map: the " \
+     "chapter's next work round owes it. The budget is the DECLARED TERMINUS of " \
      "this mode: nothing structural says the map is complete, and nothing " \
      "ever will — when the budget is reached the quest completes done " \
      "(budget) with the map as what remains unturned; that is the honest " \
@@ -563,7 +590,8 @@ PHASE_TASK_TEXTS = {
      "frontier_file example uses the fields' renamed names (claim= / " \
      "chapter_position=, I05 DR-14 — named for what they accept) and teaches " \
      "the two-step — a surprise question is POSED first, then that open " \
-     "entry is filed"],
+     "entry is filed" \
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
   "phase_task_text.synthesis" =>
     [nil,
      "Write the report FROM THE GRAPH (question-shaped chapters — the facet " \

@@ -75,6 +75,14 @@ module Kquest
                                                       cross_quest: cross,
                                                       query: args[:query], kinds: kinds,
                                                       limit: args[:limit] || 10)
+        # The zero-match answer (I05 DR-16): an empty result rendered as ""
+        # read as a broken tool — two fresh quests' sessions were shown the
+        # empty string for `kinds: ["frontier_need"]` (needs ride the dense
+        # leg only and were never embedded). The frozen `### answer:`
+        # segment (the source_grep zero-matches precedent, I15), the call's
+        # own kinds located — never the silent "".
+        return Texts.answer("retrieve", "no-matches", kinds: kinds.join(", ")) if hits.empty?
+
         record_receipts!(hits)
         hits.map do |h|
           scope = h.urn ? " [#{h.urn}]" : ""

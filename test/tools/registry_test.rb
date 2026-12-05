@@ -26,7 +26,7 @@ class RegistryTest < Minitest::Test
 
   def test_inventory_is_the_ordered_25_name_list
     assert_equal %w[claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
-                    frontier_file
+                    frontier_file frontier_list
                     status search list paths mass neighbors
                     source_read source_grep source_list
                     web_search web_fetch
