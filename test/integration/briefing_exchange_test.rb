@@ -158,7 +158,7 @@ class BriefingExchangeTest < Minitest::Test
       deadline -= 1
       raise Minitest::Assertion, "timed out waiting for #{what}" if deadline.zero?
 
-      sleep 0.05
+      Async::Task.current.sleep(0.05) # the poll interval of a bounded wait on a REAL child process (the signoff tails) — the event is the condition, never the clock
     end
   end
 

@@ -184,9 +184,16 @@ module ActionTestHelper
     app.call(env)
   end
 
-  def collect_sse_chunks(body, timeout: 5)
+  # Drives an SSE body (the proc |stream| a stream action returns) and
+  # returns the frames it wrote. `stop_when:` is a SENTINEL over the chunks
+  # written so far: the body stops the moment it holds — the asserted events
+  # are present — so a test pays microseconds for its events, never the
+  # window. `timeout:` is the UPPER BOUND only: a body that never satisfies
+  # the sentinel is stopped at the bound and the test's own assertions fail
+  # on what was collected (a timeout is never a pass).
+  def collect_sse_chunks(body, timeout: 5, stop_when: nil)
     chunks = []
-    mock_stream = MockStream.new(chunks)
+    mock_stream = MockStream.new(chunks, stop_when: stop_when)
     Sync do |task|
       task.with_timeout(timeout) do
         body.call(mock_stream)
@@ -196,18 +203,44 @@ module ActionTestHelper
     chunks
   end
 
+  # Raised by MockStream#<< once the sentinel holds: unwinds the body proc
+  # through the action's OWN rescue/ensure (the fanout is unsubscribed, the
+  # stream closed) — the same path a client disconnect takes.
+  class StreamSentinel < StandardError; end
+
   class MockStream
-    def initialize(chunks)
+    def initialize(chunks, stop_when: nil)
       @chunks = chunks
+      @stop_when = stop_when
     end
 
     def <<(data)
       @chunks << data
+      raise StreamSentinel if @stop_when&.call(@chunks)
       self
     end
 
     def close(error = nil)
     end
+  end
+
+  # A real dedicated redis client that SIGNALS its first XREAD (the fanout's
+  # BLOCK registration) before delegating — everything else is the real one.
+  # Lets a live-tail test fire its XADD only once the fanout is blocked in
+  # XREAD: deterministic LIVE delivery, never a sleep, never a backlog
+  # replay masquerading as the tail.
+  class XreadSignal
+    def initialize(real, signalled)
+      @real = real
+      @signalled = signalled
+    end
+
+    def xread(*args)
+      @signalled << true
+      @real.xread(*args)
+    end
+
+    def close = @real.close
   end
 
   private

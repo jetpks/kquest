@@ -16,6 +16,9 @@ bundle exec rake test:serial  # THE Ruby gate (one process — `rake test` IS `t
 npm run check              # tsc over both tsconfigs
 npm test                   # vitest (frontend component tests)
 npm run build              # production vite build sanity
+bundle exec rake test:perf # MEASUREMENT, not a gate: the serial suite under the per-test timing
+                           # reporter (script/perf_plugin.rb) — the wall/CPU split + per-class and
+                           # per-test tables (PERF_OUT=<prefix>); the suite's budget is ≤ 60 s wall
 ```
 
 **Serial is the only Ruby gate.** Operator rulings, 2026-12-02 — first *"parallel tests were a

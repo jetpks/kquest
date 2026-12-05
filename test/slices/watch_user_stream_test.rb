@@ -68,7 +68,10 @@ class WatchUserStreamTest < Minitest::Test
     status, headers, body = get_stream("/alerts/stream")
     assert_equal 200, status
     assert_equal "text/event-stream", headers["content-type"]
-    chunks = collect_sse_chunks(body)
+    # Sentinel: both backlog frames present → the body stops at once (the
+    # 5 s timeout is the upper bound only — a stream that never delivers
+    # is stopped there and the assertions below fail on what was collected).
+    chunks = collect_sse_chunks(body, stop_when: ->(c) { c.size >= 2 })
     joined = chunks.join
     assert_includes joined, "quest.state"
     assert_includes joined, "to_state\":\"paused"
@@ -87,7 +90,7 @@ class WatchUserStreamTest < Minitest::Test
     env["HTTP_COOKIE"] = @session_cookie if @session_cookie
     env["HTTP_LAST_EVENT_ID"] = first_id
     _, _, body = app.call(env)
-    chunks = collect_sse_chunks(body)
+    chunks = collect_sse_chunks(body, stop_when: ->(c) { c.size >= 1 })
     joined = chunks.join
     refute_includes joined, '"type":"a"', "the resumed stream starts AFTER the bound"
     assert_includes joined, '"type":"b"'
@@ -102,7 +105,7 @@ class WatchUserStreamTest < Minitest::Test
         .publish_user(@tenancy[:user_id], "assurance_alert", {predicate: "tw_wedge"})
     end
     _, headers, body = get_stream("/alerts/stream")
-    chunks = collect_sse_chunks(body)
+    chunks = collect_sse_chunks(body, stop_when: ->(c) { c.size >= 1 })
     assert_includes chunks.join, "predicate",
                     "the producer's envelope reaches the server through the SAME key"
   end

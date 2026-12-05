@@ -165,7 +165,7 @@ end
     registry.define_singleton_method(:heartbeat!) { beats << Time.now; self }
     registry.define_singleton_method(:heartbeat_s) { 0.05 }
     sleeps = []
-    sleeper = ->(s) { sleeps << s; sleep(s) }
+    sleeper = ->(s) { sleeps << s; sleep(s) } # a REAL 0.25 s blocking run_next is the subject: beats must land DURING it (registry.heartbeat_s above)
     runner = Object.new
     # ONE run_next that blocks 0.25 s — long enough for ≥ 3 task beats at a
     # 0.05 s cadence — then a verdict that ends the worker.

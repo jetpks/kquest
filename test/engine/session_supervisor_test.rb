@@ -136,7 +136,12 @@ class SessionSupervisorTest < Minitest::Test
     Sync do
       task = Async do |parent|
         parent.async do
-          sleep 0.3
+          # Cancel exactly when the request has REACHED the mock (its arrival
+          # queue is the event — never a clock); the slow_ttfb script holds
+          # the stream open from there.
+          until @mock.requests.length >= 1
+            Async::Task.current.sleep(0.005) # poll interval of the bounded arrival wait
+          end
           @supervisor.cancel_now!(chat) # the mid-turn delivery
         end
         begin

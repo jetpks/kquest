@@ -154,9 +154,9 @@ class MockCompletionsServer
     when :status then respond_status(io, spec)
     when :keepalive_comments then respond_comments(io, spec)
     when :slow_ttfb
-      sleep(spec[:delay] || 2)
+      sleep(spec[:delay] || 2) # the SCRIPTED ttfb delay — the subject under test (the client's ttfb_timeout cuts it short)
       respond_stream(io, {type: :text, content: ""})
-    when :never_respond then sleep 30 # never reply; the test tears it down
+    when :never_respond then sleep 30 # never reply — the held connection IS the subject; the test tears the server down
     when :abort_mid_stream then respond_stream(io, spec)
     when :missing_finish then respond_stream(io, spec)
     when :bad_chunk then respond_stream(io, spec)
@@ -196,7 +196,7 @@ class MockCompletionsServer
     io.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n" \
       "Transfer-Encoding: chunked\r\n\r\n")
     (spec[:comments] || 3).times do
-      sleep(spec[:interval] || 0.2)
+      sleep(spec[:interval] || 0.2) # the held stream's keepalive cadence — the subject (the inactivity window is a real timer)
       write_chunk(io, ": keepalive\n\n")
     end
     write_chunk(io, "data: [DONE]\n\n")

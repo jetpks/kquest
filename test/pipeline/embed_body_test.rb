@@ -207,7 +207,7 @@ class EmbedBodyTest < Minitest::Test
         row = conn[:embed_jobs].where(id: job_id).first
         break if row[:done_items] == 2 || Time.now > deadline
 
-        sleep 0.05
+        sleep 0.05 # the poll interval of a bounded wait (15 s) on a REAL child process's writes — the event is `done_items`, never the clock
       end
     ensure
       begin

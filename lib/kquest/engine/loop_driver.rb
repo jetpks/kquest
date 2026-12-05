@@ -49,7 +49,7 @@ module Kquest
         # tokenizer via gigatoken (packaged encodings load offline; the
         # row declares which). Tests inject a fixed-count double for
         # precise band placement.
-        @tokenizer = tokenizer || Gigatoken::Tokenizer.load(desk.tokenizer_encoding)
+        @tokenizer = tokenizer || self.class.tokenizer_for(desk.tokenizer_encoding)
         @harness.register!(@chat, tools: tools) # the registration IS the restriction (I05 §8)
         @turns = 0
         @result_notes = []
@@ -69,6 +69,19 @@ module Kquest
         # landed above the thinking that produced them — publish order ≠
         # conversation order, the 2026-11-28 live catch).
         @published_tool_seq = 0
+      end
+
+      # The encoding load is ~0.4 s of gunzip + parse and NEVER varies within
+      # a process (the driver is built per session, so the serial suite paid
+      # the load on every construction — I28). One tokenizer per encoding
+      # name, memoized at the class: the driver only ever ENCODES with it
+      # (read-only), so a shared tokenizer is behaviorally the per-driver
+      # load it replaces. The injected `tokenizer:` test seam is unchanged
+      # and never touches the cache; a failed load raises every time (only
+      # a loaded tokenizer is memoized).
+      def self.tokenizer_for(encoding)
+        @tokenizers ||= {}
+        @tokenizers[encoding] ||= Gigatoken::Tokenizer.load(encoding)
       end
 
       # Observability notes (budget routes, ceiling exits, shrink records) —

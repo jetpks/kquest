@@ -104,7 +104,7 @@ class ToolHarnessTest < Minitest::Test
     def ran_description(**_args) = "sleep_tool pattern=wide src=everything"
 
     def execute(**_args)
-      sleep 30
+      sleep 30 # a tool that never returns — the subject: engine.tool_timeout_s (the test's own config row) must cut THIS real wait short
       "never returns"
     end
   end

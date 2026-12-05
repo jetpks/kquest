@@ -103,6 +103,24 @@ class LoopDriverTest < Minitest::Test
     contract
   end
 
+  # I28: the provider's tokenizer is loaded ONCE per encoding name and shared
+  # by every driver in the process (the packaged load is ~0.4 s of gunzip +
+  # parse and never varies — the driver is built per session, so the suite
+  # paid it on every construction). The injected `tokenizer:` seam bypasses
+  # the memo entirely (the band tests above depend on that).
+  def test_the_encoding_load_is_memoized_per_encoding_name_and_the_injected_tokenizer_bypasses_it
+    first = Kquest::Engine::LoopDriver.tokenizer_for("r50k_base")
+    assert_kind_of Gigatoken::Tokenizer, first
+    assert_same first, Kquest::Engine::LoopDriver.tokenizer_for("r50k_base"),
+                 "one tokenizer per encoding name — the second ask returns the loaded one"
+    refute_same first, Kquest::Engine::LoopDriver.tokenizer_for("cl100k_base"),
+                 "keyed by the encoding name"
+
+    driver, = build_engine(contract: text_contract(max_turns: 1), context_tokens: 12)
+    assert_instance_of FakeTokenizer, driver.instance_variable_get(:@tokenizer),
+                       "the injected tokenizer is the driver's own — it never consults the memo"
+  end
+
   # FM-01 (reclassified 2026-11-28): an empty completion is TRANSPORT-CLASS —
   # it retries the turn with a FRESH seed in-session, bounded by
   # engine.transport_retry_cap, publishes an assurance alert, and NEVER burns

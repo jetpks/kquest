@@ -19,6 +19,9 @@ class TestStreamAction < Kquest::StreamAction
   end
 end
 
+# (The fanout's constructor seams — heartbeat_seconds:, client_factory: — are
+# lib/kquest/sse/fanout.rb's; the real-route heartbeat and live-tail tests
+# pre-register through Fanout.for, so no constant is ever swapped.)
 class StreamTransportTest < Minitest::Test
   include ActionTestHelper
 
@@ -79,7 +82,8 @@ class StreamTransportTest < Minitest::Test
       _     = redis_client.xadd(STREAM_KEY, "*", "type", "tick", "data", %({"type":"tick","n":3}))
 
       _, _, body = get_stream_body
-      chunks = collect_sse_chunks(body, timeout: 5)
+      # Sentinel: all three backlog frames written → the body stops at once.
+      chunks = collect_sse_chunks(body, timeout: 5, stop_when: ->(c) { sse_ns(c).size >= 3 })
 
       text = chunks.join
       assert_equal [1, 2, 3], sse_ns(chunks)
@@ -96,25 +100,25 @@ class StreamTransportTest < Minitest::Test
       redis_client = Async::Redis::Client.new(redis_endpoint)
       redis_client.del(STREAM_KEY)
 
-      _, _, body = get_stream_body
-      chunks = []
-      mock_stream = MockStream.new(chunks)
+      # Pre-registered through the public constructor seam with a client
+      # factory that SIGNALS the fanout's XREAD BLOCK registration — the
+      # XADD fires only once the fanout is blocked in XREAD (deterministic
+      # LIVE delivery: never a sleep, never a backlog replay in its place).
+      signalled = Queue.new
+      Kquest::SSE::Fanout.for(STREAM_KEY, redis_client, client_factory: lambda {
+        XreadSignal.new(Async::Redis::Client.new(redis_endpoint), signalled)
+      })
 
-      body_task = Async do
-        begin
-          body.call(mock_stream)
-        rescue
-        end
+      _, _, body = get_stream_body
+
+      producer = Async do
+        signalled.pop
+        redis_client.xadd(STREAM_KEY, "*", "type", "tick", "data", %({"type":"tick","n":7}))
       end
 
-      # Sleep briefly to let XREAD BLOCK register in Redis before the XADD fires.
-      sleep 0.05
-      redis_client.xadd(STREAM_KEY, "*", "type", "tick", "data", %({"type":"tick","n":7}))
-
-      # The live tail has no terminal event — collect for a moment, then stop.
-      sleep 0.3
-      body_task.stop
-      body_task.wait rescue nil
+      # Sentinel: the live frame is written → the body stops at once.
+      chunks = collect_sse_chunks(body, timeout: 5, stop_when: ->(c) { sse_ns(c) == [7] })
+      producer.wait
 
       assert_equal [7], sse_ns(chunks)
     ensure
@@ -133,7 +137,7 @@ class StreamTransportTest < Minitest::Test
       redis_client.xadd(STREAM_KEY, "*", "type", "tick", "data", %({"type":"tick","n":3}))
 
       _, _, body = get_stream_body(extra_env: {"HTTP_LAST_EVENT_ID" => second})
-      chunks = collect_sse_chunks(body, timeout: 5)
+      chunks = collect_sse_chunks(body, timeout: 5, stop_when: ->(c) { sse_ns(c).size >= 1 })
 
       assert_equal [3], sse_ns(chunks), "reconnect replays exactly the post-cursor entries"
     ensure
@@ -144,46 +148,27 @@ class StreamTransportTest < Minitest::Test
   # --- heartbeat --------------------------------------------------------------------------------
 
   def test_stream_heartbeat_pings_after_the_backlog
-    # Heartbeat constant swapped short — the action reads it at queue-pop time,
-    # so the production 15s posture is unchanged while the test cycles fast.
-    fanout_class = Kquest::SSE::Fanout
-    original     = fanout_class::HEARTBEAT_SECONDS
-    fanout_class.send(:remove_const, :HEARTBEAT_SECONDS)
-    fanout_class.const_set(:HEARTBEAT_SECONDS, 0.1)
-    begin
-      Sync do
-        redis_client = Async::Redis::Client.new(redis_endpoint)
-        redis_client.del(STREAM_KEY)
+    # The heartbeat interval is the FANOUT'S constructor seam, never a swapped
+    # constant: pre-registered short BEFORE the request (the action's own
+    # Fanout.for memoizes it) — the production 15 s posture is untouched.
+    Sync do
+      redis_client = Async::Redis::Client.new(redis_endpoint)
+      redis_client.del(STREAM_KEY)
+      Kquest::SSE::Fanout.for(STREAM_KEY, redis_client, heartbeat_seconds: 0.05)
 
-        # One entry with nothing after it: the backlog emits, then the pop
-        # timeout must fire the heartbeat comment between events.
-        redis_client.xadd(STREAM_KEY, "*", "type", "tick", "data", %({"type":"tick","n":0}))
+      # One entry with nothing after it: the backlog emits, then the pop
+      # timeout must fire the heartbeat comment between events.
+      redis_client.xadd(STREAM_KEY, "*", "type", "tick", "data", %({"type":"tick","n":0}))
 
-        _, _, body = get_stream_body
-        chunks = []
-        mock_stream = MockStream.new(chunks)
+      _, _, body = get_stream_body
+      # Sentinel: the first ping stops the body (the 3 s bound is the upper bound only).
+      chunks = collect_sse_chunks(body, timeout: 3, stop_when: ->(c) { c.join.include?(": ping") })
 
-        body_task = Async do
-          begin
-            body.call(mock_stream)
-          rescue
-          end
-        end
-
-        # Wait for the backlog + a couple of heartbeat cycles.
-        sleep 1
-        body_task.stop
-        body_task.wait rescue nil
-
-        text = chunks.join
-        assert_match %("n":0), text
-        assert_match ": ping", text, "heartbeat comment must arrive between events"
-      ensure
-        redis_client&.close
-      end
+      text = chunks.join
+      assert_match %("n":0), text
+      assert_match ": ping", text, "heartbeat comment must arrive between events"
     ensure
-      fanout_class.send(:remove_const, :HEARTBEAT_SECONDS)
-      fanout_class.const_set(:HEARTBEAT_SECONDS, original)
+      redis_client&.close
     end
   end
 end
