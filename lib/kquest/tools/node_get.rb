@@ -35,10 +35,16 @@ module Kquest
         evidence = conn[:evidence_edges].join(:evidence, Sequel[:evidence][:id] => Sequel[:evidence_edges][:evidence_id])
                                          .where(Sequel[:evidence_edges][:claim_id] => node.fetch(:id))
                                          .select(Sequel[:evidence_edges][:relation], Sequel[:evidence][:id]).to_a
+        # β of ruling B′ (I01 DR-30): WHICH QUESTION the builder was answering
+        # when it minted the claim — provenance, never the association. nil
+        # when the claim was minted outside any question (the key is absent).
+        built_for = node[:built_for_chapter_id] &&
+                    conn[:chapters].where(id: node[:built_for_chapter_id]).first
 
         {
           alias: claim_alias(node), urn: node.fetch(:urn), label: "claim",
           text: node.fetch(:text),
+          **(built_for ? {built_for: "built for ch.#{built_for[:position]} \"#{built_for[:title]}\""} : {}),
           terminal: node.fetch(:terminal_type) &&
                     {"type" => node.fetch(:terminal_type), "basis" => node.fetch(:terminal_basis)},
           derives_from: out_edges.map do |e|

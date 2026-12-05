@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require_relative "chapter_coverage"
 
 module Kquest
   module Queries
@@ -213,13 +214,18 @@ module Kquest
       counts(rows || rows(quest_id: quest_id))
       end
 
-      # The per-chapter grade counts over `chapter_claims` — every chapter
-      # state, a claim linked to two chapters counting once in each (the
-      # ChapterMap rollup's own convention: the map SHOWS, the queue OWES).
-      # A chapter with no linked claims is honest about it (zeros).
+      # The per-chapter grade counts over the EFFECTIVE association
+      # (`chapter_claims ∪ built_for` — the ONE reader,
+      # ChapterCoverage#effective_links; I01 DR-30) — every chapter state, a
+      # claim linked to two chapters counting once in each (the ChapterMap
+      # rollup's own convention: the map SHOWS, the queue OWES). A claim minted
+      # for a chapter counts under it while it is unlinked (the skeleton has a
+      # shape during the build). A chapter with no claims is honest about it
+      # (zeros).
       def by_chapter(quest_id:, rows: nil)
-        links = @conn[:chapter_claims].where(quest_id: quest_id)
-                                      .select(:chapter_id, :claim_id).to_a
+        links = Kquest::Queries::ChapterCoverage.new(conn: @conn)
+                                              .effective_links(quest_id: quest_id)
+                                              .map { |l| {chapter_id: l[:chapter_id], claim_id: l[:claim_id]} }
         grades = (rows || self.rows(quest_id: quest_id)).to_h { |r| [r[:claim_id], r[:grade]] }
         tally = Hash.new { |h, k| h[k] = EMPTY.dup }
         links.each { |l| tally[l[:chapter_id]][grades.fetch(l[:claim_id])] += 1 }

@@ -71,11 +71,17 @@ module Kquest
       end
 
       # Any chapter of the quest that something already points at (a filed
-      # need, a linked claim, an embedding) — never replaced.
+      # need, a linked claim, an embedding) — never replaced. I01 DR-30
+      # (ruling B′) adds the builder's two production-time facts: a
+      # `chapter_builds` declaration (γ) or a claim minted for the chapter
+      # (`claims.built_for_chapter_id`, β) — or a revised agenda could replace
+      # a chapter the build already worked.
       def referenced?(quest_id:)
         ids = @conn[:chapters].where(quest_id: quest_id).select(:id)
         return true if @conn[:frontier_entries].where(quest_id: quest_id, chapter_id: ids).any?
         return true if @conn[:chapter_claims].where(quest_id: quest_id, chapter_id: ids).any?
+        return true if @conn[:chapter_builds].where(quest_id: quest_id, chapter_id: ids).any?
+        return true if @conn[:claims].where(quest_id: quest_id, built_for_chapter_id: ids).any?
         @conn[:emb_bge_m3_1024].where(chapter_id: ids).any?
       end
 

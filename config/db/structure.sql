@@ -75,6 +75,22 @@ CREATE TABLE public.cap_records (
 
 
 --
+-- Name: chapter_builds; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chapter_builds (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    quest_id uuid NOT NULL,
+    chapter_id uuid NOT NULL,
+    phase_id uuid NOT NULL,
+    note text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_chapter_builds_note CHECK ((char_length(btrim(note)) > 0))
+);
+
+
+--
 -- Name: chapter_claims; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -203,6 +219,7 @@ CREATE TABLE public.claims (
     origin_quest_id uuid,
     created_session_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    built_for_chapter_id uuid,
     CONSTRAINT ck_claims_seq CHECK ((quest_seq >= 1)),
     CONSTRAINT ck_claims_terminal_basis_nonempty CHECK (((terminal_basis IS NULL) OR (char_length(btrim(terminal_basis)) > 0))),
     CONSTRAINT ck_claims_terminal_pair CHECK (((terminal_type IS NULL) = (terminal_basis IS NULL))),
@@ -1623,6 +1640,14 @@ ALTER TABLE ONLY public.cap_records
 
 
 --
+-- Name: chapter_builds chapter_builds_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_builds
+    ADD CONSTRAINT chapter_builds_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: chapter_claims chapter_claims_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1916,6 +1941,14 @@ ALTER TABLE ONLY public.tool_config
 
 ALTER TABLE ONLY public.briefing_turns
     ADD CONSTRAINT uq_briefing_turns_session_seq UNIQUE (session_id, seq);
+
+
+--
+-- Name: chapter_builds uq_chapter_builds_chapter_phase; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_builds
+    ADD CONSTRAINT uq_chapter_builds_chapter_phase UNIQUE (chapter_id, phase_id);
 
 
 --
@@ -2410,6 +2443,13 @@ CREATE INDEX idx_claim_derivations_parent ON public.claim_derivations USING btre
 
 
 --
+-- Name: idx_claims_built_for_chapter; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_claims_built_for_chapter ON public.claims USING btree (built_for_chapter_id) WHERE (built_for_chapter_id IS NOT NULL);
+
+
+--
 -- Name: idx_claims_origin; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2709,6 +2749,30 @@ ALTER TABLE ONLY public.cap_records
 
 
 --
+-- Name: chapter_builds fk_chapter_builds_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_builds
+    ADD CONSTRAINT fk_chapter_builds_chapter FOREIGN KEY (chapter_id, quest_id) REFERENCES public.chapters(id, quest_id);
+
+
+--
+-- Name: chapter_builds fk_chapter_builds_phase; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_builds
+    ADD CONSTRAINT fk_chapter_builds_phase FOREIGN KEY (phase_id, quest_id) REFERENCES public.phases(id, quest_id);
+
+
+--
+-- Name: chapter_builds fk_chapter_builds_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_builds
+    ADD CONSTRAINT fk_chapter_builds_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id);
+
+
+--
 -- Name: chapter_claims fk_chapter_claims_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2778,6 +2842,14 @@ ALTER TABLE ONLY public.claim_derivations
 
 ALTER TABLE ONLY public.claim_derivations
     ADD CONSTRAINT fk_claim_derivations_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id);
+
+
+--
+-- Name: claims fk_claims_built_for_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.claims
+    ADD CONSTRAINT fk_claims_built_for_chapter FOREIGN KEY (built_for_chapter_id, quest_id) REFERENCES public.chapters(id, quest_id);
 
 
 --
@@ -3386,4 +3458,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261203090000_add_corroborate_kind_independence_and_derivation_kind.rb'),
 ('20261203100000_add_explore_survey_kinds_and_file_note_closures.rb'),
 ('20261204020000_widen_quests_token_budget_to_bigint.rb'),
-('20261204090000_widen_v_unmined_sources_to_every_staged_role.rb');
+('20261204090000_widen_v_unmined_sources_to_every_staged_role.rb'),
+('20261205010000_add_build_provenance.rb');

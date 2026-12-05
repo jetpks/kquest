@@ -14,12 +14,13 @@ module Kquest
     module Fields
       # The tools' reserved top-level keys (never field values) per tool. For
       # the write tools only the STRUCTURAL keys are reserved: evidence_add's
-      # fusion trigger rides the call's top level (claim_add declares no
-      # structural key — its text/terminal ARE the field values; the union's
-      # label discriminator is gone), and claim_set's node/fields pair. Every
-      # key outside the reserved set is a field value (§3.3).
+      # fusion trigger rides the call's top level (claim_add's `chapter_position`
+      # — I01 DR-30 — is structural too: its text/terminal ARE the field
+      # values; the union's label discriminator is gone), and claim_set's
+      # node/fields pair. Every key outside the reserved set is a field value
+      # (§3.3).
       RESERVED = {
-        "claim_add"      => %w[].freeze,
+        "claim_add"      => %w[chapter_position].freeze,
         "evidence_add"   => %w[supports_new].freeze,
         "claim_set"      => %w[node fields].freeze,
         "node_get"       => %w[node].freeze,

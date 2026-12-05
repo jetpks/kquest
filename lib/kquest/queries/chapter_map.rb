@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "chapter_coverage"
+
 module Kquest
   module Queries
     # THE MAP — the frontier read the restructured console shows (stage 1
@@ -13,14 +15,18 @@ module Kquest
     #              chapter, `frontier_entries.chapter_id` set) vs filed (no
     #              chapter). The headline signal.
     #   chapters — the skeleton in order, each with its claim ROLLUP over
-    #              `chapter_claims` × `v_path_status` (linked / intended /
-    #              terminal / path_closed / open) and its on-path needs.
-    #              `open` is the chapter's share of the derived queue:
+    #              the EFFECTIVE association (`chapter_claims ∪ built_for`,
+    #              I01 DR-30 — ruling B′) × `v_path_status` (linked /
+    #              intended / terminal / path_closed / open) and its on-path
+    #              needs. `open` is the chapter's share of the derived queue:
     #              claims under it that neither terminate nor close by
     #              derivation.
     #
-    # A chapter with no linked claims yet is honest about it (zeros) — that
-    # is the state before triage populates `chapter_claims`.
+    # A chapter with no claims yet is honest about it (zeros) — but a
+    # chapter the build already worked SHOWS during the build: a claim minted
+    # for it (`claim_add chapter_position=`) counts under it while it is
+    # unlinked; once linked, the link wins (no double count). Until DR-30
+    # only the truth quest's hand-made links gave the skeleton a shape.
     class ChapterMap
       def initialize(conn:)
         @conn = conn
@@ -52,25 +58,30 @@ module Kquest
 
       private
 
-      # Per-chapter claim rollup over the mapping × the closure view. A claim
-      # linked twice to one chapter is impossible (uq pair); linked to two
+      # Per-chapter claim rollup over the EFFECTIVE association (the ONE
+      # reader — ChapterCoverage#effective_links: `chapter_claims ∪ built_for`)
+      # × the closure view. A claim linked twice to one chapter is impossible
+      # (uq pair; the union is DISTINCT per chapter–claim); linked to two
       # chapters it counts once in each — its role is question-relative.
+      # `intended` reads the link's role; a built-for member has none.
       def rollups(quest_id)
-        rows = @conn[:chapter_claims]
-                 .where(Sequel[:chapter_claims][:quest_id] => quest_id)
-                 .join(:v_path_status, claim_id: :claim_id)
-                 .group(:chapter_id)
-                 .select(:chapter_id,
-                         Sequel.lit("count(*) AS claims"),
-                         Sequel.lit("count(*) FILTER (WHERE role = 'intended') AS intended"),
-                         Sequel.lit("count(*) FILTER (WHERE v_path_status.has_terminal) AS terminal"),
-                         Sequel.lit("count(*) FILTER (WHERE v_path_status.path_closed) AS path_closed"),
-                         Sequel.lit("count(*) FILTER (WHERE NOT v_path_status.has_terminal " \
-                                    "AND NOT v_path_status.path_closed) AS open"))
-                 .to_a
-        rows.to_h { |r| [r[:chapter_id], {claims: r[:claims], intended: r[:intended],
-                                           terminal: r[:terminal], path_closed: r[:path_closed],
-                                           open: r[:open]}] }
+        effective = Kquest::Queries::ChapterCoverage.new(conn: @conn).effective_links(quest_id: quest_id)
+        return {} if effective.empty?
+
+        status = @conn[:v_path_status].where(claim_id: effective.map { |l| l[:claim_id] }.uniq)
+                                      .select(:claim_id, :has_terminal, :path_closed)
+                                      .to_h { |r| [r[:claim_id], r] }
+        tally = Hash.new { |h, k| h[k] = EMPTY_ROLLUP.dup }
+        effective.each do |l|
+          ps = status.fetch(l[:claim_id])
+          t = tally[l[:chapter_id]]
+          t[:claims] += 1
+          t[:intended] += 1 if l[:role] == "intended"
+          t[:terminal] += 1 if ps[:has_terminal]
+          t[:path_closed] += 1 if ps[:path_closed]
+          t[:open] += 1 if !ps[:has_terminal] && !ps[:path_closed]
+        end
+        tally
       end
 
       # The chapter↔claim links with their provenance and closure, nearest

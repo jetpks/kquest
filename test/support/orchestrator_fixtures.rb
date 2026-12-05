@@ -137,6 +137,8 @@ module OrchestratorFixtures
     conn[:sources].delete
     conn[:frontier_entries].delete
     conn[:chapter_claims].delete
+    conn[:chapter_builds].delete # I01 DR-30 (I25): FKs onto chapters and phases
+    conn[:claims].update(built_for_chapter_id: nil) # I01 DR-30 (I25): FKs onto chapters
     conn[:chapters].delete
     conn[:claims].delete
     conn[:sessions].delete
@@ -175,6 +177,8 @@ module OrchestratorFixtures
     conn[:sources].where(user_id: user_id).delete
     conn[:frontier_entries].where(user_id: user_id).delete
     conn[:chapter_claims].where(user_id: user_id).delete
+    conn[:chapter_builds].where(user_id: user_id).delete # I01 DR-30 (I25): FKs onto chapters and phases
+    conn[:claims].where(user_id: user_id).update(built_for_chapter_id: nil) # I01 DR-30 (I25): FKs onto chapters
     conn[:chapters].where(user_id: user_id).delete
     conn[:claims].where(user_id: user_id).delete
     conn[:sessions].where(user_id: user_id).delete
