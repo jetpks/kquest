@@ -225,8 +225,13 @@ class TextsTest < Minitest::Test
 
   DESIGN = File.expand_path("../../design/I05-tool-surface/DESIGN.md", __dir__)
 
-  def test_loader_census_26_tools_77_refusal_sections
-    assert_equal 26, Kquest::Tools::Texts.tool_names.size
+  def test_loader_census_27_tools_80_refusal_sections
+    assert_equal 27, Kquest::Tools::Texts.tool_names.size
+    # 26 → 27 / 77 → 80 (I05 DR-16, the map made readable): the 27th tool
+    # frontier_list — one NEW section (filed-invalid; its cursor refusal is
+    # list's frozen line, borrowed — no second copy) and two NEW sections on
+    # frontier_add (unknown-chapter, chapter-retired — byte-identical to
+    # frontier_file's two; the one-call pose-and-file form). 77 + 1 + 2 = 80.
     # 76 → 77 (I05 DR-14, the stage-2 live observation on quest 58020251):
     # one NEW section on report_draft — version-not-draft, the nil-draft
     # crash taught at the tool (the v1 label parsed, an explicit version
@@ -281,7 +286,7 @@ class TextsTest < Minitest::Test
     # count-neutral) + unchunked-source (+1); non-sliced-read/
     # pattern-required re-taught (count-neutral); the other 25 tools
     # unchanged. 49 − 3 + 2 + 1 = 49, +1 dual-arm = 50.
-    assert_equal 77, Kquest::Tools::Texts.tool_names
+    assert_equal 80, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

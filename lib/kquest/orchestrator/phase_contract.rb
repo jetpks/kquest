@@ -160,7 +160,28 @@ module Kquest
           lines << "TOPIC_QUESTIONS (the briefing's decomposition — your anchors):"
           questions.each_with_index { |q, i| lines << "#{i + 1}. #{q}" }
         end
+        lines.concat(chapter_lines)
         lines.join("\n")
+      end
+
+      # THE SKELETON (I05 DR-16): the chapter list from the `chapters` TABLE
+      # (the source of truth — Kquest::Queries::ChapterSeed#plan's
+      # `position` is the chapter's position), rendered under the topic
+      # questions for EVERY kind, because every prompt is assembled through
+      # this one method: `chapter N answers question N`. Before this the
+      # prompt carried TOPIC_QUESTIONS 1..N and never said a skeleton
+      # existed — decompose r1 believed "no chapters yet" nineteen minutes
+      # after they were seeded. A chapter that is not `active` says so; a
+      # quest with no chapter rows says that too — never silence.
+      def chapter_lines
+        chapters = @conn[:chapters].where(quest_id: quest_id).order(:position).to_a
+        return ["CHAPTERS: none seeded"] if chapters.empty?
+
+        ["CHAPTERS (the skeleton — chapter N answers question N above):"] +
+          chapters.map do |c|
+            state = c.fetch(:state) == "active" ? "" : " (#{c.fetch(:state)})"
+            "CHAPTER #{c.fetch(:position)} — \"#{c.fetch(:title)}\"#{state}"
+          end
       end
 
       def topic_questions
@@ -337,6 +358,25 @@ module Kquest
           claims << "(+#{queue.fetch(:claims_more)} more)" if queue.fetch(:claims_more).positive?
           claims = ["none open"] if claims.empty?
           parts << "SETTLE QUEUE CLAIMS: #{claims.join('; ')}"
+        end
+        if kind == "settle"
+          # THE MAP (quest restructure stage 2, ENTRY 1 `map-visibility`;
+          # I05 DR-16 — the operator's ruling: settle may file; it's the
+          # honest shape): the UNFILED open questions beside the SETTLE
+          # QUEUE — the SAME reader's complement (SettleQueue#unfiled reads
+          # the one view filtered `chapter_id IS NULL`), mass order, the
+          # same cap and the honest (+N more). The unfiled are NOT owed
+          # (v_settle_queue never counts them); they become owed when the
+          # phase files one beside a chapter. `none unfiled` when empty.
+          cap = Kquest::Tools.config_value(tool_config, "ui.listing_cap.frontier")
+          map = Kquest::Queries::SettleQueue.new(conn: @conn).unfiled(quest_id: quest_id, cap: cap)
+          unfiled = map.fetch(:entries).map do |r|
+            "K#{r.fetch(:claim_seq)} #{r.fetch(:need)} (u#{r.fetch(:uncertainty)} " \
+              "r#{r.fetch(:relevance)} mass#{r.fetch(:mass)})"
+          end
+          unfiled << "(+#{map.fetch(:more)} more)" if map.fetch(:more).positive?
+          unfiled = ["none unfiled"] if unfiled.empty?
+          parts << "MAP (unfiled, #{map.fetch(:count)}): #{unfiled.join('; ')}"
         end
         if kind == "corroborate"
           # The CORROBORATE LINES (quest restructure stage 2, I20 `corroborate`;

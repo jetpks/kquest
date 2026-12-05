@@ -86,6 +86,7 @@ graph edge_add
 graph frontier_add
 graph frontier_close
 graph frontier_file
+graph frontier_list
 graph status
 graph search
 graph list
@@ -128,6 +129,7 @@ I01 §3.15, I04 E-AUDIT).
 | graph | edge_add | ordered typed edge: `derives_from` (claim→claim) | L2, R-047 |
 | graph | frontier_add | pose a claim on the scored queue (need, uncertainty, relevance) | L4 |
 | graph | frontier_close | close an OPEN entry; refuses closure regressions | L4/L6 |
+| graph | frontier_list | the frontier listing: every OPEN question in mass order, each marked `beside ch.<n>` (filed — owed by its chapter's next work round) or `unfiled` (the map); `after` K-cursor, `filed` boolean filter (DR-16) | L4/L15 |
 | graph | status | the gate dashboard: exactly the parity fields (§5) | L6, R-051 |
 | graph | search | substring match over node text, capped; refuses id-probes | L15, R-047 |
 | graph | list | capped principled node listing (the cold-boot overview) | L15 |

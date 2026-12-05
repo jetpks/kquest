@@ -650,3 +650,139 @@ immutability tripwires read THIS directory's drift in-lane (this file and
 the fixture) beside I02's — RED by construction until the commit lands;
 GREEN on the integrated tree is the driver's post-integrate step. ENTRY 1's
 I05 decision is **DR-16**, not DR-15.
+
+## DR-16 — the map made readable: `frontier_list`, the skeleton in every
+prompt, `frontier_add chapter_position=`, and the codebook's ONE vocabulary
+(filing is the PROMOTION from map to queue — quest restructure stage 2, the
+skeleton-driven build's ENTRY 1)
+
+**Status:** DECIDED (architect spec, I24 `map-visibility` — ENTRY 1 of the
+plan `notes/plan-20261204T213039Z-skeleton-driven-build.md`; the operator's
+rulings 2026-12-04, verbatim: *"agree -- settle should be able to file; it's
+the honest shape"* and, on the names, *"agreed"*; the stage-2 note's ruling
+(C) — a field is named for what it accepts, DR-14's law; the phase-surface
+path was widened into the entry's touch set under the operator's standing
+ruling of 2026-12-04, *"a -- widen the touch set in all cases"*).
+
+**Decision:** (1) A 27th tool, `frontier_list [after=<K-alias>]
+[filed=<true|false>]` — the frontier LISTING: every OPEN frontier question
+of the quest in the `v_frontier_open` order (mass desc, entry_id), one line
+each — `K<n> <need> (u<uncertainty> r<relevance> mass<m>) [beside ch.N
+"<title>" | unfiled]` — capped at `ui.listing_cap.frontier` with the list
+tool's cap note (the K-cursor) plus the honest `(+N more)`. `filed=` filters
+(`true`: the questions filed beside a chapter — the queue's needs; `false`:
+the unfiled map; omitted: both). The cursor refuses through the ONE cursor
+law (list's frozen `invalid-cursor` line, borrowed — no second copy); a
+`filed` that is not a JSON boolean is refused `filed-invalid`, the tool's
+ONE owned refusal section; an empty listing says what is empty and its next
+step — never the silent empty string. The name is the one the models
+invented — four sessions across two fresh quests, and the arc-run's
+`unknown op "frontier_list"` ×7 before them (DESIGN §2) — rename-free,
+named for what it does. It rides the phase surface
+(`PhaseRunner::OPERATOR_SURFACE` gains the one name — the `frontier_file`
+precedent, DR-11; pinned the same way). (2) `frontier_add
+chapter_position=<N>` (optional) and `reason=` (optional): pose-and-file in
+ONE call — the entry is opened ALREADY FILED beside the chapter whose answer
+hinges on it, carrying the three columns `frontier_file` writes
+(`chapter_id`, `chapter_set_by "model"`, `chapter_reason` — the reason, or
+the sentence `posed beside chapter N`); the chapter is resolved and
+validated BEFORE the write in the `frontier_file` order (`unknown-chapter`,
+then `chapter-retired` — byte-identical lines in `frontier_add.md`, pinned
+against `frontier_file.md`); omitted, the row is unfiled exactly as before;
+the re-add / duplicate-need laws and the conflict triage are untouched.
+(3) THE SKELETON IN EVERY PROMPT: `PhaseContract#topic_text` renders the
+`chapters` TABLE under the topic questions for every kind (every prompt is
+assembled through the one method) — `CHAPTER N — "<title>"`, with
+` (further_work)` / ` (retired)` when the chapter is not active, and
+`CHAPTERS: none seeded` for a quest with no chapter rows — never silence.
+(4) SETTLE SEES THE MAP: `boundary_state`'s `settle` branch renders
+`MAP (unfiled, N): …` beside the SETTLE QUEUE — read through
+`SettleQueue#unfiled`, the SAME reader's complement (`chapter_id IS NULL`),
+mass order, the same cap and the honest overflow, `none unfiled` when empty;
+`v_settle_queue` and `SettleQueue#count` are unchanged — the unfiled are NOT
+owed, they become owed when filed. No other kind's prompt carries the line.
+(5) THE CODEBOOK, one vocabulary everywhere: filing is the PROMOTION from
+map to queue — a filed question is owed by its chapter's next work round
+(the next settle round in the settle row); the unfiled are the map. Five
+task-text rows are amended (`system-preamble`, `settle`, `corroborate`,
+`explore`, `survey`) with the provenance logging the instrument change
+(truth quest K69): the contradiction *"filed questions are the map — do not
+work them"* is gone; the settle row says *close what's filed; file what you
+find; pose a new question only when a chapter's answer hinges on it* —
+*"never build the queue"* is gone (*"never re-pose a closed need"* stays);
+both filing forms are named (`frontier_add … chapter_position=`, the
+one-call form; `frontier_file`, the file-an-existing-one form);
+`frontier_file.rb`'s header and the fixture's description carry the same
+law; `list`'s `UNKNOWN-LABEL` line names `frontier_list` as the route for
+open questions; `retrieve`'s empty result renders the frozen `### answer:
+no-matches` segment (the `source_grep` zero-matches law, I15) with the
+call's own kinds located. No schema, no transition, no migration.
+
+**Rationale:** three gaps, four sessions deep (the plan's Standing context,
+finding 2 and the codebook contradiction). (i) Nothing enumerated the
+frontier: no registered tool read `frontier_entries` but the three writers;
+decompose r2 (`bad8363e…`) emitted `frontier_list` as a tool call, then
+`list {"label":"frontier"}` (UNKNOWN-LABEL), then `retrieve
+kinds=["frontier_need"]` three times — `ok=true`, content `""`. The cause,
+recorded: needs ride the dense leg ONLY (`RetrieveHybrid#dense_leg` has no
+FTS arm for them) and their embeddings are written by embed jobs
+`frontier_add` never mints (0 of 13 and 0 of 15 needs embedded on the two
+fresh quests), so the join was empty and `hits.map {…}.join("\n")` rendered
+the empty string as success — a broken-tool reading. (ii) No prompt listed
+the skeleton: `TOPIC_QUESTIONS 1..N` never said chapter N = question N;
+decompose r1 believed *"no chapters yet"* nineteen minutes after six
+existed. (iii) The preamble, the settle row and `frontier_file.rb`'s header
+all said *"filed questions are the map — do not work them"* while
+`SettleQueue#needs` IS the filed set (`chapter_id IS NOT NULL`): settle r1
+resolved it in the only direction the text allows (*"That suggests the 10
+open frontier entries are all filed map entries (not workable needs)"*) and
+made zero writes in four sessions; the crypto quest's fifteen unfiled needs
+(mass 231 — its most substantive questions) were invisible to the one phase
+that could file them. The prompt is the codebook (K69): the model follows
+the text over the code, so the text must say what the code does — and the
+map must be LISTABLE, by the name the model already reaches for.
+
+**Alternatives considered:** (a) extend `list` with `label=frontier` —
+rejected: `list`'s labels address node tables with another line law and
+cursor; two routes to one reading is the duplication the
+one-tool-per-operation law (D2) forbids, and the model's own name was
+`frontier_list`. (b) repair the `frontier_need` retrieval path here (mint
+the need embed job at `frontier_add`) — deferred to the BACKLOG: a pipeline
+change outside this entry; the cause is recorded, the honest render is in.
+(c) leave `frontier_list` registered but off the phase surface (the plan's
+literal bounds) — rejected: a tool absent from `OPERATOR_SURFACE` is
+refused `no such tool` in a phase — a dead instrument frozen against the
+entry's objective; the one-name widening touches no transition, guard
+variable or boundary. (d) a second `MAP` line for `corroborate` — rejected:
+the plan scopes the line to `settle` (ruling (4)); depth's filing habit is
+ENTRY 3's decompose-row change. (e) home the codebook record in I01 (a
+DR-30, the DR-28/DR-29 task-text precedent) — rejected for ONE home: the
+change is driven by this surface's instruments (the tool, the parameter,
+the listing) and the rows are their users; I01's file stays untouched.
+(f) a schema flag or a computed promotion for filing — rejected: no schema
+(this entry changes none); the promotion is a reading of `chapter_id`.
+(g) a second copy of the chapter refusals' lines — rejected for the two
+NEW sections: every refusal class a tool raises lives in its OWN fixture
+(the `unknown-node` copies' precedent), byte-pinned against
+`frontier_file`'s.
+
+**Consequences declared:** the refusal census moves **26 tools / 77 refusal
+sections → 27 tools / 80 refusal sections** (+ the second `### answer:`
+segment) — `check-fixtures.sh` PASS; `DESIGN.md`'s tools block and table
+carry the 27th row. Three existing tests are amended, one hunk each:
+`test/tools/registry_test.rb` (the ordered inventory), `test/tools/texts_test.rb`
+(the census), `test/engine/tool_failure_rig_test.rb` (the routes-table
+exclusion — `frontier_list` rides the DEFAULT failure route like
+`frontier_file`; the engine table is frozen). I06's, I07's and I08's
+`check-coverage.sh` prior-law immutability tripwires read THIS directory's
+drift in-lane — RED by construction until the commit lands; GREEN on the
+integrated tree is the driver's post-integrate step. The chapter resolution
+now has two sites (`frontier_file`, `frontier_add`): ENTRY 2 copies it into
+`claim_add` by extracting the ONE helper there (the `find_node!` precedent)
+— never a third copy. The seeds' `operator` subagent profile
+(`OPERATOR_TOOLS`, which already lacked `frontier_file`) and the ladder's
+`OPERATOR_SURFACE` are untouched — a spawned operator-profile subagent can
+neither list nor file the map (BACKLOG). The live DB's five config rows
+move only at the operator's post-landing `db seed` (snapshot before and
+after — exactly five rows change) and the falcon host needs its restart
+(the fixture is parsed at runtime).

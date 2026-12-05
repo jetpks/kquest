@@ -44,6 +44,28 @@ module Kquest
          claims: claims.first(cap), claims_more: [claims.size - cap, 0].max}
       end
 
+      # The MAP (I05 DR-16): the SAME view filtered the other way — the
+      # open questions NOT filed beside any chapter (`chapter_id IS NULL`).
+      # The complement of `needs` under ONE reader (this object): filed ∪
+      # unfiled is the whole open frontier and the two never overlap. The
+      # unfiled are NOT owed — `count` never reads this side; a question
+      # becomes owed when it is filed. The `settle` prompt's MAP line reads
+      # it here, capped with the honest overflow like `list`.
+      def unfiled(quest_id:, cap:)
+        f = Sequel[:frontier_entries]
+        entries = @conn[:v_frontier_open]
+                         .where(Sequel[:v_frontier_open][:quest_id] => quest_id)
+                         .join(:frontier_entries, id: :entry_id)
+                         .where { f[:chapter_id] =~ nil }
+                         .select(Sequel[:v_frontier_open][:claim_seq], Sequel[:v_frontier_open][:need],
+                                 Sequel[:v_frontier_open][:uncertainty],
+                                 Sequel[:v_frontier_open][:relevance], Sequel[:v_frontier_open][:mass])
+                         .order(Sequel.desc(:mass), Sequel[:v_frontier_open][:entry_id])
+                         .to_a
+        {count: entries.size, entries: entries.first(cap),
+         more: [entries.size - cap, 0].max}
+      end
+
       private
 
       def needs(quest_id)

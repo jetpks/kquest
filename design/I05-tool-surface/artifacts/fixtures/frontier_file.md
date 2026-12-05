@@ -2,9 +2,11 @@
 
 File an OPEN frontier question BESIDE the chapter whose answer hinges on it
 — the reader's hinge judgment, performed in-session with a reason
-(provenance `model`). Filed questions are the MAP: a filing makes the
-question owed only because the chapter's question derives the queue, never
-by promotion. A move (the entry already beside another chapter) rewrites
+(provenance `model`). Filing is the PROMOTION from map to queue (I05
+DR-16): the unfiled questions are the map; a filed question is owed by its
+chapter's next work round — the queue's needs side IS the filed set.
+`frontier_add chapter_position=` is the one-call pose-and-file form; this
+tool files an entry that already exists. A move (the entry already beside another chapter) rewrites
 the filing; the same chapter is refused.
 
 ### canonical
