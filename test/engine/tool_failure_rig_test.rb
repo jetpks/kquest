@@ -226,10 +226,10 @@ class ToolFailureRigTest < Minitest::Test
 
   def test_the_routes_table_covers_every_frozen_tool_but_harness
     routes = Kquest::Engine::ToolHarness::TOOL_FAILURE_ROUTES
-    assert_equal (Kquest::Tools::Texts.tool_names - %w[harness frontier_file frontier_list]).sort,
+    assert_equal (Kquest::Tools::Texts.tool_names - %w[harness frontier_file frontier_list chapter_build]).sort,
                  routes.keys.sort,
                  "EXACTLY the frozen tool names (every tool_names member except harness; " \
-                 "frontier_file (I19) and frontier_list (I05 DR-16) ride the DEFAULT route — " \
+                 "frontier_file (I19), frontier_list (I05 DR-16) and chapter_build (I05 DR-17) ride the DEFAULT route — " \
                  "the engine table is frozen)"
     routes.each_value do |route|
       assert_instance_of String, route

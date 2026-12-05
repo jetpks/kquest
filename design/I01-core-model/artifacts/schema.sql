@@ -282,6 +282,35 @@ CREATE TABLE sessions (
 CREATE INDEX idx_sessions_quest_started ON sessions (quest_id, started_at DESC);
 
 -- ---------------------------------------------------------------------------
+-- chapters — the SKELETON (quest restructure stage 1 step (2); I01 DR-30
+--   carries the stage-1 DDL into the design file verbatim from migration
+--   20261202040000_add_chapters — it was never written here). One row per
+--   question the quest is asking, in order; state active / further_work /
+--   retired. Quest-scoped and tenancy-pinned by composite FKs; no cascades.
+--   Precedes claims: claims.built_for_chapter_id (β of ruling B′) references
+--   uq_chapters_id_quest.
+-- ---------------------------------------------------------------------------
+CREATE TABLE chapters (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id     uuid NOT NULL,
+  quest_id    uuid NOT NULL,
+  position    integer NOT NULL,
+  title       text NOT NULL,
+  intent      text,
+  state       text DEFAULT 'active' NOT NULL,
+  source      text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_chapters_id_quest UNIQUE (id, quest_id),
+  CONSTRAINT uq_chapters_id_user UNIQUE (id, user_id),
+  CONSTRAINT uq_chapters_quest_position UNIQUE (quest_id, position),
+  CONSTRAINT ck_chapters_position CHECK (position >= 1),
+  CONSTRAINT ck_chapters_title CHECK (char_length(btrim(title)) > 0),
+  CONSTRAINT ck_chapters_state CHECK (state IN ('active', 'further_work', 'retired')),
+  CONSTRAINT fk_chapters_quest FOREIGN KEY (quest_id, user_id) REFERENCES quests (id, user_id)
+);
+
+-- ---------------------------------------------------------------------------
 -- claims — K-nodes (R-006). Quest-scoped (D3 hermetic build unit).
 --   canonical_text is GENERATED with the PoC normalization (NFC + collapse
 --   ASCII-whitespace runs + ASCII strip — claim-graph-schema.json "canonical"
@@ -311,6 +340,11 @@ CREATE TABLE claims (
                      CHECK (urn ~ '^kb:claim:[1-9A-HJ-NP-Za-km-z]{10}$'),
   origin_quest_id    uuid,  -- non-NULL ⇒ grafted from another quest (R-021 stamps; semantics ENTRY 2)
   created_session_id uuid,  -- return address: which session coined this (BRIEF §2)
+  built_for_chapter_id uuid,  -- β of ruling B′ (I01 DR-30): WHICH QUESTION the
+                     -- builder was answering when it minted the claim
+                     -- (claim_add chapter_position=). PROVENANCE, never the
+                     -- analysis association — chapter_claims is synthesis's.
+                     -- NULL = minted outside any question (the landed shape).
   created_at         timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT ck_claims_terminal_pair
     CHECK ((terminal_type IS NULL) = (terminal_basis IS NULL)),
@@ -326,10 +360,14 @@ CREATE TABLE claims (
   CONSTRAINT fk_claims_origin_quest
     FOREIGN KEY (origin_quest_id, user_id) REFERENCES quests (id, user_id),
   CONSTRAINT fk_claims_created_session
-    FOREIGN KEY (created_session_id, quest_id) REFERENCES sessions (id, quest_id)
+    FOREIGN KEY (created_session_id, quest_id) REFERENCES sessions (id, quest_id),
+  CONSTRAINT fk_claims_built_for_chapter
+    FOREIGN KEY (built_for_chapter_id, quest_id) REFERENCES chapters (id, quest_id)
 );
 
 CREATE INDEX idx_claims_origin ON claims (origin_quest_id);
+CREATE INDEX idx_claims_built_for_chapter ON claims (built_for_chapter_id)
+  WHERE built_for_chapter_id IS NOT NULL;
 
 -- ---------------------------------------------------------------------------
 -- evidence — E-nodes (R-007, L1). Verbatim span against the SNAPSHOT blob.
@@ -436,6 +474,59 @@ CREATE TABLE claim_derivations (
 CREATE INDEX idx_claim_derivations_parent ON claim_derivations (parent_claim_id);
 
 -- ---------------------------------------------------------------------------
+-- chapter_claims — the chapter↔claim ASSOCIATION (stage 1 step (2); I01
+--   DR-30 carries the stage-1 DDL verbatim from migration 20261202040000).
+--   Many-to-many with a ROLE: ruling B keeps its subject — this mapping is
+--   ANALYSIS-time and synthesis's write; nothing in the build writes it
+--   (ruling B′). The stage-1 provenance columns a later migration added
+--   (set_by / reason / cosine) are the reconciliation's (BACKLOG).
+-- chapter_builds — γ of ruling B′ (I01 DR-30): one row per DECLARATION
+--   {quest, chapter, phase, note} — `chapter_build chapter_position=<N>
+--   note=<one sentence>` = "this round worked question N". The
+--   frontier_entries.spawned_by_phase_id process-note shape: appended, never
+--   overwritten; ONE declaration per chapter per PHASE (a round's
+--   re-declaration is idempotent-legal). The chapter is the structural
+--   referent: resolved before the write, refused when unknown or retired.
+-- ---------------------------------------------------------------------------
+CREATE TABLE chapter_claims (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id     uuid NOT NULL,
+  quest_id    uuid NOT NULL,
+  chapter_id  uuid NOT NULL,
+  claim_id    uuid NOT NULL,
+  role        text DEFAULT 'supporting' NOT NULL,
+  position    integer DEFAULT 1 NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_chapter_claims_pair UNIQUE (chapter_id, claim_id),
+  CONSTRAINT ck_chapter_claims_role CHECK (role IN ('intended', 'supporting')),
+  CONSTRAINT ck_chapter_claims_position CHECK (position >= 1),
+  CONSTRAINT fk_chapter_claims_chapter
+    FOREIGN KEY (chapter_id, quest_id) REFERENCES chapters (id, quest_id),
+  CONSTRAINT fk_chapter_claims_claim
+    FOREIGN KEY (claim_id, quest_id) REFERENCES claims (id, quest_id),
+  CONSTRAINT fk_chapter_claims_quest
+    FOREIGN KEY (quest_id, user_id) REFERENCES quests (id, user_id)
+);
+
+CREATE TABLE chapter_builds (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id     uuid NOT NULL,
+  quest_id    uuid NOT NULL,
+  chapter_id  uuid NOT NULL,
+  phase_id    uuid NOT NULL,
+  note        text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_chapter_builds_chapter_phase UNIQUE (chapter_id, phase_id),
+  CONSTRAINT ck_chapter_builds_note CHECK (char_length(btrim(note)) > 0),
+  CONSTRAINT fk_chapter_builds_chapter
+    FOREIGN KEY (chapter_id, quest_id) REFERENCES chapters (id, quest_id),
+  CONSTRAINT fk_chapter_builds_phase
+    FOREIGN KEY (phase_id, quest_id) REFERENCES phases (id, quest_id),
+  CONSTRAINT fk_chapter_builds_quest
+    FOREIGN KEY (quest_id, user_id) REFERENCES quests (id, user_id)
+);
+
+-- ---------------------------------------------------------------------------
 -- frontier_entries — the scored work queue (R-009, L4, L15).
 --   mass = uncertainty × relevance (integers 1..5 each). History retained:
 --   closed entries are never deleted. DISTINCT-NEEDS law is schema
@@ -465,6 +556,19 @@ CREATE TABLE frontier_entries (
   closure_note        text,
   opened_at           timestamptz NOT NULL DEFAULT now(),
   created_at          timestamptz NOT NULL DEFAULT now(),
+  -- the map/queue ADJACENCY and its provenance (stage 1 steps (2)/(4); I01
+  -- DR-30 carries migrations 20261202040000 / 20261202050000 verbatim): the
+  -- ONE chapter an open question sits beside (NULL = unfiled, the map), WHO
+  -- set it ('model' = the proposer | 'operator' = the file-beside door) and
+  -- WHY. Filing is the PROMOTION from map to queue (I05 DR-16).
+  chapter_id          uuid,
+  chapter_set_by      text,
+  chapter_reason      text,
+  CONSTRAINT ck_frontier_entries_chapter_set_by
+    CHECK (chapter_set_by IS NULL OR chapter_set_by IN ('model', 'operator')),
+  CONSTRAINT ck_frontier_entries_chapter_provenance
+    CHECK ((chapter_id IS NULL AND chapter_set_by IS NULL)
+        OR (chapter_id IS NOT NULL AND chapter_set_by IS NOT NULL)),
   CONSTRAINT ck_frontier_closure_pair
     CHECK ((state = 'open' AND closed_at IS NULL AND closure_type IS NULL)
         OR (state = 'closed' AND closed_at IS NOT NULL AND closure_type IS NOT NULL)),
@@ -484,7 +588,9 @@ CREATE TABLE frontier_entries (
   CONSTRAINT fk_frontier_claim
     FOREIGN KEY (claim_id, quest_id) REFERENCES claims (id, quest_id),
   CONSTRAINT fk_frontier_spawned_phase
-    FOREIGN KEY (spawned_by_phase_id, quest_id) REFERENCES phases (id, quest_id)
+    FOREIGN KEY (spawned_by_phase_id, quest_id) REFERENCES phases (id, quest_id),
+  CONSTRAINT fk_frontier_entries_chapter
+    FOREIGN KEY (chapter_id, quest_id) REFERENCES chapters (id, quest_id)
 );
 
 -- one OPEN entry per claim (re-posing a currently-open claim is refused);

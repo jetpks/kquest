@@ -87,6 +87,7 @@ graph frontier_add
 graph frontier_close
 graph frontier_file
 graph frontier_list
+graph chapter_build
 graph status
 graph search
 graph list
@@ -129,6 +130,7 @@ I01 §3.15, I04 E-AUDIT).
 | graph | edge_add | ordered typed edge: `derives_from` (claim→claim) | L2, R-047 |
 | graph | frontier_add | pose a claim on the scored queue (need, uncertainty, relevance) | L4 |
 | graph | frontier_close | close an OPEN entry; refuses closure regressions | L4/L6 |
+| graph | chapter_build | declare the chapters this round WORKED (`chapter_position=<N> note=<one sentence>` — ruling B′ γ, I01 DR-30): one append-only `chapter_builds` row per chapter per round; the answer's last line is the coverage reading | I01 DR-30, I05 DR-17 |
 | graph | frontier_list | the frontier listing: every OPEN question in mass order, each marked `beside ch.<n>` (filed — owed by its chapter's next work round) or `unfiled` (the map); `after` K-cursor, `filed` boolean filter (DR-16) | L4/L15 |
 | graph | status | the gate dashboard: exactly the parity fields (§5) | L6, R-051 |
 | graph | search | substring match over node text, capped; refuses id-probes | L15, R-047 |

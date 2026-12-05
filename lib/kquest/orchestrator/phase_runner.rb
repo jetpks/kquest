@@ -1064,6 +1064,7 @@ module Kquest
       OPERATOR_SURFACE = %w[
         claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close frontier_file
         frontier_list
+        chapter_build
         status search list paths mass neighbors
         source_read source_grep source_list
         web_search web_fetch

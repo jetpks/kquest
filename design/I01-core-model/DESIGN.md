@@ -155,7 +155,28 @@ erDiagram
     integer relevance "1..5"
     text state "open | closed"
     uuid spawned_by_phase_id FK
+    uuid chapter_id FK "nullable — filed beside (I01 DR-30)"
     text closure_type "fetch | internal | refusal"
+  }
+  chapters {
+    uuid id PK
+    uuid user_id FK
+    uuid quest_id FK
+    integer position UK "per quest"
+    text title
+    text state "active | further_work | retired"
+  }
+  chapter_claims {
+    uuid id PK
+    uuid chapter_id FK
+    uuid claim_id FK
+    text role "intended | supporting"
+  }
+  chapter_builds {
+    uuid id PK
+    uuid chapter_id FK
+    uuid phase_id FK
+    text note "one sentence"
   }
   conflicts {
     uuid id PK
@@ -232,6 +253,13 @@ erDiagram
   quests ||--o{ claim_derivations : "scopes"
   claims ||--o{ frontier_entries : "poses"
   phases ||--o{ frontier_entries : "spawns"
+  chapters ||--o{ frontier_entries : "files beside"
+  quests ||--o{ chapters : "asks"
+  chapters ||--o{ chapter_claims : "associates"
+  claims ||--o{ chapter_claims : "associated"
+  chapters ||--o{ chapter_builds : "declared built"
+  phases ||--o{ chapter_builds : "declared in"
+  chapters ||--o{ claims : "built for"
   claims ||--o{ conflicts : "carries"
   conflicts ||--o{ conflict_sources : "cites"
   sources ||--o{ conflict_sources : "cited by"
@@ -374,6 +402,7 @@ row); chunks are derivable from (blob, strategy) and rebuildable (L10).
 | urn | text | `ck_claims_urn_format`; `uq_claims_quest_urn`; minted per DR-06 |
 | origin_quest_id | uuid nullable | `fk_claims_origin_quest` (same-user); non-NULL ⇒ grafted (R-021 stamp; semantics ENTRY 2) |
 | created_session_id | uuid nullable | `fk_claims_created_session` (same quest) — the session half of the return address |
+| built_for_chapter_id | uuid nullable | `fk_claims_built_for_chapter` (same quest, composite) — β of ruling B′ (I01 DR-30): WHICH QUESTION the builder was answering when it minted the claim (`claim_add chapter_position=`). PROVENANCE, never the analysis association; `idx_claims_built_for_chapter` (partial) serves the per-chapter read |
 
 The PoC's `unique_per_label` becomes `uq_claims_quest_canonical` on the
 generated canonical text: raw-text variants (extra spaces, wrapped lines)
@@ -437,6 +466,7 @@ refusal + phase-gate sweep (DR-09, §5).
 | spawned_by_phase_id | uuid | `fk_frontier_spawned_phase` — which phase instance posed it |
 | closed_at / closure_type | nullable | `ck_frontier_closure_pair`: closed ⇒ both present; closure_type ∈ {fetch, internal, refusal} |
 | opened_at | timestamptz | |
+| chapter_id / chapter_set_by / chapter_reason | nullable | the map/queue ADJACENCY and its provenance (stage 1; I01 DR-30 carries it into the DDL): `fk_frontier_entries_chapter` (same quest, composite), `ck_frontier_entries_chapter_set_by` ∈ {model, operator}, `ck_frontier_entries_chapter_provenance` (the pair is set together) — NULL = unfiled, the map; filing is the PROMOTION from map to queue (I05 DR-16) |
 
 Mass = `uncertainty × relevance` (integers; Σ per quest in `v_frontier_mass`).
 Per-phase persistence (I20 shadow instrumentation made structural):
@@ -453,6 +483,23 @@ the `quest_seq`/id tiebreaks resolve in the view's small per-quest sort
 (prefix-matching index, not a full match — the third index key is
 `claim_id`, a random uuid). Listing caps are applied by callers
 (ENTRY 5) — ordering is owned by the schema layer (L15).
+
+### 3.11.1 chapters, chapter_claims, chapter_builds — the skeleton and the builder's provenance (I01 DR-30)
+
+| table | law |
+|---|---|
+| chapters | one row per question the quest is asking, in order (`uq_chapters_quest_position`); `state` ∈ {active, further_work, retired}; composite FKs pin quest scope and tenancy (`uq_chapters_id_quest`, `uq_chapters_id_user`); no cascades — a chapter is retired, never deleted. Carried into this DDL verbatim from migration `20261202040000` (stage 1 never wrote it here) |
+| chapter_claims | the chapter↔claim ASSOCIATION, many-to-many with a role — ANALYSIS-time, synthesis's write (ruling B keeps its subject; nothing in the build writes it). `uq_chapter_claims_pair`; verbatim from `20261202040000` |
+| chapter_builds | γ of ruling B′: one row per DECLARATION `{quest, chapter, phase, note}` (`chapter_build chapter_position=<N> note=<one sentence>` = "this round worked question N"); `uq_chapter_builds_chapter_phase` (one per chapter per PHASE — a round's re-declaration is idempotent-legal; the history is per round); `ck_chapter_builds_note` (non-blank); composite FKs to chapters and phases. The `frontier_entries.spawned_by_phase_id` process-note shape: appended, never overwritten |
+
+The coverage predicate (the operator's ruling (2), OR): an ACTIVE chapter is
+built iff ANY of {a declaration, a `built_for` claim, a filed need
+(`frontier_entries.chapter_id`, open or closed), a `chapter_claims` link}.
+ONE reader — `Kquest::Queries::ChapterCoverage` — owns the predicate and the
+EFFECTIVE association the per-chapter rollups read (`chapter_claims ∪
+built_for`: a claim minted for chapter N counts under N while unlinked; once
+linked the link wins — no double count). The GATE that reads the predicate
+(`v_unbuilt_chapters`, its rows, its prompt line) is a later entry's.
 
 ### 3.12 conflicts + conflict_sources (R-010)
 

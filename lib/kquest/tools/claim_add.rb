@@ -11,6 +11,15 @@ module Kquest
     # schema teaches (the union's per-label unknown-field compose died with
     # the label discriminator; a claim-side `supports_new` is
     # unrepresentable — evidence_add owns fusion).
+    #
+    # `chapter_position=` (optional; I01 DR-30 — ruling B′, β) records WHICH
+    # QUESTION the builder was answering when it minted the claim: the row's
+    # `built_for_chapter_id` — PROVENANCE, never the analysis association
+    # (chapter_claims stays synthesis's). The chapter is resolved and
+    # validated BEFORE the dedup probe, the lock and the insert (the
+    # `frontier_file` order: unknown-chapter, then chapter-retired — through
+    # the ONE helper, CreationCommon#resolve_chapter!). Omitted, the row's
+    # `built_for_chapter_id` is NULL — byte-identical to before.
     class ClaimAdd < Base
       include CreationCommon
 
@@ -20,7 +29,8 @@ module Kquest
         {"type" => "object",
          "properties" => {
            "text" => {"type" => "string"},
-           "terminal" => {}
+           "terminal" => {},
+           "chapter_position" => {"type" => "integer", "minimum" => 1}
          },
          "required" => ["text"]}
       end
@@ -47,6 +57,11 @@ module Kquest
         terminal = flat[:terminal] || nested[:terminal]
         validate_terminal!(terminal)
 
+        # The chapter is the structural referent (I01 DR-30): resolved and
+        # validated BEFORE the dedup probe and the write — the frontier_file
+        # order, through the ONE helper.
+        chapter = resolve_chapter!("claim_add", args)
+
         # The dedup candidate check runs BEFORE the write (R-036/I05 DR-07).
         # An EXACT duplicate in THIS quest refuses (the uq_claims_quest_
         # canonical law — cross-quest exact coexistence is the hub's law);
@@ -64,7 +79,8 @@ module Kquest
             existing = exact.find { |r| r.quest_id == quest_id }
             refuse("claim_add", "duplicate-label", existing: "K#{existing.quest_seq}")
           end
-          _, created_seq = create_claim!(text, terminal)
+          _, created_seq = create_claim!(text, terminal,
+                                          built_for_chapter_id: chapter && chapter[:id])
           mint_claim_embed_job!
           created_seq
         end
@@ -74,7 +90,8 @@ module Kquest
         notes << unreferenced_note
         notes.concat(candidate_notes(exact: [], near: near))
         notes.concat(coerced.map { |w| coercion_note(w) })
-        "K#{seq} created #{notes.join(' ')}".strip
+        built_for = chapter ? " — built for ch.#{chapter.fetch(:position)} \"#{chapter.fetch(:title)}\"" : ""
+        "K#{seq} created #{notes.join(' ')}#{built_for}".strip
       end
     end
   end

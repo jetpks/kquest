@@ -66,12 +66,13 @@ module Kquest
       # FetchBody precedent: insert_conflict … do_nothing + re-read,
       # fetch_body.rb). Returns [claim_id, quest_seq]; urn stamped, never
       # supplied.
-      def create_claim!(text, terminal)
+      def create_claim!(text, terminal, built_for_chapter_id: nil)
         seq = (conn[:claims].where(quest_id: quest_id).max(:quest_seq) || 0) + 1
         claim_id = conn[:claims].insert_conflict(constraint: :uq_claims_quest_canonical).insert(
           user_id: user_id, quest_id: quest_id, quest_seq: seq, text: text,
           terminal_type: terminal && terminal["type"], terminal_basis: terminal && terminal["basis"],
-          urn: mint_claim_urn(canonicalize(text)), created_session_id: session.fetch(:id)
+          urn: mint_claim_urn(canonicalize(text)), created_session_id: session.fetch(:id),
+          built_for_chapter_id: built_for_chapter_id
         )
         unless claim_id
           survivor = conn[:claims].where(quest_id: quest_id,
@@ -128,6 +129,33 @@ module Kquest
       def read_snapshot(source)
         Kquest::Pipeline::ReadSnapshot.call(user_id: user_id,
                                             source_urn: source.fetch(:urn))
+      end
+
+      # ── the chapter resolution (I01 DR-30 — ruling B′) ──────────────────────
+
+      # The chapter `chapter_position=` names — nil when the parameter is
+      # omitted. The ONE helper extracted at the THIRD site (the `find_node!`
+      # precedent; `claim_add` and `chapter_build` are its callers). The
+      # `frontier_file` order: the chapter is the structural referent, so
+      # when it is missing or retired that is the first thing wrong —
+      # unknown-chapter, then chapter-retired — refused in the CALLING
+      # tool's voice (each tool's fixture owns its line; the two landed
+      # copies in frontier_file.rb / frontier_add.rb are re-homed here by a
+      # later entry — out of this one's bounds, never a third copy).
+      def resolve_chapter!(tool, args)
+        return nil unless args.key?(:chapter_position)
+
+        position = Integer(args[:chapter_position].to_s, 10) rescue nil
+        chapter = position && conn[:chapters].where(quest_id: quest_id, position: position).first
+        unless chapter
+          refuse(tool, "unknown-chapter", chapter: args[:chapter_position].to_s)
+        end
+
+        if chapter.fetch(:state) != "active"
+          refuse(tool, "chapter-retired", position: chapter.fetch(:position),
+                 title: chapter.fetch(:title), state: chapter.fetch(:state))
+        end
+        chapter
       end
 
       # The quest-level idem-keyed claim embed job (the landed Enqueue mint —
