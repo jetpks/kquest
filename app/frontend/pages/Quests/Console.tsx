@@ -468,11 +468,20 @@ export default function Console() {
                         value={<PhaseClock startedAt={live.phase.started_at} />}
                       />
                       <Field label="tool calls" value={String(live.phase.tool_calls)} />
-                      {/* The turn cap is a PHASE bound (the LoopDriver's
-                          per-session backstop), so it lives here, not in the
-                          quest-lifetime Budgets box (operator, 2026-12-06). */}
-                      <Field label="turn cap" value={String(p.snapshot.caps.turns)} />
                     </dl>
+                    {/* The turn cap is a PHASE bound (the LoopDriver's
+                        per-session backstop), so its counter lives here, not
+                        in the quest-lifetime Budgets box (operator,
+                        2026-12-06). The numerator is the latest session's llm
+                        calls — one per loop turn, failures included. */}
+                    <div className="text-xs">
+                      <BudgetRow
+                        label="turns"
+                        used={live.phase.turns}
+                        cap={p.snapshot.caps.turns}
+                        fmt={(n) => String(n)}
+                      />
+                    </div>
                     {live.phase.context_tokens !== null && live.phase.context_window ? (
                       // text-xs: the State card's body is text-sm for the empty
                       // state, but every FIELD here is text-xs — the bar must

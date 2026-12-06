@@ -91,6 +91,12 @@ class QuestConsoleIndexTest < Minitest::Test
     assert_equal 200, snapshot["caps"]["phases"], "SR-01's seeded phase cap"
     assert_kind_of Integer, snapshot["caps"]["phases_used"]
     assert_kind_of Integer, snapshot["dual_arm_claims"]
+    if snapshot["phase"]
+      assert snapshot["phase"].key?("model"),
+             "the phase's model rides the snapshot (U16: it never comes and goes)"
+      assert snapshot["phase"].key?("turns"),
+             "the turn count rides the snapshot (its cap is in caps.turns)"
+    end
   end
 
   def test_active_quest_derives_no_menus_the_live_view_plus_the_pause_button

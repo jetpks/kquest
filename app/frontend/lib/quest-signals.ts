@@ -99,6 +99,7 @@ export function deriveConsoleState(
         state: str(phaseEvent.payload.phase_state) ?? '—',
         started_at: str(phaseEvent.payload.started_at),
         model: str(phaseEvent.payload.model),
+        turns: num(phaseEvent.payload.turns),
         tool_calls: num(phaseEvent.payload.tool_calls),
         context_tokens: nullableNum(phaseEvent.payload.context_tokens),
         context_window: nullableNum(phaseEvent.payload.context_window),

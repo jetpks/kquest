@@ -126,6 +126,8 @@ module Kquest
                  "phase_state" => row.fetch(:state),
                  "started_at" => row[:started_at]&.iso8601,
                  "ended_at" => row[:ended_at]&.iso8601,
+                 "model" => live[:model],
+                 "turns" => live[:turns] || 0,
                  "tool_calls" => live[:tool_calls] || 0,
                  "context_tokens" => live[:context_peak],
                  "context_window" => live[:context_window],

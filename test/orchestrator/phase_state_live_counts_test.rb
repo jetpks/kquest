@@ -55,7 +55,7 @@ class PhaseStateLiveCountsTest < Minitest::Test
     conn[:phases].where(id: @phase_id).update(started_at: Time.now.utc, state: "running")
     project!
     data = events("phase.state").last
-    %w[started_at ended_at tool_calls context_tokens context_window
+    %w[started_at ended_at model turns tool_calls context_tokens context_window
        web_calls_used claims evidence dual_arm_claims].each do |field|
       assert data.key?(field), "the phase payload carries #{field} (U16)"
     end
@@ -100,6 +100,31 @@ class PhaseStateLiveCountsTest < Minitest::Test
     project!
     assert_equal 92_000, events("phase.state").last["context_window"],
                  "the SR-15 formula: context_window − max_tokens when it fits"
+  end
+
+  def test_the_turn_count_is_the_latest_sessions_llm_calls
+    # The turn cap is per SESSION: an older session's calls never count
+    # toward it, and embedding rows are a different workload.
+    older = conn[:sessions].insert(
+      user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id,
+      mode: "autonomous", driver: "orchestrator", model: "live-model",
+      started_at: Time.now - 3600
+    )
+    conn[:usage_events].insert(user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id,
+                               session_id: older, kind: "llm", model: "live-model",
+                               input_tokens: 1, output_tokens: 1)
+    2.times do |i|
+      conn[:usage_events].insert(user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id,
+                                 session_id: @session_id, kind: "llm", model: "live-model",
+                                 input_tokens: 10, output_tokens: 2)
+    end
+    conn[:usage_events].insert(user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id,
+                               session_id: @session_id, kind: "embedding", model: "embed-model",
+                               input_tokens: 3, output_tokens: 0)
+    conn[:phases].where(id: @phase_id).update(started_at: Time.now.utc, state: "running")
+    project!
+    assert_equal 2, events("phase.state").last["turns"],
+                 "one llm row per loop turn; the latest session's count is the cap's numerator"
   end
 
   def test_spend_tick_carries_the_cumulative_mirror

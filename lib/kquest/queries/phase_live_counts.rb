@@ -26,15 +26,23 @@ module Kquest
         @conn = conn
       end
 
-      # {phase_id => {tool_calls:, context_peak:, context_window:}} for one quest.
+      # {phase_id => {tool_calls:, context_peak:, context_window:, model:, turns:}}
+      # for one quest. `model` and `turns` read the phase's LATEST session —
+      # the turn cap is a per-session bound, so its numerator must be that
+      # session's, not the phase's sum across re-launches.
       def for_quest(quest_id)
         tools = tool_calls_by_phase(quest_id)
         peaks = peak_by_phase(quest_id)
-        windows = window_by_phase(quest_id)
+        latest = latest_session_by_phase(quest_id)
+        windows = window_by_model(latest.transform_values { |s| s[:model] })
+        turns = llm_calls_by_session(quest_id)
         @conn[:phases].where(quest_id: quest_id).select_map(:id).to_h do |id|
+          session = latest[id]
           [id, {tool_calls: tools[id] || 0,
                 context_peak: peaks[id],
-                context_window: windows[id]}]
+                context_window: windows[id],
+                model: session && session[:model],
+                turns: session ? (turns[session[:id]] || 0) : 0}]
         end
       end
 
@@ -42,7 +50,7 @@ module Kquest
         quest_id = @conn[:phases].where(id: phase_id).get(:quest_id)
         return {} unless quest_id
 
-        for_quest(quest_id).fetch(phase_id, {tool_calls: 0})
+        for_quest(quest_id).fetch(phase_id, {tool_calls: 0, turns: 0})
       end
 
       def web_calls_used(quest_id)
@@ -80,21 +88,40 @@ module Kquest
              .to_hash(:phase_id, :peak)
       end
 
-      # The latest session's model names the phase's window — the same
-      # resolution the SR-15 fraction uses (phase_runner#context_window_fraction).
-      def window_by_phase(quest_id)
+      # The latest session names the phase (the console's `model` label), its
+      # window, and the turn counter's scope — the same resolution the SR-15
+      # fraction uses (phase_runner#context_window_fraction).
+      def latest_session_by_phase(quest_id)
         rows = @conn[:sessions].where(quest_id: quest_id)
                     .order(Sequel.desc(:started_at))
-                    .select(:phase_id, :model).all
-        model_by_phase = rows.each_with_object({}) do |row, acc|
-          acc[row.fetch(:phase_id)] ||= row.fetch(:model)
+                    .select(:id, :phase_id, :model).all
+        rows.each_with_object({}) do |row, acc|
+          acc[row.fetch(:phase_id)] ||= {id: row.fetch(:id), model: row.fetch(:model)}
         end
-        return {} if model_by_phase.empty?
+      end
+
+      # One llm usage row per completion, failures included (SpendRecorder's
+      # gem invariant: exactly one on_completion_end XOR on_completion_error);
+      # one completion per loop turn. So a session's llm-row count IS the
+      # driver's `@turns` — the number the turn cap bounds. Embedding rows are
+      # a different workload and are excluded.
+      def llm_calls_by_session(quest_id)
+        @conn[:usage_events]
+             .join(:sessions, id: Sequel[:usage_events][:session_id])
+             .where(Sequel[:sessions][:quest_id] => quest_id,
+                    Sequel[:usage_events][:kind] => "llm")
+             .group(Sequel[:usage_events][:session_id])
+             .select(Sequel[:usage_events][:session_id], Sequel.lit("count(*) AS n"))
+             .to_hash(:session_id, :n)
+      end
+
+      def window_by_model(models_by_phase)
+        return {} if models_by_phase.empty?
 
         providers = @conn[:llm_providers]
-                        .where(model_id: model_by_phase.values.uniq)
+                        .where(model_id: models_by_phase.values.uniq)
                         .all.to_h { |p| [p.fetch(:model_id), p] }
-        model_by_phase.transform_values { |model| usable_window(providers[model]) }
+        models_by_phase.transform_values { |model| usable_window(providers[model]) }
       end
 
       def usable_window(provider)

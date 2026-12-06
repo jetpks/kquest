@@ -152,7 +152,7 @@ const consoleBase: ConsoleProps = {
     frontier_open: 35, frontier_mass: 12.4, decompose_remaining: 3,
     phase: {
       kind: 'settle', round_no: 1, attempt_no: 1, state: 'pending',
-      started_at: null, model: null, tool_calls: 0, context_tokens: null, context_window: null,
+      started_at: null, model: null, turns: 0, tool_calls: 0, context_tokens: null, context_window: null,
     },
   },
   menus: [],

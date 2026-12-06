@@ -226,23 +226,33 @@ module Kquest
       # E-NOECHO: the assembled context carries NO model/config identity
       # strings — identity lives in `sessions.model`/`usage_events.model`
       # only (I04 §5.5).
+      #
+      # Two scopes, deliberately different:
+      # - the E-NOECHO scan reads the contract's ASSEMBLY (what the contract
+      #   injects — the model's own utterances are not the contract's echo);
+      # - the token measure reads the REAL request body. The contract's
+      #   assembly is turn-independent (its message half is the initial user
+      #   message), so the accrued conversation lives on `@chat.messages`.
+      #   Reading only the assembly froze `context_tokens_peak` at the first
+      #   turn's ~5k while the provider saw 19.5k (the 2026-12-06 bug: the
+      #   console's context bar never moved).
       def apply_context!(context)
         identity_strings = [@desk.row[:model_id], @desk.row[:base_url], @desk.row[:name]]
         haystack = [context[:instructions].to_s,
                     *context[:messages].map { |m| m.to_h.to_s }].join("\n")
         leaked = identity_strings.compact.select { |s| !s.empty? && haystack.include?(s) }
+        payload = context_payload(context)
         raise Error, "prompt-echo prohibition (E-NOECHO): the assembled context carries model/config " \
                      "identity string(s) #{leaked.inspect} — identity lives in sessions.model/" \
                      "usage_events.model only; fix the phase contract's assembly" if leaked.any?
 
         # FM-02's honest measure (the 2026-11-28 token ruling): tokenize
-        # the ASSEMBLED CONTEXT — the actual payload the model is about to
-        # see — with the provider's own tokenizer. GB/s BPE makes the
-        # full-window count a per-turn non-event. The bands compare this
-        # count to the provider's window; the running peak lands on the
-        # sessions row (the tripwire view and the SR-15/SR-16 guard read
-        # it — token-accurate, never an estimate).
-        tokens = @tokenizer.encode(context_payload(context)).size
+        # the ACTUAL payload the model is about to see with the provider's
+        # own tokenizer. GB/s BPE makes the full-window count a per-turn
+        # non-event. The bands compare this count to the provider's window;
+        # the running peak lands on the sessions row (the tripwire view and
+        # the SR-15/SR-16 guard read it — token-accurate, never an estimate).
+        tokens = @tokenizer.encode(payload).size
         @budgeter.record_context_tokens!(tokens)
         @conn[:sessions].where(id: @desk.session.fetch(:id))
                         .update(context_tokens_peak: Sequel.lit(
@@ -251,13 +261,13 @@ module Kquest
         nil
       end
 
-      # The assembled request as text for tokenization: the instructions
-      # plus every message rendered as its wire JSON (≈ the provider's
+      # The request as text for tokenization/echo-scan: the system
+      # instructions plus the ACCRUED conversation (≈ the provider's
       # chat-template rendering within a few percent — deterministic and
       # slightly conservative, never a byte heuristic).
       def context_payload(context)
         [context[:instructions].to_s,
-         *context[:messages].map { |m| JSON.generate(m.to_h) }].join("\n")
+         *@chat.messages.map { |m| JSON.generate(m.to_h) }].join("\n")
       end
 
       def persist_turn(final:, turn:, stop_reason:)

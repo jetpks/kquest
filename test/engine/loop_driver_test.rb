@@ -108,6 +108,25 @@ class LoopDriverTest < Minitest::Test
     contract
   end
 
+  # The 2026-12-06 console bug: `context_tokens_peak` measured the contract's
+  # turn-independent assembly (its message half is the INITIAL user message),
+  # so the peak froze at the first turn's ~5k while the provider saw 19.5k —
+  # the console's context bar never moved. The measure must read the REAL
+  # request body: the accrued conversation on `@chat.messages`.
+  def test_the_context_measure_reads_the_accrued_conversation_not_the_assembly
+    message = Struct.new(:body) do
+      def to_h = {role: "assistant", content: body}
+    end
+    driver = Kquest::Engine::LoopDriver.allocate
+    driver.instance_variable_set(
+      :@chat, Struct.new(:messages).new([message.new("the accrued reply")])
+    )
+    payload = driver.send(:context_payload, {instructions: "the system prompt", messages: []})
+    assert_includes payload, "the system prompt", "the system slot still counts"
+    assert_includes payload, "the accrued reply",
+                    "the measured payload is the request body (@chat.messages), never just the assembly"
+  end
+
   # I28: the provider's tokenizer is loaded ONCE per encoding name and shared
   # by every driver in the process (the packaged load is ~0.4 s of gunzip +
   # parse and never varies — the driver is built per session, so the suite

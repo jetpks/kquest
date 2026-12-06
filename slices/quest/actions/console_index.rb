@@ -150,6 +150,8 @@ module Quest
         {kind: phase.fetch(:kind), round_no: phase.fetch(:round_no),
          attempt_no: phase.fetch(:attempt_no), state: phase.fetch(:state),
          started_at: phase[:started_at]&.iso8601,
+         model: info[:model],
+         turns: info[:turns].to_i,
          tool_calls: info[:tool_calls].to_i,
          context_tokens: info[:context_peak],
          context_window: info[:context_window]}

@@ -215,6 +215,7 @@ export type ConsoleSnapshot = {
     state: string
     started_at: string | null
     model: string | null
+    turns: number
     tool_calls: number
     context_tokens: number | null
     context_window: number | null

@@ -71,7 +71,7 @@ const base: ConsoleProps = {
     frontier_open: 35, frontier_mass: 12.4, decompose_remaining: 3,
     phase: {
       kind: 'decompose', round_no: 2, attempt_no: 1, state: 'complete',
-      started_at: '2026-12-06T01:00:00Z', model: 'planner-x', tool_calls: 17,
+      started_at: '2026-12-06T01:00:00Z', model: 'planner-x', turns: 9, tool_calls: 17,
       context_tokens: 42000, context_window: 100000,
     },
   },
@@ -280,10 +280,10 @@ describe('Quests/Console', () => {
     const state = container.querySelector('[data-testid="state-card"]')!
     expect(state.textContent).toContain('decompose')
     expect(state.textContent).toContain('17')
-    // the turn cap is a PHASE bound — it lives in the State card, never the
-    // quest-lifetime Budgets box (operator, 2026-12-06)
-    expect(state.textContent).toContain('turn cap')
-    expect(state.textContent).toContain('128')
+    // the turn bound is a PHASE bound — its count/cap bar lives in the State
+    // card, never the quest-lifetime Budgets box (operator, 2026-12-06)
+    expect(state.textContent).toContain('turns')
+    expect(state.textContent).toContain('9 / 128')
     // the started stamp carries the YEAR (operator, 2026-12-06)
     expect(state.textContent).toContain('2026')
     // the context ratio is a bar (the Budgets rows' shape), not a text field
