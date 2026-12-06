@@ -817,11 +817,13 @@ function KnowledgeGroup({ title, note, children }: { title: string; note?: strin
   )
 }
 
-// A phase's start: DATE + 24-hour time + the local time zone (operator,
-// 2026-12-06 — a bare clock time neither dates the phase nor says which zone
-// the reader is in). The wire carries ISO/UTC; this renders in the browser's
-// zone and names it.
+// A phase's start: DATE (with the year) + 24-hour time + the local time zone
+// (operator, 2026-12-06 — a bare clock time neither dates the phase nor says
+// which zone the reader is in; a date without the year is ambiguous across a
+// long-lived quest or a stale tab). The wire carries ISO/UTC; this renders in
+// the browser's zone and names it.
 const STARTED_FORMAT = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric',
   month: 'short',
   day: '2-digit',
   hour: '2-digit',

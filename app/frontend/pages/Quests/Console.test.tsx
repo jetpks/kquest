@@ -284,6 +284,8 @@ describe('Quests/Console', () => {
     // quest-lifetime Budgets box (operator, 2026-12-06)
     expect(state.textContent).toContain('turn cap')
     expect(state.textContent).toContain('128')
+    // the started stamp carries the YEAR (operator, 2026-12-06)
+    expect(state.textContent).toContain('2026')
     // the context ratio is a bar (the Budgets rows' shape), not a text field
     expect(state.textContent).toContain('context window')
     expect(state.textContent).toContain('42.0k / 100.0k')
