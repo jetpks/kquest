@@ -30,7 +30,9 @@ I03 owns the machinery that turns the corpus into something a question can reach
 - **The embedding-model registry** (§2.1) — one row per model deployment, dimensions/endpoint/batch
   policy as data, register/retire/A-B as data operations. The registry is the **only** model path:
   jobs address models by foreign key, queries and tools by the config uuid, and the one sanctioned
-  exception to "no model name" is the generated table name itself, which is registry-derived.
+  exception to "no model name" is the generated table name itself, which is registry-derived; the known
+  non-path readers — the chapter linker's `:emb_bge_m3_1024` default and the chapter seed's direct query
+  of it — are named at §2.1.
 - **The generated per-model vector tables** (§2.2) — one table per model, `vector(<dims>)` typed at
   generation, an hnsw index with the model's opclass, and a per-row law that pins the model, its
   active status, the target's tenancy, the target itself (exactly one) and the producing job.
@@ -101,8 +103,17 @@ endpoint, active) and `nomic-s1-768` (`nomic-embed-text-v1.5`, `tei-local`, **re
 the fixture's rows, not the machine's: the fixture proves the A/B and retire shapes end to end.
 
 **Register, retire and A/B are data operations** — one INSERT plus the generated DDL, the retire
-sequence of §2.2, and two active rows whose ids the queries choose between. Nothing in `lib/` names a
-model, a uuid or a table: the model is config, all the way down.
+sequence of §2.2, and two active rows whose ids the queries choose between.
+**The registry is the model path**, and three lines in `lib/` are the named exceptions: jobs address
+models by foreign key, queries and tools by the config uuid, and `EmbedBridge` resolves that uuid
+through the registry to a table — while `lib/kquest/tools.rb:30–31` carries the seeded uuid as the
+frozen `DEFAULT_CONFIG` under the two embedding-model keys,
+`lib/kquest/queries/chapter_claim_linker.rb:52` defaults `table:` to `:emb_bge_m3_1024` (the operator
+script `script/link_claims_to_chapters.rb:38` takes that default), and
+`lib/kquest/queries/chapter_seed.rb:85` queries `@conn[:emb_bge_m3_1024]` directly. The linker and the
+chapter seed's direct query are the known non-path readers, and the chapter target is 1024-dimension
+only (§2.3), so neither can disagree with the registry today; beyond those three lines the model is
+config, all the way down.
 
 **The one model path**, concretely: `embed_jobs.model_id` is a foreign key to the registry
 (`fk_embed_jobs_model`); query objects and tools resolve the configured uuid to a row and then to a
@@ -335,10 +346,11 @@ sources or quests.
 `cost_usd` from the provider (NULL for a local model). The quest's **token** and **spend** lines read
 every usage row of the quest — `usage_events` summed with no kind filter, so embedding rows count —
 and the three `quest.*` budget lines (`quest.web_call_budget`, `quest.token_budget`,
-`quest.spend_budget_usd`) are **advisory by default today** (`PhaseRunner#rule_mode` falls back to
-`advisory`). BRIEF §6 L14 (amended 2026-12-06, R-13) rules that they enforce for every mode, and the
-landing entry is **after** this edition. The machine is stated; the direction is named; **enforcement
-is asserted nowhere**.
+`quest.spend_budget_usd`) are **hard by default, for every quest and every mode** (BRIEF §6 L14 as
+amended 2026-12-06, R-13; landed by ENTRY 4b `budget-enforcement`): `PhaseRunner#rule_mode` keys the
+default on the three quest-budget columns, and a quest's own `process_config["modes"]` entry is the
+only path back to `advisory`. An embedding row is therefore spend the boundary enforces, not merely
+spend it reports.
 
 **The wire contract.** `Pipeline::Wire` speaks the pure OpenAI embeddings shape: the registry's
 `endpoint` is the full wire endpoint and the client POSTs `{base}/embeddings` itself, so `base_url_for`
@@ -584,7 +596,9 @@ The laws no schema can see, each with one named enforcement point:
   `ck_embed_jobs_model_pair` for jobs, by `EmbedBridge`'s registry lookup and `TABLE_PATTERN` for
   queries (`retrieve` additionally refuses a `model` field), and mechanically by `check-coverage.sh`,
   which greps the seed's model strings out of `queries-i03.sql`. The generated table name is the one
-  sanctioned string, and it is registry-derived and re-validated before it reaches SQL.
+  sanctioned string, and it is registry-derived and re-validated before it reaches SQL. The two readers
+  outside the path are the chapter linker's `:emb_bge_m3_1024` default and the chapter seed's direct
+  query of that table (§2.1); both serve the chapter target, which is 1024-dimension only (§2.3).
 - **J-RET — new work is admitted against active rows only; ledger rows survive a retire.** Enforced by
   `EmbedBody#registry_model`; deliberately **not** a status pin on `embed_jobs`, which would make a
   retire require deleting audit history.
@@ -856,9 +870,10 @@ question it is.
   *"If we were using this to enforce budgets/quotas, we'd have to revisit the design here"* — because the
   per-quest job attribution exists for reporting. The consequence is now ruled: BRIEF §6 L14 (amended
   2026-12-06, R-13) makes the three `quest.*` lines enforce for every mode, and the per-quest attribution
-  question that ruling reopens is the budget entry's to answer. Today the machine is advisory
-  (`PhaseRunner#rule_mode`), and this document asserts no enforcement anywhere. *Owner: `budget-enforcement`,
-  after this edition.*
+  question that ruling reopens is the budget entry's to answer.
+  The machine now enforces (§2.5): `PhaseRunner#rule_mode` defaults the three quest-budget keys to
+  `hard` and the quest's own `modes` entry is the only path back to `advisory` — `budget-enforcement`
+  landed that on 2026-12-06, and this document states it.
 
 **Sources:** BRIEF §6 L14, §10; BACKLOG D27 (1), D28 (1), R1; DR-06, DR-14;
 `notes/research-20261129T222041Z-chunking-parameters.md`.

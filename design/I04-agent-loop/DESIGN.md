@@ -301,6 +301,13 @@ Every model-visible outcome of a tool call is frozen here; four are frozen *text
 
 ### 3.3 The failure-mode → handling table
 
+**The bound column is this table's short form of the catalog's.** `artifacts/failure-modes.tsv` is the law of record (§3.2)
+and its `bound` cell is the authoritative one; a cell here names the key and its value in the machine's own terms, or the
+structure where the bound is not a number. Where the two disagree the cell is the defect — this edition corrected FM-15's,
+which had named `engine.stream_retry_cap` (2) against the catalog's `engine.transport_retry_cap` (default 3) — and one
+catalog cell lags the machine rather than being mirrored: FM-02's still carries the November byte ceilings
+(450,000 / 496,000) where the machine's wall is the fraction of the usable window (§2.9, DR-14).
+
 | FM | class | the handling, in one line | the bound | the component |
 |---|---|---|---|---|
 | FM-01 | retryable | retry the turn with a fresh seed in the same session; count the phase attempt; bank and end it at the cap | `engine.transport_retry_cap` (3), then `engine.phase_attempt_cap` (3) | LoopDriver |
@@ -317,7 +324,7 @@ Every model-visible outcome of a tool call is frozen here; four are frozen *text
 | FM-12 | retryable | the in-band unknown-tool refusal adds the session's legal-tools list so the refusal teaches; the model re-calls | `engine.unknown_tool_alert_at` (3) consecutive unknowns → one wedge alert | ToolHarness |
 | FM-13 | retryable | persist the salvaged partial and its usage as audit, never into live history, and retry with a fresh seed | `engine.stream_retry_cap` (2) | RetryGovernor, TranscriptLedger |
 | FM-14 | wedge-guard | the gem's drop-and-count tolerance is never re-tightened; the count is recorded and alerted at threshold | `engine.dropped_chunk_alert_threshold` (3) | StreamWatch |
-| FM-15 | retryable | persist the salvage **and** the usage row from the salvaged usage — the tokens were spent — then retry | `engine.stream_retry_cap` (2) | RetryGovernor, TranscriptLedger |
+| FM-15 | retryable | persist the salvage **and** the usage row from the salvaged usage — the tokens were spent — then retry | `engine.transport_retry_cap` (3) | RetryGovernor, TranscriptLedger |
 | FM-16 | terminal | refuse the second writer loudly, naming the holder session and driver; the write-guard rechecks every mutation batch | the quests-row `FOR UPDATE` gate | SessionSupervisor |
 | FM-17 | budget-guard | stop starting turns at the boundary; the quest pauses and the boundary routes by mode, never reportless | the three hard `quest.*` lines, reread at every boundary | LoopDriver, SessionSupervisor |
 | FM-18 | wedge-guard | alert only — the text carries the do-not-kill-on-this-alone rule; the unattended window elapsing pauses | `engine.slow_stall_bytes` 100 / `slow_stall_window_s` 1200; `unattended_pause_s` 3600 | StreamWatch |

@@ -678,8 +678,9 @@ component:
   only draft views; a bound version is standing and append-only (§2.6).
 - **L13 (durable state, audited calls)** — the audit row in the mutation
   transaction (§3.7); the model never sees raw error text (T-NOTRAW).
-- **L14 (budgets are steering)** — the budget law at the tool boundary (§3.6):
-  advisory by default, the echo on every web result.
+- **L14 (budgets enforce)** — the budget law at the tool boundary (§3.6):
+  hard by default for every quest and every mode at the boundary, the echo on every web result, and
+  the `budget-exceeded` refusal before the wire where the quest's own line reads `hard`.
 - **L17 (derived-ness; no blind spots)** — principled order and caps on every
   listing (§2.5, §3.5).
 
@@ -770,8 +771,13 @@ Web calls are counted AT THE TOOL — each wire fetch is a tool call, exact
 counting, no rollup lag: the used value is the quest's ok `tool_calls` rows under
 the three web names (`web_search`, `web_fetch`, `agenda_stage`), and the cap is
 the quest's `web_call_budget` column. The MODE is the quest's
-`process_config["modes"]` under the registry key `quest.web_call_budget` —
-advisory by default (DR-09; BRIEF §5: budgets are steering). An advisory line
+`process_config["modes"]` under the registry key `quest.web_call_budget`. The three `quest.*` budget
+lines enforce by default for every quest and every mode — BRIEF §6 L14 as amended 2026-12-06, and §5's
+"budgets enforce at every boundary (§6 L14), with a per-quest opt-out to advisory" — with DR-09's
+per-line mode token as that opt-out; this tool's own reader, `Tools#quest_budget_mode`
+(`lib/kquest/tools.rb:201–203`), still falls back to `advisory` when the quest states no `modes` entry,
+so the pre-wire refusal fires where that entry says `hard`, and a crossing this reader does not see is
+stopped at the next boundary (I06). An advisory line
 TEACHES: every web result carries the frozen echo `web_calls=<used>/<cap>` and
 `quest_status` shows all three budget lines. A hard line REFUSES before the wire
 (`budget-exceeded`, the frozen text of the web fixtures and `agenda_stage`'s
@@ -955,8 +961,8 @@ reading):
 | the union's label discriminator on claim and evidence shapes | retired | DR-14 (a structural key is never a field value) | §2.10's reserved-key law (`Fields::RESERVED`); the canonical shapes carry no label |
 | `source_read` as line-offset slices with a sixty-line window | superseded by the machine | DR-04's ruling A stands (the hard cap); the landed tool reads chunk parcels | §2.2: `src`, `chunk`, `limit` (default 5 chunks), capped at `engine.read_slice_cap_chars` (8000) |
 | the byte-offset legal-fields list and its stray-hints | amended | the machine (`lib/kquest/tools/fields.rb`) | §2.9: evidence carries `src span reading`; the hints name where a stray key belongs |
-| per-line budget records carrying scope, value and a mode token | superseded | the machine (`lib/kquest/tools.rb`'s `quest_budget_mode`) | §3.6: the mode is the quest's `process_config["modes"]` row under `quest.web_call_budget`, advisory by default |
-| the v1 law numbers — the budget line under the old ninth law, the caps law under the old fifteenth, the parity law under the old sixth | amended | BRIEF §6's ledger | §3.1: L14 (budgets are steering), L17 (no blind spots), L8 (integrity at the boundary) |
+| per-line budget records carrying scope, value and a mode token | superseded | the machine (`lib/kquest/tools.rb`'s `quest_budget_mode`) | §3.6: the mode is the quest's `process_config["modes"]` row under `quest.web_call_budget` — all three enforce by default at the boundary, and §3.6 names this reader's `advisory` fallback |
+| the v1 law numbers — the budget line under the old ninth law, the caps law under the old fifteenth, the parity law under the old sixth | amended | BRIEF §6's ledger | §3.1: L14 (budgets enforce), L17 (no blind spots), L8 (integrity at the boundary) |
 | the three zeros stated as the gate's own closure verdict, with the decompose phase's extra counter | superseded | BRIEF §6 L8, §7 | §2.11: the zeros are parity fields computed at every boundary and shown as enforced; `decompose_remaining` is a field like the rest; the verdict is the boundary's routing (I06) |
 | the frontier mass floor as a gate the phase transition machinery reads | retired | BRIEF §6 L4, L6 | §2.11: the parity block's mass row is a `rule:` — mass is reported, never owed; nothing ends a quest on the frontier's shape |
 | a budget stop routed by the tool surface's own table | superseded | I06's routing table | §3.6: the tool surface refuses (hard) or teaches (advisory); the stop's routing is the boundary's law |

@@ -96,10 +96,11 @@ with three instrument-and-index changes.
 8. **What this record does not do.** No law is changed. The SR-id and config-key derivation still
    reads I06's design record (`artifacts/stop-rules.tsv`), which is the byte-pinned November record
    the map's SR rows cite; its SR-15/SR-16 keys are the retired byte names and the machine's live
-   keys are `llm_providers.ceiling_warn_tokens` / `llm_providers.ceiling_hard_tokens` (I04 DR-14),
-   and the map's SR-15/SR-16 row names **both** key sets so a reader sees the record and the machine
-   side by side. The surface vocabulary, the kind classes and the prior-law immutability group are
-   untouched.
+   keys are `llm_providers.ceiling_warn_tokens` / `llm_providers.ceiling_hard_tokens` (I04 DR-14).
+   The map's SR-15/SR-16 row names the record's two byte keys and nothing else — the derivation
+   requires exactly those names — so the machine's token keys appear in no map row; the corpus
+   states them instead (I06 §2.7's catalog rows and this document's §5). The surface vocabulary, the
+   kind classes and the prior-law immutability group are untouched.
 
 **Rationale:** An instrument that reads a superseded record reports a smaller truth than the corpus
 holds, and a derivation that fails silently is worse than one that fails loudly. The two re-points
