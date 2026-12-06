@@ -110,7 +110,7 @@ I06 config/db/seeds/transitions.tsv any-work-phase budget_exhausted + phase_cap 
 I06 config/db/seeds/transitions.tsv any-finisher-phase budget_exhausted (pause)	steering console — the finisher budget menu (a half-written report is preserved)	ui-surface
 I06 config/db/seeds/transitions.tsv briefing-init budget_exhausted + phase_cap (pause)	steering console — the briefing cap menus	ui-surface
 I06 config/db/seeds/transitions.tsv briefing-init phase_complete (agenda_staged — the autonomy handoff row)	interactive briefing — gate then autonomy; the operator watches and steers only via pause	ui-surface
-I06 config/db/seeds/transitions.tsv decompose phase_complete rows + decompose budget_exhausted (the build pauses at ordinal 50)	phase runner — the build's exits (counter-exit, the coverage hand-off, route-to-synthesis) and the ruled budget pause	job
+I06 config/db/seeds/transitions.tsv decompose phase_complete rows + decompose budget_exhausted (the build pauses at ordinal 54)	phase runner — the build's exits (counter-exit, the coverage hand-off, route-to-synthesis) and the ruled budget pause	job
 I06 config/db/seeds/transitions.tsv frontier-build phase_complete rows	phase runner — the build phase's four exits (counter-exit, mass-floor-gate, mass-decay-armed, route-to-synthesis)	job
 I06 config/db/seeds/transitions.tsv descent and descent-drain phase_complete rows	phase runner — the two descent-era kinds' remaining rows (mass-decay-primary, plateau-cut-backstop, counter-exit, drained-exit, mass-floor-gate, descent-repeat)	job
 I06 config/db/seeds/transitions.tsv synthesis phase_complete (citation_coverage — the finisher handoff row)	phase runner — the synthesis exit gate	job
