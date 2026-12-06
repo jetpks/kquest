@@ -21,7 +21,7 @@ One directory per component. Each is produced by its second-edition lane as that
 | Directory | Component | State |
 |---|---|---|
 | [I01-core-model/](I01-core-model/) | I01 core-model | archived 2026-12-05 (the `archivist` lane of `design-v2-core-model`): [DESIGN.md](I01-core-model/DESIGN.md) sha256 `8d3308d6…` (44,542 bytes); [DECISIONS.md](I01-core-model/DECISIONS.md) sha256 `360a9fe0…` (101,778 bytes) |
-| `I02-cross-quest/` | I02 cross-quest | the ruled layout — archived by its lane when it lands |
+| [I02-cross-quest/](I02-cross-quest/) | I02 cross-quest | archived 2026-12-06 (the `archivist` lane of `design-v2-cross-quest`): [DESIGN.md](I02-cross-quest/DESIGN.md) sha256 `2f3d4e28…` (41,096 bytes); [DECISIONS.md](I02-cross-quest/DECISIONS.md) sha256 `b2e8c5be…` (45,859 bytes) |
 | `I03-retrieval/` | I03 retrieval | the ruled layout — archived by its lane when it lands |
 | `I04-agent-loop/` | I04 agent-loop | the ruled layout — archived by its lane when it lands |
 | [I05-tool-surface/](I05-tool-surface/) | I05 tool-surface | archived 2026-12-06 (the `archivist` lane of `design-v2-tool-surface`): [DESIGN.md](I05-tool-surface/DESIGN.md) sha256 `cee47daf…` (37,545 bytes); [DECISIONS.md](I05-tool-surface/DECISIONS.md) sha256 `91bcfb29…` (55,445 bytes) |
