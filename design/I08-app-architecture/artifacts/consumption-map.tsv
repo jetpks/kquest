@@ -63,6 +63,7 @@ I04 failure-modes.tsv FM-03, FM-04	arc entry 3 — prevented-by-default replay l
 I04 failure-modes.tsv FM-14, FM-18, FM-20, FM-25	transcript watcher — the live signal census: dropped chunks, stall window, spawn wedge, telemetry completeness	job
 I04 failure-modes.tsv FM-10, FM-16, FM-19, FM-26	launch gate — the terminal classes: dialect boot raise, one-writer refusal naming holder + driver, pause/cancel delivery, final auth naming the ref	job
 I04 failure-modes.tsv FM-12	assurance_alert — the unknown-tool signature feeding the shape-storm alert	sse-event
+I04 failure-modes.tsv FM-27	assurance_alert — the kept-tool-call leak: the teaching alert (predicate unoffered_tool_call, signal kept_tool_calls) and its teach-cap escalation	sse-event
 I04 failure-modes.tsv FM-17	phase runner — the turn-boundary budget rollups the budget stop-rule rows read	job
 I04 failure-modes.tsv FM-21	reaper sweep — orphaned rows whose worker is gone are stamped, never left	job
 I04 DESIGN.md component registry: LoopDriver, ProviderDesk, RetryGovernor, ToolHarness, TranscriptLedger, SpendRecorder, SessionSupervisor, SubagentRunner, ContextBudgeter, StreamWatch	arc entry 3 — lib/kquest/engine hosts all ten; placement decided by DR-01	arc-entry
