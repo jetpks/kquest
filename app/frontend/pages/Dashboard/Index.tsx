@@ -9,19 +9,19 @@ import {
 import AppLayout from '@/layouts/AppLayout'
 import EventFeed from '@/components/EventFeed'
 import ShowingOf from '@/components/ShowingOf'
-import QuestModeSelect from '@/components/QuestModeSelect'
+import { Button } from '@/components/ui/button'
 import { csrfToken } from '@/lib/csrf'
 import { CappedListing, OverhangRow, QuestRow, SharedProps } from '@/types'
 
 // The DASHBOARD (I08 §4 row 1 / I16 Part 3) — the root landing surface.
 // Anonymous: the 200 sign-in prompt card (the Nav's GitHub button is the only
-// auth door — a redirect here would loop). Signed-in: the pre-briefing
-// create-quest form (topic + budgets + routing map), then quest cards
-// (capped), the blind-spot panel (Metrics families + the overhang join), the
-// honesty-bounds ladder (static text, I07 §1's guarantee map), and the
-// workspace-admin section (I19): the WRITE half of the I02 workspace/sharing
-// model — create/rename workspaces, add/remove members, grant
-// public/workspace scope, revoke — seven forms over the four capped lists.
+// auth door — a redirect here would loop). Signed-in: the quest cards (the
+// create form moved to /quests/new, U17), the blind-spot panel (Metrics
+// families + the overhang join), the honesty-bounds ladder (static text, I07
+// §1's guarantee map), and the workspace-admin section (I19): the WRITE half
+// of the I02 workspace/sharing model — create/rename workspaces, add/remove
+// members, grant public/workspace scope, revoke — seven forms over the four
+// capped lists.
 export type OwnedWorkspaceRow = { id: string; name: string; created_at: string }
 export type MemberRow = {
   workspace_id: string
@@ -107,70 +107,16 @@ export default function Index() {
           </Card>
         ) : (
           <>
-            <section data-testid="create-quest" className="space-y-2">
-              <h2 className="text-lg font-semibold">New quest</h2>
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-sm">the pre-briefing form</CardTitle>
-                  <CardDescription className="text-xs">
-                    creates the row only — no session, no worker; the
-                    interactive briefing is the next door after create
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  {/* I16 Part 3's ONE dashboard write — the form the shipped
-                      page omitted (operator-caught build miss, fixed inline
-                      2026-11-24): topic + budgets + the routing map, exactly
-                      the server action's own vocabulary. */}
-                  <form data-testid="create-quest-form" method="post" action="/quests" className="space-y-2">
-                    <input type="hidden" name="_csrf_token" value={csrfToken()} />
-                    <input name="topic" required placeholder="topic — what this quest is after"
-                           className="w-full rounded border px-2 py-1 text-sm" />
-                    {/* the quest's MODE (quest restructure stage 2, I21): the
-                        question it asks — the vendored Select carrying a hidden
-                        name="mode" input, default report, the four questions
-                        as one-line descriptions */}
-                    <QuestModeSelect />
-                    <fieldset className="space-y-1">
-                      <legend data-testid="budget-semantics" className="text-xs text-muted-foreground">
-                        whole-quest lifetime caps — when one is hit the quest pauses for the
-                        operator (report and depth — a checkpoint) or completes done (budget)
-                        (breadth and library — the declared terminus); the console&rsquo;s
-                        resume door can only raise them, never lower
-                      </legend>
-                      <div className="grid gap-2 sm:grid-cols-3">
-                        <input name="web_call_budget" type="number" min="0" max="2147483647" placeholder="web calls, e.g. 40"
-                               className="rounded border px-2 py-1 text-sm" />
-                        <input name="token_budget" type="number" min="0" max="9223372036854775807" placeholder="tokens, e.g. 5000000000"
-                               className="rounded border px-2 py-1 text-sm" />
-                        <input name="spend_budget_usd" placeholder="US$ e.g. 2.50"
-                               className="rounded border px-2 py-1 text-sm" />
-                      </div>
-                    </fieldset>
-                    <details data-testid="advanced-routing" className="space-y-2 rounded border p-2">
-                      <summary className="cursor-pointer text-sm text-muted-foreground">
-                        Advanced routing — optional; blank uses the engine&rsquo;s configured defaults
-                      </summary>
-                      <p className="text-xs text-muted-foreground">
-                        model_config routes a phase kind to a configured model — keys:
-                        decompose · frontier-build · descent · descent-drain · synthesis · verification
-                      </p>
-                      <input name="model_config" placeholder='e.g. {"synthesis": "<a configured model id>"}'
-                             className="w-full rounded border px-2 py-1 text-sm" />
-                      <p className="text-xs text-muted-foreground">
-                        {'process_config sets process knobs — e.g. {"modes": {…}} advisory toggles, {"overlays": "quest-local law text"}'}
-                      </p>
-                      <input name="process_config" placeholder='e.g. {"modes": {"verification": true}}'
-                             className="w-full rounded border px-2 py-1 text-sm" />
-                    </details>
-                    <button type="submit" className="rounded border px-2 py-1 text-sm">Create quest</button>
-                  </form>
-                </CardContent>
-              </Card>
-            </section>
-
+            {/* U17 (2026-12-06): the create door moved to its own page
+                (/quests/new, from the sidebar) — the Fleet page is the
+                fleet, not a form. */}
             <section data-testid="quest-cards" className="space-y-2">
-              <h2 className="text-lg font-semibold">Quests</h2>
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="text-lg font-semibold">Quests</h2>
+                <Button size="sm" variant="outline" asChild>
+                  <a href="/quests/new">New quest</a>
+                </Button>
+              </div>
               {props.quests && props.quests.rows.length === 0 && (
                 <p className="text-sm text-muted-foreground">No quests yet.</p>
               )}

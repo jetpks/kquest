@@ -3,16 +3,23 @@
 module Kquest
   module Actions
     module Dashboard
-      # POST /quests — CREATE QUEST (I16 Part 3): the pre-briefing form
-      # (topic + budgets + routing map + mode) into a `quests` row — state
-      # `active`, provenance `fresh`, process_config/model_config from the
-      # form's routing map, `mode` = the question the quest asks (quest
-      # restructure stage 2, I21 `explore-survey`; I01 DR-26) — validated
-      # against the LIVE `ck_quests_mode` catalog, never a Ruby list; a
-      # blank mode is the column's own default, `report`. It creates the ROW
-      # ONLY: no session, no worker, no briefing (the interactive briefing
-      # is I17's console half; the launcher owns worker boot and finds the
-      # quest on its own tick).
+      # POST /quests — CREATE QUEST (I16 Part 3; U18, 2026-12-06): the
+      # one-submit create door. The topic (a textarea on the new-quest page) +
+      # budgets + routing map + mode become a `quests` row — state `active`,
+      # provenance `fresh`, process_config/model_config from the form's routing
+      # map, `mode` = the question the quest asks (quest restructure stage 2,
+      # I21 `explore-survey`; I01 DR-26) — validated against the LIVE
+      # `ck_quests_mode` catalog, never a Ruby list; a blank mode is the
+      # column's own default, `report`.
+      #
+      # The operator's 2026-12-06 ruling (U18): ONE form submission must land
+      # in a LIVE briefing. After the row is inserted the composed half opens
+      # the briefing session through the LANDED launch gate
+      # (`OperatorWrite.open_session!` — the operator seizes the write gate,
+      # the decompose round-1 mint per I01 DR-13) and redirects into
+      # `/quests/:id/briefing`. A session that cannot open (a live holder, a
+      # missing model) never loses the row: it flashes the refusal and lands
+      # on the quest view, where the briefing door is.
       class CreateQuest < Kquest::Action
         include Kquest::Deps["db.gateway"]
 
@@ -40,8 +47,23 @@ module Kquest
             model_config: Sequel.lit("?::jsonb", JSON.generate(model_config)),
             process_config: Sequel.lit("?::jsonb", JSON.generate(process_config))
           )
-          redirect_with_flash(res, "/quests/#{quest_id}",
-                              notice: "Quest created — next: run the interactive briefing to launch the worker.")
+          quest = conn[:quests].where(id: quest_id).first
+          begin
+            Kquest::Ui::OperatorWrite.open_session!(
+              conn, user: {id: user.id, username: user.username}, quest: quest
+            )
+          rescue Kquest::Engine::Error => e
+            # The row survives a refused session (the write gate may be held,
+            # or no model is configured for decompose). Name the failure and
+            # land on the quest view — never a bare 422 to a full-page POST.
+            return redirect_with_flash(
+              res, "/quests/#{quest_id}",
+              alert: "the quest was created, but the briefing session did not open — #{e.message}"
+            )
+          end
+
+          redirect_with_flash(res, "/quests/#{quest_id}/briefing",
+                              notice: "Quest created — the briefing session is open; tell the agent what you are after.")
         end
 
         private

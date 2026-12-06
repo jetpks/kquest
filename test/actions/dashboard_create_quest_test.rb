@@ -3,14 +3,16 @@
 require_relative "action_test_helper"
 require_relative "../support/orchestrator_fixtures"
 
-# POST /quests — create quest (I16 Part 3): the ROW ONLY (state active,
-# provenance fresh, the routing map into process_config/model_config); no
-# session, no worker, no briefing (I17's). Invalid input → 422, no row.
+# POST /quests — create quest (I16 Part 3; U18, 2026-12-06): the quest ROW
+# (state active, provenance fresh, the routing map into
+# process_config/model_config) AND the briefing session, in one submit — the
+# operator lands in the live briefing. Invalid input → 422, no row.
 class DashboardCreateQuestTest < Minitest::Test
   include ActionTestHelper
 
   def setup
     OrchestratorFixtures.sweep_all(conn)
+    Kquest::Engine::SessionSupervisor.registry_clear
     setup_db
     OmniAuth.config.test_mode = true
     @tenancy = OrchestratorFixtures.mint_tenancy(conn)
@@ -18,6 +20,7 @@ class DashboardCreateQuestTest < Minitest::Test
 
   def teardown
     OmniAuth.config.mock_auth[:github] = :csrf_detected
+    Kquest::Engine::SessionSupervisor.registry_clear
     OrchestratorFixtures.cleanup(conn, user_id: @tenancy[:user_id])
   end
 
@@ -31,7 +34,7 @@ class DashboardCreateQuestTest < Minitest::Test
                       name: row[:name], email: row[:email], avatar_url: row[:avatar_url]))
   end
 
-  def test_creates_the_row_only
+  def test_creates_the_row_and_opens_the_briefing_session
     sign_in_as_owner
     status, headers, = post("/quests", params: {topic: "the created quest",
                                                 web_call_budget: 16, token_budget: 1_000_000,
@@ -50,10 +53,16 @@ class DashboardCreateQuestTest < Minitest::Test
     # normalize through JSON for the assertion either way.
     assert_equal "openrouter", JSON.parse(quest[:model_config].is_a?(String) ? quest[:model_config] : quest[:model_config].to_json)["planner"]
     assert_equal 450000, JSON.parse(quest[:process_config].is_a?(String) ? quest[:process_config] : quest[:process_config].to_json)["transcript_ceiling_bytes"]
-    assert_match %r{/quests/#{quest[:id]}}, headers["location"]
-    # ROW ONLY: no session, no phase, no lifecycle event (the briefing is I17's).
-    assert_empty conn[:sessions].where(quest_id: quest[:id])
-    assert_empty conn[:phases].where(quest_id: quest[:id])
+    assert_equal "/quests/#{quest[:id]}/briefing", headers["location"],
+                 "U18: one submit lands in the LIVE briefing"
+    # The composed half: the operator session is open and the binding phase
+    # is the decompose round-1 mint (the landed launch gate). No lifecycle
+    # event — creating a quest is not a state transition.
+    session = conn[:sessions].where(quest_id: quest[:id], driver: "operator").first
+    refute_nil session, "the briefing session opens with the quest"
+    assert_nil session[:ended_at]
+    assert_equal "interactive", session[:mode]
+    assert_equal 1, conn[:phases].where(quest_id: quest[:id]).count
     assert_empty conn[:quest_lifecycle_events].where(quest_id: quest[:id])
   end
 

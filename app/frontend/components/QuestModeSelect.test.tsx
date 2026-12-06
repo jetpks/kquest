@@ -34,7 +34,7 @@ vi.mock('@/components/EventFeed', () => ({
 }))
 
 import QuestModeSelect, { MODE_QUESTIONS, QUEST_MODES } from './QuestModeSelect'
-import Dashboard from '@/pages/Dashboard/Index'
+import NewQuest from '@/pages/Quests/NewQuest'
 
 // Radix's select touches browser APIs jsdom lacks (the setup file already
 // stubs ResizeObserver) and has no PointerEvent, so the control is driven
@@ -131,24 +131,15 @@ describe('QuestModeSelect', () => {
   })
 })
 
-describe('QuestModeSelect mounted on the dashboard create-quest form', () => {
-  function renderDashboard() {
+describe('QuestModeSelect mounted on the new-quest form', () => {
+  function renderNewQuest() {
     props.current_user = { id: 1, username: 'rooty', avatar_url: null }
-    Object.assign(pageProps, {
-      quests: { rows: [], requested: 0, cap: 50, existed: 0 },
-      blind_spots: [],
-      overhang: [],
-      workspaces: { owned: { rows: [], requested: 0, cap: 50, existed: 0 },
-                    members: { rows: [], requested: 0, cap: 50, existed: 0 },
-                    memberships: { rows: [], requested: 0, cap: 50, existed: 0 },
-                    grants: { rows: [], requested: 0, cap: 50, existed: 0 } },
-    })
-    return render(<Dashboard />)
+    return render(<NewQuest />)
   }
 
   it('rides the native POST form as the hidden name="mode" input, default report, beside the topic', () => {
-    const { container } = renderDashboard()
-    const form = container.querySelector('form[data-testid="create-quest-form"]') as HTMLFormElement
+    const { container } = renderNewQuest()
+    const form = container.querySelector('form[data-testid="new-quest-form"]') as HTMLFormElement
     expect(form.getAttribute('method')).toBe('post')
     expect(form.getAttribute('action')).toBe('/quests')
     const mode = form.querySelector('[name="mode"]') as HTMLInputElement
@@ -164,9 +155,9 @@ describe('QuestModeSelect mounted on the dashboard create-quest form', () => {
   })
 
   it('posts what the operator chose: selecting breadth rewrites the form field before submit', () => {
-    const { container } = renderDashboard()
+    const { container } = renderNewQuest()
     choose(container, 'breadth')
-    const form = container.querySelector('form[data-testid="create-quest-form"]') as HTMLFormElement
+    const form = container.querySelector('form[data-testid="new-quest-form"]') as HTMLFormElement
     expect((form.querySelector('[name="mode"]') as HTMLInputElement).value).toBe('breadth')
     // a native form submit carries every named field — the FormData the door receives
     const data = new FormData(form)

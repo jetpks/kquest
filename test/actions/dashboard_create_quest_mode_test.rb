@@ -15,6 +15,7 @@ class DashboardCreateQuestModeTest < Minitest::Test
 
   def setup
     OrchestratorFixtures.sweep_all(conn)
+    Kquest::Engine::SessionSupervisor.registry_clear
     setup_db
     OmniAuth.config.test_mode = true
     @tenancy = OrchestratorFixtures.mint_tenancy(conn)
@@ -23,6 +24,7 @@ class DashboardCreateQuestModeTest < Minitest::Test
 
   def teardown
     OmniAuth.config.mock_auth[:github] = :csrf_detected
+    Kquest::Engine::SessionSupervisor.registry_clear
     OrchestratorFixtures.cleanup(conn, user_id: @tenancy[:user_id])
   end
 

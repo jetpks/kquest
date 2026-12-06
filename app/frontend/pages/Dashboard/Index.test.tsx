@@ -43,11 +43,10 @@ describe('Dashboard/Index', () => {
     expect(screen_text(container)).toContain('Sign in')
   })
 
-  it('renders the pre-briefing create-quest form — the ONE dashboard write (I16 Part 3)', () => {
-    // The operator-caught build miss (fixed inline 2026-11-24): the shipped
-    // page had the route + server action but NO form. The standing lesson —
-    // an affordance is pinned as a FORM (action + named fields), never just
-    // a route.
+  // U17 (2026-12-06, operator ruling): the create form has its OWN page
+  // (/quests/new, from the sidebar) — the Fleet page links to it and carries
+  // no form. The form's own pins live in Quests/NewQuest.test.tsx.
+  it('links to the New quest page and no longer carries the create form', () => {
     const { container } = renderPage(
       { current_user: { id: 1, username: 'rooty', avatar_url: null } },
       {
@@ -57,23 +56,11 @@ describe('Dashboard/Index', () => {
         workspaces: emptyWorkspaces(),
       },
     )
-    const form = container.querySelector('form[data-testid="create-quest-form"]')
-    expect(form).not.toBeNull()
-    expect(form!.getAttribute('method')).toBe('post')
-    expect(form!.getAttribute('action')).toBe('/quests')
-    for (const name of [
-      '_csrf_token', 'topic', 'web_call_budget', 'token_budget',
-      'spend_budget_usd', 'process_config', 'model_config',
-    ]) {
-      expect(form!.querySelector(`[name="${name}"]`), `field ${name}`).not.toBeNull()
-    }
-    expect(form!.querySelector('[name="topic"]')!.hasAttribute('required')).toBe(true)
-    // The budget-semantics legend + the advanced-routing disclosure (the
-    // operator's review: caps need their duration/behavior stated, and raw
-    // JSON knobs belong behind an optional, honestly-hinted door).
-    expect(screen_text(container)).toContain('whole-quest lifetime caps')
-    expect(form!.querySelector('details[data-testid="advanced-routing"]')).not.toBeNull()
-    expect(screen_text(container)).toContain('blank uses the engine')
+    expect(container.querySelector('form[data-testid="create-quest-form"]')).toBeNull()
+    expect(container.querySelector('input[name="topic"]')).toBeNull()
+    const link = container.querySelector('a[href="/quests/new"]')
+    expect(link).not.toBeNull()
+    expect(link!.textContent).toContain('New quest')
     expect(screen_text(container)).toContain('No quests yet.')
   })
 

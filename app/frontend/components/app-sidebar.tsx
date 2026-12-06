@@ -3,7 +3,7 @@
 import * as React from "react"
 
 import { Link, usePage } from "@inertiajs/react"
-import { ActivityIcon, LayoutDashboardIcon, MountainIcon } from "lucide-react"
+import { ActivityIcon, LayoutDashboardIcon, MountainIcon, PlusIcon } from "lucide-react"
 
 import { NavUser } from "@/components/nav-user"
 import {
@@ -101,6 +101,21 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarGroupLabel>Quests</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
+              {/* U17 (2026-12-06): the create door lives here, not on the
+                  Fleet page — its own page (/quests/new), one submit into a
+                  live briefing. */}
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  tooltip="New quest"
+                  isActive={url === "/quests/new"}
+                >
+                  <Link href="/quests/new">
+                    <PlusIcon />
+                    <span>New quest</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
               {(sidebar_quests?.quests ?? []).map((quest) => (
                 <SidebarMenuItem key={quest.id}>
                   <SidebarMenuButton
@@ -126,7 +141,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               ))}
               {(!sidebar_quests || sidebar_quests.quests.length === 0) && (
                 <span className="px-2 text-xs text-muted-foreground">
-                  No quests yet — create one from the fleet.
+                  No quests yet — start one from the New quest page.
                 </span>
               )}
             </SidebarMenu>
