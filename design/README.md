@@ -48,23 +48,23 @@ application that hosts it all.
 | [I02 cross-quest](I02-cross-quest/) | What spans quests: the canonical-claims view, lineage, fingerprints, report versioning, citation binding, visibility, the quest lifecycle | DR-16 (the hub is a view), DR-17 (fingerprints), **DR-18** (`complete → active`), **DR-19** (every staged source is citable) | `schema-i02.sql`, `queries-i02.sql` |
 | [I03 retrieval](I03-retrieval/) | The embedding-model registry, per-model vector tables, the fetch → chunk → embed pipeline, hybrid retrieval with RRF, dedup | DR-13 (dedup by construction), DR-16 | `schema-i03.sql`, `queries-i03.sql` |
 | [I04 agent-loop](I04-agent-loop/) | The native Ruby loop: provider dialects, session lifecycle, subagents, context budgets, seed policy | **DR-14** — the context window is the bound (128-turn cap; the wall ends and routes a work round) | `failure-modes.tsv` |
-| [I05 tool-surface](I05-tool-surface/) | The tools, their canonical calls and frozen refusal texts; status = gate parity | **DR-11 → DR-17** — `frontier_file`, the typed arguments, `frontier_list`, the skeleton in every prompt, `chapter_build` | `fixtures/*.md` — one file per tool |
+| [I05 tool-surface](I05-tool-surface/) | The tools, their canonical calls and frozen refusal texts; status = gate parity | **v2 (second edition) — re-baselined** 2026-12-06 under BRIEF v2; **DR-18** is the record. The amendments DR-01 → DR-17 are folded into the v2 text (indexed by two-line stubs in `DECISIONS.md`); the November design and its decision records are archived under `design-archive/v1/I05-tool-surface/` | `fixtures/*.md` — 27 tool fixtures + the `harness` contract; `check-fixtures.sh`, `check-coverage.sh` |
 | [I06 quest-process](I06-quest-process/) | The phase kinds, the transition law, the stop rules, the boundary's three zeros and `remediate`, the codebook, model routing | **v2 (second edition) — re-baselined** 2026-12-05 under BRIEF v2; **DR-16** is the record. The amendments — the inversion itself, recorded in I01 DR-24 → DR-32 — are folded into the v2 text; the November design and its decision records are archived under `design-archive/v1/I06-quest-process/` | `check-transitions.sh` (it checks the seeds); `transitions.tsv`, `stop-rules.tsv` (the November record, byte-pinned — not law) |
 | [I07 assurance](I07-assurance/) | The guarantee map, verification machinery, conflict adjudication, tripwires, metrics, blind spots, the model qualification ladder | unchanged since ratification | `tripwires-i07.sql` |
 | [I08 app-architecture](I08-app-architecture/) | Hanami slices, job topology, SSE events, UI surfaces, the steering console, deployment, the implementation arc | unchanged since ratification | `consumption-map.tsv` |
 
-## 3. One place the corpus lags the system — known, and being closed
+## 3. No place the corpus lags the system — the two known lags are closed
 
 - **I06's lag closed on 2026-12-05.** Its second edition states the
   process as it runs; the law of record is the seeds
   (`config/db/seeds/transitions.tsv`, 57 rows), and the November tables
   under `design/I06-quest-process/artifacts/` are a byte-pinned record,
   not law (I06 v2 §4.1).
-- **I05 counts tools by fixture.** Its census ("28 tools") is the count of
-  fixture headers — 27 tool fixtures plus the harness contract. The
-  registry (`lib/kquest/tools.rb`) carries 29 registered tools: the two
-  briefing tools, `agenda_stage` and `topic_questions`, have no fixture.
-  A known gap for the second edition.
+- **I05's lag closed on 2026-12-06.** Its second edition states the census law
+  honestly: the fixture census (28 — 27 tool fixtures plus the harness
+  contract) counts fixture headers, not registered tools; the registry
+  carries 29, and the two briefing tools carry the in-code shape by I05
+  DR-17's rule (I05 v2 §2.1).
 
 ## 4. Running the checkers
 
