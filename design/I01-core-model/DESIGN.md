@@ -94,10 +94,10 @@ The map (the frontier) is the field's open questions as the agent met them: stor
 |---|---|---|---|---|
 | `report` | does this warrant P? | `settle` | the skeleton's unterminated paths + filed needs (`v_settle_queue`) | queue empty → `synthesis` |
 | `depth` | what independent lines support P? | `corroborate` | the settle queue + derived claims under active chapters reaching fewer than two channels (`v_corroborate_queue`) | queue empty → `synthesis`; budget → `synthesis` (`any-work-phase`), never reportless |
-| `breadth` | what else could explain this? | `explore` | posed questions filed beside chapters, worked lightly (`v_explore_queue`) | budget → `done (budget)` |
-| `library` | what is here? | `survey` | the unexplored map, full effort (`v_survey_queue`) | budget → `done (budget)` |
+| `breadth` | what else could explain this? | `explore` | posed questions filed beside chapters, worked lightly (`v_explore_queue`) | queue drained → `explore-build` (the map is widened); budget → `done (budget)`; cap → paused |
+| `library` | what is here? | `survey` | the unexplored map, full effort (`v_survey_queue`) | queue drained → `survey-build` (the map is widened); budget → `done (budget)`; cap → paused |
 
-Every mode begins in `decompose` (BRIEF §4.2; the briefing's own session binds decompose round 1, §2.9), minting claims beside the chapters. Report and depth loop until every chapter is built; breadth and library hand off after one round.
+Every mode begins in `decompose` (BRIEF §4.2; the briefing's own session binds decompose round 1, §2.9), minting claims beside the chapters. Report and depth loop until every chapter is built; breadth and library hand off after one round, and their own kind then builds and re-builds the map — the drained queue (`v_explore_queue = 0`, `v_survey_queue = 0`) is the next round's work instruction (`explore-build` / `survey-build`), never a terminus, because the question is asked of a map that is never complete (DR-34). The budget stays their only terminus, and the phase cap pauses for the operator rather than routing them into a report.
 
 **The phase row.** `phases` carries `kind`, `round_no` (re-entries), `attempt_no` (wall and retry attempts; `(quest_id, kind, round_no, attempt_no)` unique), a `state` in `pending`, `running`, `complete` or `failed`, ordered `started_at`/`ended_at`, an optional `wall_timeout_s`, a `result` jsonb, the two boundary snapshots (§2.5) and three extra unique keys (`uq_phases_id_quest`, `uq_phases_id_quest_kind`, `uq_phases_id_quest_kind_state`) that exist as composite-FK targets.
 
@@ -109,9 +109,9 @@ Every mode begins in `decompose` (BRIEF §4.2; the briefing's own session binds 
 
 **The lifecycle.** `quests.state` is `active`, `paused`, `complete`, `stopped` or `archived` (`ck_quests_state`); `paused` is the steering door. The audited ledger is `quest_lifecycle_events` (I02): ten legal pairs, including `complete → active` — a re-open is a logged law amendment through the ledgered door, which mints the phase the work resumes onto. `archived` never re-opens; reports are never touched by re-opening (BRIEF L18).
 
-**The boundary's guard variables.** The transition law is I06's ([the transition law](../I06-quest-process/DESIGN.md#23-the-transition-law--first-match-data)); the model supplies the values the guards read, through `PhaseRunner::GuardValues`: `v_settle_queue` (SettleQueue), `v_corroborate_queue` (CorroborateQueue), `v_explore_queue`, `v_survey_queue`, `v_decompose_remaining`, `v_unbuilt_chapters` (ChapterCoverage), `v_remediate_streak` and `v_frontier_open`. Each is read from one reader, never re-derived. The live seeds' `transitions.tsv` (57 rows) is the law of record, and each prompt's boundary state shows the same values the gate enforces. The context window is the bound on a round (BRIEF L16; [I04](../I04-agent-loop/DESIGN.md#28-context-budgets--the-lines-their-modes-and-the-opt-out)).
+**The boundary's guard variables.** The transition law is I06's ([the transition law](../I06-quest-process/DESIGN.md#23-the-transition-law--first-match-data)); the model supplies the values the guards read, through `PhaseRunner::GuardValues`: `v_settle_queue` (SettleQueue), `v_corroborate_queue` (CorroborateQueue), `v_explore_queue`, `v_survey_queue`, `v_decompose_remaining`, `v_unbuilt_chapters` (ChapterCoverage), `v_remediate_streak` and `v_frontier_open`. Each is read from one reader, never re-derived. The live seeds' `transitions.tsv` (62 rows) is the law of record, and each prompt's boundary state shows the same values the gate enforces. The context window is the bound on a round (BRIEF L16; [I04](../I04-agent-loop/DESIGN.md#28-context-budgets--the-lines-their-modes-and-the-opt-out)).
 
-**Sources:** v1 DESIGN §3.3, §3.13, §5.1 (the L13 row), §9; I01 DR-19, DR-23, DR-24, DR-25, DR-26, DR-31, DR-32; BRIEF §4, §6 L5, §6 L6, §6 L8, §6 L16, §6 L18.
+**Sources:** v1 DESIGN §3.3, §3.13, §5.1 (the L13 row), §9; I01 DR-19, DR-23, DR-24, DR-25, DR-26, DR-31, DR-32, DR-34; BRIEF §4, §6 L5, §6 L6, §6 L8, §6 L16, §6 L18.
 
 ### 2.7 Independence and derivation kinds — lines, not copies
 

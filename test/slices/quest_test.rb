@@ -50,7 +50,7 @@ class SlicesQuestTest < Minitest::Test
   end
 
   # PhaseTransitionsRepo: the ENTRY 4 phase runner's ordered config read —
-  # the seeded rows come back in file order (ordinal 1..50; I21 moved every
+  # the seeded rows come back in file order (ordinal 1..54; I21 moved every
   # any-* row below every specific row, so the wildcard block is last; I01
   # DR-29 added the report-mode decompose repeat above the report hand-off;
   # I01 DR-31 (I26) added the coverage repeats above the report and the
@@ -58,19 +58,19 @@ class SlicesQuestTest < Minitest::Test
   def test_phase_transitions_repo_reads_seeded_rows_in_file_order
     rows = slice["repos.phase_transitions_repo"]
              .phase_transitions.order(:ordinal).to_a
-    # I01 DR-32 (I30 remediate): the six return rows at 44..49; ENTRY 4b
-    # `budget-enforcement` (R-13) adds the build's budget-pause row at 50;
-    # the zeros-refusal route row follows at 51, above the byte-unchanged
-    # stop-loud row at 52.
-    assert_equal 58, rows.size
+    # I01 DR-32 (I30 remediate): the six return rows at 48..53 (I01 DR-34
+    # moved them four places); ENTRY 4b `budget-enforcement` (R-13) adds the
+    # build's budget-pause row at 54; the zeros-refusal route row follows at
+    # 55, above the byte-unchanged stop-loud row at 56.
+    assert_equal 62, rows.size
     assert_equal 1, rows.first.ordinal
     assert_equal "briefing-init", rows.first.from_phase
-    assert_equal "remediated-return", rows[43].phase_kind_exit
-    assert_equal "decompose", rows[49].from_phase
-    assert_equal "paused", rows[49].to_phase
-    assert_equal "graph_invalid", rows[50].event
-    assert_equal "remediate", rows[50].to_phase
-    assert_equal "stopped", rows[51].to_phase
-    assert_equal 58, rows.last.ordinal
+    assert_equal "remediated-return", rows[47].phase_kind_exit
+    assert_equal "decompose", rows[53].from_phase
+    assert_equal "paused", rows[53].to_phase
+    assert_equal "graph_invalid", rows[54].event
+    assert_equal "remediate", rows[54].to_phase
+    assert_equal "stopped", rows[55].to_phase
+    assert_equal 62, rows.last.ordinal
   end
 end

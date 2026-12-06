@@ -86,16 +86,20 @@ class SeedContractTest < Minitest::Test
   # build's budget-pause row joins the specific block at ordinal 50 (above the
   # any-* block by the reorder law), so the block runs 51..58 and the route
   # row leads it at 51.
-  def test_58_transition_rows_in_file_order
+  # → 62 (I01 DR-34, 2026-12-06, ENTRY `library-builds-the-queue`): the two
+  # map-building kinds gain a BUILD row (each directly below its `> 0` repeat
+  # row) and their own `phase_cap → paused` row, so the specific block runs
+  # 1..54 and the wildcard block 55..62 (the route row still leads it at 55).
+  def test_62_transition_rows_in_file_order
     rows = conn[:phase_transitions].order(:ordinal).to_a
-    assert_equal 58, rows.size
+    assert_equal 62, rows.size
     rows.each_with_index do |row, i|
         assert_equal i + 1, row[:ordinal], "ordinal is not the file order at row #{i}"
     end
-    assert_equal 50, rows.first(50).count { |r| !r[:from_phase].start_with?("any-") },
-                "ordinals 1..50 are specific rows"
+    assert_equal 54, rows.first(54).count { |r| !r[:from_phase].start_with?("any-") },
+                "ordinals 1..54 are specific rows"
     assert rows.last(8).all? { |r| r[:from_phase].start_with?("any-") },
-           "ordinals 51..58 are the wildcard block"
+           "ordinals 55..62 are the wildcard block"
   end
 
   def test_the_graph_invalid_pair_leads_the_wildcard_block
@@ -104,12 +108,13 @@ class SeedContractTest < Minitest::Test
     # wildcard it competes with). I30 (I01 DR-32): the zeros-refusal route
     # row now leads the block and graph_invalid still leads it — the route
     # sits directly ABOVE the byte-unchanged stop-loud row. ENTRY 4b put the
-    # build's budget-pause row at ordinal 50, one above the block.
-    route = conn[:phase_transitions].where(ordinal: 51).first
+    # build's budget-pause row at ordinal 50, one above the block; I01 DR-34
+    # (2026-12-06) puts the map-building rows above it, so the block is 55..62.
+    route = conn[:phase_transitions].where(ordinal: 55).first
     refute_nil route
     assert_equal %w[any-phase graph_invalid remediate graph-remediate],
                  [route[:from_phase], route[:event], route[:to_phase], route[:phase_kind_exit]]
-    stop = conn[:phase_transitions].where(ordinal: 52).first
+    stop = conn[:phase_transitions].where(ordinal: 56).first
     refute_nil stop
     assert_equal "any-phase", stop[:from_phase]
     assert_equal "graph_invalid", stop[:event]

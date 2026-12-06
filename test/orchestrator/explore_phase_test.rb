@@ -21,9 +21,14 @@ require_relative "../../lib/kquest/queries/survey_queue"
 # verification note, never a synthesis phase — while report mode's budget
 # stop still routes to synthesis through the wildcard (zero-delta). The
 # shared boundary contract (the zeros never halt a work kind), the prompt's
-# order (preamble → THE QUESTION → the kind's queue), the wildcard backstops
-# (phase cap, retry), and the operator terminus (queue empty, budget
-# remaining → the loud unmatched pause). The corroborate_phase_test chassis:
+# order (preamble → THE QUESTION → the kind's queue), and the BUILD-ORDER law
+# (I01 DR-34): a drained queue with the budget standing is the WORK
+# INSTRUCTION — the boundary mints another round of the SAME kind (exit
+# `explore-build` / `survey-build`), its `> 0` repeat row still wins when one
+# entry is owed, its own `phase_cap → paused` row keeps the cap a horizon
+# (the operator raises it on resume; the any-work-phase synthesis wildcard is
+# never reached from these kinds), and the budget stays the only terminus
+# (`done (budget)`). The corroborate_phase_test chassis:
 # planted history is the sanctioned direct-insert pattern, phases carry
 # explicit earlier created_at. All keyless.
 class ExplorePhaseTest < Minitest::Test
@@ -338,48 +343,96 @@ class ExplorePhaseTest < Minitest::Test
       dry = preview
       assert_equal 1, dry.fetch(:zeros).fetch(:bare_claims), "the zeros are COMPUTED and REPORTED"
       assert dry.fetch(:zeros_ok), "…and do not halt a work kind"
-      # the preview is red for ONE reason only — the empty queue has no row;
-      # the failing check is never three_zeros for this kind
-      assert_equal "no_transition", dry.fetch(:failing).fetch(:check)
-      assert_equal :paused, boundary(phase_id), "an empty queue with budget remaining is the operator terminus (below)"
-      refute_match(/three-zeros sweep refused/, lifecycle_notes.last)
+      # A drained queue is not a failure: the build row matches, so the
+      # preview is GREEN (no failing check) and the boundary ROUTES — the
+      # zeros were computed and reported, and never halted the round
+      assert_nil dry.fetch(:failing), "the empty queue matches its build row — no failing check"
+      assert_equal kind, dry.fetch(:transition).fetch(:to_phase)
       assert_equal 0, guard_values.value("v_#{kind}_queue")
+      assert_equal :entered, boundary(phase_id), "an empty queue with budget remaining is a build order (I01 DR-34)"
+      assert_equal 2, conn[:phases].where(quest_id: @quest_id, kind: kind).count
     end
   end
 
-  # ── (vi) the operator terminus: queue empty, budget remaining ────────
-
-  def test_an_empty_queue_with_budget_remaining_pauses_loudly_for_the_operator
-    conn[:quests].where(id: @quest_id).update(mode: "breadth")
-    plant("decompose", at: Time.now - 300)
-    phase_id = plant("explore", at: Time.now - 100)
-    fresh_runner
-
-    dry = preview
-    assert_nil dry.fetch(:transition), "no explore row matches an empty queue without a budget crossing"
-    assert_equal "no_transition", dry.fetch(:failing).fetch(:check)
-
-    verdict = boundary(phase_id)
-
-    assert_equal :paused, verdict, "never a silent continue, never a shape-based done"
-    assert_equal "paused", quest_row[:state]
-    assert_match(/no transition row matched explore \/ phase_complete/, lifecycle_notes.last)
-    assert_empty conn[:phases].where(quest_id: @quest_id, kind: "synthesis")
-  end
-
-  # ── (vii) the wildcard backstops still fire from the new kinds ───────
+  # ── (vi) the build order: queue drained, budget remaining ────────────
 
   { "explore" => "breadth", "survey" => "library" }.each do |kind, mode|
-    define_method("test_the_phase_cap_and_retry_rows_still_route_from_a_#{kind}_phase") do
+    define_method("test_an_empty_queue_with_budget_remaining_builds_the_queue_for_#{kind}") do
+      conn[:quests].where(id: @quest_id).update(mode: mode)
+      spawner = plant("decompose", at: Time.now - 300)
+      entry = plant_need(spawner: spawner, beside: true)
+      conn[:frontier_entries].where(id: entry[:id])
+                            .update(state: "closed", closed_at: Time.now, closure_type: "fetch")
+      phase_id = plant(kind, at: Time.now - 100)
+      fresh_runner
+      assert_equal 0, guard_values.value("v_#{kind}_queue"), "every entry is closed — the queue is drained"
+
+      dry = preview
+      assert_nil dry.fetch(:failing), "a build is a ROUTE, not a stop — the preview is green"
+      assert_equal kind, dry.fetch(:transition).fetch(:to_phase)
+      assert_equal "#{kind}-build", exit_label(dry)
+
+      verdict = boundary(phase_id)
+
+      assert_equal :entered, verdict
+      assert_equal "active", quest_row[:state], "the quest keeps digging — it never pauses on a drained queue"
+      rounds = conn[:phases].where(quest_id: @quest_id, kind: kind).order(:round_no).to_a
+      assert_equal 2, rounds.size, "a NEW round of the SAME kind is minted (never a decompose round)"
+      assert_equal [1, 2], rounds.map { |r| r.fetch(:round_no) }
+      assert_equal %w[complete pending], rounds.map { |r| r.fetch(:state) }
+      assert_empty conn[:phases].where(quest_id: @quest_id, kind: "synthesis"),
+                   "the any-work-phase wildcard is not reached — a build is not a report"
+      refute_match(/no transition row matched/, lifecycle_notes.join("\n"))
+      result = conn[:phases].where(id: phase_id).first[:result]
+      refute_includes result.to_s, "stop", "a build carries no stop marker on the boundary phase row"
+      refute_includes event_types, "quest.stop", "a route publishes no stop event"
+      refute_includes event_types, "assurance_alert", "a route publishes no alert"
+    end
+  end
+
+  # The seeds' structure, both ways: each build row sits DIRECTLY BELOW its
+  # `> 0` repeat row (the repeat still wins — first applicable row fires) and
+  # ABOVE every any-* row (no wildcard can pre-empt it).
+  def test_each_build_row_sits_directly_below_its_repeat_row_and_above_every_wildcard
+    rows = conn[:phase_transitions].order(:ordinal).to_a
+    first_wildcard = rows.index { |r| r[:from_phase].start_with?("any-") }
+    refute_nil first_wildcard, "the table carries its any-* block"
+    { "explore" => "v_explore_queue", "survey" => "v_survey_queue" }.each do |kind, queue|
+      repeat = rows.index { |r| r[:from_phase] == kind && r[:event] == "phase_complete" && r[:guard] == "#{queue} > 0" }
+      build = rows.index { |r| r[:from_phase] == kind && r[:event] == "phase_complete" && r[:guard] == "#{queue} = 0" }
+      refute_nil repeat, "#{kind}: the > 0 repeat row"
+      refute_nil build, "#{kind}: the = 0 build row"
+      assert_equal repeat + 1, build, "#{kind}: the build row sits directly BELOW its repeat row"
+      assert_equal kind, rows[build][:to_phase]
+      assert_equal "#{kind}-build", rows[build][:phase_kind_exit]
+      assert_equal "#{kind}-repeat", rows[repeat][:phase_kind_exit]
+      assert_operator build, :<, first_wildcard, "#{kind}: the build row sits ABOVE every any-* row"
+      assert_match(/design-law \(I01\/DR-34\)/, rows[build][:evidence])
+    end
+  end
+
+  # ── (vii) the cap is a horizon for the two map-building kinds ────────
+
+  { "explore" => "breadth", "survey" => "library" }.each do |kind, mode|
+    define_method("test_the_phase_cap_pauses_for_a_#{kind}_phase_and_the_retry_row_still_fires") do
       conn[:quests].where(id: @quest_id).update(mode: mode)
       phase_id = plant(kind, at: Time.now - 100)
       conn[:quests].where(id: @quest_id)
                    .update(process_config: Sequel.lit("?::jsonb", JSON.generate("quest.max_phases" => 1)))
       fresh_runner
-      assert_equal :entered, boundary(phase_id, event: "phase_cap")
-      refute_nil conn[:phases].where(quest_id: @quest_id, kind: "synthesis").first,
-                 "SR-01 (any-work-phase phase_cap → synthesis) still routes — the backstop"
-      conn[:phases].where(quest_id: @quest_id, kind: "synthesis").delete
+
+      dry = preview(event: "phase_cap")
+      assert_equal "paused", dry.fetch(:transition).fetch(:to_phase), "the kind's own cap row, not the wildcard"
+      assert_equal "pause-and-present", exit_label(dry)
+
+      assert_equal :paused, boundary(phase_id, event: "phase_cap")
+      assert_equal "paused", quest_row[:state]
+      assert_empty conn[:phases].where(quest_id: @quest_id, kind: "synthesis"),
+                   "SR-01's any-work-phase phase_cap → synthesis wildcard is NOT reached"
+      note = lifecycle_notes.last
+      assert_match(/SR-01/, note, "the loud line names the rule")
+      assert_match(/route: pause-and-present/, note, "the loud line carries the pause route")
+      refute_match(/no transition row matched/, note)
 
       conn[:quests].where(id: @quest_id)
                    .update(process_config: Sequel.lit("?::jsonb", JSON.generate("phase.retry_cap" => 0)))
@@ -442,7 +495,44 @@ class ExplorePhaseTest < Minitest::Test
     assert_includes instructions_for(empty_id), "SURVEY QUEUE (0 owed, production order): none owed"
   end
 
-  # ── (ix) the re-open table is complete ───────────────────────────────
+  # ── (ix) the codebook states the build-the-queue law ─────────────────
+
+  RETRACTED = ["does not build the queue",
+               "never re-pose a closed need, never generate questions",
+               "the phase ends and the quest pauses for the operator"].freeze
+
+  def test_the_two_task_texts_state_the_build_the_queue_law_and_not_the_retracted_sentence
+    seed_prompt_rows
+    wanted = {
+      "explore" => ["`none owed` is not a stop: the breadth question is never fully discharged (K170)",
+                    "then work the queue you built", "The phase cap is not a terminus either"],
+      "survey" => ["`none owed` is not a stop: the library question is asked of a map that is never complete",
+                   "then work the queue you built", "The phase cap is not a terminus either"]
+    }
+    wanted.each do |kind, clauses|
+      body = PHASE_TASK_TEXTS.fetch("phase_task_text.#{kind}").fetch(1)
+      clauses.each { |c| assert_includes body, c, "#{kind}: the build-the-queue clause" }
+      RETRACTED.each do |c|
+        refute_includes body, c, "#{kind}: the retracted clause survives in the task BODY"
+      end
+    end
+
+    { "explore" => ["breadth", "EXPLORE"], "survey" => ["library", "SURVEY"] }.each do |kind, (mode, label)|
+      conn[:phases].where(quest_id: @quest_id).delete
+      conn[:frontier_entries].where(quest_id: @quest_id).delete
+      conn[:quests].where(id: @quest_id).update(mode: mode)
+      plant("decompose", at: Time.now - 300)
+      phase_id = plant(kind, at: Time.now - 100)
+      fresh_runner
+
+      text = instructions_for(phase_id)
+      assert_includes text, "#{label} QUEUE (0 owed, production order): none owed"
+      assert_includes text, wanted.fetch(kind).first, "#{kind}: the assembled prompt carries the law"
+      RETRACTED.each { |c| refute_includes text, c, "#{kind}: the assembled prompt carries a retracted clause" }
+    end
+  end
+
+  # ── (x) the re-open table is complete ────────────────────────────────
 
   def test_every_mode_reopens_onto_its_kind
     assert_equal "explore", Kquest::Ui::OperatorWrite.reopen_kind_for("breadth")

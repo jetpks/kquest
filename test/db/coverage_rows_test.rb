@@ -47,11 +47,11 @@ class CoverageRowsTest < Minitest::Test
   def test_the_report_coverage_row_sits_below_dr_29_and_directly_above_the_report_hand_off
     row = rows.find { |r| r[:guard] == REPORT_GUARD }
     refute_nil row, "the report coverage repeat row"
-    assert_equal 16, row[:ordinal], "ordinal 16: DR-29's unmined row stays 15, the report hand-off moves to 17"
+    assert_equal 20, row[:ordinal], "ordinal 20: DR-29's unmined row stays 19, the report hand-off moves to 21"
     assert_equal REPEAT, shape(row), "→ decompose, counter-exit (the counter's exit — no CHECK change)"
-    assert_equal DR29_GUARD, row_at(15)[:guard], "DR-29's row STAYS above it (the structural backstop)"
+    assert_equal DR29_GUARD, row_at(19)[:guard], "DR-29's row STAYS above it (the structural backstop)"
     assert_equal ["quest_mode = report", "settle", "autonomy-handoff"],
-                 [row_at(17)[:guard], row_at(17)[:to_phase], row_at(17)[:phase_kind_exit]],
+                 [row_at(21)[:guard], row_at(21)[:to_phase], row_at(21)[:phase_kind_exit]],
                  "directly above the report hand-off — nothing specific between"
     refute_match(/bare_claims|unreferenced|dual_arm_claims/, row[:guard], "no zeros clause (I21's law)")
     assert_match(/design-law \(I01\/DR-31\)/, row[:evidence], "the row cites its decision")
@@ -61,10 +61,10 @@ class CoverageRowsTest < Minitest::Test
   def test_the_depth_coverage_row_sits_directly_above_the_depth_hand_off
     row = rows.find { |r| r[:guard] == DEPTH_GUARD }
     refute_nil row, "the depth coverage repeat row"
-    assert_equal 18, row[:ordinal], "ordinal 18: the report hand-off (17) stays above it, the depth hand-off moves to 19"
+    assert_equal 22, row[:ordinal], "ordinal 22: the report hand-off (21) stays above it, the depth hand-off moves to 23"
     assert_equal REPEAT, shape(row)
     assert_equal ["quest_mode = depth", "corroborate", "autonomy-handoff"],
-                 [row_at(19)[:guard], row_at(19)[:to_phase], row_at(19)[:phase_kind_exit]],
+                 [row_at(23)[:guard], row_at(23)[:to_phase], row_at(23)[:phase_kind_exit]],
                  "directly above the depth hand-off — nothing specific between"
     refute_match(/bare_claims|unreferenced|dual_arm_claims/, row[:guard], "no zeros clause")
     assert_match(/design-law \(I01\/DR-31\)/, row[:evidence])
@@ -72,21 +72,21 @@ class CoverageRowsTest < Minitest::Test
 
   def test_the_four_hand_offs_keep_their_relative_order_and_the_wildcards_close_the_table
     assert_equal %w[settle corroborate explore survey],
-                 [17, 19, 20, 21].map { |o| row_at(o)[:to_phase] },
+                 [21, 23, 24, 25].map { |o| row_at(o)[:to_phase] },
                  "report, depth, breadth, library — the I21 order, the two repeats interleaved above their own hand-off"
     assert_equal ["quest_mode = report", "quest_mode = depth", "quest_mode = breadth", "quest_mode = library"],
-                 [17, 19, 20, 21].map { |o| row_at(o)[:guard] }
+                 [21, 23, 24, 25].map { |o| row_at(o)[:guard] }
     # I30 (I01 DR-32): the zeros-refusal route row leads the wildcard block;
     # ENTRY 4b `budget-enforcement` (R-13) puts the build's budget-pause row
-    # at ordinal 50, so the route row leads the block at 51 and the base seven
-    # follow byte-identical at 52..58.
-    assert_equal 58, rows.size
-    assert_equal %w[decompose budget_exhausted paused], rows[49].values_at(:from_phase, :event, :to_phase)
-    assert_equal %w[any-phase graph_invalid remediate], rows[50].values_at(:from_phase, :event, :to_phase)
+    # at ordinal 54 (I01 DR-34 moved it four places), so the route row leads
+    # the block at 55 and the base seven follow byte-identical at 56..62.
+    assert_equal 62, rows.size
+    assert_equal %w[decompose budget_exhausted paused], rows[53].values_at(:from_phase, :event, :to_phase)
+    assert_equal %w[any-phase graph_invalid remediate], rows[54].values_at(:from_phase, :event, :to_phase)
     assert_equal %w[any-phase any-phase any-phase any-phase any-work-phase any-finisher-phase any-work-phase],
-                 rows.last(7).map { |r| r[:from_phase] }, "ordinals 51..57 are the base wildcard block"
+                 rows.last(7).map { |r| r[:from_phase] }, "ordinals 56..62 are the base wildcard block"
     coverage = rows.select { |r| r[:guard].include?("v_unbuilt_chapters") }
-    assert_equal [16, 18], coverage.map { |r| r[:ordinal] }, "exactly the two coverage rows (ruling (3): no breadth/library twin)"
+    assert_equal [20, 22], coverage.map { |r| r[:ordinal] }, "exactly the two coverage rows (ruling (3): no breadth/library twin)"
   end
 
   # ── the guard variable reads the ONE reader ────────────────────────────

@@ -137,3 +137,71 @@ rejected: a checker-law change under a documentation re-baseline, against the en
 constraints. (c) restarting the numbering at DR-01 in a fresh file — rejected: it breaks
 every existing `DR-nn` citation. (d) copying the v1 records' bodies into the live file —
 rejected: the v1 text is not required reading, and the re-baseline exists to replace it.
+
+## DR-34 — The drained map is a build order, not a terminus: `survey-build` and `explore-build`, and the phase cap pauses for the two map-building kinds (the operator's ruling 2026-12-06; the live latch on quest `5730d954`) → v2 §2.6
+
+**Status:** DECIDED (the operator's ruling of 2026-12-06, in session, verbatim: "the library
+concept means we keep digging until i say stop. if we run out of things to dig, we build the
+queue. that's the raison d'etre of library mode."; the plan
+`notes/plan-20261206T0721Z-library-keeps-digging.md` §2 R-A…R-E, binding on the lane; ENTRY
+`library-builds-the-queue`)
+
+**Decision:** the two map-building phase kinds (`survey`, `explore`) gain a BUILD exit and
+their own phase-cap row, and the two task texts state the law:
+
+1. **The drained map is a build order, not a terminus.** When `v_survey_queue = 0` (or
+   `v_explore_queue = 0`) and the budget stands, the boundary mints **another round of the
+   SAME kind** — `survey phase_complete v_survey_queue = 0 → survey` (`survey-build`), the
+   breadth twin `explore / v_explore_queue = 0 → explore` (`explore-build`). The empty queue is
+   the round's work instruction: widen the map. The budget stays the only terminus
+   (`budget-done`, unchanged); the operator's stop is a pause.
+2. **The kind builds its own queue, never a second `decompose` round.** BRIEF §4.2 gives
+   breadth and library one `decompose` round; re-entering the build would amend the BRIEF,
+   which is the operator's. The kind already holds the full tool surface and already mints
+   claims, so its task text carries the mining duty.
+3. **Breadth gets the same law.** BRIEF §6 L6 names breadth and library in one sentence, and
+   the latch, the retracted prompt clause and the pinned pause test are the same defect:
+   `explore` mirrors the library cycle exactly.
+4. **The phase cap pauses for the two map-building kinds, and no catalog cell moves.**
+   `survey`/`explore` each carry a specific `phase_cap → paused` row (`pause-and-present`)
+   above the `any-work-phase` wildcard, so a quest that reaches `quest.max_phases` keeps
+   digging until the operator says stop — the cap is a horizon, raisable only on resume. The
+   `stop_rules.action` cell stays byte-identical: the column is the rule's DEFAULT route (a
+   closed four-token vocabulary, `ck_stop_rules_action`), a specific transition row IS the law
+   for the kind it names, and the table wins; I06 §2.7 states the pair and the column's
+   convention for every reader.
+5. **The two task texts are amended as logged instrument changes.** `phase_task_text.survey`
+   and `phase_task_text.explore` lose the "it does not build the queue / never generate
+   questions" clause and the "queue empty → the phase ends and the quest pauses" clause, and
+   gain the build-the-queue law (read the staged sources the chapters have not used, search
+   the field for what they still lack, pose the questions the reading raises on the claim each
+   bears on, then work the queue you built), the budget as the declared terminus and the cap's
+   pause. Every other clause keeps its bytes; the shared `phase_task_text.system-preamble` is
+   **byte-identical** (it already teaches the hinge-posing law). Each provenance cell carries
+   the amendment note naming the live observation.
+6. **Nothing else moves.** No new config key, stop rule, tool, budget line, mode or kind; no
+   `lib/` change (the rows are DATA and the runner encodes no transition); one CHECK widening
+   (`ck_phase_transitions_phase_kind_exit` admits the two labels) and no other DDL; four new
+   rows in `config/db/seeds/transitions.tsv` (62 rows, 54 specific then 8 wildcards); BRIEF
+   v2 read-only; the two v1 record files byte-pinned.
+
+**Rationale:** the live observation is the warrant. Quest `5730d954-f6b7-4457-83a3-2f4a621e8496`
+(`mode = library`, 2026-12-05) briefed ten chapters, staged 47 sources (52 by the end),
+decomposed one round (15 claims, 60 evidence spans, 7 open entries) and surveyed twice: round 1
+closed 5 entries and posed 1, round 2 closed the last 2. At `v_survey_queue = 0` the boundary
+matched no row and the loud fallback paused the quest; every resume re-fired the identical
+boundary two seconds later — a latch. Seven chapters sat at zero claims, most staged sources
+were unmined, the budgets were untouched, and the session had flagged a chapter-owed question
+in prose because the task text forbade posing it. The machine implemented the BRIEF's terminus
+row and not its prohibition: L6 forbids the frontier's shape from ending a quest, and the shape
+was the only reachable terminus. The drained queue is now the work instruction — library mode
+keeps digging, the budget is its honest end, and the cap is the operator's horizon.
+
+**Alternatives considered:** (a) route the drained map back into `decompose` — rejected: BRIEF
+§4.2 gives breadth and library exactly one agenda round (R-B; amending it is the operator's).
+(b) a self-invented stop rule for a round that widens nothing — rejected: R-F (no new rule) and
+BRIEF L6 (never by the frontier's shape); the nets are the three budgets, SR-01 now pausing for
+these kinds, the 128-turn cap and the slow-stall rules. (c) leave breadth alone and fix only
+library — not taken: BRIEF L6 names both modes in one sentence and the breadth latch is the
+same defect (R-C). (d) a new phase kind for the build — rejected: R-F and R-B; the row is DATA
+and the kind already holds the surface.
