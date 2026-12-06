@@ -251,10 +251,16 @@ class PhaseRunnerTest < Minitest::Test
     end
   end
 
+  # ENTRY 4b `budget-enforcement`: the three budget lines are HARD by default
+  # (BRIEF §6 L14, R-13); the per-quest `process_config["modes"]` opt-out is
+  # the operator's escape hatch and is the ONLY way back to the advisory
+  # shape. This test used to carry the shipped default; it now carries the
+  # explicit opt-out — every assertion is byte-unchanged.
   def test_advisory_crossing_signals_never_routes
     conn[:quests].where(id: @quest_id).update(web_call_budget: 1)
     web_calls(2) # 2 ok web calls > the 1-call budget line
-    phase_id = complete_phase("descent")
+    phase_id = complete_phase("descent", process_config:
+      {"modes" => {"quest.web_call_budget" => "advisory"}})
 
     verdict = boundary(phase_id)
 

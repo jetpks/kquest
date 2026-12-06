@@ -76,10 +76,13 @@ class CoverageRowsTest < Minitest::Test
                  "report, depth, breadth, library — the I21 order, the two repeats interleaved above their own hand-off"
     assert_equal ["quest_mode = report", "quest_mode = depth", "quest_mode = breadth", "quest_mode = library"],
                  [17, 19, 20, 21].map { |o| row_at(o)[:guard] }
-    # I30 (I01 DR-32): the zeros-refusal route row leads the wildcard block at
-    # ordinal 50; the base seven follow byte-identical at 51..57.
-    assert_equal 57, rows.size
-    assert_equal %w[any-phase graph_invalid remediate], rows[49].values_at(:from_phase, :event, :to_phase)
+    # I30 (I01 DR-32): the zeros-refusal route row leads the wildcard block;
+    # ENTRY 4b `budget-enforcement` (R-13) puts the build's budget-pause row
+    # at ordinal 50, so the route row leads the block at 51 and the base seven
+    # follow byte-identical at 52..58.
+    assert_equal 58, rows.size
+    assert_equal %w[decompose budget_exhausted paused], rows[49].values_at(:from_phase, :event, :to_phase)
+    assert_equal %w[any-phase graph_invalid remediate], rows[50].values_at(:from_phase, :event, :to_phase)
     assert_equal %w[any-phase any-phase any-phase any-phase any-work-phase any-finisher-phase any-work-phase],
                  rows.last(7).map { |r| r[:from_phase] }, "ordinals 51..57 are the base wildcard block"
     coverage = rows.select { |r| r[:guard].include?("v_unbuilt_chapters") }

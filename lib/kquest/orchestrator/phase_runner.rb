@@ -977,16 +977,22 @@ module Kquest
         end
       end
 
-      # The budget-line mode (DR-09): quest.* lines read the quest-local
-      # `process_config["modes"]` toggle (advisory default); engine.* lines
-      # read the engine_config row's mode; the structural backstops are hard
-      # by nature (I06 §6.1's ledger).
+      # The budget-line mode: the three quest.* budget lines ENFORCE by
+      # default — every quest, every mode (BRIEF §6 L14, R-13 2026-12-06;
+      # landed by ENTRY 4b `budget-enforcement`) — and the per-quest
+      # `process_config["modes"]` toggle is the operator's opt-out to
+      # advisory. Every OTHER quest.* line keeps the landed advisory default
+      # (DR-09's shape, unchanged); engine.* lines read the engine_config
+      # row's mode; the structural backstops are hard by nature (I06 §6.1's
+      # ledger). The three budget keys are exactly QUEST_BUDGET_COLUMNS' keys
+      # (the column IS the line — GuardValues, one naming, no second list).
       def rule_mode(rule, config)
         key = rule.fetch(:config_key)
         if key.start_with?("engine.")
           config.fetch(:engine).fetch(key, {}).fetch(:mode, "advisory")
         else
-          config.fetch(:process).fetch("modes", {}).fetch(key, "advisory")
+          default_mode = GuardValues::QUEST_BUDGET_COLUMNS.key?(key) ? "hard" : "advisory"
+          config.fetch(:process).fetch("modes", {}).fetch(key, default_mode)
         end
       end
 
@@ -1409,6 +1415,20 @@ module Kquest
       # the three budget lines), else the landed stop-rule default, else the
       # engine/tool lines.
       def config_value(key)
+        value = resolved_config_value(key)
+        # 0 = OFF for the three budget lines (SR-02/SR-03/SR-04 — the
+        # SR-05/SR-13 "0 = off" convention, ruled with ENTRY 4b
+        # `budget-enforcement`): an accepted 0 budget is NO CAP. Left as a 0
+        # threshold it would fire on the first token or cent (`tokens_used >
+        # 0`) and route an accepted quest at its first boundary; as nil the
+        # line has no threshold, so it cannot cross — and the transition
+        # guards' RHS resolves nil too (compare → false).
+        return nil if value && QUEST_BUDGET_COLUMNS.key?(key) && value.zero?
+
+        value
+      end
+
+      def resolved_config_value(key)
         process = @config.fetch(:process)
         return BigDecimal(process.fetch(key).to_s) if process.key?(key)
 

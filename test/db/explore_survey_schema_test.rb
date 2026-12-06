@@ -244,17 +244,18 @@ class ExploreSurveySchemaTest < Minitest::Test
     assert_equal 8, seeded, "the eight I21 seed rows carry the DR-26 citation"
 
     conn.transaction do
-      conn.run(migration_sql(:down, MIGRATION_I30)) # I30 first — the rollback order (57 → 50)
+      conn.run(migration_sql(:down, MIGRATION_I30)) # I30 first — the rollback order (58 → 51)
       conn.run(migration_sql(:down))
       remaining = conn[:phase_transitions].to_a
-      # 57 − 7 (I30's down, run first) − 8 = 42: the 39 base rows + the I01
-      # DR-29 report-mode repeat row + the two I01 DR-31 coverage repeat rows,
-      # which are not this migration's and survive its down.
-      assert_equal 42, remaining.size, "the eight seeded I21 rows removed; every other row remains"
+      # 58 − 7 (I30's down, run first) − 8 = 43: the 39 base rows + the I01
+      # DR-29 report-mode repeat row + the two I01 DR-31 coverage repeat rows
+      # + ENTRY 4b's build budget-pause row, which are not this migration's
+      # and survive its down.
+      assert_equal 43, remaining.size, "the eight seeded I21 rows removed; every other row remains"
       assert remaining.none? { |r| r[:from_phase] == "explore" || r[:to_phase] == "survey" }
       raise Sequel::Rollback
     end
-    assert_equal 57, conn[:phase_transitions].count, "rolled back — the table is whole (50 + I30's seven)"
+    assert_equal 58, conn[:phase_transitions].count, "rolled back — the table is whole (51 + I30's seven)"
   end
 
   def test_the_down_refuses_to_delete_an_operator_authored_row_on_the_new_legs
