@@ -337,6 +337,10 @@ export default function Console() {
   const questState = live.questState ?? p.quest.state
   const active = questState === 'active'
   const STATE_BADGE = STATE_VARIANT[questState] ?? 'outline'
+  // The three zeros are owed at phase BOUNDARIES only (operator, 2026-12-06):
+  // a running phase legitimately carries non-zero zeros. `atBoundary` gates
+  // the amber highlight so the card does not cry wolf mid-run.
+  const atBoundary = live.phase?.state === 'complete' || live.phase?.state === 'failed'
 
   // The SIGNALS still see every event (budgets, state, knowledge); the Ops
   // feed box itself is GONE (U16(a), 2026-12-06 — the operator's ruling: it
@@ -535,9 +539,14 @@ export default function Console() {
               </CardContent>
             </Card>
 
-            {/* KNOWLEDGE (U16(e)): three sections — the three zeros (what must
-                stay zero), the growth items, and the queues. Live at tool
-                cadence: phase.state republishes when its tool count moves. */}
+            {/* KNOWLEDGE (U16(e)): three sections — the three zeros, the growth
+                items, and the queues. Live at tool cadence: phase.state
+                republishes when its tool count moves. The zeros are NOT a
+                running invariant (operator, 2026-12-06): a working phase
+                legitimately creates bare/unreferenced/dual-arm claims and
+                clears them before it ends — ZERO IS OWED AT EACH PHASE
+                BOUNDARY, so the amber highlight only applies when the phase
+                sits at one (complete / failed). */}
             <Card data-testid="knowledge-card">
               <CardHeader>
                 <CardTitle className="text-sm">Knowledge</CardTitle>
@@ -546,10 +555,17 @@ export default function Console() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
-                <KnowledgeGroup title="the three zeros — must stay zero">
-                  <Stat label="bare claims" value={live.knowledge.bareClaims} warn />
-                  <Stat label="unreferenced" value={live.knowledge.unreferenced} warn />
-                  <Stat label="dual-arm" value={live.knowledge.dualArm} warn />
+                <KnowledgeGroup
+                  title="the three zeros"
+                  note={
+                    atBoundary
+                      ? 'the phase is at a boundary — these should be zero'
+                      : 'they fluctuate while a phase works; zero is owed at each boundary'
+                  }
+                >
+                  <Stat label="bare claims" value={live.knowledge.bareClaims} warn={atBoundary} />
+                  <Stat label="unreferenced" value={live.knowledge.unreferenced} warn={atBoundary} />
+                  <Stat label="dual-arm" value={live.knowledge.dualArm} warn={atBoundary} />
                 </KnowledgeGroup>
                 <KnowledgeGroup title="growth">
                   <Stat label="claims" value={live.knowledge.claims} />
@@ -786,13 +802,16 @@ function PhaseClock({ startedAt }: { startedAt: string | null }) {
   return <>{fmtDuration(Math.max(0, now - ms))}</>
 }
 
-// One Knowledge section (the three zeros | growth | queues).
-function KnowledgeGroup({ title, children }: { title: string; children: ReactNode }) {
+// One Knowledge section (the three zeros | growth | queues), with an optional
+// caption — the zeros' caption carries the boundary law so a mid-run non-zero
+// never reads as a fault.
+function KnowledgeGroup({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
     <section className="space-y-1">
       <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
         {title}
       </h3>
+      {note && <p className="text-[11px] text-muted-foreground">{note}</p>}
       <div className="space-y-0.5">{children}</div>
     </section>
   )

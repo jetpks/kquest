@@ -274,6 +274,9 @@ describe('Quests/Console', () => {
     expect(knowledge.textContent).toContain('the three zeros')
     expect(knowledge.textContent).toContain('frontier open')
     expect(knowledge.textContent).toContain('35')
+    // the zeros are owed at BOUNDARIES, not during a run: the fixture's phase
+    // is complete, so the boundary caption renders.
+    expect(knowledge.textContent).toContain('the phase is at a boundary')
     const state = container.querySelector('[data-testid="state-card"]')!
     expect(state.textContent).toContain('decompose')
     expect(state.textContent).toContain('17')
@@ -287,6 +290,15 @@ describe('Quests/Console', () => {
     // the deleted lines (U16(c)): no "writer model", no "operator session"
     expect(state.textContent).not.toContain('writer model')
     expect(state.textContent).not.toContain('operator session')
+  })
+
+  it('does not present mid-run zeros as a fault: a running phase says they fluctuate', () => {
+    const { container } = renderPage({
+      snapshot: { ...base.snapshot, phase: { ...base.snapshot.phase!, state: 'running' } },
+    })
+    const knowledge = container.querySelector('[data-testid="knowledge-card"]')!
+    expect(knowledge.textContent).toContain('zero is owed at each boundary')
+    expect(knowledge.textContent).not.toContain('the phase is at a boundary')
   })
 
   it('renders the signal banner empty state (no fabricated pathologies)', () => {
