@@ -132,6 +132,10 @@ class PhaseStateLiveCountsTest < Minitest::Test
                                seq: i + 1, tool: "status", args: Sequel.lit("'{}'::jsonb"),
                                result: Sequel.lit("'{}'::jsonb"), ok: true)
     end
+    # The context bar resets with a fresh context window: the LATEST session's
+    # peak, never the phase's historical max.
+    conn[:sessions].where(id: older).update(context_tokens_peak: 190_000)
+    conn[:sessions].where(id: @session_id).update(context_tokens_peak: 9_000)
     conn[:phases].where(id: @phase_id).update(started_at: Time.now.utc, state: "running")
     project!
     data = events("phase.state").last
@@ -139,6 +143,8 @@ class PhaseStateLiveCountsTest < Minitest::Test
                  "one llm row per loop turn; the latest session's count is the cap's numerator"
     assert_equal 2, data["tool_calls"],
                  "the latest session's tool calls — never the phase sum across attempts"
+    assert_equal 9_000, data["context_tokens"],
+                 "the latest session's peak — a fresh session starts its bar over"
   end
 
   def test_spend_tick_carries_the_cumulative_mirror

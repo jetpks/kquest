@@ -32,14 +32,14 @@ module Kquest
       # session's, not the phase's sum across re-launches.
       def for_quest(quest_id)
         tools = tool_calls_by_session(quest_id)
-        peaks = peak_by_phase(quest_id)
+        peaks = peak_by_session(quest_id)
         latest = latest_session_by_phase(quest_id)
         windows = window_by_model(latest.transform_values { |s| s[:model] })
         turns = llm_calls_by_session(quest_id)
         @conn[:phases].where(quest_id: quest_id).select_map(:id).to_h do |id|
           session = latest[id]
           [id, {tool_calls: session ? (tools[session[:id]] || 0) : 0,
-                context_peak: peaks[id],
+                context_peak: session && peaks[session[:id]],
                 context_window: windows[id],
                 model: session && session[:model],
                 session_started_at: session && session[:started_at],
@@ -83,12 +83,15 @@ module Kquest
              .to_hash(:session_id, :n)
       end
 
-      def peak_by_phase(quest_id)
+      # PER SESSION (operator, 2026-12-06): the rail's context bar must reset
+      # with a fresh context window. Grouped by phase it reported the phase's
+      # historical max, so a brand-new session showed the previous one's peak
+      # while turns/tool calls (session-scoped) had already reset.
+      def peak_by_session(quest_id)
         @conn[:sessions].where(quest_id: quest_id)
              .exclude(context_tokens_peak: nil)
-             .group(:phase_id)
-             .select(:phase_id, Sequel.lit("max(context_tokens_peak) AS peak"))
-             .to_hash(:phase_id, :peak)
+             .select_map(%i[id context_tokens_peak])
+             .to_h
       end
 
       # The latest session names the phase (the console's `model` label), its
