@@ -343,7 +343,7 @@ quest, and the only hands.
    by default for every quest and every mode. A crossing routes by the transition table's specific
    row first: a breadth or library work phase to `quest-done` (budget), a report-bearing work phase
    to synthesis, never reportless, and the two pauses below. **The build pauses**: the seeds carry
-   `decompose / budget_exhausted → paused` as their own row at ordinal 50, and the console derives
+   `decompose / budget_exhausted → paused` as their own row at ordinal 54, and the console derives
    `budget-finisher` with the raise-or-dispose options; a finisher's crossing pauses the same way
    (`any-finisher-phase / budget_exhausted → paused`). The **per-quest opt-out**
    (`process_config["modes"]`) restores `advisory` for that quest and line — the line then still
@@ -754,7 +754,7 @@ anywhere above.
 | v1 clause, in this document's words | Verdict | Authority |
 |---|---|---|
 | Budgets are "signals, advisory — toggleable per line to hard", and a crossing has no menu | **Superseded** | BRIEF §5 (amended 2026-12-06) and §6 L14: the three `quest.*` lines enforce by default for every quest and mode, the per-quest opt-out restores advisory, and a crossing presents a menu (§2.8 item 6) |
-| A budget crossing is handled only at a finisher phase; the build runs to its own exit | **Superseded** | The seeds' `decompose / budget_exhausted → paused` row at ordinal 50: the build pauses and presents (§2.8) |
+| A budget crossing is handled only at a finisher phase; the build runs to its own exit | **Superseded** | The seeds' `decompose / budget_exhausted → paused` row at ordinal 54: the build pauses and presents (§2.8) |
 | The transcript ceilings as byte counts read by the watcher under `engine.*` keys | **Superseded** | I04 DR-14 and the 2026-11-28 token ruling: the wall is a fraction of the usable window (`llm_providers.ceiling_warn_tokens` / `ceiling_hard_tokens`), and a work phase ends and routes rather than pausing (§2.8, §2.11) |
 | The frontier inspector as a page named for inspection, reading the frontier's mass as a fuse | **Superseded** | The page is the map: the frontier is stored, unowed, and paired with the skeleton-derived queue (§2.7; BRIEF §6 L4) |
 | A periodic cap-telemetry job folding cap records into a blind-spot metric | **Retired** | The record is written inside the read's own transaction and rolled up by a read; the index keeps the name, the machine has no such job (§2.11, §4.2) |
