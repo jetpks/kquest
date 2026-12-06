@@ -358,7 +358,8 @@ quest, and the only hands.
    the full audited tool surface, with an audit-guarded end-and-resume; it is the alternative to
    restarting after a stop-loud, and it reuses the one chat surface.
 
-The advisory alternative is gone from the machine, not merely from this prose: the first edition's
+The advisory **default** is gone from the machine, not merely from this prose, and the per-quest opt-out
+is the only route back to advisory: the first edition's
 "no menu fires" row is now the *only* fate of an opted-out line, and the ladder's rung gates remain a
 reviewable default rather than a gate (DR-06 — the durable carrier I07 named is a schema patch this
 host applied at arc entry 2, and its rows are the routing map's cited evidence).

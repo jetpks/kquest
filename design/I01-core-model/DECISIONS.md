@@ -112,15 +112,16 @@ root)
    `coverage_census_test.rb` want the records sequential from DR-01, and I08's
    `check-consumption.sh` pins the `## DR-12 ` header — and the readers' law stands: the
    document adapts.
-6. **One deliberate anchor carry, stated as such.** I04's failure-mode catalog cites this
-   file by the section marker `launch path + reaper` (FM-16,
-   `design/I04-agent-loop/artifacts/failure-modes.tsv`), and the design census's
-   `failure_modes_census_test.rb` asserts that the marker is present in this file. The phrase
-   is kept here, in this record only, so the citation resolves. It names the enforcement home
-   of one active writer per quest — the orchestrator's launch path + reaper — which DR-12's
-   stub points at (v2 §2.5, §2.9) and whose law is I04's to state
-   ([I04 DR-05](../I04-agent-loop/DECISIONS.md)). No other v1 record body is carried anywhere
-   in this file.
+6. **One deliberate anchor carry, stated as such.** I04's failure-mode catalog (FM-16,
+   `design/I04-agent-loop/artifacts/failure-modes.tsv`) cited this file by the section marker
+   `launch path + reaper`. Since I39 the row's evidence cell points at
+   `design/I01-core-model/DESIGN.md §launch path and reaper` — §2.9 of the second edition — and
+   the design census's `failure_modes_census_test.rb` asserts that anchor in the file the cell
+   names, so nothing resolves through this file. The phrase stays here, in this record only, as
+   the record's own words: it names the enforcement home of one active writer per quest — the
+   orchestrator's launch path + reaper — which DR-12's stub points at (v2 §2.5, §2.9) and whose
+   law is I04's to state ([I04 DR-05](../I04-agent-loop/DECISIONS.md)). No other v1 record body
+   is carried anywhere in this file.
 
 **Rationale:** The operator's ruling (c) of 2026-12-05: re-baseline is the preference — the
 result should be an entirely new and coherent set of design documents, with the priors kept
