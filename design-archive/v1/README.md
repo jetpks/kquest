@@ -24,7 +24,7 @@ One directory per component. Each is produced by its second-edition lane as that
 | `I02-cross-quest/` | I02 cross-quest | the ruled layout — archived by its lane when it lands |
 | `I03-retrieval/` | I03 retrieval | the ruled layout — archived by its lane when it lands |
 | `I04-agent-loop/` | I04 agent-loop | the ruled layout — archived by its lane when it lands |
-| `I05-tool-surface/` | I05 tool-surface | the ruled layout — archived by its lane when it lands |
+| [I05-tool-surface/](I05-tool-surface/) | I05 tool-surface | archived 2026-12-06 (the `archivist` lane of `design-v2-tool-surface`): [DESIGN.md](I05-tool-surface/DESIGN.md) sha256 `cee47daf…` (37,545 bytes); [DECISIONS.md](I05-tool-surface/DECISIONS.md) sha256 `91bcfb29…` (55,445 bytes) |
 | [I06-quest-process/](I06-quest-process/) | I06 quest-process | archived 2026-12-05 (the `archivist` lane of `design-v2-quest-process`): [DESIGN.md](I06-quest-process/DESIGN.md) sha256 `bab2171e…` (50,345 bytes); [DECISIONS.md](I06-quest-process/DECISIONS.md) sha256 `1e0a0cd1…` (28,274 bytes) |
 | `I07-assurance/` | I07 assurance | the ruled layout — archived by its lane when it lands |
 | `I08-app-architecture/` | I08 app-architecture | the ruled layout — archived by its lane when it lands |

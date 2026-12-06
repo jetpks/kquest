@@ -51,7 +51,7 @@ EVIDENCE: schema-law (ck_claim_derivations_no_self)
 REFUSAL: WRONG-ENDPOINT: derives_from requires a claim target, %{got} — wire claim-to-claim; evidence links to claims through evidence_add (supports/contradicts), not edge_add
 ```
 
-EVIDENCE: design/I01-core-model/DESIGN.md §3.10
+EVIDENCE: design/I01-core-model/DESIGN.md §2.3
 
 ### refusal: kind-unknown
 
