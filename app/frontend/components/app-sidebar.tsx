@@ -124,16 +124,27 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     isActive={url.startsWith(`/quests/${quest.id}`)}
                   >
                     <Link href={`/quests/${quest.id}/console`}>
-                      <span
-                        className={`size-2 shrink-0 rounded-full ${
-                          STATE_DOT[quest.state] ?? "bg-muted-foreground/40"
-                        }`}
-                      />
-                      <span className="truncate">{quest.topic}</span>
+                      {/* The dot rides a 16px icon column so its CENTRE lines
+                          up with the lucide icons above and below it (Fleet,
+                          New quest, Alerts): a bare 8px dot at flex-start
+                          aligned its left edge with their left edge and read
+                          ~4px left of centre — and in icon mode the column IS
+                          the collapsed button's 16px content box, so the dot
+                          centres there too (operator, 2026-12-06). */}
+                      <span className="flex size-4 shrink-0 items-center justify-center">
+                        <span
+                          className={`size-2 rounded-full ${
+                            STATE_DOT[quest.state] ?? "bg-muted-foreground/40"
+                          }`}
+                        />
+                      </span>
+                      <span className="truncate group-data-[collapsible=icon]:hidden">
+                        {quest.topic}
+                      </span>
                     </Link>
                   </SidebarMenuButton>
                   {quest.state === 'active' && quest.awaiting_inference_since && (
-                    <div className="px-2 text-xs text-muted-foreground">
+                    <div className="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
                       {standbyLine(quest.awaiting_inference_since)}
                     </div>
                   )}
