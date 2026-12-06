@@ -421,13 +421,16 @@ export default function Console() {
           )}
         </section>
 
-        {/* The main grid: transcript dominates; the snapshot rail sits beside. */}
-        <div className="grid gap-4 lg:grid-cols-3">
-          <div className="space-y-4 lg:col-span-2">
+        {/* The main grid: transcript dominates; the snapshot rail sits beside.
+            `min-w-0` on BOTH children: a grid item's default min-width is its
+            min-content, so one long mono value would widen the page and scroll
+            horizontally on a narrow viewport (the operator's 2026-12-06 find). */}
+        <div className="grid min-w-0 gap-4 lg:grid-cols-3">
+          <div className="min-w-0 space-y-4 lg:col-span-2">
             <AgentPane questId={questId} streamUrl={p.stream_url} />
           </div>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             {/* PHASE STATE (U16(c), 2026-12-06): the old box rendered an
                 opaque `kind r15/1 · running` sentence, a "writer model" line
                 that came and went (it reads the newest spend.tick, so it is
@@ -454,22 +457,28 @@ export default function Console() {
                       <Field label="attempt" value={String(live.phase.attempt_no)} />
                     </dl>
                     <dl className="space-y-1 text-xs">
-                      <Field label="model" value={live.budgets.lastModel ?? '—'} />
-                      <Field
-                        label="context"
-                        value={
-                          live.phase.context_tokens !== null && live.phase.context_window
-                            ? `${fmtTokens(live.phase.context_tokens)} / ${fmtTokens(live.phase.context_window)} (${Math.round((100 * live.phase.context_tokens) / live.phase.context_window)}%)`
-                            : '—'
-                        }
-                      />
+                      <Field label="model" value={live.phase.model ?? live.budgets.lastModel ?? '—'} />
                       <Field label="started" value={startedLabel(live.phase.started_at)} />
                       <Field
                         label="elapsed"
                         value={<PhaseClock startedAt={live.phase.started_at} />}
                       />
                       <Field label="tool calls" value={String(live.phase.tool_calls)} />
+                      {/* The turn cap is a PHASE bound (the LoopDriver's
+                          per-session backstop), so it lives here, not in the
+                          quest-lifetime Budgets box (operator, 2026-12-06). */}
+                      <Field label="turn cap" value={String(p.snapshot.caps.turns)} />
                     </dl>
+                    {live.phase.context_tokens !== null && live.phase.context_window ? (
+                      <BudgetRow
+                        label="context window"
+                        used={live.phase.context_tokens}
+                        cap={live.phase.context_window}
+                        fmt={fmtTokens}
+                      />
+                    ) : (
+                      <p className="text-xs text-muted-foreground">context window — not measured yet</p>
+                    )}
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">
@@ -522,7 +531,6 @@ export default function Console() {
                     label="phases launched"
                     value={`${p.snapshot.caps.phases_used} / ${p.snapshot.caps.phases}`}
                   />
-                  <Field label="turns per session" value={`cap ${p.snapshot.caps.turns}`} />
                 </dl>
               </CardContent>
             </Card>
@@ -579,7 +587,7 @@ export default function Console() {
             tabs and the contracts (testids, the disabled law) stay
             machine-checkable. */}
         <Tabs defaultValue="doors" data-testid="steering">
-          <TabsList>
+          <TabsList className="h-auto w-full flex-wrap justify-start">
             <TabsTrigger value="doors">Steering doors</TabsTrigger>
             <TabsTrigger value="menus">Runtime menus</TabsTrigger>
             <TabsTrigger value="routing">Routing & ladder</TabsTrigger>
@@ -722,10 +730,11 @@ function BudgetRow({
   const pressure = cap > 0 && used >= cap ? 100 : ratio >= 0.9 ? 90 : 0
   return (
     <div className="space-y-1">
-      <div className="flex items-baseline justify-between">
-        <span className="text-muted-foreground">{label}</span>
-        <span className="font-mono">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="shrink-0 text-muted-foreground">{label}</span>
+        <span className="truncate font-mono">
           {fmt(used)} / {fmt(cap)}
+          {cap > 0 && <span className="text-muted-foreground"> · {Math.round((100 * used) / cap)}%</span>}
         </span>
       </div>
       <Progress
@@ -755,9 +764,9 @@ function Stat({ label, value, warn = false }: { label: string; value: number; wa
 // value is mono — the eye reads the value, never the sentence.
 function Field({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-2">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="truncate font-mono text-foreground">{value}</dd>
+    <div className="flex min-w-0 items-baseline justify-between gap-2">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 truncate text-right font-mono text-foreground">{value}</dd>
     </div>
   )
 }
@@ -789,11 +798,24 @@ function KnowledgeGroup({ title, children }: { title: string; children: ReactNod
   )
 }
 
-// A phase's local start time (the console's clock; the wire's is ISO/UTC).
+// A phase's start: DATE + 24-hour time + the local time zone (operator,
+// 2026-12-06 — a bare clock time neither dates the phase nor says which zone
+// the reader is in). The wire carries ISO/UTC; this renders in the browser's
+// zone and names it.
+const STARTED_FORMAT = new Intl.DateTimeFormat(undefined, {
+  month: 'short',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+  timeZoneName: 'short',
+})
+
 function startedLabel(iso: string | null): string {
   if (!iso) return '—'
   const ms = Date.parse(iso)
-  return Number.isFinite(ms) ? new Date(ms).toLocaleTimeString() : '—'
+  return Number.isFinite(ms) ? STARTED_FORMAT.format(new Date(ms)) : '—'
 }
 
 // cache read / (input + cache read) — the share of prompt tokens served from

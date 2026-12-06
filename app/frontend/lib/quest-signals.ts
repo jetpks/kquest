@@ -98,6 +98,7 @@ export function deriveConsoleState(
         attempt_no: num(phaseEvent.payload.attempt_no),
         state: str(phaseEvent.payload.phase_state) ?? '—',
         started_at: str(phaseEvent.payload.started_at),
+        model: str(phaseEvent.payload.model),
         tool_calls: num(phaseEvent.payload.tool_calls),
         context_tokens: nullableNum(phaseEvent.payload.context_tokens),
         context_window: nullableNum(phaseEvent.payload.context_window),
@@ -270,12 +271,17 @@ export function fmtBytes(n: number): string {
   return `${n}B`
 }
 
+// Zero-padded seconds/minutes (U16 feedback, 2026-12-06): an elapsed clock
+// whose width shifts as it crosses 9s -> 10s (and 9m -> 10m) reads as a
+// jittering field. Seconds are always two digits; the hours form pads its
+// minutes the same way.
 export function fmtDuration(ms: number): string {
-  const s = Math.floor(ms / 1_000)
-  if (s < 60) return `${s}s`
+  const s = Math.max(0, Math.floor(ms / 1_000))
+  const ss = String(s % 60).padStart(2, '0')
+  if (s < 60) return `${ss}s`
   const m = Math.floor(s / 60)
-  if (m < 60) return `${m}m${s % 60 ? `${s % 60}s` : ''}`
-  return `${Math.floor(m / 60)}h${m % 60 ? `${m % 60}m` : ''}`
+  if (m < 60) return `${m}m${ss}s`
+  return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
 }
 
 // One terminal line per event: the type chip's text + the humanized payload.

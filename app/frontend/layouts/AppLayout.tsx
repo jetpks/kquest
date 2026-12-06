@@ -40,6 +40,17 @@ function titleFromUrl(url: string): string {
   return 'Kquest'
 }
 
+// The collapse state must survive a page load (operator, 2026-12-06): the
+// shadcn provider writes `sidebar_state` to a cookie on every toggle but only
+// reads it as its initial `defaultOpen` — the vendored default is `true`, so a
+// refresh re-opened the rail. Read the cookie (client-only; a full-page POST
+// remounts the provider, an Inertia visit keeps it mounted).
+export function sidebarDefaultOpen(): boolean {
+  if (typeof document === 'undefined') return true
+  const match = document.cookie.match(/(?:^|;\s*)sidebar_state=(true|false)/)
+  return match ? match[1] === 'true' : true
+}
+
 export default function AppLayout({
   children,
   mainClassName = 'max-w-5xl',
@@ -82,9 +93,9 @@ export default function AppLayout({
 
   return (
     <TooltipProvider>
-      <SidebarProvider>
+      <SidebarProvider defaultOpen={sidebarDefaultOpen()}>
         <AppSidebar />
-        <SidebarInset>
+        <SidebarInset className="min-w-0">
           <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4 transition-[width,height] group-data-[collapsible=icon]/sidebar-wrapper:h-12 md:gap-3">
             {/* The desktop collapse/expand trigger lives in the sidebar
                 footer (U15); the header keeps one for MOBILE, where the rail
@@ -104,7 +115,7 @@ export default function AppLayout({
             )}
           </header>
 
-          <main className={`mx-auto flex-1 ${mainClassName} px-6 py-6`}>
+          <main className={`mx-auto w-full min-w-0 flex-1 ${mainClassName} px-6 py-6`}>
             {children}
           </main>
         </SidebarInset>

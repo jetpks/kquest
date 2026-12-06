@@ -67,7 +67,7 @@ const base: ConsoleProps = {
     frontier_open: 35, frontier_mass: 12.4, decompose_remaining: 3,
     phase: {
       kind: 'decompose', round_no: 2, attempt_no: 1, state: 'complete',
-      started_at: '2026-12-06T01:00:00Z', tool_calls: 17,
+      started_at: '2026-12-06T01:00:00Z', model: 'planner-x', tool_calls: 17,
       context_tokens: 42000, context_window: 100000,
     },
   },

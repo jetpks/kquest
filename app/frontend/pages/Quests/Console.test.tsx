@@ -71,7 +71,7 @@ const base: ConsoleProps = {
     frontier_open: 35, frontier_mass: 12.4, decompose_remaining: 3,
     phase: {
       kind: 'decompose', round_no: 2, attempt_no: 1, state: 'complete',
-      started_at: '2026-12-06T01:00:00Z', tool_calls: 17,
+      started_at: '2026-12-06T01:00:00Z', model: 'planner-x', tool_calls: 17,
       context_tokens: 42000, context_window: 100000,
     },
   },
@@ -270,7 +270,6 @@ describe('Quests/Console', () => {
     expect(budget.textContent).toContain('input cached')
     expect(budget.textContent).toContain('cache %')
     expect(budget.textContent).toContain('43 / 200')
-    expect(budget.textContent).toContain('cap 128')
     const knowledge = container.querySelector('[data-testid="knowledge-card"]')!
     expect(knowledge.textContent).toContain('the three zeros')
     expect(knowledge.textContent).toContain('frontier open')
@@ -278,6 +277,13 @@ describe('Quests/Console', () => {
     const state = container.querySelector('[data-testid="state-card"]')!
     expect(state.textContent).toContain('decompose')
     expect(state.textContent).toContain('17')
+    // the turn cap is a PHASE bound — it lives in the State card, never the
+    // quest-lifetime Budgets box (operator, 2026-12-06)
+    expect(state.textContent).toContain('turn cap')
+    expect(state.textContent).toContain('128')
+    // the context ratio is a bar (the Budgets rows' shape), not a text field
+    expect(state.textContent).toContain('context window')
+    expect(state.textContent).toContain('42.0k / 100.0k')
     // the deleted lines (U16(c)): no "writer model", no "operator session"
     expect(state.textContent).not.toContain('writer model')
     expect(state.textContent).not.toContain('operator session')
