@@ -160,7 +160,7 @@ module Kquest
 
       def initialize(conn:, session:, ledger:, config:, write_guard: nil, budgeter: nil,
                      watch: nil, result_cap: DEFAULT_RESULT_CAP_BYTES, deadline_sleeper: nil,
-                     failure_log: nil, on_result: nil)
+                     failure_log: nil, on_result: nil, on_start: nil)
         @conn = conn
         @session = session
         @ledger = ledger
@@ -172,6 +172,15 @@ module Kquest
         # every tool result (this method) fires it with the pane-rendered
         # shape. Optional; the ladder's rigs construct without it.
         @on_result = on_result
+        # The INVOCATION seam (2026-12-06): fires at DISPATCH, before the tool
+        # runs, with the session's cumulative invocation count — the console's
+        # `tool.start` stream event. The audit row lands on completion, so the
+        # completion-derived count sat still for the length of a slow call
+        # (a first-touch source_read constructs the source's chunks) and the
+        # operator read "completed" as "successful". Counting at dispatch
+        # counts every call, refusals and failures included.
+        @on_start = on_start
+        @invocations = 0
         @result_cap = result_cap
         @tool_timeout = Engine.config_value(config, "engine.tool_timeout_s")
         @alert_at = Engine.config_value(config, "engine.unknown_tool_alert_at")
@@ -242,6 +251,11 @@ module Kquest
       # ── the wrapped execution (the gem calls HarnessedTool#execute) ────
 
       def invoke(tool, audit_name:, **args)
+        # Count FIRST (2026-12-06): every attempted call — a marker-arguments
+        # refusal, a write-guard refusal, a deadline, a success — is a call the
+        # model made. The publisher rides the runner's seam.
+        @invocations += 1
+        @on_start&.call(audit_name, @invocations)
         return tool_arguments_failure!(audit_name) if marker_arguments?(args)
 
         outcome = nil

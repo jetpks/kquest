@@ -93,13 +93,14 @@ export function deriveConsoleState(
   // attempt identity plus the phase's timing, its tool calls, and the
   // session's peak context vs the provider's usable window. A phase with no
   // event yet falls back to the load snapshot.
-  const phase = phaseEvent
+  const phase: NonNullable<ConsoleSnapshot['phase']> | null = phaseEvent
     ? {
         kind: str(phaseEvent.payload.phase_kind) ?? '—',
         round_no: num(phaseEvent.payload.round_no),
         attempt_no: num(phaseEvent.payload.attempt_no),
         state: str(phaseEvent.payload.phase_state) ?? '—',
         started_at: str(phaseEvent.payload.started_at),
+        session_id: str(phaseEvent.payload.session_id),
         session_started_at: str(phaseEvent.payload.session_started_at),
         model: str(phaseEvent.payload.model),
         turns: num(phaseEvent.payload.turns),
@@ -107,7 +108,24 @@ export function deriveConsoleState(
         context_tokens: nullableNum(phaseEvent.payload.context_tokens),
         context_window: nullableNum(phaseEvent.payload.context_window),
       }
-    : snapshot.phase
+    : (snapshot.phase ? { ...snapshot.phase } : null)
+
+  // The INVOCATION count (2026-12-06): the harness publishes `tool.start` at
+  // DISPATCH with the session's cumulative call count, so the rail moves when
+  // the model CALLS — not when a slow call finishes and audits (a first-touch
+  // source_read constructs its source's chunks first; the audit-derived count
+  // sat still, and "completed" read as "successful"). The audit count is the
+  // FLOOR, so a replayed or stale start can never undercount calls already
+  // recorded; a start from another session (an operator session, an earlier
+  // one) is ignored.
+  const startEvent = latestByType['tool.start']
+  if (phase) {
+    const startCalls =
+      startEvent && (!phase.session_id || startEvent.payload.session_id === phase.session_id)
+        ? num(startEvent.payload.calls)
+        : 0
+    phase.tool_calls = Math.max(phase.tool_calls, startCalls)
+  }
 
   // The overlay law: the newest positive reading wins — a wire 0 that means
   // "no reading" can't exist because the load snapshot fills the gap.

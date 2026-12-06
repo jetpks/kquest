@@ -71,7 +71,8 @@ const base: ConsoleProps = {
     frontier_open: 35, frontier_mass: 12.4, decompose_remaining: 3,
     phase: {
       kind: 'decompose', round_no: 2, attempt_no: 1, state: 'complete',
-      started_at: '2026-12-06T01:00:00Z', session_started_at: '2026-12-06T01:20:00Z',
+      started_at: '2026-12-06T01:00:00Z', session_id: 's1',
+      session_started_at: '2026-12-06T01:20:00Z',
       model: 'planner-x', turns: 9, tool_calls: 17,
       context_tokens: 42000, context_window: 100000,
     },
@@ -317,6 +318,39 @@ describe('Quests/Console', () => {
         expect(state.textContent).toContain('88.0k / 229.4k')
         expect(state.textContent).toContain('planner-y')
       })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  // U16 (2026-12-06): the rail counts a call when the model MAKES it. The audit
+  // row lands on completion, so a slow source_read left the number still — and
+  // "completed" read as "successful". `tool.start` carries the session's
+  // cumulative invocation count; the audit count stays the floor.
+  it('counts tool calls at dispatch: tool.start raises the rail, another session is ignored', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    try {
+      const { container } = renderPage()
+      const dd = (label: string) => {
+        const dt = Array.from(container.querySelectorAll('dt')).find((n) => n.textContent === label)
+        return dt?.nextElementSibling?.textContent ?? ''
+      }
+      const emit = (payload: Record<string, unknown>) => {
+        for (const s of FakeEventSource.instances) s.emit('tool.start', payload)
+      }
+
+      expect(dd('tool calls')).toBe('17') // the audit-derived load state
+      emit({ session_id: 's1', tool: 'source_read', calls: 8423 })
+      await waitFor(() => expect(dd('tool calls')).toBe('8423'))
+
+      // a start from ANOTHER session (an operator session, an earlier one)
+      emit({ session_id: 'other', tool: 'source_grep', calls: 9977 })
+      await waitFor(() => expect(dd('tool calls')).toBe('8423'))
+
+      // the audit-derived count is the FLOOR: a lower/older start never regresses it
+      emit({ session_id: 's1', tool: 'status', calls: 5 })
+      await waitFor(() => expect(dd('tool calls')).toBe('17'))
     } finally {
       vi.unstubAllGlobals()
     }

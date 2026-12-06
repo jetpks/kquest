@@ -44,7 +44,8 @@ class ToolHarnessTest < Minitest::Test
 
   # ── the rig ──────────────────────────────────────────────────────────
 
-  def build_engine(contract:, tools: [], config_overrides: {}, write_guard: :default, tenancy: nil)
+  def build_engine(contract:, tools: [], config_overrides: {}, write_guard: :default, tenancy: nil,
+                   on_start: nil)
     tenancy ||= PipelineFixtures.mint_tenancy(conn)
     @user_id = tenancy[:user_id]
     conn[:llm_providers].where(name: "harness-test-provider").delete
@@ -72,7 +73,8 @@ class ToolHarnessTest < Minitest::Test
     governor = Kquest::Engine::RetryGovernor.new(conn: conn, config: cfg, supervisor: supervisor,
                                                  sleeper: ->(_) {})
     harness = Kquest::Engine::ToolHarness.new(conn: conn, session: session, ledger: ledger,
-                                              config: cfg, write_guard: guard, budgeter: budgeter)
+                                              config: cfg, write_guard: guard, budgeter: budgeter,
+                                              on_start: on_start)
     driver = Kquest::Engine::LoopDriver.new(conn: conn, desk: desk, harness: harness, ledger: ledger,
                                             budgeter: budgeter, watch: nil, governor: governor,
                                             supervisor: supervisor, contract: contract,
@@ -142,6 +144,29 @@ class ToolHarnessTest < Minitest::Test
     parameters { {"type" => "object", "properties" => {"say" => {"type" => "string"}}} }
 
     def execute(say: "", **_rest) = {echo: say}
+  end
+
+  # ── the INVOCATION seam (2026-12-06) ───────────────────────────────────
+
+  # The console's `tool.start`: the harness fires the publisher seam at
+  # DISPATCH with the session's cumulative call count, so the rail moves when
+  # the model CALLS — not when the audit row lands on completion (a slow
+  # source_read left the completion-derived count still, and "completed" read
+  # as "successful"). Every attempt counts.
+  def test_the_invocation_seam_fires_per_call_at_dispatch_cumulatively
+    starts = []
+    _, rig = build_engine(contract: terminal_on_text_contract,
+                          on_start: ->(tool, calls) { starts << [tool, calls] })
+    tool = Object.new
+    def tool.execute(**) = {ok: true}
+
+    rig[:harness].invoke(tool, audit_name: "status")
+    rig[:harness].invoke(tool, audit_name: "source_read")
+
+    assert_equal [["status", 1], ["source_read", 2]], starts,
+                 "one cumulative count per dispatch, in call order"
+    assert_equal 2, conn[:tool_calls].where(session_id: @session_id).count,
+                 "the audit still lands once per call (completion-time, unchanged)"
   end
 
   # ── FM-04: the tool deadline (E-WEDGE) ─────────────────────────────────

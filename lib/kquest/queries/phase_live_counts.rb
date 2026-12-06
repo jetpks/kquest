@@ -38,7 +38,8 @@ module Kquest
         turns = llm_calls_by_session(quest_id)
         @conn[:phases].where(quest_id: quest_id).select_map(:id).to_h do |id|
           session = latest[id]
-          [id, {tool_calls: session ? (tools[session[:id]] || 0) : 0,
+          [id, {session_id: session && session[:id],
+                tool_calls: session ? (tools[session[:id]] || 0) : 0,
                 context_peak: session && peaks[session[:id]],
                 context_window: windows[id],
                 model: session && session[:model],

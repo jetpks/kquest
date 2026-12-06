@@ -55,7 +55,7 @@ class PhaseStateLiveCountsTest < Minitest::Test
     conn[:phases].where(id: @phase_id).update(started_at: Time.now.utc, state: "running")
     project!
     data = events("phase.state").last
-    %w[started_at ended_at model session_started_at turns tool_calls context_tokens
+    %w[started_at ended_at model session_id session_started_at turns tool_calls context_tokens
        context_window web_calls_used claims evidence dual_arm_claims].each do |field|
       assert data.key?(field), "the phase payload carries #{field} (U16)"
     end

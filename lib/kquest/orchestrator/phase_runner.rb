@@ -1108,10 +1108,25 @@ module Kquest
                                                      sleeper: ->(s) { sleep s })
         tools = Kquest::Tools.registry(OPERATOR_SURFACE, conn: @conn, session: session,
                                        ledger: ledger, config: config.fetch(:tools))
-        harness = Kquest::Engine::ToolHarness.new(conn: @conn, session: session, ledger: ledger,
-                                                  config: config.fetch(:engine),
-                                                  write_guard: @supervisor.write_guard_for(session),
-                                                  budgeter: budgeter)
+        harness = Kquest::Engine::ToolHarness.new(
+          conn: @conn, session: session, ledger: ledger,
+          config: config.fetch(:engine),
+          write_guard: @supervisor.write_guard_for(session),
+          budgeter: budgeter,
+          # The console's `tool.start` event (2026-12-06): published at
+          # DISPATCH with the session's cumulative invocation count, so the
+          # rail counts the call when the model makes it — not when the audit
+          # row lands (a slow source_read left the count still).
+          on_start: lambda do |tool, calls|
+            @publisher&.publish_quest(
+              session.fetch(:quest_id), "tool.start",
+              {"quest_id" => session.fetch(:quest_id).to_s,
+               "session_id" => session.fetch(:id).to_s,
+               "phase_id" => session.fetch(:phase_id).to_s,
+               "tool" => tool, "calls" => calls}
+            )
+          end
+        )
                                                   # No on_result wiring (the 2026-11-28 ordering fix): tool
                                                   # results ride agent.turn IN ORDER — the blocks, then the
                                                   # turn's results, the blob's own shape. A mid-turn

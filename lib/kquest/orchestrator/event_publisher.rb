@@ -11,9 +11,13 @@ module Kquest
     # JSON object); the redis ms-seq entry id rides the SSE `id:` line
     # (app/stream_action.rb's adopted frame, unchanged).
     class EventPublisher
-      # I08 §3.2's catalog — the ten event types this entry produces/consumes.
+      # I08 §3.2's catalog — the event types this entry produces/consumes.
+      # `tool.start` (2026-12-06) is the runner-published INVOCATION event: the
+      # harness emits it at dispatch with the session's cumulative call count,
+      # so the console counts a call when the model makes it (the audit-derived
+      # `tool.event` lands on completion).
       EVENT_TYPES = %w[
-        quest.state quest.stop phase.state session.state tool.event
+        quest.state quest.stop phase.state session.state tool.event tool.start
         spend.tick frontier.mass assurance_alert subagent.run watcher.bytes
       ].freeze
 
