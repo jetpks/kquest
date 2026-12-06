@@ -3,8 +3,10 @@
 module Quest
   module Actions
     # GET /quests/:quest_id/console — THE STEERING CONSOLE (I17 Part 1 / I08
-    # §4 row 6): the parity block (composed through the sessionless variant +
-    # the SHARED QuestStatus.line — byte-faithful by construction), the menus
+    # §4 row 6): the snapshot rail (the sessionless budget derivations + the
+    # status_fields knowledge counts + the phase's LIVE counters — U16,
+    # 2026-12-06: the `quest_status:` parity block is NO LONGER rendered here;
+    # Quest View still composes it through the shared QuestStatus.line), the menus
     # (Part 0.2's pure derivation — presented, never enforced), the
     # routing-map editor data (ladder_passes rows cited per model, reviewable
     # — never a blocker, I07 DR-06), the stop_rules config rows echoed (the
@@ -43,9 +45,11 @@ module Quest
         session = Kquest::Ui::OperatorWrite.current_session(conn, quest_id: qid)
         {
           quest: quest_props(quest),
-          parity_line: Kquest::Tools::QuestStatus.line(
-            Kquest::Queries::StatusSnapshot.quest_fields_sessionless(conn, quest_id: qid)
-          ),
+          # NOTE (U16, 2026-12-06): the console NO LONGER renders the shared
+          # `quest_status:` parity line — the State rail carries the same
+          # information labelled (kind/round/attempt/status, model, context,
+          # timing, tool calls). The composition law itself is untouched: the
+          # Quest View still renders `QuestStatus.line`.
           # The snapshot rail (2026-11-27 UI revamp): the server-truth load
           # state for the console's derived signals — budget lines (the L10
           # derivations, composed from the SAME sessionless parity query —
@@ -101,23 +105,54 @@ module Quest
       end
 
       def snapshot_props(quest, user_id, phase)
+        qid = quest.fetch(:id)
         budget = Kquest::Queries::StatusSnapshot.quest_fields_sessionless(
-          conn, quest_id: quest.fetch(:id)
+          conn, quest_id: qid
         )
         fields = Kquest::Queries::StatusSnapshot.new(conn: conn)
-                                      .status_fields(user_id: user_id, quest_id: quest.fetch(:id))
+                                      .status_fields(user_id: user_id, quest_id: qid)
+        live = Kquest::Queries::PhaseLiveCounts.new(conn: conn)
         {
           web_calls_used: budget.fetch(:web_used), web_call_budget: budget.fetch(:web_cap),
           tokens_used: budget.fetch(:tokens_used), token_budget: budget.fetch(:tokens_cap),
           spend_used_usd: budget.fetch(:spend_used).to_s("F"),
           spend_budget_usd: budget.fetch(:spend_cap).to_s("F"),
+          # The four token legs (U16) — cumulative, display-only; the budget
+          # line above stays the SR-03 sum (both from ONE reader, never a
+          # second SQL copy).
+          token_legs: live.usage_totals(qid),
+          # The hidden caps that bound a quest (U16): the per-session turn
+          # backstop (I04 DR-14, default 128) and SR-01's phase cap (200 by
+          # default) with the quest's phases launched so far.
+          caps: caps(quest),
           claims: fields.fetch(:claims), evidence: fields.fetch(:evidence),
           bare_claims: fields.fetch(:bare_claims), unreferenced: fields.fetch(:unreferenced),
+          dual_arm_claims: fields.fetch(:dual_arm_claims),
           frontier_open: fields.fetch(:frontier_open), frontier_mass: fields.fetch(:frontier_mass),
           decompose_remaining: fields.fetch(:decompose_remaining),
-          phase: phase && {kind: phase.fetch(:kind), round_no: phase.fetch(:round_no),
-                           attempt_no: phase.fetch(:attempt_no), state: phase.fetch(:state)}
+          phase: phase && phase_props(phase, live)
         }
+      end
+
+      def caps(quest)
+        process = quest.fetch(:process_config) || {}
+        phase_cap = process["quest.max_phases"] ||
+                    conn[:stop_rules].where(config_key: "quest.max_phases").get(:default) ||
+                    200
+        {turns: (process["phase.max_turns"] ||
+                 Kquest::Orchestrator::PhaseContract::DEFAULT_MAX_TURNS).to_i,
+         phases: phase_cap.to_i,
+         phases_used: conn[:phases].where(quest_id: quest.fetch(:id)).count}
+      end
+
+      def phase_props(phase, live)
+        info = live.for_phase(phase.fetch(:id))
+        {kind: phase.fetch(:kind), round_no: phase.fetch(:round_no),
+         attempt_no: phase.fetch(:attempt_no), state: phase.fetch(:state),
+         started_at: phase[:started_at]&.iso8601,
+         tool_calls: info[:tool_calls].to_i,
+         context_tokens: info[:context_peak],
+         context_window: info[:context_window]}
       end
 
       def stop_rule_props(row)

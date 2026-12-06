@@ -2,6 +2,7 @@
 
 require_relative "event_publisher"
 require_relative "../queries/status_snapshot"
+require_relative "../queries/phase_live_counts"
 
 module Kquest
   module Orchestrator
@@ -23,13 +24,19 @@ module Kquest
     # `quest.stop` comes from the runner, `assurance_alert` from the poller +
     # watcher, `watcher.bytes` from the watcher — ALL TEN catalog types flow.
     class LedgerProjector
+      # The four token legs (+ reasoning) the console rail reads — ONE
+      # spelling, owned by the query class the page also uses (U16).
+      USAGE_LEGS = Kquest::Queries::PhaseLiveCounts::USAGE_LEGS
+
       def initialize(conn:, publisher:, subagent_registry: nil)
         @conn = conn
         @publisher = publisher
         @subagent_registry = subagent_registry
         @cursors = {}       # ledger → [created_at, id] (in-process; a lost cursor re-reads)
-        @phase_tuples = {}  # phase id → [state, attempt_no, frontier_open, frontier_mass]
+        @phase_tuples = {}  # phase id → [state, attempt_no, frontier_open, frontier_mass,
+                            #             tool_calls, context_peak] (U16 live counters)
         @run_states = {}    # run_id → last seen status (the registry's projection)
+        @usage_cum = USAGE_LEGS.to_h { |leg| [leg, 0] }.merge("cost_usd" => BigDecimal("0"))
       end
 
       # One projection pass over one quest. Returns the published count.
@@ -38,8 +45,8 @@ module Kquest
         published += project_ledger(quest_id, :quest_lifecycle_events) do |row|
           publish_quest_state(quest_id, row)
         end
-        published += project_phases(quest_id) do |row|
-          publish_phase_state(quest_id, row)
+        published += project_phases(quest_id) do |row, live|
+          publish_phase_state(quest_id, row, live)
         end
         published += project_ledger(quest_id, :sessions) do |row|
           publish_session_state(quest_id, row)
@@ -80,13 +87,16 @@ module Kquest
       # (the re-read is I08 §3.3's own law — the client dedupes by id).
       def project_phases(quest_id)
         count = 0
+        live = Kquest::Queries::PhaseLiveCounts.new(conn: @conn).for_quest(quest_id)
         @conn[:phases].where(quest_id: quest_id).order(:created_at, :id).each do |row|
+          info = live[row.fetch(:id)] || {}
           tuple = [row.fetch(:state), row.fetch(:attempt_no),
-                   row.fetch(:frontier_open), row.fetch(:frontier_mass)]
+                   row.fetch(:frontier_open), row.fetch(:frontier_mass),
+                   info[:tool_calls], info[:context_peak]]
           next if @phase_tuples[row.fetch(:id)] == tuple
 
           @phase_tuples[row.fetch(:id)] = tuple
-          yield row
+          yield row, info
           count += 1
         end
         count
@@ -100,9 +110,13 @@ module Kquest
         publish(quest_id, "quest.state", data, row)
       end
 
-      # The parity-field payload — EXACTLY I08 §3.2's field list (the gate
-      # sweep fields and the status tool show the same numbers).
-      def publish_phase_state(quest_id, row)
+      # The parity-field payload — I08 §3.2's field list, PLUS the console
+      # rail's live counters (U16, additive): the phase's timing, its tool
+      # calls, the session's peak context vs the provider's usable window,
+      # the quest's web-call usage, and the two growth counts (claims,
+      # evidence) beside the three zeros. Additive payload fields, never a
+      # second channel.
+      def publish_phase_state(quest_id, row, live = {})
         snapshot = Kquest::Queries::StatusSnapshot.new(conn: @conn)
         fields = snapshot.status_fields(user_id: row.fetch(:user_id), quest_id: quest_id)
         publish(quest_id, "phase.state",
@@ -110,6 +124,14 @@ module Kquest
                  "phase_kind" => row.fetch(:kind), "round_no" => row.fetch(:round_no),
                  "attempt_no" => row.fetch(:attempt_no),
                  "phase_state" => row.fetch(:state),
+                 "started_at" => row[:started_at]&.iso8601,
+                 "ended_at" => row[:ended_at]&.iso8601,
+                 "tool_calls" => live[:tool_calls] || 0,
+                 "context_tokens" => live[:context_peak],
+                 "context_window" => live[:context_window],
+                 "web_calls_used" => web_calls_used(quest_id),
+                 "claims" => fields[:claims],
+                 "evidence" => fields[:evidence],
                  "bare_claims" => fields[:bare_claims],
                  "unreferenced" => fields[:unreferenced],
                  "dual_arm_claims" => fields[:dual_arm_claims],
@@ -143,6 +165,9 @@ module Kquest
       end
 
       def publish_spend_tick(quest_id, row)
+        USAGE_LEGS.each { |leg| @usage_cum[leg] += row.fetch(leg.to_sym).to_i }
+        cost = row[:cost_usd]
+        @usage_cum["cost_usd"] += cost if cost
         publish(quest_id, "spend.tick",
                 {"quest_id" => quest_id.to_s, "session_id" => row.fetch(:session_id).to_s,
                  "phase_id" => row.fetch(:phase_id).to_s, "model" => row.fetch(:model),
@@ -151,7 +176,18 @@ module Kquest
                  "cache_read_tokens" => row.fetch(:cache_read_tokens),
                  "cache_write_tokens" => row.fetch(:cache_write_tokens),
                  "reasoning_tokens" => row.fetch(:reasoning_tokens),
-                 "cost_usd" => row.fetch(:cost_usd)&.to_s("F")}, row)
+                 "cost_usd" => row.fetch(:cost_usd)&.to_s("F"),
+                 # The CUMULATIVE mirror (U16): newest reading wins, so a
+                 # reconnect's backlog replay can never double-count the
+                 # console's budget rail (the pre-I16 client SUMMED ticks).
+                 "cum" => @usage_cum.transform_values { |v| v.is_a?(BigDecimal) ? v.to_s("F") : v }},
+                row)
+      end
+
+      # The quest's web-call usage (the SR-02 counter's own predicate — the
+      # I18 PH0-1 three names; one reader shared with the console page).
+      def web_calls_used(quest_id)
+        Kquest::Queries::PhaseLiveCounts.new(conn: @conn).web_calls_used(quest_id)
       end
 
       # The run registry's projection (E-SPAWN: spawn/first-result/done/

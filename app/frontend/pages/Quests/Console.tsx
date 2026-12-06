@@ -1,5 +1,5 @@
 import { Head, usePage } from '@inertiajs/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { PauseIcon } from 'lucide-react'
 
 import {
@@ -19,13 +19,11 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
-import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { csrfToken } from '@/lib/csrf'
 import {
   deriveConsoleState,
-  eventSummary,
-  eventTypeClass,
+  fmtDuration,
   fmtTokens,
   fmtUsd,
 } from '@/lib/quest-signals'
@@ -337,23 +335,10 @@ export default function Console() {
   const active = questState === 'active'
   const STATE_BADGE = STATE_VARIANT[questState] ?? 'outline'
 
-  // The ops cadence filter (2026-11-27): spend.tick and watcher.bytes are
-  // the heartbeat, not the story — every few seconds while a session runs,
-  // they drowned the state changes and tool events the operator actually
-  // reads. Hidden by default; the toggle (with the hidden count) shows all.
-  // The SIGNALS still see every event (budgets sum the ticks regardless).
-  const [showOps, setShowOps] = useState(false)
-  const OPS_CADENCE = new Set(['spend.tick', 'watcher.bytes',
-    'agent.turn', 'agent.live'])
-  const shownEvents = showOps
-    ? stream.events
-    : stream.events.filter((e) => !OPS_CADENCE.has(e.type))
-  const hiddenOps = stream.events.length - shownEvents.length
-
-  // The RepairSession panel's live refresh key (I06 Lane B): a repair
-  // exchange lands as an agent.turn stream event — the NEWEST one's id
-  // (events arrive newest-first) is the panel's trigger to re-read the
-  // boundary audit through the preview door. Null until one arrives.
+  // The SIGNALS still see every event (budgets, state, knowledge); the Ops
+  // feed box itself is GONE (U16(a), 2026-12-06 — the operator's ruling: it
+  // rarely showed anything because the ops cadence was filtered, and the
+  // Audit trail is where quest history is actually read).
   const lastAgentTurnId = stream.events.find((e) => e.type === 'agent.turn')?.id ?? null
 
   return (
@@ -376,6 +361,12 @@ export default function Console() {
               <Badge variant={STATE_BADGE} data-testid="quest-state-pill">
                 {questState}
               </Badge>
+              {/* The live-feed connection status (the UI law: feeds show it) —
+                  it lived in the Ops feed box until U16(a) deleted that box. */}
+              <span data-testid="stream-status" className="flex items-center gap-1.5">
+                <span className={`size-2 rounded-full ${CONNECTION[stream.connection].dot}`} />
+                <span className="font-mono text-xs">{CONNECTION[stream.connection].label}</span>
+              </span>
               {p.session && (
                 <span>
                   operator session {p.session.id.slice(0, 8)} live ({p.session.model})
@@ -385,12 +376,9 @@ export default function Console() {
                 <span>the console is the live view + the pause door while the quest runs</span>
               )}
             </div>
-            <p
-              data-testid="parity-block"
-              className="font-mono text-xs text-muted-foreground"
-            >
-              {p.parity_line}
-            </p>
+            {/* The `quest_status:` parity line is GONE from this page (U16(b),
+                2026-12-06, operator amendment): the State rail carries the same
+                information labelled. Quest View still renders the shared line. */}
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2" data-testid="surface-links">
@@ -434,107 +422,69 @@ export default function Console() {
         <div className="grid gap-4 lg:grid-cols-3">
           <div className="space-y-4 lg:col-span-2">
             <AgentPane questId={questId} streamUrl={p.stream_url} />
-            <Card data-testid="live-view">
-            <CardHeader>
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle className="text-base">Ops feed</CardTitle>
-                <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span
-                    className={`size-2 rounded-full ${CONNECTION[stream.connection].dot}`}
-                  />
-                  {CONNECTION[stream.connection].label}
-                  <Separator orientation="vertical" className="h-3" />
-                  <span className="font-mono">{p.stream_url}</span>
-                  <Separator orientation="vertical" className="h-3" />
-                  <button
-                    type="button"
-                    onClick={() => setShowOps(!showOps)}
-                    className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted/60"
-                  >
-                    {showOps ? 'hide ops cadence' : `ops cadence${hiddenOps ? ` (+${hiddenOps})` : ''}`}
-                  </button>
-                </span>
-              </div>
-              <CardDescription className="text-xs">
-                newest first · the I15 event stream: state changes, alerts, budgets — the machine cadence
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="max-h-[18rem] space-y-2 overflow-y-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">
-                {stream.events.length === 0 ? (
-                  <p className="text-muted-foreground">
-                    {stream.connection === 'unavailable'
-                      ? 'live feed unavailable in this environment'
-                      : 'waiting for events…'}
-                  </p>
-                ) : shownEvents.length === 0 ? (
-                  // The 2026-11-28 affordance: during a long decode the ONLY
-                  // events are cadence ticks — a filtered-blank feed is
-                  // indistinguishable from a dead one (the morning's "quiet
-                  // feed" while the transcript visibly worked). Never render
-                  // ambiguity: say the stream is alive and where the events
-                  // went.
-                  <p className="text-muted-foreground">
-                    stream is alive — {hiddenOps} ops-cadence event
-                    {hiddenOps === 1 ? '' : 's'} hidden by the filter (toggle
-                    above to show); a long decode ticks quietly, state changes
-                    and tool events still land here
-                  </p>
-                ) : (
-                  shownEvents.map((e, i) => (
-                    <div key={e.id || i} className="space-y-0.5">
-                      {/* The operator's line law (2026-11-27 ruling): time and
-                          event type on one muted line ABOVE the message — the
-                          message gets the full width, untruncated. */}
-                      <p className="text-muted-foreground/70">
-                        {new Date(e.at).toLocaleString()} —{' '}
-                        <span className={eventTypeClass(e.type)}>{e.type}</span>
-                      </p>
-                      <p className="break-words text-foreground/80">
-                        {eventSummary(e)}
-                      </p>
-                    </div>
-                  ))
-                )}
-              </div>
-            </CardContent>
-            </Card>
           </div>
 
           <div className="space-y-4">
+            {/* PHASE STATE (U16(c), 2026-12-06): the old box rendered an
+                opaque `kind r15/1 · running` sentence, a "writer model" line
+                that came and went (it reads the newest spend.tick, so it is
+                absent until a session's first tick), and an `operator
+                session none` line that was never useful — DELETED. Every
+                field is labelled now: the attempt identity, the model, the
+                context window vs the provider's usable window, the phase's
+                clock, and its tool calls (all streamed: phase.state carries
+                them; see LedgerProjector + Queries::PhaseLiveCounts). */}
             <Card data-testid="state-card">
               <CardHeader>
-                <CardTitle className="text-sm">State</CardTitle>
+                <CardTitle className="text-sm">Phase state</CardTitle>
+                <CardDescription className="text-xs">
+                  the phase attempt · streamed
+                </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-1.5 text-sm">
-                <p>
-                  phase{' '}
-                  <span className="font-medium text-foreground">
-                    {live.phase
-                      ? `${live.phase.kind} r${live.phase.round_no}/${live.phase.attempt_no} · ${live.phase.state}`
-                      : '—'}
-                  </span>
-                </p>
-                <p className="text-muted-foreground">
-                  writer model{' '}
-                  <span className="font-medium text-foreground">
-                    {live.budgets.lastModel ?? '—'}
-                  </span>
-                </p>
-                <p className="text-muted-foreground">
-                  operator session{' '}
-                  <span className="font-medium text-foreground">
-                    {p.session ? `${p.session.id.slice(0, 8)} (${p.session.model})` : 'none'}
-                  </span>
-                </p>
+              <CardContent className="text-sm">
+                {live.phase ? (
+                  <div className="space-y-2">
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                      <Field label="kind" value={live.phase.kind} />
+                      <Field label="status" value={live.phase.state} />
+                      <Field label="round" value={String(live.phase.round_no)} />
+                      <Field label="attempt" value={String(live.phase.attempt_no)} />
+                    </dl>
+                    <dl className="space-y-1 text-xs">
+                      <Field label="model" value={live.budgets.lastModel ?? '—'} />
+                      <Field
+                        label="context"
+                        value={
+                          live.phase.context_tokens !== null && live.phase.context_window
+                            ? `${fmtTokens(live.phase.context_tokens)} / ${fmtTokens(live.phase.context_window)} (${Math.round((100 * live.phase.context_tokens) / live.phase.context_window)}%)`
+                            : '—'
+                        }
+                      />
+                      <Field label="started" value={startedLabel(live.phase.started_at)} />
+                      <Field
+                        label="elapsed"
+                        value={<PhaseClock startedAt={live.phase.started_at} />}
+                      />
+                      <Field label="tool calls" value={String(live.phase.tool_calls)} />
+                    </dl>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    no phase yet — the orchestrator has not launched one.
+                  </p>
+                )}
               </CardContent>
             </Card>
 
+            {/* BUDGETS (U16(d)): the four token legs are named separately (the
+                aggregate is the cap, but it is not the story), and the hidden
+                caps that bound a quest ride below — SR-01's phase cap with the
+                phases launched, and the per-session turn backstop. */}
             <Card data-testid="budget-card">
               <CardHeader>
                 <CardTitle className="text-sm">Budgets</CardTitle>
                 <CardDescription className="text-xs">
-                  server truth at load + live spend ticks
+                  server truth + the stream's cumulative mirror
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
@@ -545,35 +495,60 @@ export default function Console() {
                   fmt={(n) => String(n)}
                 />
                 <BudgetRow
-                  label="tokens"
-                  used={live.budgets.tokensUsed}
-                  cap={p.snapshot.token_budget}
-                  fmt={fmtTokens}
-                />
-                <BudgetRow
                   label="spend"
                   used={live.budgets.usdUsed}
                   cap={Number(p.snapshot.spend_budget_usd)}
                   fmt={fmtUsd}
                 />
+                <div className="space-y-1">
+                  <BudgetRow
+                    label="tokens (all legs)"
+                    used={live.budgets.tokensUsed}
+                    cap={p.snapshot.token_budget}
+                    fmt={fmtTokens}
+                  />
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 pl-1 text-[11px] text-muted-foreground">
+                    <Field label="input" value={fmtTokens(live.budgets.legs.input)} />
+                    <Field label="input cached" value={fmtTokens(live.budgets.legs.cacheRead)} />
+                    <Field label="cache %" value={cachePct(live.budgets.legs)} />
+                    <Field label="output" value={fmtTokens(live.budgets.legs.output)} />
+                  </dl>
+                </div>
+                <dl className="space-y-1 border-t border-border/40 pt-2 text-[11px]">
+                  <Field
+                    label="phases launched"
+                    value={`${p.snapshot.caps.phases_used} / ${p.snapshot.caps.phases}`}
+                  />
+                  <Field label="turns per session" value={`cap ${p.snapshot.caps.turns}`} />
+                </dl>
               </CardContent>
             </Card>
 
+            {/* KNOWLEDGE (U16(e)): three sections — the three zeros (what must
+                stay zero), the growth items, and the queues. Live at tool
+                cadence: phase.state republishes when its tool count moves. */}
             <Card data-testid="knowledge-card">
               <CardHeader>
                 <CardTitle className="text-sm">Knowledge</CardTitle>
                 <CardDescription className="text-xs">
-                  frontier + claim hygiene; live at phase boundaries
+                  the three zeros · growth · queues — live
                 </CardDescription>
               </CardHeader>
-              <CardContent className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                <Stat label="frontier open" value={live.knowledge.frontierOpen} />
-                <Stat label="frontier mass" value={live.knowledge.frontierMass} />
-                <Stat label="claims" value={live.knowledge.claims} />
-                <Stat label="evidence" value={live.knowledge.evidence} />
-                <Stat label="bare" value={live.knowledge.bareClaims} />
-                <Stat label="unreferenced" value={live.knowledge.unreferenced} />
-                <Stat label="decompose left" value={live.knowledge.decomposeRemaining} />
+              <CardContent className="space-y-3 text-xs">
+                <KnowledgeGroup title="the three zeros — must stay zero">
+                  <Stat label="bare claims" value={live.knowledge.bareClaims} warn />
+                  <Stat label="unreferenced" value={live.knowledge.unreferenced} warn />
+                  <Stat label="dual-arm" value={live.knowledge.dualArm} warn />
+                </KnowledgeGroup>
+                <KnowledgeGroup title="growth">
+                  <Stat label="claims" value={live.knowledge.claims} />
+                  <Stat label="evidence" value={live.knowledge.evidence} />
+                </KnowledgeGroup>
+                <KnowledgeGroup title="queues">
+                  <Stat label="frontier open" value={live.knowledge.frontierOpen} />
+                  <Stat label="frontier mass" value={live.knowledge.frontierMass} />
+                  <Stat label="decompose left" value={live.knowledge.decomposeRemaining} />
+                </KnowledgeGroup>
               </CardContent>
             </Card>
           </div>
@@ -758,13 +733,71 @@ function BudgetRow({
   )
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({ label, value, warn = false }: { label: string; value: number; warn?: boolean }) {
   return (
     <p className="flex items-baseline justify-between gap-2">
       <span className="text-muted-foreground">{label}</span>
-      <span className="font-mono font-medium text-foreground">{value}</span>
+      <span
+        className={`font-mono font-medium ${
+          warn && value > 0 ? 'text-chart-3' : 'text-foreground'
+        }`}
+      >
+        {value}
+      </span>
     </p>
   )
+}
+
+// One labelled field (the State/Budgets rail's unit): the label is muted, the
+// value is mono — the eye reads the value, never the sentence.
+function Field({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="truncate font-mono text-foreground">{value}</dd>
+    </div>
+  )
+}
+
+// The phase clock (U16(c)): derived from the published started_at, ticking in
+// its OWN 1s state so the rail's elapsed value advances without re-rendering
+// the page (the page-level now-tick is the 15s signal-aging clock).
+function PhaseClock({ startedAt }: { startedAt: string | null }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1_000)
+    return () => clearInterval(t)
+  }, [])
+  if (!startedAt) return '—'
+  const ms = Date.parse(startedAt)
+  if (!Number.isFinite(ms)) return '—'
+  return <>{fmtDuration(Math.max(0, now - ms))}</>
+}
+
+// One Knowledge section (the three zeros | growth | queues).
+function KnowledgeGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-1">
+      <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+        {title}
+      </h3>
+      <div className="space-y-0.5">{children}</div>
+    </section>
+  )
+}
+
+// A phase's local start time (the console's clock; the wire's is ISO/UTC).
+function startedLabel(iso: string | null): string {
+  if (!iso) return '—'
+  const ms = Date.parse(iso)
+  return Number.isFinite(ms) ? new Date(ms).toLocaleTimeString() : '—'
+}
+
+// cache read / (input + cache read) — the share of prompt tokens served from
+// cache; the four legs are honest numbers, this ratio is the useful one.
+function cachePct(legs: { input: number; cacheRead: number }): string {
+  const denom = legs.input + legs.cacheRead
+  return denom > 0 ? `${Math.round((100 * legs.cacheRead) / denom)}%` : '—'
 }
 
 // The steering doors (I17 Part 2), rebuilt on the ui primitives: resume

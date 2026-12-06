@@ -61,8 +61,10 @@ class QuestConsoleIndexTest < Minitest::Test
     props = parse_json(body)["props"]
     assert_equal "Quests/Console", parse_json(body)["component"]
     assert_equal @tenancy[:quest_id], props["quest"]["id"]
-    assert_match(/\Aquest_status: quest=/, props["parity_line"],
-                 "the parity line composes through the SHARED QuestStatus.line")
+    # U16(b) (2026-12-06, operator amendment): the console no longer renders
+    # the `quest_status:` parity line — the State rail carries it labelled.
+    # The composition law itself stays (the Quest View renders the line).
+    refute props.key?("parity_line"), "the console page object drops the parity line (U16)"
     assert_equal "/quests/#{@tenancy[:quest_id]}/stream", props["stream_url"],
                  "the I15 frozen stream URL mounts the live view"
     assert_nil props["session"], "no open operator session day one"
@@ -80,6 +82,15 @@ class QuestConsoleIndexTest < Minitest::Test
     assert_kind_of Integer, snapshot["frontier_open"]
     assert snapshot["spend_used_usd"].is_a?(String), "spend rides as string (numeric(12,4))"
     assert snapshot.key?("phase"), "the latest phase rides the snapshot"
+    # U16 (2026-12-06): the rail's added truth — the four token legs, the
+    # hidden caps, the dual-arm zero, and the phase's live counters.
+    assert_equal %w[cache_read_tokens cache_write_tokens cost_usd input_tokens
+                    output_tokens reasoning_tokens],
+                 snapshot["token_legs"].keys.sort
+    assert_operator snapshot["caps"]["turns"], :positive?
+    assert_equal 200, snapshot["caps"]["phases"], "SR-01's seeded phase cap"
+    assert_kind_of Integer, snapshot["caps"]["phases_used"]
+    assert_kind_of Integer, snapshot["dual_arm_claims"]
   end
 
   def test_active_quest_derives_no_menus_the_live_view_plus_the_pause_button

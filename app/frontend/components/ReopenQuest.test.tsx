@@ -143,11 +143,18 @@ const consoleBase: ConsoleProps = {
     web_calls_used: 3, web_call_budget: 16,
     tokens_used: 12000, token_budget: 1000000,
     spend_used_usd: '0.10', spend_budget_usd: '1.00',
-    claims: 5, evidence: 6, bare_claims: 1, unreferenced: 2,
+    token_legs: {
+      input_tokens: 9000, output_tokens: 2000, cache_read_tokens: 1000,
+      cache_write_tokens: 0, reasoning_tokens: 0, cost_usd: '0.10',
+    },
+    caps: { turns: 128, phases: 200, phases_used: 43 },
+    claims: 5, evidence: 6, bare_claims: 1, unreferenced: 2, dual_arm_claims: 0,
     frontier_open: 35, frontier_mass: 12.4, decompose_remaining: 3,
-    phase: { kind: 'settle', round_no: 1, attempt_no: 1, state: 'pending' },
+    phase: {
+      kind: 'settle', round_no: 1, attempt_no: 1, state: 'pending',
+      started_at: null, tool_calls: 0, context_tokens: null, context_window: null,
+    },
   },
-  parity_line: 'quest_status: quest=complete phase=- writer=- web_calls=3/16 tokens=12k/1.0M spend_usd=0.10/1.00',
   menus: [],
   alert_param: null,
   ladder_passes: { rows: [], requested: 0, cap: 50, existed: 0 },
@@ -183,12 +190,14 @@ describe('ReopenQuest mounted on the console', () => {
   it('the re-rendered active console shows the minted settle phase and no control', () => {
     const { container } = renderConsole({
       quest: { ...consoleBase.quest, state: 'active' },
-      parity_line:
-        'quest_status: quest=active phase=settle writer=- web_calls=3/16 tokens=12k/1.0M spend_usd=0.10/1.00',
     })
     const text = container.textContent ?? ''
     expect(text).toContain('active')
-    expect(text).toContain('settle r1/1 · pending')
+    // U16(c): the phase is rendered as labelled fields, never the old
+    // `settle r1/1 · pending` sentence.
+    const state = container.querySelector('[data-testid="state-card"]')!
+    expect(state.textContent).toContain('settle')
+    expect(state.textContent).toContain('pending')
     expect(container.querySelector('[data-testid="reopen-quest"]')).toBeNull()
   })
 })

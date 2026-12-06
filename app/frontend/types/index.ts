@@ -187,20 +187,42 @@ export type ConsoleSnapshot = {
   token_budget: number
   spend_used_usd: string
   spend_budget_usd: string
+  // The four token legs (U16) — cumulative display totals; the budget line
+  // above is the SR-03 sum of the four billed legs.
+  token_legs: {
+    input_tokens: number
+    output_tokens: number
+    cache_read_tokens: number
+    cache_write_tokens: number
+    reasoning_tokens: number
+    cost_usd: string
+  }
+  // The hidden caps that bound a quest (U16): the per-session turn backstop
+  // and SR-01's phase cap, with the phases launched so far.
+  caps: { turns: number; phases: number; phases_used: number }
   claims: number
   evidence: number
   bare_claims: number
   unreferenced: number
+  dual_arm_claims: number
   frontier_open: number
   frontier_mass: number
   decompose_remaining: number
-  phase: { kind: string; round_no: number; attempt_no: number; state: string } | null
+  phase: {
+    kind: string
+    round_no: number
+    attempt_no: number
+    state: string
+    started_at: string | null
+    tool_calls: number
+    context_tokens: number | null
+    context_window: number | null
+  } | null
 }
 
 export type ConsoleProps = {
   quest: QuestRow
   snapshot: ConsoleSnapshot
-  parity_line: string
   menus: MenuRow[]
   alert_param?: string | null
   ladder_passes: CappedListing<LadderPassRow>

@@ -62,12 +62,19 @@ const base: ConsoleProps = {
     web_calls_used: 3, web_call_budget: 16,
     tokens_used: 12000, token_budget: 1000000,
     spend_used_usd: '0.10', spend_budget_usd: '1.00',
-    claims: 5, evidence: 6, bare_claims: 1, unreferenced: 2,
+    token_legs: {
+      input_tokens: 9000, output_tokens: 2000, cache_read_tokens: 1000,
+      cache_write_tokens: 0, reasoning_tokens: 0, cost_usd: '0.10',
+    },
+    caps: { turns: 128, phases: 200, phases_used: 43 },
+    claims: 5, evidence: 6, bare_claims: 1, unreferenced: 2, dual_arm_claims: 0,
     frontier_open: 35, frontier_mass: 12.4, decompose_remaining: 3,
-    phase: { kind: 'decompose', round_no: 2, attempt_no: 1, state: 'complete' },
+    phase: {
+      kind: 'decompose', round_no: 2, attempt_no: 1, state: 'complete',
+      started_at: '2026-12-06T01:00:00Z', tool_calls: 17,
+      context_tokens: 42000, context_window: 100000,
+    },
   },
-  parity_line:
-    'quest_status: quest=paused phase=- writer=- web_calls=3/16 tokens=12k/1.0M spend_usd=0.10/1.00',
   menus: [menu],
   alert_param: null,
   ladder_passes: {
@@ -99,15 +106,17 @@ function renderPage(page: Partial<typeof base> = {}) {
 }
 
 describe('Quests/Console', () => {
-  it('renders the header (topic, state pill, parity line) and the live transcript on the frozen stream URL', () => {
+  it('renders the header (topic, state pill, stream status) and the live transcript', () => {
     const { container } = renderPage()
     const text = container.textContent ?? ''
     expect(text).toContain('the steered quest')
     expect(text).toContain('paused')
-    expect(text).toContain(base.parity_line)
-    // the transcript card is the main surface and names its stream
-    const liveView = container.querySelector('[data-testid="live-view"]')!
-    expect(liveView.textContent).toContain('/quests/q1/stream')
+    // U16(b): the `quest_status:` parity line is gone from the console; the
+    // State rail carries the same information labelled.
+    expect(text).not.toContain('quest_status:')
+    // the transcript card is the main surface (the old Ops feed box is gone)
+    expect(container.querySelector('[data-testid="agent-pane"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="live-view"]')).toBeNull()
   })
 
   // The reconciliation law (2026-11-28 #6): a quest.state transition on the
@@ -257,11 +266,21 @@ describe('Quests/Console', () => {
     expect(budget.textContent).toContain('3 / 16')
     expect(budget.textContent).toContain('12.0k / 1.0M')
     expect(budget.textContent).toContain('$0.1000 / $1.00')
+    // the four token legs (U16) + the hidden caps
+    expect(budget.textContent).toContain('input cached')
+    expect(budget.textContent).toContain('cache %')
+    expect(budget.textContent).toContain('43 / 200')
+    expect(budget.textContent).toContain('cap 128')
     const knowledge = container.querySelector('[data-testid="knowledge-card"]')!
+    expect(knowledge.textContent).toContain('the three zeros')
     expect(knowledge.textContent).toContain('frontier open')
     expect(knowledge.textContent).toContain('35')
     const state = container.querySelector('[data-testid="state-card"]')!
     expect(state.textContent).toContain('decompose')
+    expect(state.textContent).toContain('17')
+    // the deleted lines (U16(c)): no "writer model", no "operator session"
+    expect(state.textContent).not.toContain('writer model')
+    expect(state.textContent).not.toContain('operator session')
   })
 
   it('renders the signal banner empty state (no fabricated pathologies)', () => {
