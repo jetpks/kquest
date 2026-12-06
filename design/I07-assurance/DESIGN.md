@@ -50,7 +50,7 @@ BRIEF §7 states three levels, and the second edition adds what November did not
 | **Runtime loop** (I04) | Transport honesty, retry classes, exactly-one telemetry hook, the context wall, seed variation | — | — | — |
 | **Assurance** (I07, this) | WATCHABLE: thirteen executable predicates, metrics with units, five measurable blind spots, a durable ladder carrier | REDUCED — the spot check and the rival set | UNTOUCHED — the machine records the hole, it cannot verify the world | REDUCED — the blind-spot counts and the conflict workflow |
 
-**Sources:** v1 DESIGN §1.1–§1.3; BRIEF §7 (the ladder as amended 2026-12-05, R-5), §6 L7, L8, L12, L17; `phase_runner.rb#evaluate_boundary`, `boundary_read`, `zeros_exempt?`; `config/db/seeds/transitions.tsv` ordinals 51–52; `config/db/seeds.rb` (`quest.remediate_max_rounds` = 4); `evidence_add.rb`; `design/I01-core-model/artifacts/schema.sql`; DR-01.
+**Sources:** v1 DESIGN §1.1–§1.3; BRIEF §7 (the ladder as amended 2026-12-05, R-5), §6 L7, L8, L12, L17; `phase_runner.rb#evaluate_boundary`, `boundary_read`, `zeros_exempt?`; `config/db/seeds/transitions.tsv` ordinals 55–56; `config/db/seeds.rb` (`quest.remediate_max_rounds` = 4); `evidence_add.rb`; `design/I01-core-model/artifacts/schema.sql`; DR-01.
 
 ### 2.2 Verification, first half — the view
 
@@ -108,10 +108,10 @@ The spot check's **mechanical half** is precise and deliberately narrow: the uni
 
 | State at a `verification` boundary | What routes |
 |---|---|
-| The three zeros are **red** | `any-phase graph_invalid` fires (ordinal **51**) → `remediate`, while `v_remediate_streak < quest.remediate_max_rounds` (4); past the cap the stop-loud row applies (ordinal **52**) → `stopped`. |
+| The three zeros are **red** | `any-phase graph_invalid` fires (ordinal **55**) → `remediate`, while `v_remediate_streak < quest.remediate_max_rounds` (4); past the cap the stop-loud row applies (ordinal **56**) → `stopped`. |
 | Zeros **green**, `verification_clean` false | The `verification / phase_complete` row's guard fails and **no row applies** → the loud fallback pause (`fire_unmatched_pause`). This is the rework pause, and it is loud by construction: an unmatched boundary never proceeds silently. |
 | Both green | `verification / phase_complete` → `quest-done`. |
-| A finisher's budget crossing | `any-finisher-phase / budget_exhausted` (ordinal **57**) → `paused`: the operator disposes, and a finisher is never reportless (BRIEF §6 L14, L6). |
+| A finisher's budget crossing | `any-finisher-phase / budget_exhausted` (ordinal **61**) → `paused`: the operator disposes, and a finisher is never reportless (BRIEF §6 L14, L6). |
 
 The catalog also holds a `verification / verification_failed` row → `paused` with the `rework-pause` exit, and the console renders a rework menu on a note carrying that token. **No code path in `lib/`, `app/` or `slices/` emits that event today**: the console's trigger reader is the only reader, and the pause above is reached by the unmatched-boundary fallback rather than by this row. It is recorded in §6.1, not repaired here.
 

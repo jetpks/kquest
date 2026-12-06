@@ -80,7 +80,7 @@ bullet amended 2026-12-06 by R-19).
    are **hard for every quest and every mode**, and the per-quest `process_config["modes"]` toggle is
    the only path back to a non-enforcing line; an advisory crossing signals and never routes. `0 = OFF`
    at both readers of the value. A crossing in the build pauses through its own transition row at
-   ordinal 50, above every wildcard, so the build never routes to synthesis. The loop's per-turn token
+   ordinal 54, above every wildcard, so the build never routes to synthesis. The loop's per-turn token
    pause runs before any phase boundary runs — FM-17's accepted gap (R-16), stated as law in §6.1. An
    embed job names one quest and the per-source idem key carries none, so the second quest
    under-counts its own embeddings until split attribution is built — R-15 (a), accepted, post-arc. The
