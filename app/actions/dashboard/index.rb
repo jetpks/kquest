@@ -71,10 +71,30 @@ module Kquest
 
         # The blind-spot panel (I07 §6/DR-05): the REUSED Metrics families +
         # the overhang join (CapRecords.overhang_by_surface) — one rollup, no
-        # second validator.
+        # second validator. U19 (2026-12-06, operator ruling): the raw
+        # `quest_id`/`user_id` labels the panel used to render were useless —
+        # nothing linked out and there was nothing to do with the number. Each
+        # family now rolls its samples up PER QUEST with the quest's TOPIC and
+        # its console URL (the surface the operator acts on); a family whose
+        # samples carry no quest dimension (fetched-never-cited — it is
+        # user-scoped by construction) carries a `total` instead.
         def blind_spots(user)
-          Kquest::Orchestrator::Metrics.families(conn, user_id: user.id)
-                                       .select { |f| BLIND_SPOT_FAMILIES.include?(f[:name]) }
+          families = Kquest::Orchestrator::Metrics.families(conn, user_id: user.id)
+                                               .select { |f| BLIND_SPOT_FAMILIES.include?(f[:name]) }
+          topics = conn[:quests].where(user_id: user.id).to_h { |q| [q.fetch(:id).to_s, q.fetch(:topic)] }
+          families.map do |family|
+            rows = family[:samples].filter_map do |sample|
+              quest_id = sample[:labels]["quest_id"]
+              next unless quest_id && topics.key?(quest_id)
+
+              {quest_id: quest_id, topic: topics.fetch(quest_id),
+               count: sample[:value].to_i, url: "/quests/#{quest_id}/console"}
+            end
+            total = family[:samples].sum do |sample|
+              sample[:labels]["quest_id"] ? 0 : sample[:value].to_i
+            end
+            {name: family[:name], help: family[:help], rows: rows, total: total}
+          end
         end
 
         # Workspace-admin READS (I19 Spec Part 3): the section's FOUR lists

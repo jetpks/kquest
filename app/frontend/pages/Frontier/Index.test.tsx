@@ -16,7 +16,7 @@ vi.mock('@/layouts/AppLayout', () => ({
   default: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 
-import Index, { fileableChapters } from './Index'
+import Index from './Index'
 
 const base = {
   listing: {
@@ -81,12 +81,6 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
   ]
   const split = { open: 56, on_path: 1, filed: 55 }
   const listing = (row: Record<string, unknown>) => ({ rows: [row], requested: 1, cap: 50, existed: 1 })
-  const beside = (c: HTMLDivElement) => ({
-    trigger: c.querySelector('[role="combobox"]')!.textContent ?? '',
-    value: (c.querySelector('[data-testid="file-beside-value"]') as HTMLInputElement).value,
-    submit: c.querySelector('button[type="submit"]') as HTMLButtonElement,
-    unfile: c.querySelector('[data-testid="unfile"]'),
-  })
 
   it('renders the split: open · on-path · filed', () => {
     const { container } = renderPage({ split, chapters })
@@ -119,19 +113,14 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
     expect(cards[0].textContent).toContain('the whole question')
   })
 
-  it("lists a chapter's on-path needs beside it, each with a move/unfile control on that chapter", () => {
+  it("lists a chapter's on-path needs beside it as information, with no filing control", () => {
     const { container } = renderPage({ split, chapters })
     const needs = container.querySelector('[data-testid="chapter"] [data-testid="chapter-needs"]')!
     expect(needs.textContent).toContain('K9')
     expect(needs.textContent).toContain('an adjacent question')
-    const fb = needs.querySelector('[data-testid="file-beside"]') as HTMLDivElement
-    const b = beside(fb)
-    expect(fb.getAttribute('data-current')).toBe('c1')
-    expect(b.trigger).toContain('1. Which fields study text-as-evidence')
-    expect(b.value).toBe('c1')
-    expect(b.submit.textContent).toBe('move')
-    expect(b.submit.disabled).toBe(false)
-    expect(b.unfile).not.toBeNull()
+    // U14: the file-beside control is RETIRED — the display is the deliverable.
+    expect(needs.querySelector('[data-testid="file-beside"]')).toBeNull()
+    expect(needs.querySelector('form')).toBeNull()
   })
 
   it("lists a chapter's linked claims with provenance, closure, reason, and an unlink door", () => {
@@ -167,38 +156,24 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
     expect(container.querySelector('[data-testid="skeleton-empty"]')!.textContent).toContain('No chapters yet')
   })
 
-  it('a filed entry: the Select is at its placeholder, nothing to submit, no unfile', () => {
+  it('an unfiled entry says so and offers no filing control', () => {
     const { container } = renderPage({ split, chapters, listing: listing(
       { entry_id: 'e1', claim_seq: 1, need: 'a filed need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '', chapter_id: null }) })
     const entry = container.querySelector('[data-testid="entry"]')!
     expect(entry.getAttribute('data-chapter-id')).toBeNull()
-    const fb = entry.querySelector('[data-testid="file-beside"]') as HTMLDivElement
-    const b = beside(fb)
-    expect(b.trigger).toContain('file beside…')
-    expect(b.value).toBe('')
-    expect(b.submit.textContent).toBe('file')
-    expect(b.submit.disabled).toBe(true)
-    expect(b.unfile).toBeNull()
-    expect(fb.querySelector('form')!.getAttribute('action')).toBe('/quests//frontier/e1/chapter')
-    expect(fb.querySelector('input[name="_csrf_token"]')).not.toBeNull()
+    const filing = entry.querySelector('[data-testid="entry-filing"]')!
+    expect(filing.textContent).toContain('unfiled')
+    expect(entry.querySelector('[data-testid="file-beside"]')).toBeNull()
+    expect(entry.querySelector('form')).toBeNull()
   })
 
-  it('an entry beside a chapter: the Select names it, move is enabled, unfile posts an empty chapter_id', () => {
+  it('a filed entry names the chapter it sits beside', () => {
     const { container } = renderPage({ split, chapters, listing: listing(
       { entry_id: 'e1', claim_seq: 1, need: 'an adjacent need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '', chapter_id: 'c1' }) })
     const entry = container.querySelector('[data-testid="entry"]')!
     expect(entry.getAttribute('data-chapter-id')).toBe('c1')
-    const fb = entry.querySelector('[data-testid="file-beside"]') as HTMLDivElement
-    expect(fb.getAttribute('data-current')).toBe('c1')
-    const b = beside(fb)
-    expect(b.trigger).toContain('1. Which fields study text-as-evidence')
-    expect(b.value).toBe('c1')
-    expect(b.submit.textContent).toBe('move')
-    expect(b.submit.disabled).toBe(false)
-    const unfile = b.unfile as HTMLFormElement
-    expect(unfile.getAttribute('action')).toBe('/quests//frontier/e1/chapter')
-    expect((unfile.querySelector('input[name="chapter_id"]') as HTMLInputElement).value).toBe('')
-    expect(unfile.querySelector('input[name="_csrf_token"]')).not.toBeNull()
+    expect(entry.querySelector('[data-testid="entry-filing"]')!.textContent)
+      .toContain('filed beside 1. Which fields study text-as-evidence')
   })
 
   it('a MODEL filing shows its reason and a proposed badge; an OPERATOR filing shows neither', () => {
@@ -206,20 +181,13 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
       { entry_id: 'e1', claim_seq: 1, need: 'a filed need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '',
         chapter_id: 'c1', chapter_set_by: setBy, chapter_reason: reason }) })
     const m = mk('model', "ch. 1's answer hinges on this")
-    const fb = m.container.querySelector('[data-testid="entry"] [data-testid="file-beside"]') as HTMLDivElement
-    expect(fb.getAttribute('data-set-by')).toBe('model')
-    expect(fb.querySelector('[data-testid="proposed-badge"]')!.textContent).toBe('proposed')
-    expect(fb.querySelector('[data-testid="file-reason"]')!.textContent).toBe("ch. 1's answer hinges on this")
+    const prov = m.container.querySelector('[data-testid="filing-provenance"]')!
+    expect(prov.getAttribute('data-set-by')).toBe('model')
+    expect(prov.querySelector('[data-testid="proposed-badge"]')!.textContent).toBe('proposed')
+    expect(prov.querySelector('[data-testid="file-reason"]')!.textContent).toBe("ch. 1's answer hinges on this")
     m.unmount()
     const o = mk('operator', null)
-    const fbo = o.container.querySelector('[data-testid="entry"] [data-testid="file-beside"]') as HTMLDivElement
-    expect(fbo.getAttribute('data-set-by')).toBe('operator')
-    expect(fbo.querySelector('[data-testid="proposed-badge"]')).toBeNull()
-    expect(fbo.querySelector('[data-testid="file-reason"]')).toBeNull()
-  })
-
-  it('offers only non-retired chapters to file beside', () => {
-    expect(fileableChapters(chapters as never).map((c) => c.id)).toEqual(['c1', 'c2'])
+    expect(o.container.querySelector('[data-testid="filing-provenance"]')).toBeNull()
   })
 
   it('renders the entries empty state under a filter', () => {

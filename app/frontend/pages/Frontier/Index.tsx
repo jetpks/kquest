@@ -1,9 +1,7 @@
-import { useState } from 'react'
 import { Head, usePage } from '@inertiajs/react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
@@ -17,19 +15,17 @@ import { CappedListing, GradeCounts, OverhangRow, SharedProps } from '@/types'
 //   the split   — N open needs: A on-path (filed beside a chapter) · B filed.
 //   the skeleton— the chapters in order, each with its claim rollup over
 //                 chapter_claims × v_path_status and its on-path needs.
-//   the map     — the needs themselves (the landed inspector listing, now
-//                 carrying each entry's adjacency), with the ONE safe
-//                 intervention: file an entry beside a chapter, or unfile it.
+//   the map     — the needs themselves, each with its CHAPTER FILING shown.
+//
+// U14 (2026-12-06, operator ruling): the inline file-beside control is
+// RETIRED. It squeezed the need text to a word or two per line and its
+// utility was dubious — filing is the model's act (frontier_file) and the
+// useful half is the DISPLAY: which chapter a need sits beside, who filed
+// it, and why. The claim↔chapter link's unlink door in the chapter card
+// stays (it is a different, reviewed adjacency).
 //
 // The GRADES (stage 2, I22 `report-view`): each chapter's rollup gains a
-// second line — the grade counts over its linked claims (the same scope as
-// the rollup above; Kquest::Queries::ClaimGrade is the one reader), in the
-// server's vocabulary. Additive: the rollup line above is unchanged.
-//
-// The landed inspector surfaces (mass fuse, hand-add, filters, aging, closure,
-// CSV, OVERHANG BADGE) ride unchanged — additive. The I17 hand-add is
-// session-bearing through the frontier_add tool; the file/unfile door is a
-// direct operator edit of adjacency (reversible, owed nothing).
+// second line — the grade counts over its linked claims.
 export type FrontierEntry = {
   entry_id: string
   claim_seq: number
@@ -186,8 +182,7 @@ export default function Index() {
                             <li key={n.entry_id} className="flex items-baseline gap-2">
                               <span className="font-mono text-muted-foreground">K{n.claim_seq}</span>
                               <span className="flex-1">{n.need}</span>
-                              <FileBeside questId={questId} entryId={n.entry_id} chapters={chapters} current={ch.id}
-                                        setBy={n.chapter_set_by} reason={n.chapter_reason} />
+                              <FilingProvenance setBy={n.chapter_set_by} reason={n.chapter_reason} />
                             </li>
                           ))}
                         </ul>
@@ -262,8 +257,13 @@ export default function Index() {
                       {e.closed_at && <span className="text-muted-foreground">closed ({e.closure_type})</span>}
                     </div>
                     {!e.closed_at && (
-                      <FileBeside questId={questId} entryId={e.entry_id} chapters={chapters} current={e.chapter_id ?? null}
-                                        setBy={e.chapter_set_by} reason={e.chapter_reason} />
+                      <p className="text-xs text-muted-foreground" data-testid="entry-filing"
+                         data-chapter-id={e.chapter_id ?? undefined}>
+                        {e.chapter_id
+                          ? <>filed beside {chapterLabel(chapters, e.chapter_id)}</>
+                          : 'unfiled — no chapter beside this need yet'}
+                        <FilingProvenance setBy={e.chapter_set_by} reason={e.chapter_reason} />
+                      </p>
                     )}
                   </CardContent>
                 </Card>
@@ -286,63 +286,32 @@ export function gradeLine(counts: GradeCounts, labels: Record<string, string>): 
   return parts.length > 0 ? parts.join(' · ') : 'no claims linked yet'
 }
 
-// The chapters an entry may be filed beside — retired ones are not offered.
-export function fileableChapters(chapters: ChapterRollup[]) {
-  return chapters.filter((c) => c.state !== 'retired')
+// A chapter's display label (position + title), or an honest fallback when
+// the filing names a chapter the page's rollup did not carry.
+function chapterLabel(chapters: ChapterRollup[], id: string): string {
+  const ch = chapters.find((c) => c.id === id)
+  return ch ? `${ch.position}. ${ch.title}` : 'a chapter no longer on the map'
 }
 
-// The map's ONE intervention: file an entry beside a chapter (the Select
-// names the chapter; the form POSTs chapter_id) or unfile it (a second door
-// posting an empty chapter_id). `current` is the chapter it sits beside now,
-// or null when filed. Two doors, not one button with two meanings — an
-// unfile is its own act with its own confirmation in the flash.
-// `setBy` is the filing's provenance: a MODEL proposal carries its reason and
-// a "proposed" marker so review is a glance; an operator filing carries none
-// (the override IS the reason).
-function FileBeside({ questId, entryId, chapters, current, setBy, reason }: {
-  questId: string
-  entryId: string
-  chapters: ChapterRollup[]
-  current: string | null
+// The filing's PROVENANCE (U14): a MODEL filing carries its reason and a
+// "proposed" badge so review is a glance; an operator filing carries none
+// (the override IS the reason). The control that made the filing is retired —
+// this is the display half only.
+function FilingProvenance({ setBy, reason }: {
   setBy?: FrontierEntry['chapter_set_by'] | null
   reason?: string | null
 }) {
-  const [value, setValue] = useState(current ?? '')
-  const action = `/quests/${questId}/frontier/${entryId}/chapter`
+  if (setBy !== 'model' && !reason) return null
   return (
-    <div className="flex flex-wrap items-center gap-2" data-testid="file-beside" data-current={current ?? undefined}
-         data-set-by={setBy ?? undefined}>
-      <form method="post" action={action} className="inline-flex items-center gap-1">
-        <input type="hidden" name="_csrf_token" value={csrfToken()} />
-        <input type="hidden" name="chapter_id" value={value} data-testid="file-beside-value" />
-        <Select value={value} onValueChange={setValue}>
-          <SelectTrigger size="sm" className="max-w-[28rem]" aria-label="file beside chapter">
-            <SelectValue placeholder="file beside…" />
-          </SelectTrigger>
-          <SelectContent>
-            {fileableChapters(chapters).map((c) => (
-              <SelectItem key={c.id} value={c.id}>{c.position}. {c.title}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button type="submit" size="xs" variant="outline" disabled={!value}>
-          {current ? 'move' : 'file'}
-        </Button>
-      </form>
-      {current && (
-        <form method="post" action={action} className="inline" data-testid="unfile">
-          <input type="hidden" name="_csrf_token" value={csrfToken()} />
-          <input type="hidden" name="chapter_id" value="" />
-          <Button type="submit" size="xs" variant="ghost">unfile</Button>
-        </form>
-      )}
-      {current && setBy === 'model' && (
+    <span className="inline-flex flex-wrap items-baseline gap-2" data-testid="filing-provenance"
+          data-set-by={setBy ?? undefined}>
+      {setBy === 'model' && (
         <Badge variant="secondary" data-testid="proposed-badge">proposed</Badge>
       )}
-      {current && reason && (
-        <p className="w-full text-xs text-muted-foreground" data-testid="file-reason">{reason}</p>
+      {reason && (
+        <span className="text-xs text-muted-foreground" data-testid="file-reason">{reason}</span>
       )}
-    </div>
+    </span>
   )
 }
 

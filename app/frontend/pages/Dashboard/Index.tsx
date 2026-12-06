@@ -11,7 +11,7 @@ import EventFeed from '@/components/EventFeed'
 import ShowingOf from '@/components/ShowingOf'
 import QuestModeSelect from '@/components/QuestModeSelect'
 import { csrfToken } from '@/lib/csrf'
-import { CappedListing, MetricsFamily, OverhangRow, QuestRow, SharedProps } from '@/types'
+import { CappedListing, OverhangRow, QuestRow, SharedProps } from '@/types'
 
 // The DASHBOARD (I08 §4 row 1 / I16 Part 3) — the root landing surface.
 // Anonymous: the 200 sign-in prompt card (the Nav's GitHub button is the only
@@ -44,9 +44,20 @@ export type GrantRow = {
   note: string | null
   granted_at: string
 }
+// The blind-spot rollup (U19, 2026-12-06): the server rolls each Metrics
+// family up per quest with the quest's topic and console URL. The old panel
+// rendered raw UUIDs with no affordance — this one is a list of quests to go
+// look at.
+export type BlindSpotFamily = {
+  name: string
+  help: string
+  rows: { quest_id: string; topic: string; count: number; url: string }[]
+  total: number
+}
+
 export type DashboardProps = {
   quests?: CappedListing<QuestRow>
-  blind_spots?: MetricsFamily[]
+  blind_spots?: BlindSpotFamily[]
   overhang?: OverhangRow[]
   workspaces?: {
     owned: CappedListing<OwnedWorkspaceRow>
@@ -199,11 +210,21 @@ export default function Index() {
                       <CardTitle className="text-sm">{family.name}</CardTitle>
                       <CardDescription className="text-xs">{family.help}</CardDescription>
                     </CardHeader>
-                    <CardContent className="text-sm">
-                      {family.samples.length === 0 && <span className="text-muted-foreground">none</span>}
-                      {family.samples.map((s) => (
-                        <p key={family.name + JSON.stringify(s.labels)}>
-                          {Object.entries(s.labels).map(([k, v]) => `${k}=${v}`).join(' ')} → {s.value}
+                    <CardContent className="space-y-1 text-sm">
+                      {family.rows.length === 0 && family.total === 0 && (
+                        <span className="text-muted-foreground">none</span>
+                      )}
+                      {family.total > 0 && (
+                        <p className="text-muted-foreground">
+                          across your sources: <span className="font-mono">{family.total}</span>
+                        </p>
+                      )}
+                      {family.rows.map((r) => (
+                        <p key={r.quest_id} className="flex items-baseline justify-between gap-2">
+                          <a href={r.url} className="truncate underline hover:no-underline">
+                            {r.topic}
+                          </a>
+                          <span className="font-mono text-muted-foreground">{r.count}</span>
                         </p>
                       ))}
                     </CardContent>

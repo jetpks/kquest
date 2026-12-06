@@ -86,8 +86,11 @@ export default function AppLayout({
         <AppSidebar />
         <SidebarInset>
           <header className="flex h-16 shrink-0 items-center gap-2 border-b px-4 transition-[width,height] group-data-[collapsible=icon]/sidebar-wrapper:h-12 md:gap-3">
-            <SidebarTrigger className="-ml-1" />
-            <Separator orientation="vertical" className="h-4" />
+            {/* The desktop collapse/expand trigger lives in the sidebar
+                footer (U15); the header keeps one for MOBILE, where the rail
+                is a Sheet whose only opener is this button. */}
+            <SidebarTrigger className="-ml-1 md:hidden" />
+            <Separator orientation="vertical" className="h-4 md:hidden" />
             <div className="ml-1 hidden text-sm font-medium sm:block">
               {titleFromUrl(url)}
             </div>

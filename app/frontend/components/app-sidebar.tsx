@@ -18,6 +18,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  SidebarTrigger,
 } from "@/components/ui/sidebar"
 import type { SharedProps } from "@/types"
 
@@ -153,16 +154,25 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarGroup>
       </SidebarContent>
 
-      {current_user && (
-        <SidebarFooter>
+      {/* The collapse/expand trigger lives HERE (U15, 2026-12-06, operator
+          ruling): the header copy meant scrolling to the top of the page to
+          collapse the rail. The footer sits outside the scrolling
+          SidebarContent, so the control is always reachable — right-aligned
+          when expanded, centered in icon mode. The header keeps a trigger
+          for MOBILE only (the rail is a Sheet there and needs its opener). */}
+      <SidebarFooter className="gap-2">
+        <div className="flex justify-end px-1 group-data-[collapsible=icon]:justify-center">
+          <SidebarTrigger data-testid="sidebar-toggle" />
+        </div>
+        {current_user && (
           <NavUser
             user={{
               username: current_user.username,
               avatar_url: current_user.avatar_url,
             }}
           />
-        </SidebarFooter>
-      )}
+        )}
+      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   )

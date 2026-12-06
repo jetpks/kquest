@@ -297,6 +297,43 @@ describe('Dashboard/Index', () => {
     }
   }
 
+  // ── U19 (2026-12-06): the blind-spot panel is an actionable per-quest
+  // rollup, never raw UUIDs. ────────────────────────────────────────────
+
+  it('renders blind spots as per-quest links with the topic, never raw UUIDs', () => {
+    const questId = '8d243ae9-0000-4000-8000-000000000000'
+    const { container } = renderPage(
+      { current_user: { id: 1, username: 'rooty', avatar_url: null } },
+      {
+        quests: { rows: [], requested: 0, cap: 50, existed: 0 },
+        blind_spots: [
+          {
+            name: 'kquest_unmined_citable',
+            help: 'Staged, citable, never anchored',
+            rows: [{ quest_id: questId, topic: 'the truth quest', count: 7, url: `/quests/${questId}/console` }],
+            total: 0,
+          },
+          {
+            name: 'kquest_fetched_never_cited',
+            help: 'Citable sources with zero evidence',
+            rows: [],
+            total: 3,
+          },
+        ],
+        overhang: [],
+        workspaces: emptyWorkspaces(),
+      },
+    )
+    const panel = container.querySelector('[data-testid="blind-spot-panel"]')!
+    expect(panel.textContent).toContain('the truth quest')
+    expect(panel.textContent).toContain('7')
+    expect(panel.textContent).toContain('across your sources: 3')
+    const link = panel.querySelector(`a[href="/quests/${questId}/console"]`)
+    expect(link).not.toBeNull()
+    // the UUID itself is never the text
+    expect(panel.textContent).not.toContain(questId)
+  })
+
   function screen_text(container: HTMLElement) {
     return container.textContent ?? ''
   }
