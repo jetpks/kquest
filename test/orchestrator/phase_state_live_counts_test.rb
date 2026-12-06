@@ -121,10 +121,24 @@ class PhaseStateLiveCountsTest < Minitest::Test
     conn[:usage_events].insert(user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id,
                                session_id: @session_id, kind: "embedding", model: "embed-model",
                                input_tokens: 3, output_tokens: 0)
+    # Tool calls are the LATEST session's too (operator, 2026-12-06: the other
+    # numbers are the current session's; a phase-wide sum read as a naked
+    # total across banked attempts).
+    conn[:tool_calls].insert(user_id: @user_id, quest_id: @quest_id, session_id: older, seq: 1,
+                             tool: "status", args: Sequel.lit("'{}'::jsonb"),
+                             result: Sequel.lit("'{}'::jsonb"), ok: true)
+    2.times do |i|
+      conn[:tool_calls].insert(user_id: @user_id, quest_id: @quest_id, session_id: @session_id,
+                               seq: i + 1, tool: "status", args: Sequel.lit("'{}'::jsonb"),
+                               result: Sequel.lit("'{}'::jsonb"), ok: true)
+    end
     conn[:phases].where(id: @phase_id).update(started_at: Time.now.utc, state: "running")
     project!
-    assert_equal 2, events("phase.state").last["turns"],
+    data = events("phase.state").last
+    assert_equal 2, data["turns"],
                  "one llm row per loop turn; the latest session's count is the cap's numerator"
+    assert_equal 2, data["tool_calls"],
+                 "the latest session's tool calls — never the phase sum across attempts"
   end
 
   def test_spend_tick_carries_the_cumulative_mirror

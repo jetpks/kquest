@@ -31,14 +31,14 @@ module Kquest
       # the turn cap is a per-session bound, so its numerator must be that
       # session's, not the phase's sum across re-launches.
       def for_quest(quest_id)
-        tools = tool_calls_by_phase(quest_id)
+        tools = tool_calls_by_session(quest_id)
         peaks = peak_by_phase(quest_id)
         latest = latest_session_by_phase(quest_id)
         windows = window_by_model(latest.transform_values { |s| s[:model] })
         turns = llm_calls_by_session(quest_id)
         @conn[:phases].where(quest_id: quest_id).select_map(:id).to_h do |id|
           session = latest[id]
-          [id, {tool_calls: tools[id] || 0,
+          [id, {tool_calls: session ? (tools[session[:id]] || 0) : 0,
                 context_peak: peaks[id],
                 context_window: windows[id],
                 model: session && session[:model],
@@ -71,14 +71,16 @@ module Kquest
 
       private
 
-      def tool_calls_by_phase(quest_id)
-        phase_col = Sequel[:sessions][:phase_id]
+      # PER SESSION, not per phase (operator, 2026-12-06: the rail's other
+      # numbers are the current session's, so a phase-wide sum across banked
+      # attempts read as a naked total). The latest session owns the count.
+      def tool_calls_by_session(quest_id)
         @conn[:tool_calls]
              .join(:sessions, id: Sequel[:tool_calls][:session_id])
              .where(Sequel[:sessions][:quest_id] => quest_id)
-             .group(phase_col)
-             .select(phase_col, Sequel.lit("count(*) AS n"))
-             .to_hash(:phase_id, :n)
+             .group(Sequel[:tool_calls][:session_id])
+             .select(Sequel[:tool_calls][:session_id], Sequel.lit("count(*) AS n"))
+             .to_hash(:session_id, :n)
       end
 
       def peak_by_phase(quest_id)

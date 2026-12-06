@@ -70,11 +70,13 @@ export function deriveConsoleState(
   snapshot: ConsoleSnapshot,
   questActive: boolean
 ): LiveConsoleState {
-  const { events, now, connection } = stream
+  const { events, latest: latestByType, now, connection } = stream
 
-  // --- the live overlay: newest-first events, latest wins ------------------
-  const last = (type: string): ConsoleEvent | undefined =>
-    events.find((e) => e.type === type)
+  // --- the live overlay: the newest event PER TYPE, latest wins ------------
+  // `latest` never ages out (the flood below would evict phase.state from the
+  // 300-entry window within seconds — the 2026-12-06 rail that snapped back
+  // to its load snapshot between publications).
+  const last = (type: string): ConsoleEvent | undefined => latestByType[type]
 
   // The reconciled quest state (the 2026-11-28 #6 fix): quest.state
   // transitions arrive on the stream — a page loaded mid-flip renders the
@@ -148,8 +150,7 @@ export function deriveConsoleState(
   // never SUMS ticks: a reconnect's backlog replay would double-count (the
   // pre-U16 bug), and the 300-event ring would silently undercount. The
   // snapshot is the load-time fallback when no tick has arrived yet.
-  const spends = events.filter((e) => e.type === 'spend.tick')
-  const newestSpend = spends[0]
+  const newestSpend = last('spend.tick')
   const cum = (newestSpend?.payload.cum ?? null) as Record<string, unknown> | null
   const leg = (key: string, fallback: number) => (cum ? num(cum[key], fallback) : fallback)
   const legs: TokenLegs = {
@@ -168,7 +169,7 @@ export function deriveConsoleState(
     usdUsed: cum
       ? num(cum.cost_usd, num(snapshot.spend_used_usd))
       : num(snapshot.spend_used_usd),
-    lastModel: spends.length > 0 ? str(spends[0].payload.model) : null,
+    lastModel: newestSpend ? str(newestSpend.payload.model) : null,
     legs,
   }
 

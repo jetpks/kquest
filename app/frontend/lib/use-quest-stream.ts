@@ -17,7 +17,13 @@ export type QuestConnection =
 
 export type QuestStream = {
   connection: QuestConnection
+  // The recent window (signals read streaks/silence over it; it ages out).
   events: ConsoleEvent[]
+  // The newest event PER TYPE, never evicted (U16, 2026-12-06): a running
+  // phase floods agent.live at tens of frames a second, so a phase.state or
+  // spend.tick entry leaves the 300-event ring within seconds. The derived
+  // rail must not fall back to its load snapshot between publications.
+  latest: Record<string, ConsoleEvent>
   now: number
 }
 
@@ -30,6 +36,7 @@ export function useQuestStream(
   const hasEventSource =
     typeof window !== 'undefined' && typeof window.EventSource !== 'undefined'
   const [events, setEvents] = useState<ConsoleEvent[]>([])
+  const [latest, setLatest] = useState<Record<string, ConsoleEvent>>({})
   const [connection, setConnection] = useState<QuestConnection>(
     hasEventSource ? 'connecting' : 'unavailable'
   )
@@ -55,6 +62,16 @@ export function useQuestStream(
         at: entryIdMs(e.lastEventId) ?? Date.now(),
       }
       setEvents((prev) => [event, ...prev].slice(0, EVENT_CAP))
+      setLatest((prev) => {
+        // MONOTONIC (U16, 2026-12-06): a connection's backlog replays in
+        // publish order, so mid-replay the newest-received phase.state can be
+        // OLDER than the one already held (a pre-deploy payload without
+        // session_started_at made the rail's clock blank for a moment). The
+        // overlay never regresses on the wire's own publish clock.
+        const current = prev[event.type]
+        if (current && current.at > event.at) return prev
+        return { ...prev, [event.type]: event }
+      })
     }
     return () => source.close()
   }, [url, hasEventSource])
@@ -64,7 +81,7 @@ export function useQuestStream(
     return () => clearInterval(t)
   }, [pollMs])
 
-  return { connection, events, now }
+  return { connection, events, latest, now }
 }
 
 // The wire payload accessors (string keys, JSON-wire shapes — never trust

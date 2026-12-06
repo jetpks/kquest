@@ -346,7 +346,7 @@ export default function Console() {
   // feed box itself is GONE (U16(a), 2026-12-06 — the operator's ruling: it
   // rarely showed anything because the ops cadence was filtered, and the
   // Audit trail is where quest history is actually read).
-  const lastAgentTurnId = stream.events.find((e) => e.type === 'agent.turn')?.id ?? null
+  const lastAgentTurnId = stream.latest['agent.turn']?.id ?? null
 
   return (
     <AppLayout mainClassName="max-w-7xl">
