@@ -7,7 +7,7 @@
 
 This is the application that hosts the other seven components: the six Hanami slices and the root app,
 the process topology (a launcher, one quest worker per active quest, one job worker), Redis's exact
-role, the object store, the SSE stream and its ten events, the nine operator surfaces with the
+role, the object store, the SSE stream and its eleven events, the nine operator surfaces with the
 steering console, the security posture, the test topology, deployment, and the consumption law that
 ties the corpus together. It owns R-073–R-081 and consumes I01–I07 as they now stand; it proposes no
 new law about the graph, the loop, the process or the assurance machinery.
@@ -216,7 +216,7 @@ the CHECK-law layout), `lib/kquest/engine/transcript_ledger.rb`.
 - **Fan-out** (`lib/kquest/sse/fanout.rb`): one `XREAD BLOCK 0` task per key, one `Async::Queue`
   per connected client, a 15 s heartbeat comment (`HEARTBEAT_SECONDS`), and a resilient loop whose
   timing values are constructor keywords defaulting to the production constants.
-- **Two stream families.** *Per-quest*: every event about one quest's work — the ten-name catalog of
+- **Two stream families.** *Per-quest*: every event about one quest's work — the eleven-name catalog of
   §2.6 — served by `GET /quests/:quest_id/stream`. *Per-user*: the cross-quest alert family, served
   by `GET /alerts/stream`, carrying the two cross-quest predicates on top of their quest-scope
   copies. A reader who needs history re-reads the ledgers; the stream is the live view, the database
@@ -224,7 +224,7 @@ the CHECK-law layout), `lib/kquest/engine/transcript_ledger.rb`.
 
 **Sources:** v1 §3.1, §3.3; DR-03, DR-04; I02 (the visibility law); BRIEF §6 L11, L13, L17.
 
-### 2.6 The ten events
+### 2.6 The eleven events
 
 ```events
 quest.state
@@ -232,6 +232,7 @@ quest.stop
 phase.state
 session.state
 tool.event
+tool.start
 spend.tick
 frontier.mass
 assurance_alert
@@ -243,24 +244,26 @@ watcher.bytes
 |---|---|---|
 | `quest.state` | `quest_id, from_state, to_state, actor, note` (+ `fingerprint` on the `archived` transition) | every `quest_lifecycle_events` insert — pause, resume, complete, stopped, the `stopped → active` restart, archive (I02's ledgered state machine) |
 | `quest.stop` | `quest_id, rule_id, phase_no, phase_kind, reason, route` | every stop-rule crossing the phase runner routes; the same crossing also emits an `assurance_alert` with `predicate: "boundary_crossing"` and its `rule_id`, so a filter by key sees both halves of one signal |
-| `phase.state` | `quest_id, phase_id, phase_kind, round_no, attempt_no, phase_state, bare_claims, unreferenced, dual_arm_claims, decompose_remaining, frontier_open, frontier_mass` | every phase attempt's start, boundary and completion — the sweep fields are exactly the `status` tool's parity fields (I05) |
+| `phase.state` | `quest_id, phase_id, phase_kind, round_no, attempt_no, phase_state, started_at, ended_at, model, session_id, session_started_at, turns, tool_calls, context_tokens, context_window, web_calls_used, claims, evidence, bare_claims, unreferenced, dual_arm_claims, decompose_remaining, frontier_open, frontier_mass` | every phase attempt's start, boundary and completion, and a re-publish at tool-call cadence while it runs — the sweep fields are exactly the `status` tool's parity fields (I05); the session/id/timing/count fields are the console rail's live truth (DR-10) |
 | `session.state` | `quest_id, session_id, driver, mode, session_state, banked?, note` | session insert, bank, pause delivery and end (I04's session lifecycle: the durable row is the truth, the event the live mirror) |
 | `tool.event` | `quest_id, session_id, tool, ok, error_class` | every `tool_calls` audit row — the projection of the audit and the transcript append (BRIEF L13) |
-| `spend.tick` | `quest_id, session_id, phase_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd` | every `usage_events` insert — the D10 ledger's live mirror, feeding the cost views |
+| `tool.start` | `quest_id, session_id, phase_id, tool, calls` | every tool INVOCATION, at dispatch before the tool runs — the console counts a call when the model makes it (a first-touch `source_read` constructs its source's chunks, so completion-time counting sat still, and "completed" reads as "successful"); `calls` is the session's cumulative invocation count, so a replay cannot double-count, and `tool.event` remains the completion-time audit projection (DR-10) |
+| `spend.tick` | `quest_id, session_id, phase_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, cum` | every `usage_events` insert — the D10 ledger's live mirror, feeding the cost views; `cum` is the cumulative per-leg mirror (no event ever carries a delta the client must sum — DR-10) |
 | `frontier.mass` | `quest_id, frontier_open, frontier_total, frontier_mass` | a phase boundary that carries a mass snapshot — mass is reported, never owed (BRIEF L4) |
 | `assurance_alert` | `predicate` plus every column of the fired predicate's row; the boundary-crossing variant carries `quest_id, predicate, rule_id` | every I07 tripwire fire, the runner's boundary crossings, and the transcript watcher's byte-accuracy signals — SIGNAL ONLY (§2.11) |
 | `subagent.run` | `quest_id, parent_session_id, run_id, profile, band, run_state` | a subagent run's state change — spawn, first result, done, failed (I04 E-SPAWN) |
 | `watcher.bytes` | `quest_id, session_id, transcript_bytes, growth_bytes, window_s, dropped_chunks` | the transcript watcher's periodic byte census of the session's own transcript sink — the operator sees growth, not only predicates |
 
 Nothing in the catalog is a system state: every event is a projection of a durable row, and an event
-lost to the `MAXLEN` window costs a live view, never a fact. The producers are two: the ledger
-projector (`lib/kquest/orchestrator/ledger_projector.rb`) for the seven ledger families, and the
+lost to the `MAXLEN` window costs a live view, never a fact. The producers are three: the ledger
+projector (`lib/kquest/orchestrator/ledger_projector.rb`) for the seven ledger families; the
 runner's crossing, the poller and the watcher for `quest.stop`, `assurance_alert` and
-`watcher.bytes`. The catalog is a frozen constant (`EventPublisher::EVENT_TYPES`), so it cannot drift
+`watcher.bytes`; and the tool harness, through the runner's dispatch seam, for `tool.start`. The catalog is a frozen constant (`EventPublisher::EVENT_TYPES`), so it cannot drift
 from the ledgers silently.
 
-**Sources:** v1 §3.2, §3.4; DR-03; I04 (the session and spend ledgers); I07 DR-10 (the alert slot);
-`lib/kquest/orchestrator/{ledger_projector,transcript_watcher,assurance_poller}.rb`.
+**Sources:** v1 §3.2, §3.4; DR-03, DR-10; I04 (the session and spend ledgers); I07 DR-10 (the alert
+slot); `lib/kquest/orchestrator/{ledger_projector,transcript_watcher,assurance_poller}.rb`,
+`lib/kquest/engine/tool_harness.rb`.
 
 ### 2.7 The eight operator surfaces
 
@@ -684,6 +687,7 @@ quest.stop
 phase.state
 session.state
 tool.event
+tool.start
 spend.tick
 frontier.mass
 assurance_alert
@@ -729,7 +733,7 @@ needed one, never imported by a job (BRIEF D7) — the plan is law, the bulk cop
 |---|---|---|
 | R-073 | DESIGNED | §2.1 the six slices and the root app (subsystem → slice, the Engine placement of DR-01, the adopted substrate per slice) |
 | R-074 | DESIGNED | §2.2 the process topology (the launcher, one quest worker per active quest, the job worker, the no-work and repair-hold laws); §2.9 the worker registry and the launch gate; §2.10 the corpus pipeline over I03's `embed_jobs` including J-SPEND both ways; §2.11 the poller, the watcher and the cap ledger |
-| R-075 | DESIGNED | §2.5 the SSE transport, the envelope (DR-03) and the two stream families; §2.6 the ten-event catalog with payloads and emission triggers |
+| R-075 | DESIGNED | §2.5 the SSE transport, the envelope (DR-03) and the two stream families; §2.6 the eleven-event catalog with payloads and emission triggers |
 | R-076 | DESIGNED | §2.7 the eight surfaces and the interactive briefing, with reads and doors each; §2.8 the steering console (pause → present → resume, the ten derived menus, the enforcing budget posture, the re-open door, the repair session) |
 | R-077 | DESIGNED | §2.14 deployment (the seven parts, the three-stage Containerfile, dev/prod parity by DR-07); §2.2 the supervised topology (DR-08 ruling A) |
 | R-078 | DESIGNED | §2.4 the store (the adopted storage half as the configuration point; fetched, not uploaded; the four storage roots; the append-only transcript) |

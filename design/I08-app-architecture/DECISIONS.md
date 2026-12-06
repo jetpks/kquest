@@ -117,3 +117,35 @@ minimum exists to prevent. (c) Have the checker read the metric names from
 Ruby module is the machine's own record, not the corpus's. (d) Repair the map only, leaving the
 derivation where it was — rejected: the fifteen names would stay outside the minimum, so the map
 could quietly drop them again.
+
+## DR-10 — The event catalog gains `tool.start`; the state events carry the console rail's live counters
+
+**Status:** DECIDED (operator ruling 2026-12-06, inline: *"tool.start would be better —
+'completed' gives the illusion of 'successful' … it's better to do it at start"*).
+
+**Decision:** §2.6's catalog grows to eleven names. `tool.start` (`quest_id, session_id,
+phase_id, tool, calls`) is published by the tool harness at DISPATCH, before the tool runs, with
+the session's CUMULATIVE invocation count; it is not an audit projection — `tool.event` keeps
+that role and still lands on completion. The same amendment records two payload deltas the
+console work forced on existing events: `phase.state` carries the running phase's `started_at`,
+`ended_at`, `model`, `session_id`, `session_started_at`, `turns`, `tool_calls`,
+`context_tokens`, `context_window`, `web_calls_used`, `claims` and `evidence` beside the frozen
+parity fields, and re-publishes at tool-call cadence (its change-tuple carries the session's
+tool count and context peak); `spend.tick` carries `cum`, the cumulative per-leg mirror. No
+event carries a delta a client must sum.
+
+**Rationale:** A call is an act of the model, not of the tool. Counting on completion
+mis-reports the rail twice: the number sits still for the length of a slow call (a first-touch
+`source_read` constructs the source's chunks through the serve door), and "completed" invites
+the reading "successful", which the audit's `ok` is for. A session-cumulative count rather than
+a delta keeps the client idempotent under the stream's backlog replay (§2.5), and leaving
+`tool.event` untouched keeps the audit projection — and its never-raw census — exactly as it
+was.
+
+**Alternatives considered:** (a) Count at completion and label it "completed" — rejected: the
+label was the operator's objection. (b) A per-event delta plus a client-side sum — rejected:
+reconnect replays would double-count, the same bug `spend.tick`'s `cum` closed. (c) A second
+catalog or stream family for progress — rejected: one catalog, additive names. (d) Pre-insert
+the audit row at dispatch and update it on completion — rejected: the audit row is
+completion-time and same-transaction with the tool's writes (E-AUDIT); splitting it would let a
+crash leave a phantom call in the census.
