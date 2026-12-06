@@ -58,15 +58,19 @@ class SlicesQuestTest < Minitest::Test
   def test_phase_transitions_repo_reads_seeded_rows_in_file_order
     rows = slice["repos.phase_transitions_repo"]
              .phase_transitions.order(:ordinal).to_a
-    # I01 DR-32 (I30 remediate): the six return rows at 44..49, the
-    # zeros-refusal route row at 50 above the byte-unchanged stop-loud row.
-    assert_equal 57, rows.size
+    # I01 DR-32 (I30 remediate): the six return rows at 44..49; ENTRY 4b
+    # `budget-enforcement` (R-13) adds the build's budget-pause row at 50;
+    # the zeros-refusal route row follows at 51, above the byte-unchanged
+    # stop-loud row at 52.
+    assert_equal 58, rows.size
     assert_equal 1, rows.first.ordinal
     assert_equal "briefing-init", rows.first.from_phase
     assert_equal "remediated-return", rows[43].phase_kind_exit
-    assert_equal "graph_invalid", rows[49].event
-    assert_equal "remediate", rows[49].to_phase
-    assert_equal "stopped", rows[50].to_phase
-    assert_equal 57, rows.last.ordinal
+    assert_equal "decompose", rows[49].from_phase
+    assert_equal "paused", rows[49].to_phase
+    assert_equal "graph_invalid", rows[50].event
+    assert_equal "remediate", rows[50].to_phase
+    assert_equal "stopped", rows[51].to_phase
+    assert_equal 58, rows.last.ordinal
   end
 end

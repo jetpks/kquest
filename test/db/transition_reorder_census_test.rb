@@ -31,6 +31,11 @@ class TransitionReorderCensusTest < Minitest::Test
                  "spend_used_usd > quest.spend_budget_usd"
   # I01 DR-32 (I30 `remediate`): the zeros-refusal route row's guard.
   ROUTE_GUARD = "v_remediate_streak < quest.remediate_max_rounds".freeze
+  # ENTRY 4b `budget-enforcement` (R-13, 2026-12-06): the build's budget
+  # crossing PAUSES for the operator — the one row this census must admit for
+  # a base mode on the budget_exhausted event (the wildcard routed it to
+  # synthesis before).
+  BUILD_BUDGET_GUARD = BUDGET_GUARD
   # The declared new rows, as (from, event, guard, to, exit) tuples.
   NEW_ROWS = [
     ["briefing-init", "phase_complete", "agenda_staged AND quest_mode = breadth", "explore", "autonomy-handoff"],
@@ -70,7 +75,12 @@ class TransitionReorderCensusTest < Minitest::Test
     ["remediate", "phase_complete", "resumes_kind = frontier-build", "frontier-build", "remediated-return"],
     ["remediate", "phase_complete", "resumes_kind = descent", "descent", "remediated-return"],
     ["remediate", "phase_complete", "resumes_kind = descent-drain", "descent-drain", "remediated-return"],
-    ["any-phase", "graph_invalid", ROUTE_GUARD, "remediate", "graph-remediate"]
+    ["any-phase", "graph_invalid", ROUTE_GUARD, "remediate", "graph-remediate"],
+    # ENTRY 4b `budget-enforcement` (R-13, 2026-12-06): the build's budget
+    # crossing pauses for the operator, above the any-work-phase wildcard by
+    # the reorder law. The NINETEENTH new row — it CAN fire for a base mode
+    # (decompose) and the census admits exactly its destination.
+    ["decompose", "budget_exhausted", BUILD_BUDGET_GUARD, "paused", "pause-and-present"]
   ].freeze
   DR29_REPEAT_GUARD = "quest_mode = report AND v_decompose_remaining > 0".freeze
   COVERAGE_REPEAT_GUARDS = ["quest_mode = report AND v_unbuilt_chapters > 0",
@@ -114,8 +124,8 @@ class TransitionReorderCensusTest < Minitest::Test
     assert_equal 7, base_rows.count { |r| r[0].start_with?("any-") }
   end
 
-  def test_the_live_table_is_57_rows_and_every_base_row_is_byte_identical
-    assert_equal 57, live_rows.size
+  def test_the_live_table_is_58_rows_and_every_base_row_is_byte_identical
+    assert_equal 58, live_rows.size
     base_rows.each do |row|
       assert live_rows.include?(row), "a base row is missing or changed: #{row[0]} #{row[1]} → #{row[3]}"
     end
@@ -123,7 +133,7 @@ class TransitionReorderCensusTest < Minitest::Test
 
   def test_every_wildcard_row_sits_below_every_specific_row_in_its_base_order
     wild = live_rows.each_with_index.select { |row, _| row[0].start_with?("any-") }
-    assert_equal [49, 50, 51, 52, 53, 54, 55, 56], wild.map(&:last), "ordinals 50..57"
+    assert_equal [50, 51, 52, 53, 54, 55, 56, 57], wild.map(&:last), "ordinals 51..58"
     # I30 (I01 DR-32): the route row leads the block; the seven base wildcard
     # rows follow it byte-identical, in their base relative order.
     assert_equal ["any-phase", "graph_invalid", ROUTE_GUARD, "remediate", "graph-remediate"], wild.first.first[0, 5],
@@ -133,7 +143,7 @@ class TransitionReorderCensusTest < Minitest::Test
     assert_equal base_rows.select { |r| r[0].start_with?("any-") }, wild.drop(1).map(&:first),
                  "the seven base wildcard rows, byte-identical, in their base relative order"
     specifics = live_rows.reject { |r| r[0].start_with?("any-") }
-    assert_equal 49, specifics.size, "ordinals 1..49 are all specific rows"
+    assert_equal 50, specifics.size, "ordinals 1..50 are all specific rows"
     base_specifics = base_rows.reject { |r| r[0].start_with?("any-") }
     assert_equal base_specifics, specifics.select { |r| base_specifics.include?(r) },
                  "the 32 base specific rows keep their relative order among the new rows"
@@ -166,6 +176,7 @@ class TransitionReorderCensusTest < Minitest::Test
           assert NEW_ROWS.include?(row[0, 5]), "#{kind} / #{event}: an undeclared row inserted"
           declared = row[2] =~ /quest_mode = (breadth|library)/ || row[2] == DR29_REPEAT_GUARD ||
                      COVERAGE_REPEAT_GUARDS.include?(row[2]) || row[2] == ROUTE_GUARD ||
+                     (kind == "decompose" && event == "budget_exhausted" && row[2] == BUILD_BUDGET_GUARD) ||
                      row[2].start_with?("resumes_kind = ")
           assert declared, "#{kind} / #{event}: an inserted row that could fire for a base mode"
         end
@@ -189,7 +200,8 @@ class TransitionReorderCensusTest < Minitest::Test
     # applied to the same pair). The six return rows never apply to a base kind.
     graph_invalid_pairs = BASE_KINDS.map { |kind| [kind, "graph_invalid"] }
     assert_equal [["briefing-init", "phase_complete"], graph_invalid_pairs[0],
-                 ["decompose", "phase_complete"], *graph_invalid_pairs[1..]],
+                 ["decompose", "phase_complete"], graph_invalid_pairs[1],
+                 ["decompose", "budget_exhausted"], *graph_invalid_pairs[2..]],
                  inserted_pairs
   end
 
@@ -221,12 +233,15 @@ class TransitionReorderCensusTest < Minitest::Test
     end
   end
 
-  def test_the_eighteen_new_rows_are_exactly_the_declared_set
+  def test_the_nineteen_new_rows_are_exactly_the_declared_set
     new_rows = live_rows - base_rows
     assert_equal NEW_ROWS.sort, new_rows.map { |r| r[0, 5] }.sort
     new_rows.each do |r|
       refute_match(/bare_claims/, r[2], "no new row carries a zeros clause")
-      assert_match(/design-law \(I01\/DR-(26|29|31|32)\)/, r[5], "every new row cites its DR")
+      # ENTRY 4b's build-budget row is warranted by BRIEF §6 L14 / R-13 (a
+      # BRIEF law, not an I01 DR) — the census admits exactly that form; every
+      # other new row cites its I01 DR.
+      assert_match(/design-law \((I01\/DR-(26|29|31|32))|(BRIEF §6 L14)\)/, r[5], "every new row cites its authority")
     end
   end
 

@@ -119,10 +119,10 @@ class RemediateSchemaTest < Minitest::Test
     route = seeded.find { |r| r[:event] == "graph_invalid" }
     assert_equal %w[any-phase graph_invalid remediate graph-remediate],
                  [route[:from_phase], route[:event], route[:to_phase], route[:phase_kind_exit]]
-    assert_equal 50, route[:ordinal], "the route row leads the wildcard block, directly above the stop-loud row"
-    stop = conn[:phase_transitions].where(ordinal: 51).first
+    assert_equal 51, route[:ordinal], "the route row leads the wildcard block, directly above the stop-loud row"
+    stop = conn[:phase_transitions].where(ordinal: 52).first
     assert_equal %w[any-phase graph_invalid stopped stop-loud],
-                 [stop[:from_phase], stop[:event], stop[:to_phase], stop[:phase_kind_exit]], "row 45 byte-unchanged, now ordinal 51"
+                 [stop[:from_phase], stop[:event], stop[:to_phase], stop[:phase_kind_exit]], "row 45 byte-unchanged, now ordinal 52"
   end
 
   def test_the_down_refuses_to_delete_a_remediate_phase
@@ -136,29 +136,30 @@ class RemediateSchemaTest < Minitest::Test
 
     assert_equal 1, conn[:phases].where(quest_id: @quest_id, kind: "remediate").count, "never pruned"
     assert_equal 11, kinds.size, "no DDL ran — the refusal is atomic"
-    assert_equal 57, conn[:phase_transitions].count, "no row deleted — the refusal precedes the DELETE"
+    assert_equal 58, conn[:phase_transitions].count, "no row deleted — the refusal precedes the DELETE"
   end
 
   def test_the_down_removes_exactly_the_seven_seeded_rows_and_keeps_the_rest
-    assert_equal 57, conn[:phase_transitions].count
+    assert_equal 58, conn[:phase_transitions].count
 
     conn.transaction do
       conn.run(migration_sql(:down))
       remaining = conn[:phase_transitions].to_a
-      # 57 − 7 = 50: the table exactly as the I27–I29 tree seeded it
-      assert_equal 50, remaining.size, "the seven seeded I30 rows removed; every other row remains"
+      # 58 − 7 = 51: the table as the I27–I29 tree seeded it, PLUS ENTRY 4b's
+      # build budget-pause row (not I30's — it survives this down)
+      assert_equal 51, remaining.size, "the seven seeded I30 rows removed; every other row remains"
       assert remaining.none? { |r| r[:from_phase] == "remediate" || r[:to_phase] == "remediate" }
       # ordinals are NOT renumbered by a down (a prepare re-seeds them): the
-      # stop-loud row stays at 51, byte-identical — the rows the down removed
-      # are exactly ordinals 44..50
+      # stop-loud row stays at 52, byte-identical — the rows the down removed
+      # are exactly ordinals 44..49 and 51
       assert_equal %w[any-phase graph_invalid stopped stop-loud],
-                   conn[:phase_transitions].where(ordinal: 51).first.values_at(:from_phase, :event, :to_phase, :phase_kind_exit),
+                   conn[:phase_transitions].where(ordinal: 52).first.values_at(:from_phase, :event, :to_phase, :phase_kind_exit),
                    "the base wildcard block is byte-unchanged"
-      expected_ordinals = (1..43).to_a + (51..57).to_a
-      assert_equal expected_ordinals, remaining.map { |r| r[:ordinal] }.sort, "ordinals 44..50 removed, none renumbered"
+      expected_ordinals = (1..43).to_a + [50] + (52..58).to_a
+      assert_equal expected_ordinals, remaining.map { |r| r[:ordinal] }.sort, "ordinals 44..49 and 51 removed, none renumbered"
       raise Sequel::Rollback
     end
-    assert_equal 57, conn[:phase_transitions].count, "rolled back — the table is whole"
+    assert_equal 58, conn[:phase_transitions].count, "rolled back — the table is whole"
   end
 
   def test_the_down_refuses_to_delete_an_operator_authored_row_on_the_new_legs
@@ -191,6 +192,6 @@ class RemediateSchemaTest < Minitest::Test
       raise Sequel::Rollback
     end
     assert_equal 11, kinds.size
-    assert_equal 57, conn[:phase_transitions].count
+    assert_equal 58, conn[:phase_transitions].count
   end
 end

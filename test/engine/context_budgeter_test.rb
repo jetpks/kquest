@@ -159,4 +159,30 @@ class ContextBudgeterTest < Minitest::Test
     b.quest_token_budget = 129
     assert_equal false, b.budget_exhausted?
   end
+
+  # 0 = OFF for the three budget lines (ENTRY 4b `budget-enforcement`, T1.2 —
+  # the SR-05/SR-13 convention): `create_quest.rb` accepts a 0 budget, and
+  # `0 >= 0` would end the session at the quest's FIRST turn boundary. A zero
+  # cap is absent, never exhausted; every non-zero value keeps the landed
+  # `>=` semantics byte-for-byte (the second half of this test).
+  def test_a_zero_token_budget_is_off_and_the_non_zero_semantics_are_unchanged
+    b = budgeter(desk_with)
+    b.quest_token_budget = 0
+    assert_equal 0, b.token_rollup
+    assert_equal false, b.budget_exhausted?, "0 = OFF — an accepted 0 budget is no cap"
+
+    conn[:usage_events].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                               phase_id: @tenancy[:phase_id], session_id: @tenancy[:session_id],
+                               kind: "llm", model: "engine-test-model", input_tokens: 1,
+                               output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0)
+    assert_equal 1, b.token_rollup
+    b.quest_token_budget = 1
+    assert_equal true, b.budget_exhausted?, "1 >= 1 — a real cap crosses AT the cap (the landed `>=`)"
+    b.quest_token_budget = 0
+    assert_equal false, b.budget_exhausted?, "0 = OFF even with spend on the ledger"
+    b.quest_token_budget = 2
+    assert_equal false, b.budget_exhausted?, "1 >= 2 is false — the non-zero semantics are unchanged"
+    b.quest_token_budget = nil
+    assert_equal false, b.budget_exhausted?, "nil stays no cap (the landed guard)"
+  end
 end
