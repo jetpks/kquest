@@ -50,7 +50,7 @@ application that hosts it all.
 | [I04 agent-loop](I04-agent-loop/) | The native Ruby loop: provider dialects, session lifecycle, subagents, context budgets, seed policy | **v2 (second edition) — re-baselined** 2026-12-06 under BRIEF v2; **DR-15** is the record. The amendments DR-01 → DR-14 are folded into the v2 text (indexed by two-line stubs in `DECISIONS.md`); the November design and its decision records are archived under `design-archive/v1/I04-agent-loop/` | `failure-modes.tsv` |
 | [I05 tool-surface](I05-tool-surface/) | The tools, their canonical calls and frozen refusal texts; status = gate parity | **v2 (second edition) — re-baselined** 2026-12-06 under BRIEF v2; **DR-18** is the record. The amendments DR-01 → DR-17 are folded into the v2 text (indexed by two-line stubs in `DECISIONS.md`); the November design and its decision records are archived under `design-archive/v1/I05-tool-surface/` | `fixtures/*.md` — 27 tool fixtures + the `harness` contract; `check-fixtures.sh`, `check-coverage.sh` |
 | [I06 quest-process](I06-quest-process/) | The phase kinds, the transition law, the stop rules, the boundary's three zeros and `remediate`, the codebook, model routing | **v2 (second edition) — re-baselined** 2026-12-05 under BRIEF v2; **DR-16** is the record. The amendments — the inversion itself, recorded in I01 DR-24 → DR-32 — are folded into the v2 text; the November design and its decision records are archived under `design-archive/v1/I06-quest-process/` | `check-transitions.sh` (it checks the seeds); `transitions.tsv`, `stop-rules.tsv` (the November record, byte-pinned — not law) |
-| [I07 assurance](I07-assurance/) | The guarantee map, verification machinery, conflict adjudication, tripwires, metrics, blind spots, the model qualification ladder | unchanged since ratification | `tripwires-i07.sql` |
+| [I07 assurance](I07-assurance/) | The guarantee map, verification machinery, conflict adjudication, tripwires, metrics, blind spots, the model qualification ladder | **v2 (second edition) — re-baselined** 2026-12-06 under BRIEF v2; **DR-11** is the record. The ten records DR-01 → DR-10 are folded into the v2 text (indexed by two-line stubs in `DECISIONS.md`); the November design and its decision records are archived under `design-archive/v1/I07-assurance/` | `tripwires-i07.sql`, `check-tripwires.sh`, `check-coverage.sh` |
 | [I08 app-architecture](I08-app-architecture/) | Hanami slices, job topology, SSE events, UI surfaces, the steering console, deployment, the implementation arc | unchanged since ratification | `consumption-map.tsv` |
 
 ## 3. No place the corpus lags the system — the two known lags are closed
@@ -65,6 +65,13 @@ application that hosts it all.
   contract) counts fixture headers, not registered tools; the registry
   carries 29, and the two briefing tools carry the in-code shape by I05
   DR-17's rule (I05 v2 §2.1).
+- **I07's checker-reading lag is stated, 2026-12-06.** Its second edition
+  states SR-15/SR-16 as the machine has them — fractions of the usable
+  context window — while I06's frozen design record, which I07's coverage
+  gate compares against, still carries the retired byte defaults. The gate's
+  own `AMEND` path, unreachable while the compared values agreed, is now
+  consulted; the second edition's §4.3 says which record it reads and
+  DECISIONS DR-11 carries the dated note (I07 v2 §4.3).
 
 ## 4. Running the checkers
 
