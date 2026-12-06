@@ -37,14 +37,14 @@ catalog (T-CALL … T-NOTRAW); the traceability rows R-047…R-055.
 
 Out of scope, each by subject: the schema and law views every tool writes through
 ([I01 §1](../I01-core-model/DESIGN.md#1-what-this-component-is-for)); the report version chain and the binding pass's storage law
-([I02 §9](../../design-archive/v1/I02-cross-quest/DESIGN.md#9-the-citation-binding-pass-r-026-r-027)); the
+([I02 §2.6](../I02-cross-quest/DESIGN.md#26-citation-binding--the-deterministic-index-and-the-staging-ordinal)); the
 retrieval pipeline and the embedding registry behind `retrieve`
-([I03 §7](../../design-archive/v1/I03-retrieval/DESIGN.md#7-hybrid-retrieval-r-032-the-d4-ruling)); the loop
+([I03 §2.6](../I03-retrieval/DESIGN.md#26-hybrid-retrieval--two-legs-rank-fusion-one-scope-law)); the loop
 mechanics, wedge guards and failure-mode taxonomy the harness implements (I04);
 phase contracts, gate wiring, stop rules and the never-reportless finisher
 ([I06 §1](../I06-quest-process/DESIGN.md#1-what-this-component-is-for));
 tripwire enforcement
-([I07 §4](../../design-archive/v1/I07-assurance/DESIGN.md#4-the-tripwire-catalog-r-069)); app wiring, named query objects and SSE/UI (I08). Where
+([I07 §2.5](../I07-assurance/DESIGN.md#25-the-thirteen-predicates-signal-only)); app wiring, named query objects and SSE/UI (I08). Where
 this document states a fact of another component's law, it cites it.
 
 **Sources:** v1 DESIGN §1, §2; BRIEF §8; DR-01.
@@ -182,7 +182,7 @@ segment, borrowed with the call's own kinds located); never the silent empty
 string.
 
 `retrieve` is hybrid dense + full-text retrieval behind the registry
-([I03 §7](../../design-archive/v1/I03-retrieval/DESIGN.md#7-hybrid-retrieval-r-032-the-d4-ruling)) — no model,
+([I03 §2.6](../I03-retrieval/DESIGN.md#26-hybrid-retrieval--two-legs-rank-fusion-one-scope-law)) — no model,
 ever (T-NOMODEL): `model` and `quest` are refused for ANY value
 (`model-name-refused`, `quest-param-refused`) and, since DR-14, not advertised in
 the tool's schema (advertising a refused-for-any-value key is a trap). The session's
@@ -415,7 +415,7 @@ LOCAL ordinals `[^n]` — never global ids; a section above the size cap refuses
 `report_bind` is the deterministic binding pass: it resolves every local ordinal
 against the quest's staged corpus and the import manifest, marks imports, and
 flips the version standing (append-only, L11); the binding pass's storage law is
-[I02 §9](../../design-archive/v1/I02-cross-quest/DESIGN.md#9-the-citation-binding-pass-r-026-r-027). The two ordinal refusals —
+[I02 §2.6](../I02-cross-quest/DESIGN.md#26-citation-binding--the-deterministic-index-and-the-staging-ordinal). The two ordinal refusals —
 `ordinal-unbound` and `import-unmarked` — carry the PLACE: the named `%{section}`
 slot renders where the offending token first appears (the nearest section key,
 with a clause when the key is written more than once and one clause, never
@@ -488,7 +488,7 @@ harness {"tool": "<any registered tool>", "…": "the tool's own canonical call"
 ```
 
 **Restricted-tool profiles** (DR-06, T-PROFILE, the normative shape of
-[I04 §6](../../design-archive/v1/I04-agent-loop/DESIGN.md#6-subagent-pattern-r-044)): a subagent's surface is a NAMED
+[I04 §2.11](../I04-agent-loop/DESIGN.md#211-the-subagent-profile--read-only-survey-no-recursion)): a subagent's surface is a NAMED
 PROFILE — a config-data restriction of the registered surface — and the profile IS
 the registration: `Kquest::Tools.profile_tools` resolves a profile row into its
 callable list, the `Kquest::Engine::ToolHarness` registers exactly those tools,
@@ -760,7 +760,7 @@ id the listing itself issued — resume with `after:"<last-id>"`, never a re-pag
 never a wrapped tail. "What the agent never saw" is measurable and lives on the map
 (L17): the cap note's `<last-id>` makes the blind spot queryable, and the
 census over `tool_calls` reads the same refusal ids these fixtures freeze
-([I07 §4](../../design-archive/v1/I07-assurance/DESIGN.md#4-the-tripwire-catalog-r-069)).
+([I07 §2.5](../I07-assurance/DESIGN.md#25-the-thirteen-predicates-signal-only)).
 
 **Sources:** v1 DESIGN §7.3, §9; DR-04; DR-09; BRIEF §6 L17.
 

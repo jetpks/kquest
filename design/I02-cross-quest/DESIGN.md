@@ -143,7 +143,7 @@ graph, not a second graph (BRIEF §6 L11, and §2's "the graph is the product").
 **Near duplicates are the designated slot, not a feature of this document.** Texts that differ in
 wording but not in meaning need similarity scores, which are I03's embedding registry and the
 near-duplicate candidate generation that rides it
-([I03's dedup seam](../../design-archive/v1/I03-retrieval/DESIGN.md#9-dedup-by-construction-r-036-and-the-i02-seam)).
+([I03's dedup seam](../I03-retrieval/DESIGN.md#27-dedup-by-construction--the-check-the-model-cannot-skip)).
 Nothing in the machine scores similarity today, and this document claims nothing about it.
 
 **The growth path (DR-16).** Materializing the identity as a table — when embeddings make near-dup
@@ -328,7 +328,7 @@ same format law as every other hash column in the system.
 live fingerprint, with its `version_seq` — and `pin_kind = 'archive_pin'` — every archive row whose
 pinned fingerprint differs. A staler standing report is the loudest row, and it is I07's sweep to
 adjudicate (BRIEF §6 L12; the tripwire catalog is
-[I07's](../../design-archive/v1/I07-assurance/DESIGN.md#4-the-tripwire-catalog-r-069)). Nothing in
+[I07's](../I07-assurance/DESIGN.md#25-the-thirteen-predicates-signal-only)). Nothing in
 this component refuses a graph mutation on a finished quest — that precondition class died with DR-17.
 
 **Sources:** v1 DESIGN §6; DR-17; I01 DR-09; BRIEF §6 L11, §6 L12, §6 L17.
@@ -495,7 +495,7 @@ kind is additive (§6).
 filters by workspace, and **tenancy (I01 DR-01) remains the only structural scope** — every domain row
 still answers "whose is this". A workspace grant widens who may read a source; it never re-scopes a
 competence boundary, and the workspace administration surface is
-[I08's](../../design-archive/v1/I08-app-architecture/DESIGN.md#4-ui-surface-map-r-076).
+[I08's](../I08-app-architecture/DESIGN.md#27-the-eight-operator-surfaces).
 
 **The additive kinds.** Quests and report versions join `resource_grants` as a nullable resource
 column with a composite FK in the same shape (or a parallel table in the same form — DR-14 records the

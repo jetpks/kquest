@@ -318,7 +318,7 @@ chain has no session to hang the spend on.
 offsets: embedding is read-only over `chunks.text`, so the L1 verbatim law survives end to end. It
 carries no retry machinery: one pass per job, the caller's retry is a new row, and the retry classes
 themselves belong to the loop
-([I04 §2.5](../I04-agent-loop/DESIGN.md#25-retry-policy--the-structured-spec-r-039-r-045)). Single-flight
+([I04 §2.6](../I04-agent-loop/DESIGN.md#26-retry-classes-layers-and-deadlines)). Single-flight
 lives one layer up (the job delegate serializes queue-body execution), and an advisory-lock scheme was
 tried and rejected — the gateway's Sequel connection is pooled, so lock and unlock land on different
 physical connections.
