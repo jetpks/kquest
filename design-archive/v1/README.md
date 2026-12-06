@@ -27,7 +27,7 @@ One directory per component. Each is produced by its second-edition lane as that
 | [I05-tool-surface/](I05-tool-surface/) | I05 tool-surface | archived 2026-12-06 (the `archivist` lane of `design-v2-tool-surface`): [DESIGN.md](I05-tool-surface/DESIGN.md) sha256 `cee47daf…` (37,545 bytes); [DECISIONS.md](I05-tool-surface/DECISIONS.md) sha256 `91bcfb29…` (55,445 bytes) |
 | [I06-quest-process/](I06-quest-process/) | I06 quest-process | archived 2026-12-05 (the `archivist` lane of `design-v2-quest-process`): [DESIGN.md](I06-quest-process/DESIGN.md) sha256 `bab2171e…` (50,345 bytes); [DECISIONS.md](I06-quest-process/DECISIONS.md) sha256 `1e0a0cd1…` (28,274 bytes) |
 | [I07-assurance/](I07-assurance/) | I07 assurance | archived 2026-12-06 (the `archivist` lane of `design-v2-assurance`): [DESIGN.md](I07-assurance/DESIGN.md) sha256 `ad85c9c1…` (33,551 bytes); [DECISIONS.md](I07-assurance/DECISIONS.md) sha256 `c41228fc…` (17,779 bytes) |
-| `I08-app-architecture/` | I08 app-architecture | the ruled layout — archived by its lane when it lands |
+| [I08-app-architecture/](I08-app-architecture/) | I08 app-architecture | archived 2026-12-06 (the `archivist` lane of `design-v2-app-architecture`): [DESIGN.md](I08-app-architecture/DESIGN.md) sha256 `1477ce96…` (62,986 bytes); [DECISIONS.md](I08-app-architecture/DECISIONS.md) sha256 `f1fb1fb4…` (18,565 bytes) |
 
 ## What is not here
 

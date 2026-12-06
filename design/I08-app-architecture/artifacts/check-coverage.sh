@@ -13,6 +13,14 @@
 #      SEVEN required records present (slice boundaries, worker process
 #      model, SSE event envelope, redis's exact role, steering console
 #      interaction law, ladder_passes carrier, dev/prod parity posture).
+#      AMENDED 2026-12-06 (driver ruling R-2 + the I40 lane's measurement):
+#      step 2b also accepts the second edition's two-line STUB shape — the
+#      archived `## DR-nn` header line with ` -> v2 §<section>` appended,
+#      then exactly ONE non-blank pointer line carrying Decision/Rationale/
+#      Alternatives in the ruled form and NO Status (a stub is an index
+#      entry, not a record; the v1 record's Status lives in the archive).
+#      Every other assertion is byte-identical in law. The I05/I06/I07
+#      precedent (R-12).
 #   3. Map↔DESIGN coherence, BOTH directions: every surface in DESIGN's
 #      ```surfaces block appears in the DESIGN body (outside the block) AND
 #      in at least one consumption-map consumer cell; and every structural
@@ -98,8 +106,9 @@ fi
 # 2b. per-record fields
 awk '
   /^## DR-[0-9]+/ { if (rec != "") check(rec)
-    rec = $0; st = dec = rat = alt = orn = opt = rec_ = 0; ornflag = 0; next }
+    rec = $0; st = dec = rat = alt = orn = opt = rec_ = 0; ornflag = 0; nbody = 0; ptr = ""; next }
   rec == "" { next }
+  { if ($0 ~ /[^ \t]/) { nbody++; ptr = $0 } }
   /^\*\*Status:\*\*/ { st = 1; if ($0 ~ /OPERATOR-RULING-NEEDED/) ornflag = 1 }
   /^\*\*Decision/ { dec = 1 }
   /^\*\*Rationale:\*\*/ { rat = 1 }
@@ -109,7 +118,11 @@ awk '
   { nchars[rec] += length($0) }
   END { if (rec != "") check(rec)
     exit bad }
+  function is_stub() {
+    return (nbody == 1 && ptr ~ /^\*\*Decision:\*\* stated at v2 §[0-9.]+(, §[0-9.]+)*\. \*\*Rationale:\*\* archived with the record \(design-archive\/v1\/I08-app-architecture\/DECISIONS\.md\)\. \*\*Alternatives considered:\*\* archived with the record\.$/)
+  }
   function check(r) {
+    if (is_stub()) return
     if (!st) { print "      " r ": missing Status"; bad++ }
     if (!dec) { print "      " r ": missing Decision"; bad++ }
     if (!rat) { print "      " r ": missing Rationale"; bad++ }

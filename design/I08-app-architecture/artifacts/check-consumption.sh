@@ -21,6 +21,15 @@
 #      files + parity fields + tool-law anchors, the I06 SR ids + config
 #      keys + transition (from_phase,event) pairs + contract anchors, the
 #      I07 tw_* predicates + metrics + blind spots + workflow anchors) —
+#      RE-POINTED 2026-12-06 (driver ruling R-24, the closing entry): the
+#      I06 pair minimum is read from `config/db/seeds/transitions.tsv` — the
+#      law of record (I06 §4.1), 25 distinct pairs — not from the byte-pinned
+#      November copy (16); and the I07 metric/blind-spot minimum is read from
+#      the component's OWN TABLES (the `Family` table and the `Blind spot`
+#      table), not from two first-edition section headings — a heading-shaped
+#      derivation lost fifteen names silently when I07's second edition
+#      landed. Both derivations now FAIL LOUDLY when their source yields
+#      fewer names than the machine carries. —
 #      every required name must appear in EXACTLY ONE map row owned by its
 #      iteration (extended-boundary match: letters/digits/underscore/dot
 #      are name chars, so status.claims never counts as claims), and every
@@ -35,6 +44,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 MAP="$SCRIPT_DIR/consumption-map.tsv"
 DESIGN="$SCRIPT_DIR/../DESIGN.md"
 D="$(cd "$SCRIPT_DIR/../.." && pwd)"   # design/ (I01..I07 live here)
+ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)" # repo root (the seeds are the law of record)
 WORK="$(mktemp -d /tmp/kquest_i08_consume.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -275,22 +285,46 @@ awk '/^```parity$/ {inb=1; next} inb && /^```$/ {inb=0} inb {
 awk -F'\t' 'NR > 1 { print $1; print $8 }' "$I06/artifacts/stop-rules.tsv" \
   | while read -r k; do [ -n "$k" ] && printf 'I06\t%s\n' "$k" >> "$REQ"; done
 
-# 4i. I06 transition (from_phase, event) pairs
-awk -F'\t' 'NR > 1 && NF >= 2 { print $1 "\t" $2 }' "$I06/artifacts/transitions.tsv" \
+# 4i. I06 transition (from_phase, event) pairs — from the SEEDS (the law of record)
+SEEDS="$ROOT/config/db/seeds/transitions.tsv"
+awk -F'\t' 'NR > 1 && $1 != "" && $2 != "" { print $1 "\t" $2 }' "$SEEDS" \
   | sort -u > "$WORK/pairs.tsv"
+nseedpairs=$(wc -l < "$WORK/pairs.tsv" | tr -d ' ')
+[ "$nseedpairs" -ge 25 ] || {
+  echo "FAIL  the seeds' transition table yielded $nseedpairs distinct (from_phase, event) pairs —"
+  echo "FAIL  derivation broken: $SEEDS must carry at least 25 (the machine's law)"
+  exit 1; }
 
 # 4j. I07 tw_* predicates
 grep -E '^CREATE OR REPLACE VIEW tw_' "$I07/artifacts/tripwires-i07.sql" \
   | sed -E 's/^CREATE OR REPLACE VIEW +([a-z_]+).*/\1/' | sort -u \
   | while read -r n; do printf 'I07\t%s\n' "$n" >> "$REQ"; done
 
-# 4k. I07 metrics (§5 table) + blind spots (§6 table), first cells
-sed -n '/^## 5\. Metric definitions/,/^## 6\./p' "$I07/DESIGN.md" | grep '^|' \
-  | cut -d'|' -f2 | awk '{gsub(/[ \t]+/, ""); if ($0 != "" && $0 !~ /^-+$/ && $0 != "Metric") print}' \
-  | while read -r m; do printf 'I07\t%s\n' "$m" >> "$REQ"; done
-sed -n '/^## 6\. Blind-spot metrics/,/^## 7\./p' "$I07/DESIGN.md" | grep '^|' \
-  | cut -d'|' -f2 | awk '{gsub(/[ \t]+/, ""); if ($0 != "" && $0 !~ /^-+$/ && $0 != "Blindspot") print}' \
-  | while read -r m; do printf 'I07\t%s\n' "$m" >> "$REQ"; done
+# 4k. I07 metric families + blind spots — from the component's OWN TABLES, by
+#     the table's own first header cell (`Family`, `Blind spot`), never a
+#     section heading. A table that yields fewer names than the machine has is
+#     a BROKEN DERIVATION and fails loudly here (R-24).
+i07_table() {  # $1 = the table's first header cell
+  awk -F'|' -v want="$1" '
+    function trim(x) { gsub(/^[ \t]+/, "", x); gsub(/[ \t]+$/, "", x); return x }
+    !inb && trim($2) == want { inb = 1; next }
+    inb {
+      if ($0 !~ /^\|/) { inb = 0; next }
+      cell = trim($2); gsub(/`/, "", cell)
+      if (cell == "" || cell ~ /^-+$/) next
+      print cell
+    }
+  ' "$I07/DESIGN.md"
+}
+for spec in "Family|11|metric family" "Blind spot|5|blind spot"; do
+  want=${spec%%|*}; rest=${spec#*|}; min=${rest%%|*}; label=${rest#*|}
+  n=$(i07_table "$want" | wc -l | tr -d ' ')
+  [ "$n" -ge "$min" ] || {
+    echo "FAIL  the I07 $label table yielded $n names, the machine has at least $min — derivation broken"
+    echo "FAIL  (is the table's first header cell still '$want'? see design/I07-assurance/DESIGN.md §2.6/§2.7)"
+    exit 1; }
+  i07_table "$want" | while read -r m; do [ -n "$m" ] && printf 'I07\t%s\n' "$m" >> "$REQ"; done
+done
 
 sort -u "$REQ" -o "$REQ"
 nreq=$(wc -l < "$REQ" | tr -d ' ')
