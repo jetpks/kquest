@@ -474,12 +474,17 @@ export default function Console() {
                       <Field label="turn cap" value={String(p.snapshot.caps.turns)} />
                     </dl>
                     {live.phase.context_tokens !== null && live.phase.context_window ? (
-                      <BudgetRow
-                        label="context window"
-                        used={live.phase.context_tokens}
-                        cap={live.phase.context_window}
-                        fmt={fmtTokens}
-                      />
+                      // text-xs: the State card's body is text-sm for the empty
+                      // state, but every FIELD here is text-xs — the bar must
+                      // match its siblings, not the card (operator, 2026-12-06).
+                      <div className="text-xs">
+                        <BudgetRow
+                          label="context window"
+                          used={live.phase.context_tokens}
+                          cap={live.phase.context_window}
+                          fmt={fmtTokens}
+                        />
+                      </div>
                     ) : (
                       <p className="text-xs text-muted-foreground">context window — not measured yet</p>
                     )}
