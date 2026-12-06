@@ -535,12 +535,17 @@ export default function Console() {
                     <Field label="output" value={fmtTokens(live.budgets.legs.output)} />
                   </dl>
                 </div>
-                <dl className="space-y-1 border-t border-border/40 pt-2 text-[11px]">
-                  <Field
+                {/* SR-01's phase cap gets the same bar shape as the budgets
+                    above (operator, 2026-12-06) — it IS a quest-lifetime
+                    bound; the turn cap (a phase bound) lives in Phase state. */}
+                <div className="border-t border-border/40 pt-2">
+                  <BudgetRow
                     label="phases launched"
-                    value={`${p.snapshot.caps.phases_used} / ${p.snapshot.caps.phases}`}
+                    used={p.snapshot.caps.phases_used}
+                    cap={p.snapshot.caps.phases}
+                    fmt={(n) => String(n)}
                   />
-                </dl>
+                </div>
               </CardContent>
             </Card>
 
