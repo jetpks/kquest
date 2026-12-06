@@ -127,6 +127,7 @@ module Kquest
                  "started_at" => row[:started_at]&.iso8601,
                  "ended_at" => row[:ended_at]&.iso8601,
                  "model" => live[:model],
+                 "session_started_at" => live[:session_started_at]&.iso8601,
                  "turns" => live[:turns] || 0,
                  "tool_calls" => live[:tool_calls] || 0,
                  "context_tokens" => live[:context_peak],

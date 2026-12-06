@@ -151,6 +151,7 @@ module Quest
          attempt_no: phase.fetch(:attempt_no), state: phase.fetch(:state),
          started_at: phase[:started_at]&.iso8601,
          model: info[:model],
+         session_started_at: info[:session_started_at]&.iso8601,
          turns: info[:turns].to_i,
          tool_calls: info[:tool_calls].to_i,
          context_tokens: info[:context_peak],

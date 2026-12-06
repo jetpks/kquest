@@ -96,6 +96,8 @@ class QuestConsoleIndexTest < Minitest::Test
              "the phase's model rides the snapshot (U16: it never comes and goes)"
       assert snapshot["phase"].key?("turns"),
              "the turn count rides the snapshot (its cap is in caps.turns)"
+      assert snapshot["phase"].key?("session_started_at"),
+             "the session clock rides the snapshot (the rail's started/elapsed)"
     end
   end
 

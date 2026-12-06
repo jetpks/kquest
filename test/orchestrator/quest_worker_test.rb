@@ -72,6 +72,46 @@ class QuestWorkerTest < Minitest::Test
     end
   end
 
+  # The 2026-12-06 console bug (the frozen mid-phase rail): `run_next` blocks
+  # for a whole phase attempt — minutes of LLM streaming — so the inline
+  # periodic passes fired only between attempts and phase.state / tool.event /
+  # spend.tick went silent for the length of a phase (the operator's turns,
+  # context and web calls "only moved on refresh"). The live projector task
+  # projects DURING the blocked attempt, and the inline passes step aside.
+  def test_the_live_projector_projects_while_a_phase_attempt_blocks
+    quest_id = mint_quest(state: "active")
+    counter = Class.new do
+      attr_reader :calls
+      def initialize = @calls = 0
+      def project(_quest_id) = @calls += 1
+    end
+    live = counter.new
+    inline = counter.new
+
+    attempts = 0
+    blocking_runner = Object.new
+    blocking_runner.define_singleton_method(:run_next) do |_qid|
+      Async::Task.current.sleep(0.05) # the attempt: minutes of streaming, compressed
+      attempts += 1
+      attempts >= 2 ? :no_work : :ran
+    end
+
+    r = registry(quest_id)
+    supervisor = Kquest::Engine::SessionSupervisor.new(conn: conn, liveness: r)
+    worker = Kquest::Orchestrator::QuestWorker.new(
+      conn: conn, quest_id: quest_id, registry: r, supervisor: supervisor,
+      runner: blocking_runner, sleeper: ->(_s) {},
+      projector: inline, live_projector: -> { live }, live_projector_tick_s: 0.01
+    )
+
+    Sync { assert_equal :no_work, worker.run }
+
+    assert_operator live.calls, :>=, 3,
+                    "the live projector projects DURING the blocked attempt"
+    assert_equal 0, inline.calls,
+                 "the inline passes skip the projector while the live task owns the stream"
+  end
+
   def test_exits_when_the_quest_leaves_active_mid_run
     # The runner's loud fallback: an unmatchable boundary pauses the quest —
     # the worker's loop then exits BECAUSE the quest left `active`.

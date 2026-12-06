@@ -42,6 +42,7 @@ module Kquest
                 context_peak: peaks[id],
                 context_window: windows[id],
                 model: session && session[:model],
+                session_started_at: session && session[:started_at],
                 turns: session ? (turns[session[:id]] || 0) : 0}]
         end
       end
@@ -94,9 +95,10 @@ module Kquest
       def latest_session_by_phase(quest_id)
         rows = @conn[:sessions].where(quest_id: quest_id)
                     .order(Sequel.desc(:started_at))
-                    .select(:id, :phase_id, :model).all
+                    .select(:id, :phase_id, :model, :started_at).all
         rows.each_with_object({}) do |row, acc|
-          acc[row.fetch(:phase_id)] ||= {id: row.fetch(:id), model: row.fetch(:model)}
+          acc[row.fetch(:phase_id)] ||= {id: row.fetch(:id), model: row.fetch(:model),
+                                         started_at: row.fetch(:started_at)}
         end
       end
 

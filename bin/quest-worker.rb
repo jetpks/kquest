@@ -40,10 +40,25 @@ Sync do
   runner = Kquest::Orchestrator::PhaseRunner.new(conn: conn, supervisor: supervisor,
                                                  publisher: publisher, registry: registry,
                                                  watcher: watcher)
+  # The LIVE rail projector (2026-12-06): the worker's inline passes can only
+  # run BEWEEN phase attempts (`run_next` blocks for the whole attempt), so
+  # the console saw no phase.state / tool.event / spend.tick while a phase
+  # ran. The task gets its OWN gateway connection (Sequel is fiber-keyed; the
+  # runner's is busy) and its OWN redis client (Async::Redis is single-fiber;
+  # the runner publishes agent.live on the shared one). Called inside the
+  # task's fiber by QuestWorker#start_live_projector.
+  live_projector = lambda do
+    task_redis = Async::Redis::Client.new(redis.endpoint, protocol: redis.protocol)
+    Kquest::Orchestrator::LedgerProjector.new(
+      conn: Kquest::App["db.gateway"].connection,
+      publisher: Kquest::Orchestrator::EventPublisher.new(redis: task_redis)
+    )
+  end
   worker = Kquest::Orchestrator::QuestWorker.new(conn: conn, quest_id: quest_id,
                                                  registry: registry, supervisor: supervisor,
                                                  runner: runner, watcher: watcher,
-                                                 projector: projector)
+                                                 projector: projector,
+                                                 live_projector: live_projector)
   verdict = worker.run
   Console.logger.info(self, "quest worker exiting: #{verdict}")
 end

@@ -448,7 +448,7 @@ export default function Console() {
               <CardHeader>
                 <CardTitle className="text-sm">Phase state</CardTitle>
                 <CardDescription className="text-xs">
-                  the phase attempt · streamed
+                  the phase attempt · this session's context and clock · streamed
                 </CardDescription>
               </CardHeader>
               <CardContent className="text-sm">
@@ -462,10 +462,15 @@ export default function Console() {
                     </dl>
                     <dl className="space-y-1 text-xs">
                       <Field label="model" value={live.phase.model ?? live.budgets.lastModel ?? '—'} />
-                      <Field label="started" value={startedLabel(live.phase.started_at)} />
+                      {/* The clock is the SESSION's (operator, 2026-12-06): a
+                          phase attempt can bank and relaunch a session — the
+                          transcript draws a "fresh context window" line — and
+                          the context/turns below are that session's, so the
+                          clock resets with them. */}
+                      <Field label="started" value={startedLabel(live.phase.session_started_at)} />
                       <Field
                         label="elapsed"
-                        value={<PhaseClock startedAt={live.phase.started_at} />}
+                        value={<PhaseClock startedAt={live.phase.session_started_at} />}
                       />
                       <Field label="tool calls" value={String(live.phase.tool_calls)} />
                     </dl>

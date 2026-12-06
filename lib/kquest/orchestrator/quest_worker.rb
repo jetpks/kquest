@@ -30,7 +30,8 @@ module Kquest
       attr_reader :registry, :watcher
 
       def initialize(conn:, quest_id:, registry:, supervisor:, runner:, watcher: nil,
-                     projector: nil, reaper: nil, sleeper: nil, tick_s: 1)
+                     projector: nil, reaper: nil, sleeper: nil, tick_s: 1,
+                     live_projector: nil, live_projector_tick_s: 1)
         @conn = conn
         @quest_id = quest_id
         @registry = registry
@@ -41,6 +42,8 @@ module Kquest
         @reaper = reaper || Reaper.new(conn: conn, liveness: registry)
         @sleeper = sleeper || ->(s) { sleep s }
         @tick_s = tick_s
+        @live_projector = live_projector
+        @live_projector_tick_s = live_projector_tick_s
       end
 
       # The worker loop. Returns the exit verdict:
@@ -65,11 +68,14 @@ module Kquest
         end
 
         @registry.register!
-        boot_passes
+        live_projector_task = start_live_projector
+        boot_passes(project: live_projector_task.nil?)
         # The §8 wiring: the runner's briefing executor fires THIS loop's
         # periodic passes after EVERY exchange turn (Grounds §4.4). Guarded so
         # injected double/stub runners stay compatible.
-        @runner.after_turn = -> { periodic_passes } if @runner.respond_to?(:after_turn=)
+        if @runner.respond_to?(:after_turn=)
+          @runner.after_turn = -> { periodic_passes(project: live_projector_task.nil?) }
+        end
         #
         # The heartbeat rides its OWN task (the 2026-11-28 duplicate-worker
         # law): `run_next` blocks for an entire phase attempt — minutes of
@@ -90,15 +96,16 @@ module Kquest
         begin
           loop do
             verdict = @runner.run_next(@quest_id)
-            return finish(verdict, heartbeat_task) unless continue?(verdict)
+            return finish(verdict, heartbeat_task, live_projector_task) unless continue?(verdict)
 
-            periodic_passes
+            periodic_passes(project: live_projector_task.nil?)
             @sleeper.call(@tick_s)
           end
         ensure
-          # The exception path's safety net — the exit path already stopped it
-          # in finish (stop is idempotent).
+          # The exception path's safety net — the exit path already stopped
+          # them in finish (stop is idempotent).
           heartbeat_task.stop
+          live_projector_task&.stop
         end
       end
 
@@ -131,18 +138,55 @@ module Kquest
         @conn[:sessions].where(quest_id: @quest_id, ended_at: nil).select_map(:id)
       end
 
-      def boot_passes
+      def boot_passes(project: true)
         @reaper.sweep(quest_id: @quest_id)
-        @projector&.project(@quest_id)
+        @projector&.project(@quest_id) if project
         @watcher&.census
         nil
       end
 
-      def periodic_passes
+      def periodic_passes(project: true)
         @reaper.sweep(quest_id: @quest_id)
-        @projector&.project(@quest_id)
+        @projector&.project(@quest_id) if project
         @watcher&.census
         nil
+      end
+
+      # The LIVE rail projector (2026-12-06, the console's frozen mid-phase
+      # rail): `run_next` BLOCKS for a whole phase attempt — minutes of LLM
+      # streaming — so the inline periodic passes fired only between attempts
+      # and phase.state / tool.event / spend.tick went silent for the length
+      # of a phase (the operator's turns/context/web-calls "only move on
+      # refresh"; the DB was current, the stream was not). The projector now
+      # rides its OWN task, like the heartbeat, so the rail is live DURING a
+      # phase.
+      #
+      # The factory is CALLED INSIDE the task: the connection and redis client
+      # it builds belong to the task's fiber. That is deliberate — Sequel is
+      # fiber-keyed (config/providers/db.rb's fiber_concurrency) and the
+      # runner's connection is BUSY inside the phase; and the shared
+      # Async::Redis client is single-fiber (concurrent XADDs from two fibers
+      # would corrupt the protocol), so the task gets its own.
+      #
+      # A failed pass is logged and the task carries on: a transient DB error
+      # must not silence the rail for the rest of the phase (the Fanout's
+      # resilient-loop precedent). The task yields with a FIBER-AWARE sleep —
+      # the injected @sleeper is the blocking kind, and blocking here would
+      # stall the reactor the driver is decoding on.
+      def start_live_projector
+        return nil unless @live_projector
+
+        Async do |task|
+          projector = @live_projector.call
+          loop do
+            begin
+              projector.project(@quest_id)
+            rescue StandardError => e
+              Console.logger.error(self, "live projector pass failed: #{e.class}: #{e.message}")
+            end
+            task.sleep(@live_projector_tick_s)
+          end
+        end
       end
 
       # The exit order (the D6b repair — operator ruling 2026-12-02, "b fix
@@ -156,8 +200,9 @@ module Kquest
       # next resumption raises instead of running another beat — so no beat
       # can be issued once it returns; any beat already issued precedes the
       # DEL on the registry's single ordered connection.
-      def finish(verdict, heartbeat_task)
+      def finish(verdict, heartbeat_task, live_projector_task = nil)
         heartbeat_task.stop
+        live_projector_task&.stop
         @registry.unregister!
         verdict
       end

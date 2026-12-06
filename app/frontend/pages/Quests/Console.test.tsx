@@ -71,7 +71,8 @@ const base: ConsoleProps = {
     frontier_open: 35, frontier_mass: 12.4, decompose_remaining: 3,
     phase: {
       kind: 'decompose', round_no: 2, attempt_no: 1, state: 'complete',
-      started_at: '2026-12-06T01:00:00Z', model: 'planner-x', turns: 9, tool_calls: 17,
+      started_at: '2026-12-06T01:00:00Z', session_started_at: '2026-12-06T01:20:00Z',
+      model: 'planner-x', turns: 9, tool_calls: 17,
       context_tokens: 42000, context_window: 100000,
     },
   },
@@ -292,6 +293,33 @@ describe('Quests/Console', () => {
     // the deleted lines (U16(c)): no "writer model", no "operator session"
     expect(state.textContent).not.toContain('writer model')
     expect(state.textContent).not.toContain('operator session')
+  })
+
+  it('updates the phase rail from a phase.state event (turns, context, started)', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    try {
+      const { container } = renderPage()
+      for (const source of FakeEventSource.instances) {
+        source.emit('phase.state', {
+          phase_kind: 'survey', round_no: 25, attempt_no: 1, phase_state: 'running',
+          started_at: '2026-12-06T20:40:00Z', model: 'planner-y', turns: 7,
+          tool_calls: 22, context_tokens: 88000, context_window: 229376,
+          web_calls_used: 40, claims: 9, evidence: 11, bare_claims: 0,
+          unreferenced: 1, dual_arm_claims: 0, decompose_remaining: 2,
+          frontier_open: 12, frontier_mass: 30,
+        })
+      }
+      await waitFor(() => {
+        const state = container.querySelector('[data-testid="state-card"]')!
+        expect(state.textContent).toContain('25')
+        expect(state.textContent).toContain('7 / 128')
+        expect(state.textContent).toContain('88.0k / 229.4k')
+        expect(state.textContent).toContain('planner-y')
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('does not present mid-run zeros as a fault: a running phase says they fluctuate', () => {

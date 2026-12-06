@@ -98,6 +98,7 @@ export function deriveConsoleState(
         attempt_no: num(phaseEvent.payload.attempt_no),
         state: str(phaseEvent.payload.phase_state) ?? '—',
         started_at: str(phaseEvent.payload.started_at),
+        session_started_at: str(phaseEvent.payload.session_started_at),
         model: str(phaseEvent.payload.model),
         turns: num(phaseEvent.payload.turns),
         tool_calls: num(phaseEvent.payload.tool_calls),

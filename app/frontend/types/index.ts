@@ -214,6 +214,7 @@ export type ConsoleSnapshot = {
     attempt_no: number
     state: string
     started_at: string | null
+    session_started_at: string | null
     model: string | null
     turns: number
     tool_calls: number
