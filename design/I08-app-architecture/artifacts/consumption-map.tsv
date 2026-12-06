@@ -123,6 +123,7 @@ I06 DESIGN.md §2.6 the never-reportless finisher	quest.stop — every stop rout
 I06 artifacts/check-transitions.sh + check-coverage.sh	arc entry 4 — CI regression gates	arc-entry
 I06 config/db/seeds/transitions.tsv settle, corroborate, remediate phase_complete rows	phase runner — the work kinds' queue-empty hand-off to synthesis, and the bounded remediate round's return	job
 I06 config/db/seeds/transitions.tsv explore, survey phase_complete and budget_exhausted rows	quest.stop — the map's two building kinds: their hand-off and their honest done (budget) terminus	sse-event
+I06 config/db/seeds/transitions.tsv explore, survey phase_cap (pause-and-present — I01 DR-34)	steering console — the cap's pause menu for the two map-building kinds: the operator raises the cap and resumes	ui-surface
 I07 tripwires-i07.sql tw_wedge	assurance_alert — the frozen-ledger stall signature; last_tool in payload; never kill	sse-event
 I07 tripwires-i07.sql tw_slowstall	assurance_alert — the durable trickle projection; the live half is the watcher's under the same keys	sse-event
 I07 tripwires-i07.sql tw_size_ceiling	assurance_alert — the ceiling band alert; the predicate never ends a session	sse-event

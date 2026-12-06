@@ -14,7 +14,8 @@ require_relative "../test_helper"
 # matching) after the move, with the eight NEW rows removed, IS the base
 # sequence — same rows, same order — and every inserted row is a new row
 # whose guard names a mode that had NO applicable row at base (breadth,
-# library). So for every report / depth state the first guard-true row is
+# library) or a map-building kind's own build/cap row (I01 DR-34; explore and
+# survey are not base kinds, so those four never enter a base sequence). So for every report / depth state the first guard-true row is
 # identical before and after; for breadth and library the base fall-through
 # at briefing-init and the legacy decompose rows become the new hand-off —
 # the one declared behavior change. The table BEFORE is read from the base
@@ -80,7 +81,18 @@ class TransitionReorderCensusTest < Minitest::Test
     # crossing pauses for the operator, above the any-work-phase wildcard by
     # the reorder law. The NINETEENTH new row — it CAN fire for a base mode
     # (decompose) and the census admits exactly its destination.
-    ["decompose", "budget_exhausted", BUILD_BUDGET_GUARD, "paused", "pause-and-present"]
+    ["decompose", "budget_exhausted", BUILD_BUDGET_GUARD, "paused", "pause-and-present"],
+    # I01 DR-34 (2026-12-06, ENTRY `library-builds-the-queue`): the two
+    # map-building kinds' BUILD exits (the drained queue is the next round's
+    # work instruction) and their own cap rows (the cap pauses; a work phase
+    # out of phases is not dragged into a report). Each build row sits
+    # directly BELOW its `> 0` repeat row; every one sits above every
+    # any-* row. They never apply to a base kind (explore/survey are not in
+    # BASE_KINDS).
+    ["explore", "phase_complete", "v_explore_queue = 0", "explore", "explore-build"],
+    ["explore", "phase_cap", "phases_launched >= quest.max_phases", "paused", "pause-and-present"],
+    ["survey", "phase_complete", "v_survey_queue = 0", "survey", "survey-build"],
+    ["survey", "phase_cap", "phases_launched >= quest.max_phases", "paused", "pause-and-present"]
   ].freeze
   DR29_REPEAT_GUARD = "quest_mode = report AND v_decompose_remaining > 0".freeze
   COVERAGE_REPEAT_GUARDS = ["quest_mode = report AND v_unbuilt_chapters > 0",
@@ -124,8 +136,8 @@ class TransitionReorderCensusTest < Minitest::Test
     assert_equal 7, base_rows.count { |r| r[0].start_with?("any-") }
   end
 
-  def test_the_live_table_is_58_rows_and_every_base_row_is_byte_identical
-    assert_equal 58, live_rows.size
+  def test_the_live_table_is_62_rows_and_every_base_row_is_byte_identical
+    assert_equal 62, live_rows.size
     base_rows.each do |row|
       assert live_rows.include?(row), "a base row is missing or changed: #{row[0]} #{row[1]} → #{row[3]}"
     end
@@ -133,7 +145,7 @@ class TransitionReorderCensusTest < Minitest::Test
 
   def test_every_wildcard_row_sits_below_every_specific_row_in_its_base_order
     wild = live_rows.each_with_index.select { |row, _| row[0].start_with?("any-") }
-    assert_equal [50, 51, 52, 53, 54, 55, 56, 57], wild.map(&:last), "ordinals 51..58"
+    assert_equal [54, 55, 56, 57, 58, 59, 60, 61], wild.map(&:last), "ordinals 55..62"
     # I30 (I01 DR-32): the route row leads the block; the seven base wildcard
     # rows follow it byte-identical, in their base relative order.
     assert_equal ["any-phase", "graph_invalid", ROUTE_GUARD, "remediate", "graph-remediate"], wild.first.first[0, 5],
@@ -143,7 +155,7 @@ class TransitionReorderCensusTest < Minitest::Test
     assert_equal base_rows.select { |r| r[0].start_with?("any-") }, wild.drop(1).map(&:first),
                  "the seven base wildcard rows, byte-identical, in their base relative order"
     specifics = live_rows.reject { |r| r[0].start_with?("any-") }
-    assert_equal 50, specifics.size, "ordinals 1..50 are all specific rows"
+    assert_equal 54, specifics.size, "ordinals 1..54 are all specific rows"
     base_specifics = base_rows.reject { |r| r[0].start_with?("any-") }
     assert_equal base_specifics, specifics.select { |r| base_specifics.include?(r) },
                  "the 32 base specific rows keep their relative order among the new rows"
@@ -233,7 +245,7 @@ class TransitionReorderCensusTest < Minitest::Test
     end
   end
 
-  def test_the_nineteen_new_rows_are_exactly_the_declared_set
+  def test_the_twenty_three_new_rows_are_exactly_the_declared_set
     new_rows = live_rows - base_rows
     assert_equal NEW_ROWS.sort, new_rows.map { |r| r[0, 5] }.sort
     new_rows.each do |r|
@@ -241,7 +253,7 @@ class TransitionReorderCensusTest < Minitest::Test
       # ENTRY 4b's build-budget row is warranted by BRIEF §6 L14 / R-13 (a
       # BRIEF law, not an I01 DR) — the census admits exactly that form; every
       # other new row cites its I01 DR.
-      assert_match(/design-law \((I01\/DR-(26|29|31|32))|(BRIEF §6 L14)\)/, r[5], "every new row cites its authority")
+      assert_match(/design-law \((I01\/DR-(26|29|31|32|34))|(BRIEF §6 L14)\)/, r[5], "every new row cites its authority")
     end
   end
 

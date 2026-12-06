@@ -26,6 +26,9 @@
 #      the kind loops, the finisher, the zeros-refusal route, never-reportless.
 #   6. Evidence column: non-empty; every `design-law (I0N/DR-nn)` resolves to a
 #      `## DR-nn ` record of that component's live DECISIONS.md.
+#      I01 DR-34 (`library-builds-the-queue`): the exit vocabulary also admits
+#      the two map-building labels `survey-build` / `explore-build` — the
+#      drained queue's build exit for `survey` and `explore`.
 # I06_TRANSITIONS=<path> (and I06_STOP_RULES=<path>) override the SUBJECT —
 # the proof run: the v1 record is RED at step 2. Exit 0 only on full success.
 # macOS bash 3.2 safe.
@@ -54,7 +57,7 @@ DESIGN_STOP_SHA256="34c860b0c59b87af3cac5829c97032a21c2a3c5b9872d97ae40a1d27c318
 FROM_ENUM="briefing-init any-phase any-work-phase any-finisher-phase decompose frontier-build descent synthesis verification descent-drain settle corroborate explore survey remediate"
 EVENT_ENUM="phase_complete graph_invalid transcript_ceiling slow_stall_unattended retry_cap_exhausted budget_exhausted phase_cap verification_failed"
 TO_ENUM="decompose frontier-build descent synthesis verification descent-drain settle corroborate explore survey remediate quest-done paused stopped"
-EXIT_ENUM="autonomy-handoff counter-exit mass-floor-gate mass-decay-armed mass-decay-primary plateau-cut-backstop drained-exit descent-repeat citation-coverage-exit verification-terminal rework-pause route-to-synthesis pause-and-present stop-loud budget-done corroborate-repeat drain-entry drain-repeat explore-repeat graph-remediate queue-drained-exit remediated-return settle-repeat survey-repeat"
+EXIT_ENUM="autonomy-handoff counter-exit mass-floor-gate mass-decay-armed mass-decay-primary plateau-cut-backstop drained-exit descent-repeat citation-coverage-exit verification-terminal rework-pause route-to-synthesis pause-and-present stop-loud budget-done corroborate-repeat drain-entry drain-repeat explore-repeat graph-remediate queue-drained-exit remediated-return settle-repeat survey-repeat survey-build explore-build"
 
 FAILED=0
 fail() { echo "FAIL  $1"; FAILED=$((FAILED+1)); }

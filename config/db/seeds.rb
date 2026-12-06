@@ -64,7 +64,7 @@ CALIBRATED_FLOOR = 0.8387
 
 conn = Kquest::App["db.gateway"].connection
 
-# --- phase_transitions (50 rows, file order = ordinal 1..50; every any-* row is
+# --- phase_transitions (62 rows, file order = ordinal 1..62; every any-* row is
 # --- written BELOW every specific row — the first applicable row fires, so a
 # --- kind-specific budget row must sit above the wildcard; I21 reorder law) ---
 transitions_header = %w[from_phase event guard to_phase phase_kind_exit evidence]
@@ -479,8 +479,7 @@ PHASE_TASK_TEXTS = {
      "rival explanations, not to settle anything. Work ONLY the EXPLORE " \
      "QUEUE listed in this prompt — the questions posed beside a chapter " \
      "that no session has touched yet, in the order they were posed — " \
-     "SEVERAL per session; this phase files notes, it does not build the " \
-     "queue (never re-pose a closed need, never generate questions). For " \
+     "SEVERAL per session. For " \
      "each question: read what is readily available and run the cheap " \
      "diagnosticity filters — does any source speak to it at all, and would " \
      "an answer change the chapter's? Then file its three-valued note and " \
@@ -507,8 +506,18 @@ PHASE_TASK_TEXTS = {
      "chapter's next work round owes it. The budget is the " \
      "DECLARED TERMINUS of this mode: when it is reached the quest completes " \
      "done (budget) with the map as what remains — the honest end of " \
-     "breadth, never a failure. When the queue is empty and the budget " \
-     "remains, the phase ends and the quest pauses for the operator. END the " \
+     "breadth, never a failure. `none owed` is not a stop: the breadth " \
+     "question is never fully discharged (K170) — read the staged sources " \
+     "the chapters have not used, search the field for what the chapters " \
+     "still lack, and pose the questions the reading raises on the claim " \
+     "each bears on in one call — frontier_add claim=<K-alias> " \
+     "need=<the question> uncertainty=<1–5> relevance=<1–5> " \
+     "chapter_position=<chapter position> — a light pass still mints no " \
+     "claim; then work the queue you built at the same light effort — a " \
+     "question posed there is one the reading raised, never one invented to " \
+     "fill a quota. The phase cap is not a terminus either: when it is " \
+     "reached the quest pauses for the operator, who may raise the cap and " \
+     "resume. END the " \
      "phase with a short text summary of what you graded, what you filed, " \
      "and what remains.",
      "quest restructure stage 2, I21 explore-survey (ENTRY 4) — the " \
@@ -543,16 +552,32 @@ PHASE_TASK_TEXTS = {
      "chapter_position=, I05 DR-14 — named for what they accept) and teaches " \
      "the two-step — a surprise question is POSED on the claim it bears on " \
      "first, then that open entry is filed" \
-     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file" \
+     "; amended 2026-12-06 after the live library latch on quest 5730d954 " \
+     "(the boundary re-stopped in two seconds on every resume, 2026-12-05) " \
+     "and the operator's ruling of 2026-12-06 (R-A, R-C, R-E — a logged " \
+     "instrument change, I01 DR-34): the retracted clause 'this phase files notes, it does not build the queue (never re-pose a closed need, never generate questions)' " \
+     "forbade the map's growth and contradicted the preamble's hinge-posing " \
+     "law — the drained queue is now the WORK INSTRUCTION (`none owed` is " \
+     "not a stop: read the staged sources the chapters have not used, search " \
+     "the field for what they still lack, pose the questions the reading " \
+     "raises on the claim each bears on, then work the queue you built); the " \
+     "retracted clause 'the phase ends and the quest pauses for the " \
+     "operator' becomes the BUILD exit (the kind mints another round of " \
+     "itself at queue = 0, above the any-work-phase wildcard by the reorder " \
+     "law and below the > 0 repeat row that still wins); the budget stays " \
+     "the DECLARED TERMINUS (`done (budget)`); and the phase cap now PAUSES " \
+     "for the operator (a kind-specific `phase_cap → paused` row, " \
+     "`pause-and-present`) — the operator's 'keep digging until I say " \
+     "stop' with a horizon"],
   "phase_task_text.survey" =>
     [nil,
      "THE QUESTION — what is here? You are the SURVEY phase (library mode): " \
      "read the map's never-worked entries in the order they were produced " \
      "— the archive's own order — and work each at FULL effort, exactly as " \
      "the settle phase works it. Work ONLY the SURVEY QUEUE listed in this " \
-     "prompt, SEVERAL entries per session; this phase closes entries, it " \
-     "does not build the queue (never re-pose a closed need, never generate " \
-     "questions). An open NEED: fetch and mine to close it — resolve it from " \
+     "prompt, SEVERAL entries per session. An open NEED: fetch and mine to " \
+     "close it — resolve it from " \
      "the saved corpus when the target is already staged, else web_search " \
      "the primary (authors, year, venue) and web_fetch it; cite the served " \
      "byte ranges as evidence, wire the claim, then close the entry (a " \
@@ -577,8 +602,17 @@ PHASE_TASK_TEXTS = {
      "this mode: nothing structural says the map is complete, and nothing " \
      "ever will — when the budget is reached the quest completes done " \
      "(budget) with the map as what remains unturned; that is the honest " \
-     "end of a library, never a failure. When the queue is empty and the " \
-     "budget remains, the phase ends and the quest pauses for the operator. " \
+     "end of a library, never a failure. `none owed` is not a stop: the " \
+     "library question is asked of a map that is never complete — read the " \
+     "staged sources the chapters have not used, search the field for what " \
+     "the chapters still lack, and pose the questions the reading raises in " \
+     "one call — frontier_add claim=<K-alias> need=<the question> " \
+     "uncertainty=<1–5> relevance=<1–5> chapter_position=<chapter position> " \
+     "— a need hangs on the claim it bears on, so mint the claim the source " \
+     "warrants first; then work the queue you built — a question posed there " \
+     "is one the reading raised, never one invented to fill a quota. The " \
+     "phase cap is not a terminus either: when it is reached the quest pauses " \
+     "for the operator, who may raise the cap and resume. " \
      "END the phase with a short text summary of what closed and what " \
      "remains.",
      "quest restructure stage 2, I21 explore-survey (ENTRY 4) — the " \
@@ -609,7 +643,24 @@ PHASE_TASK_TEXTS = {
      "chapter_position=, I05 DR-14 — named for what they accept) and teaches " \
      "the two-step — a surprise question is POSED first, then that open " \
      "entry is filed" \
-     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file" \
+     "; amended 2026-12-06 after the live library latch on quest 5730d954 " \
+     "(the boundary re-stopped in two seconds on every resume, 2026-12-05) " \
+     "and the operator's ruling of 2026-12-06 (R-A, R-C, R-E — a logged " \
+     "instrument change, I01 DR-34): the retracted clause 'this phase closes entries, it does not build the queue (never re-pose a closed need, never generate questions)' " \
+     "forbade the map's growth and contradicted the preamble's hinge-posing " \
+     "law — the drained queue is now the WORK INSTRUCTION (`none owed` is " \
+     "not a stop: read the staged sources the chapters have not used, search " \
+     "the field for what they still lack, pose the questions the reading " \
+     "raises on the claim each bears on, then work the queue you built); the " \
+     "retracted clause 'the phase ends and the quest pauses for the " \
+     "operator' becomes the BUILD exit (the kind mints another round of " \
+     "itself at queue = 0, above the any-work-phase wildcard by the reorder " \
+     "law and below the > 0 repeat row that still wins); the budget stays " \
+     "the DECLARED TERMINUS (`done (budget)`); and the phase cap now PAUSES " \
+     "for the operator (a kind-specific `phase_cap → paused` row, " \
+     "`pause-and-present`) — the operator's 'keep digging until I say " \
+     "stop' with a horizon"],
   "phase_task_text.synthesis" =>
     [nil,
      "Write the report FROM THE GRAPH (question-shaped chapters — the facet " \

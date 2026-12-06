@@ -10,7 +10,7 @@ require_relative "../support/orchestrator_fixtures"
 # admitted; unknown legs/labels refused). The migration's honest down is
 # proven against the migration FILE's own SQL, executed inside a rolled-back
 # transaction — never a copy — on the SEEDED database: it removes exactly its
-# own seven seed rows (57 → 50), REFUSES a `remediate` phase row (atomic),
+# own seven seed rows (62 → 58 → 51, newest-first), REFUSES a `remediate` phase row (atomic),
 # REFUSES an operator-authored row on the new legs, and restores the I21-era
 # law when nothing would be pruned (the up re-derives the new law inside the
 # same transaction). The explore_survey_schema_test chassis:
@@ -19,6 +19,11 @@ require_relative "../support/orchestrator_fixtures"
 class RemediateSchemaTest < Minitest::Test
   TRANSITION_EVIDENCE = "I30 remediate_schema_test-minted config data"
   MIGRATION = "20261205140000_add_remediate_phase_kind.rb"
+  # I01 DR-34's migration is NEWER than I30's, so the real rollback order runs
+  # its down FIRST in every down case that completes: it removes its own four
+  # seeded rows (62 → 58) and restores the 24-label exit list, so I30's down
+  # can re-add ITS narrowed list on a SEEDED database.
+  MIGRATION_DR34 = "20261206090000_add_survey_build_and_explore_build_exits.rb"
   SEEDED_EVIDENCE = "%design-law (I01/DR-32)%"
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
@@ -104,7 +109,7 @@ class RemediateSchemaTest < Minitest::Test
     n = conn.fetch("SELECT count(*) AS n FROM schema_migrations WHERE filename = ?", MIGRATION).first.fetch(:n)
     assert_equal 1, n
     dump = File.read(File.join(__dir__, "..", "..", "config", "db", "structure.sql"))
-    assert_includes dump, "('#{MIGRATION}');", "the dump's last migration row"
+    assert_includes dump, "('#{MIGRATION}'),", "no longer the dump's last row since I01 DR-34's migration (20261206090000)"
     assert_includes dump, "'explore'::text, 'survey'::text, 'remediate'::text]))"
     assert_includes dump, "'graph-remediate'::text, 'remediated-return'::text"
     design = File.read(File.expand_path("../../design/I01-core-model/artifacts/schema.sql", __dir__))
@@ -119,16 +124,17 @@ class RemediateSchemaTest < Minitest::Test
     route = seeded.find { |r| r[:event] == "graph_invalid" }
     assert_equal %w[any-phase graph_invalid remediate graph-remediate],
                  [route[:from_phase], route[:event], route[:to_phase], route[:phase_kind_exit]]
-    assert_equal 51, route[:ordinal], "the route row leads the wildcard block, directly above the stop-loud row"
-    stop = conn[:phase_transitions].where(ordinal: 52).first
+    assert_equal 55, route[:ordinal], "the route row leads the wildcard block, directly above the stop-loud row"
+    stop = conn[:phase_transitions].where(ordinal: 56).first
     assert_equal %w[any-phase graph_invalid stopped stop-loud],
-                 [stop[:from_phase], stop[:event], stop[:to_phase], stop[:phase_kind_exit]], "row 45 byte-unchanged, now ordinal 52"
+                 [stop[:from_phase], stop[:event], stop[:to_phase], stop[:phase_kind_exit]], "row 45 byte-unchanged, now ordinal 56"
   end
 
   def test_the_down_refuses_to_delete_a_remediate_phase
     phase("remediate")
 
     conn.transaction do
+      conn.run(migration_sql(:down, MIGRATION_DR34)) # the rollback order: DR-34's down first
       err = assert_raises(Sequel::DatabaseError) { conn.run(migration_sql(:down)) }
       assert_match(/remediate down: 1 phase row\(s\) of kind remediate exist/, err.message)
       raise Sequel::Rollback
@@ -136,30 +142,32 @@ class RemediateSchemaTest < Minitest::Test
 
     assert_equal 1, conn[:phases].where(quest_id: @quest_id, kind: "remediate").count, "never pruned"
     assert_equal 11, kinds.size, "no DDL ran — the refusal is atomic"
-    assert_equal 58, conn[:phase_transitions].count, "no row deleted — the refusal precedes the DELETE"
+    assert_equal 62, conn[:phase_transitions].count, "no row deleted — the rollback is whole"
   end
 
   def test_the_down_removes_exactly_the_seven_seeded_rows_and_keeps_the_rest
-    assert_equal 58, conn[:phase_transitions].count
+    assert_equal 62, conn[:phase_transitions].count
 
     conn.transaction do
+      conn.run(migration_sql(:down, MIGRATION_DR34)) # 62 − 4 = 58, the I30-era table
       conn.run(migration_sql(:down))
       remaining = conn[:phase_transitions].to_a
-      # 58 − 7 = 51: the table as the I27–I29 tree seeded it, PLUS ENTRY 4b's
-      # build budget-pause row (not I30's — it survives this down)
+      # 62 − 4 (I01 DR-34's four map-building rows) − 7 = 51: the table as the
+      # I27–I29 tree seeded it, PLUS ENTRY 4b's build budget-pause row (not
+      # I30's — it survives this down)
       assert_equal 51, remaining.size, "the seven seeded I30 rows removed; every other row remains"
       assert remaining.none? { |r| r[:from_phase] == "remediate" || r[:to_phase] == "remediate" }
       # ordinals are NOT renumbered by a down (a prepare re-seeds them): the
-      # stop-loud row stays at 52, byte-identical — the rows the down removed
-      # are exactly ordinals 44..49 and 51
+      # stop-loud row stays at 56, byte-identical — the rows the down removed
+      # are exactly ordinals 48..53 and 55, and DR-34's 11, 13, 16, 18
       assert_equal %w[any-phase graph_invalid stopped stop-loud],
-                   conn[:phase_transitions].where(ordinal: 52).first.values_at(:from_phase, :event, :to_phase, :phase_kind_exit),
+                   conn[:phase_transitions].where(ordinal: 56).first.values_at(:from_phase, :event, :to_phase, :phase_kind_exit),
                    "the base wildcard block is byte-unchanged"
-      expected_ordinals = (1..43).to_a + [50] + (52..58).to_a
+      expected_ordinals = (1..62).to_a - [11, 13, 16, 18] - (48..53).to_a - [55]
       assert_equal expected_ordinals, remaining.map { |r| r[:ordinal] }.sort, "ordinals 44..49 and 51 removed, none renumbered"
       raise Sequel::Rollback
     end
-    assert_equal 58, conn[:phase_transitions].count, "rolled back — the table is whole"
+    assert_equal 62, conn[:phase_transitions].count, "rolled back — the table is whole"
   end
 
   def test_the_down_refuses_to_delete_an_operator_authored_row_on_the_new_legs
@@ -167,6 +175,7 @@ class RemediateSchemaTest < Minitest::Test
                       exit_kind: "remediated-return")
 
     conn.transaction do
+      conn.run(migration_sql(:down, MIGRATION_DR34)) # the rollback order: DR-34's down first
       err = assert_raises(Sequel::DatabaseError) { conn.run(migration_sql(:down)) }
       assert_match(/not the seeded I30 rows/, err.message)
       raise Sequel::Rollback
@@ -179,6 +188,7 @@ class RemediateSchemaTest < Minitest::Test
 
   def test_the_down_restores_the_prior_law_when_nothing_would_be_pruned_and_the_up_re_derives
     conn.transaction do
+      conn.run(migration_sql(:down, MIGRATION_DR34)) # the rollback order: DR-34's down first
       conn.run(migration_sql(:down))
       assert_equal 10, kinds.size
       refute_includes kinds, "remediate"
@@ -192,6 +202,6 @@ class RemediateSchemaTest < Minitest::Test
       raise Sequel::Rollback
     end
     assert_equal 11, kinds.size
-    assert_equal 58, conn[:phase_transitions].count
+    assert_equal 62, conn[:phase_transitions].count
   end
 end
