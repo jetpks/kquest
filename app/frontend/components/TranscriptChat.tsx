@@ -1,6 +1,6 @@
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { useEffect, useRef, useState, type UIEvent } from 'react'
+import { memo, useEffect, useRef, useState, type UIEvent } from 'react'
 import { ArrowDownIcon, BrainIcon, CircleAlertIcon, LoaderCircleIcon, TerminalIcon } from 'lucide-react'
 import {
   MessageScroller,
@@ -245,13 +245,19 @@ function DelayedScrollToEnd() {
 // operator: 1.5 was "a bit tighter", 1 "just a little too tight", 1.16 is
 // the number) — paragraphs, list items, quotes, headings and inline code
 // alike.
-export function MarkdownText({ body }: { body: string }) {
+// U12 (2026-12-06): MEMMOIZED BY BODY. During a streamed turn every agent.live
+// delta re-renders the transcript; the markdown parse is the expensive part,
+// and a block's body only changes while THAT block is the live edge. Without
+// this memo each chunk re-parses every assistant block in the window (the
+// operator's "worse than quadratic" report). The props are primitives, so
+// shallow comparison is exact.
+export const MarkdownText = memo(function MarkdownText({ body }: { body: string }) {
   return (
     <div className="prose prose-sm dark:prose-invert max-w-none prose-p:leading-[1.16] prose-li:leading-[1.16] prose-blockquote:leading-[1.16] prose-headings:leading-[1.16] prose-code:leading-[1.16]">
       <Markdown remarkPlugins={[remarkGfm]}>{body}</Markdown>
     </div>
   )
-}
+})
 
 // JSON highlighting for the tool rows (2026-12-01): keys, numbers,
 // literals and punctuation on the `syntax-*` semantic tokens (bright enough
@@ -315,7 +321,9 @@ export function JsonCode({ source, force = false }: { source: string; force?: bo
 // nothing ever collapses on resolve (ruling a). The reader may close it.
 // The thinking renders as markdown, exactly like the reply (never dimmed
 // monospace — the operator, 2026-12-01).
-function ReasoningRow({ body, live, testId }: { body: string; live: boolean; testId?: string }) {
+// Shallow props (body/live/testId) — memo keeps resolved thinking rows from
+// re-rendering while a later block streams (U12).
+const ReasoningRow = memo(function ReasoningRow({ body, live, testId }: { body: string; live: boolean; testId?: string }) {
   return (
     <Trace>
       <TraceCollapsible defaultOpen>
@@ -331,7 +339,7 @@ function ReasoningRow({ body, live, testId }: { body: string; live: boolean; tes
       </TraceCollapsible>
     </Trace>
   )
-}
+})
 
 // A tool row (shadcn Trace, tool pattern): "Running <tool>" while the call
 // runs; "Ran <tool>" once its result lands, or "Failed <tool>" when the
@@ -340,7 +348,7 @@ function ReasoningRow({ body, live, testId }: { body: string; live: boolean; tes
 // they are produced (ruling a). The title carries the tool NAME only: the
 // input block already shows the full arguments (the operator, 2026-12-01).
 // Line-height 1.16 on the blocks, like the markdown.
-function ToolRow({
+const ToolRow = memo(function ToolRow({
   tool,
   input,
   output,
@@ -400,7 +408,7 @@ function ToolRow({
       </TraceCollapsible>
     </Trace>
   )
-}
+})
 
 // One item, one row. The consumer tests' pins: the ` · ` + ` — fresh
 // context window` divider, `taught`, the salvaged partial, the live testids.

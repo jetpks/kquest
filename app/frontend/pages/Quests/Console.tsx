@@ -1,5 +1,5 @@
 import { Head, usePage } from '@inertiajs/react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { PauseIcon } from 'lucide-react'
 
 import {
@@ -82,7 +82,10 @@ const WINDOW_MAX = 128 // 2x the server window: pinned mode GCs past this
 // reconciliation is the safety net for any missed event. Local seqs extend
 // the server's (its global assignment is a stable prefix — the orders
 // agree, so reconciliation dedupes by seq cleanly).
-function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string }) {
+// U12 (2026-12-06): MEMOIZED. The pane owns its own EventSource and state,
+// so a Console re-render (its own stream hook fires on every quest event)
+// has no reason to touch the transcript. Props are two strings — shallow.
+const AgentPane = memo(function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string }) {
   const [lines, setLines] = useState<AgentLine[]>([])
   const [live, setLive] = useState<AgentLive | null>(null)
   const [total, setTotal] = useState(0)
@@ -288,7 +291,7 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
       </CardContent>
     </Card>
   )
-}
+})
 
 // A firing rule's definition, shown CONTEXTUALLY (the 2026-11-28 ruling
 // that retired the stop-rules wall): when a signal's detail names SR-XX,
