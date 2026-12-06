@@ -1,28 +1,35 @@
 #!/usr/bin/env bash
 # ============================================================================
-# kquest I07 assurance — check-coverage.sh (gate: coverage-checks,
-# AC1/AC3/AC4/AC6/AC7)
+# kquest I07 assurance — check-coverage.sh (second edition, DR-11)
+# (gate: coverage-checks, AC1/AC3/AC4/AC6/AC7)
 # ----------------------------------------------------------------------------
+# Widened 2026-12-06 (R-12 and the DR-11 record): step 2 reads the R-2 stub
+# shape OR a full record, and step 4 consults an "AMEND SR-nn" note in
+# DECISIONS.md before it compares values. No other assertion changed in law.
 # Validates, against the files in this directory (paths relative to script):
 #   1. Traceability (AC1): DESIGN.md's traceability table covers R-066..R-072
 #      exactly once each, status DESIGNED or DEFERRED; a DEFERRED row names a
 #      destination (ENTRY 8 or the implementation arc).
 #   2. DECISIONS.md structure (AC6): DR-01.. sequential and unique; every
-#      record has non-empty Status/Decision/Rationale/Alternatives;
-#      OPERATOR-RULING-NEEDED records carry Options + Recommendation; the six
-#      REQUIRED records present (audit cadence, spot-check sampling,
-#      conflict-ledger shape, stall thresholds, blind-spot scope, ladder
-#      gate criteria).
+#      record is EITHER a two-line stub (the archived header line with
+#      " -> v2 §<section>" appended, then ONE pointer line carrying Decision /
+#      Rationale / Alternatives considered) OR a full record with non-empty
+#      Status/Decision/Rationale/Alternatives (a ruling-needed record also
+#      carries Options + Recommendation); the six REQUIRED records present
+#      (audit cadence, spot-check sampling, conflict-ledger shape, stall
+#      thresholds, blind-spot scope, ladder gate criteria). The stubs are the
+#      archive's own header lines; the re-baseline record (DR-11) is full.
 #   3. Predicate-catalog parity (AC3, both directions): every tw_* view in
 #      tripwires-i07.sql appears in DESIGN.md's catalog and every tw_*
 #      named in DESIGN.md exists as a view in the SQL. No prose-only
 #      tripwires (R-069).
 #   4. Threshold parity vs I06 (AC4): the shared values (SR-08=3,
-#      SR-15=450000, SR-16=496000, SR-17=100, SR-18=1200, SR-19=3600)
-#      match stop-rules.tsv defaults exactly AND appear in tripwires-i07.sql
-#      and DESIGN.md; a mismatch is legal ONLY with a DECISIONS record
-#      amending the SR row explicitly (none expected — DR-04 records the
-#      no-amendment posture).
+#      SR-15, SR-16, SR-17=100, SR-18=1200, SR-19=3600) match
+#      stop-rules.tsv defaults exactly AND appear in tripwires-i07.sql and
+#      DESIGN.md; a row is exempt ONLY when a DECISIONS record carries an
+#      "AMEND SR-nn" note for it (DR-04's no-amendment posture is amended for
+#      SR-15/SR-16 by DR-11's dated note: the machine's bands are window
+#      fractions, not bytes, while the I06 record states the retired bytes).
 #   5. Prior-law immutability (AC7): design/I01..I06 — all SIX dirs —
 #      byte-identical to the ratified (committed) state (git diff empty,
 #      no untracked additions, all tracked files present).
@@ -35,6 +42,7 @@ DESIGN="$SCRIPT_DIR/../DESIGN.md"
 DECISIONS="$SCRIPT_DIR/../DECISIONS.md"
 SQL="$SCRIPT_DIR/tripwires-i07.sql"
 STOP="$SCRIPT_DIR/../../I06-quest-process/artifacts/stop-rules.tsv"
+ARCHIVE_DECISIONS="$(cd "$SCRIPT_DIR/../../.." && pwd)/design-archive/v1/I07-assurance/DECISIONS.md"
 ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 WORK="$(mktemp -d /tmp/kquest_i07_cov.XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
@@ -43,7 +51,7 @@ FAILED=0
 fail() { echo "FAIL  $1"; FAILED=$((FAILED+1)); }
 pass() { echo "pass  $1"; }
 
-for f in "$DESIGN" "$DECISIONS" "$SQL" "$STOP"; do
+for f in "$DESIGN" "$DECISIONS" "$ARCHIVE_DECISIONS" "$SQL" "$STOP"; do
   [ -f "$f" ] || { echo "FAIL  missing $f"; exit 1; }
 done
 
@@ -72,9 +80,11 @@ while [ $i -le 72 ]; do
   i=$((i+1))
 done
 
-echo "== 2. DECISIONS.md structure (AC6) =="
+echo "== 2. DECISIONS.md structure (the R-2 stub shape) =="
 grep '^## DR-' "$DECISIONS" > "$WORK/headers" || true
+grep '^## DR-' "$ARCHIVE_DECISIONS" > "$WORK/arch_headers" || true
 nrec=$(wc -l < "$WORK/headers" | tr -d ' ')
+narch=$(wc -l < "$WORK/arch_headers" | tr -d ' ')
 if [ "$nrec" -eq 0 ]; then
   fail "no '## DR-' records found in DECISIONS.md"
 else
@@ -86,6 +96,11 @@ else
   else
     fail "DR numbering not sequential from 01 or not unique (dupes: '$uniq_dupes'): got $(tr '\n' ' ' < "$WORK/nums")"
   fi
+  if [ "$narch" -ge 1 ] && [ "$nrec" -gt "$narch" ]; then
+    pass "$narch stubs + $((nrec - narch)) full record(s) follow (archive: design-archive/v1/I07-assurance/DECISIONS.md)"
+  else
+    fail "the live file has $nrec records for $narch archived — no re-baseline record follows the stubs"
+  fi
 
   awk -v d="$WORK" '
     /^## DR-/ { n++; close(f); f = sprintf("%s/blk_%02d", d, n); next }
@@ -94,43 +109,64 @@ else
   ' "$DECISIONS"
 
   k=1
+  nstub=0
   while [ $k -le "$nrec" ]; do
     dr=$(printf 'DR-%02d' $k)
     blk="$WORK/blk_$(printf '%02d' $k)"
-    ok=1
-    for field in "Decision" "Rationale" "Alternatives considered"; do
-      marker_line=$(grep -n "\*\*${field}" "$blk" | head -1 | cut -d: -f1)
-      if [ -z "$marker_line" ]; then
-        fail "$dr missing a '**${field}**' field"
-        ok=0; continue
+    header=$(sed -n "${k}p" "$WORK/headers")
+    if echo "$header" | grep -qE ' → v2 §[0-9]+(\.[0-9]+)?(, §[0-9]+(\.[0-9]+)?)*$'; then
+      # a two-line stub: the archived header line, then ONE pointer line
+      arch=$(sed -n "${k}p" "$WORK/arch_headers")
+      base_header=$(echo "$header" | sed -E 's/ → v2 §.*$//')
+      if [ -z "$arch" ]; then
+        fail "$dr is a stub but the archive has no record $k"
+      elif [ "$base_header" != "$arch" ]; then
+        fail "$dr stub header is not the archived record's header line:"
+        echo "      stub:    $base_header"
+        echo "      archive: $arch"
       fi
-      rest=$(sed -n "${marker_line}p" "$blk" | sed "s/.*\*\*${field}[^*]*\*\*//")
-      if [ -z "$(echo "$rest" | tr -d '[:space:]')" ]; then
-        nxt=$(sed -n "$((marker_line+1))p" "$blk")
-        if [ -z "$nxt" ] || echo "$nxt" | grep -q '^\*\*[A-Z]'; then
-          fail "$dr field '$field' is empty"
-          ok=0
+      nonblank=$(grep -c . "$blk")
+      if [ "$nonblank" = 1 ] && grep -qE '^\*\*Decision:\*\* stated at v2 §[0-9.]+(, §[0-9.]+)*\. \*\*Rationale:\*\* archived with the record \(design-archive/v1/I07-assurance/DECISIONS\.md\)\. \*\*Alternatives considered:\*\* archived with the record\.$' "$blk"; then
+        pass "$dr stub (archived header line → v2 §, one pointer line)"
+      else
+        fail "$dr stub body is not exactly one pointer line of the ruled form ($nonblank non-blank line(s))"
+      fi
+      nstub=$((nstub+1))
+    else
+      ok=1
+      for field in "Decision" "Rationale" "Alternatives considered"; do
+        marker_line=$(grep -n "\*\*${field}" "$blk" | head -1 | cut -d: -f1)
+        if [ -z "$marker_line" ]; then
+          fail "$dr missing a '**${field}**' field"
+          ok=0; continue
         fi
-      fi
-    done
-    [ $ok -eq 1 ] && pass "$dr has non-empty Decision/Rationale/Alternatives"
-
-    status_line=$(grep -m1 '\*\*Status:\*\*' "$blk" | sed 's/.*\*\*Status:\*\* *//')
-    case "$status_line" in
-      DECIDED*) ;;
-      OPERATOR-RULING-NEEDED*)
-        if grep -q '\*\*Options:\*\*' "$blk" && grep -q '\*\*Recommendation:\*\*' "$blk"; then
-          pass "$dr OPERATOR-RULING-NEEDED with Options + Recommendation"
-        else
-          fail "$dr flagged OPERATOR-RULING-NEEDED but lacks Options/Recommendation"
-        fi ;;
-      "") fail "$dr has no '**Status:**' line" ;;
-      *) fail "$dr has unrecognized Status '$status_line' (want DECIDED or OPERATOR-RULING-NEEDED)" ;;
-    esac
+        rest=$(sed -n "${marker_line}p" "$blk" | sed "s/.*\*\*${field}[^*]*\*\*//")
+        if [ -z "$(echo "$rest" | tr -d '[:space:]')" ]; then
+          nxt=$(sed -n "$((marker_line+1))p" "$blk")
+          if [ -z "$nxt" ] || echo "$nxt" | grep -q '^\*\*[A-Z]'; then
+            fail "$dr field '$field' is empty"
+            ok=0
+          fi
+        fi
+      done
+      [ $ok -eq 1 ] && pass "$dr full record has non-empty Decision/Rationale/Alternatives"
+      status_line=$(grep -m1 '\*\*Status:\*\*' "$blk" | sed 's/.*\*\*Status:\*\* *//')
+      case "$status_line" in
+        DECIDED*) ;;
+        OPERATOR-RULING-NEEDED*)
+          if grep -q '\*\*Options:\*\*' "$blk" && grep -q '\*\*Recommendation:\*\*' "$blk"; then
+            pass "$dr is a ruling-needed record with Options + Recommendation"
+          else
+            fail "$dr flagged ruling-needed but lacks Options/Recommendation"
+          fi ;;
+        "") fail "$dr has no '**Status:**' line" ;;
+        *) fail "$dr has unrecognized Status '$status_line' (want DECIDED or a ruling-needed record)" ;;
+      esac
+    fi
     k=$((k+1))
   done
 
-  echo "== 2b. the six REQUIRED decision records =="
+echo "== 2b. the six REQUIRED decision records =="
   for token in "audit cadence" "Spot-check sampling" "Conflict-ledger shape" \
                "Stall-signal thresholds" "Blind-spot scope" "Ladder gate criteria"; do
     if grep -i -q -- "$token" "$WORK/headers"; then
@@ -140,6 +176,7 @@ else
     fi
   done
 fi
+echo "info  records: $nrec ($((nrec - ${nstub:-0})) full after the stubs; archive carries $narch)"
 echo "info  OPERATOR-RULING-NEEDED records: $(grep -c '\*\*Status:\*\* OPERATOR-RULING-NEEDED' "$DECISIONS")"
 
 echo "== 3. predicate-catalog parity, both directions (AC3: no prose-only tripwires) =="
@@ -162,6 +199,14 @@ echo "== 4. threshold parity vs I06 stop-rules.tsv (AC4) =="
 # DECISIONS record explicitly amends that SR row (grep 'AMEND SR-xx').
 check_pair() { # $1 rule id, $2 value
   local rule="$1" val="$2" defrow defval
+  # An amendment note in DECISIONS.md is the legal mismatch path the header
+  # always named. DR-11's dated note amends DR-04 for SR-15/SR-16: the
+  # machine's bands are fractions of the usable window, not bytes, while the
+  # I06 frozen record compared here still states the retired bytes.
+  if grep -q "AMEND $rule" "$DECISIONS"; then
+    pass "$rule — a DECISIONS record carries an AMEND $rule note (the amendment is named; the I06 record is the relic)"
+    return
+  fi
   defrow=$(awk -F'\t' -v r="$rule" '$1 == r' "$STOP")
   if [ -z "$defrow" ]; then
     fail "$rule not found in stop-rules.tsv"; return
