@@ -423,7 +423,7 @@ Five facts as the machine enforces them, then the consequences the operator acce
 
 **Fifth: the attribution edge.** An embed job names one quest and the per-source idem key carries no quest, so when two quests stage the same source the second **under-counts its own embeddings** until split attribution is built. The spend is not lost — it sits on the first quest's ledger — but the second's embedding total is short, a real inaccuracy in a budget input. Accepted (R-15 (a)); split attribution is post-arc.
 
-**Sources:** I38 `budget-enforcement`'s ENTRY-5 verdict block; BRIEF §4, §5, §6 L6, L14; `phase_runner.rb#rule_mode`, `GuardValues#config_value`, `ContextBudgeter#budget_exhausted?`, `loop_driver.rb#boundary_checks!`, `config/db/seeds/transitions.tsv` ordinal 50; DR-09 (amended), DR-15.
+**Sources:** I38 `budget-enforcement`'s ENTRY-5 verdict block; BRIEF §4, §5, §6 L6, L14; `phase_runner.rb#rule_mode`, `GuardValues#config_value`, `ContextBudgeter#budget_exhausted?`, `loop_driver.rb#boundary_checks!`, `config/db/seeds/transitions.tsv` ordinal 54; DR-09 (amended), DR-15.
 
 ### 6.2 The terminal arm's audit blind spot (P11)
 
