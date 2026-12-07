@@ -169,6 +169,12 @@ module Kquest
           sections: sections.first(cap),
           more: [sections.size - cap, 0].max,
           totals: totals(sections),
+          # A STAGED ROW IS NOT A SECTION (I51 `briefing-pen` §S5.1; note §2.8)
+          # — so it rides BESIDE the document, in its own key, and every landed
+          # number above stays byte-identical (the identity is AC8's gate). The
+          # briefing page renders these under "staged — not scope yet", with
+          # Accept/Reject; the report tab and the frontier panel ignore the key.
+          staged: staged_rows(quest_id),
           # The map is a state of QUESTIONS, not a synonym for them (BRIEF
           # §3): a branch whose root stands beside no chapter. Never a
           # section, and never owed.
@@ -178,6 +184,21 @@ module Kquest
       end
 
       private
+
+      # The `proposed` chapters in `position` order — the SAME table and the same
+      # order the `proposed` exclusion above already reads, so one query family,
+      # one order, no second reader. The stance rides whole (its three columns
+      # are all-or-nothing by `ck_chapters_expansion_provenance`), and nil when
+      # the proposer recorded none.
+      def staged_rows(quest_id)
+        @conn[:chapters].where(quest_id: quest_id, state: "proposed").order(:position).to_a.map do |c|
+          {position: c.fetch(:position), title: c.fetch(:title), intent: c[:intent],
+           state: c.fetch(:state),
+           expansion: c[:expansion_kind] && {kind: c.fetch(:expansion_kind),
+                                             set_by: c.fetch(:expansion_set_by),
+                                             reason: c.fetch(:expansion_reason)}}
+        end
+      end
 
       # A section from its head: the unary run below it, the survivor (the
       # run's deepest question — the section's title), and then the

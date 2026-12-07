@@ -36,7 +36,8 @@ class RepairExecutorTest < Minitest::Test
                                 max_retries: 0)
     @session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
                                          phase_id: @phase_id, mode: "interactive",
-                                         driver: "operator", model: "repair-test-provider")
+                                         driver: "operator", model: "repair-test-provider",
+                                         purpose: "repair")
     @supervisor = Kquest::Engine::SessionSupervisor.new(conn: conn)
     @liveness_before = @supervisor.live_sessions.dup
     @executor = Kquest::Orchestrator::RepairExecutor.new(conn: conn, supervisor: @supervisor)

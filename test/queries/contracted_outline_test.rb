@@ -27,7 +27,11 @@ class ContractedOutlineTest < Minitest::Test
   # exactly this, so the shape is a contract, not an implementation detail.
   def test_the_payload_is_the_frozen_shape
     chapter(position: 1, title: "the hinge chapter")
-    assert_equal %i[quest_id cap sections more totals map label].sort, outline.keys.sort
+    # I51 `briefing-pen` (§S5.1): the payload gains exactly ONE key, `staged` —
+    # the `proposed` chapters beside the document, never in it (a staged row is
+    # not a section, note §2.8). No other cell moves: AC8's twice-built identity
+    # proves the rest byte-identical.
+    assert_equal %i[quest_id cap sections more totals map label staged].sort, outline.keys.sort
     assert_equal Kquest::Queries::ContractedOutline::OUTLINE_CAP, outline[:cap]
 
     document = outline

@@ -14,6 +14,15 @@ module Quest
     # `agenda_staged` gate state (the transition law's own predicate shape:
     # ≥1 agenda source — rendered HONESTLY: sign-off without staged agenda
     # leaves the worker `awaiting_briefing`, presented, never blocked).
+    #
+    # I51 `briefing-pen` makes the page the pen's surface, ADDITIVELY (Spec
+    # §S5.2, D9): `skeleton:` is the ONE outline payload the Report tab and the
+    # frontier panel already mount (one `call` per request, passed to both
+    # props), and `terminus:` is the briefing's derived state from its ONE
+    # reader (`Queries::BriefingState` — the same read the Finalize door
+    # refuses on). The `session` prop gains `purpose:` so the page can say WHICH
+    # contract is live. Every landed prop stays BYTE-IDENTICAL, `topic_questions`
+    # included: the page in THIS tree still reads it (surface retires its use).
     # OWNER-gated (Part 0.1). The agenda/gate/questions render AS TRANSCRIPT
     # CONTEXT — never as forms.
     class BriefingIndex < Kquest::Action
@@ -48,10 +57,14 @@ module Quest
         # sessions are transport.
         binding_phase = binding_phase_for(qid)
         questions = questions_for(qid)
+        # ONE read of the outline per request: the skeleton prop and the
+        # terminus' `staged`/`accepted` counts ride the SAME payload (D8).
+        skeleton = Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: qid)
         {
           quest: quest_props(quest),
           session: session && {id: session.fetch(:id), model: session.fetch(:model),
                                phase_id: session.fetch(:phase_id),
+                               purpose: session.fetch(:purpose),
                                started_at: session.fetch(:started_at).iso8601},
           agenda: agenda,
           agenda_staged: agenda[:rows].any?,
@@ -64,6 +77,9 @@ module Quest
           binding_phase: binding_phase && "#{binding_phase.fetch(:kind)}" \
                                           "(#{binding_phase.fetch(:round_no)}/" \
                                           "#{binding_phase.fetch(:attempt_no)})",
+          skeleton: skeleton,
+          terminus: Kquest::Queries::BriefingState.new(conn: conn)
+                                                   .terminus(quest_id: qid, outline: skeleton),
           stream_url: "/quests/#{qid}/stream",
           console_url: "/quests/#{qid}/console",
           view_url: "/quests/#{qid}"

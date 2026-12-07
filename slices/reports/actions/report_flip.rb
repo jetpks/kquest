@@ -24,7 +24,8 @@ module Reports
         return halt_not_found(res) unless quest
 
         session = Kquest::Ui::OperatorWrite.open_session!(
-          conn, user: {id: user.id, username: user.username}, quest: quest
+          conn, user: {id: user.id, username: user.username}, quest: quest,
+          purpose: "operator_write"
         )
 
         seq = begin

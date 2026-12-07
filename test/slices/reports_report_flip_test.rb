@@ -23,7 +23,7 @@ class ReportsReportFlipTest < Minitest::Test
     @phase_id = conn[:phases].where(quest_id: @tenancy[:quest_id], kind: "synthesis").first[:id]
     @session_id = Kquest::Ui::OperatorWrite.open_session!(
       conn, user: {id: @tenancy[:user_id], username: "op"},
-      quest: conn[:quests].where(id: @tenancy[:quest_id]).first
+      quest: conn[:quests].where(id: @tenancy[:quest_id]).first, purpose: "operator_write"
     ).fetch(:id)
     @standing = mint_version(1, standing: true, bound: true)
     @challenger = mint_version(2, standing: false, bound: true)

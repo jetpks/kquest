@@ -58,6 +58,22 @@ class ThetaBoundaryTest < Minitest::Test
     )
   end
 
+
+  # THE ENTRY EDGE AT ITS OWN SEAM (I51 `briefing-pen`, fence extension F-4).
+  # These rigs prove the `briefing-init → band` transition ROW, and since I51
+  # the RELEASE belongs to Finalize: `run_next` returns `:awaiting_briefing`
+  # until a briefing is accepted (AC4.3). A finalized quest always owns a phase
+  # (`open_session!` mints the binding decompose r1; `sessions.phase_id` is NOT
+  # NULL with `fk_sessions_phase` and no production path deletes a phase), so the
+  # `phase.nil?` branch is unreachable THROUGH `run_next` — the row is therefore
+  # evaluated through the SAME reader `run_next` calls (`evaluate_transition`,
+  # never a copy of the rule), and the release path is proved in
+  # `briefing_purpose_test.rb` and `finalize_terminus_test.rb`.
+  def enter_from_briefing_init
+    @runner.send(:evaluate_transition, quest: quest_row, phase: nil,
+                                       event: "phase_complete", from_phase: "briefing-init")
+  end
+
   def dial(theta:, stop: "scope-complete")
     conn[:quests].where(id: @quest_id).update(theta: theta, stop: stop)
     fresh_runner
@@ -151,7 +167,7 @@ class ThetaBoundaryTest < Minitest::Test
       assert_equal kind, dry.fetch(:transition).fetch(:to_phase), "#{theta}: the band's kind"
       assert_equal "autonomy-handoff", exit_of(dry.fetch(:transition).fetch(:ordinal))
 
-      assert_equal :entered, @runner.run_next(@quest_id), theta
+      assert_equal :entered, enter_from_briefing_init, theta
       assert_equal kind, latest_kind
       assert_equal 1, conn[:phases].where(quest_id: @quest_id).count, "#{theta}: exactly one entry row fired"
     end

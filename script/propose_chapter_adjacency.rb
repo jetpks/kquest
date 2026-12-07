@@ -29,7 +29,9 @@ conn = Kquest::App["db.gateway"].connection
 quest = conn[:quests].where(id: quest_id).first or abort "no such quest"
 user_row = conn[:users].where(id: quest[:user_id]).first or abort "no owner"
 user = {id: user_row[:id], username: user_row[:username]}
-session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+# `operator_write`: a one-off steering write that then runs one completion per
+# adjacency (I51 `briefing-pen` — the door names the contract).
+session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest, purpose: "operator_write")
 provider = conn[:llm_providers].first or abort "no llm_providers row"
 
 # The completion function: one chat step, text blocks joined, thinking dropped.

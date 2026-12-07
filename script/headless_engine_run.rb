@@ -96,7 +96,7 @@ begin
 
     session_id = supervisor.launch(user_id: user_id, quest_id: quest_id, phase_id: phase_id,
                                    mode: "autonomous", driver: "orchestrator",
-                                   model: provider_row[:model_id])
+                                   model: provider_row[:model_id], purpose: "phase")
     session = {id: session_id, user_id: user_id, quest_id: quest_id, phase_id: phase_id,
                model: provider_row[:model_id]}
 

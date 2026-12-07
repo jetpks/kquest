@@ -465,7 +465,8 @@ class PhaseRunnerTest < Minitest::Test
               round_no: 1, state: "pending"
             )).first
     conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id, phase_id: phase.fetch(:id),
-                           mode: "interactive", driver: "operator", model: "test-provider")
+                           mode: "interactive", driver: "operator", model: "test-provider",
+                           purpose: "briefing")
   end
 
   def stub_executor(fake)
@@ -526,7 +527,12 @@ class PhaseRunnerTest < Minitest::Test
     _ = phase_id
   end
 
-  def test_never_started_rule_is_r1_only_and_agenda_gated
+  # The rule, re-cut by I51 (`briefing-pen`, Spec §S1.5/D4): the gate is the
+  # DERIVED state (`Queries::BriefingState#awaiting?`), and the release is
+  # Finalize — `agenda_staged` stops being the hand-off (it keeps its job in the
+  # transition table). The PHASE-SHAPE half of the rule is unchanged: only the
+  # unstarted decompose round-1 row is the briefing's phase.
+  def test_awaiting_briefing_rule_is_r1_only_and_finalize_gated
     r1_id = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "decompose",
                                  round_no: 1, state: "pending", started_at: nil)
     quest = quest_row
@@ -534,22 +540,36 @@ class PhaseRunnerTest < Minitest::Test
     # never-started decompose ROUND 2 is not the briefing's phase: runs on
     r2_id = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "decompose",
                                  round_no: 2, state: "pending", started_at: nil)
-    refute @runner.send(:never_started_briefing?, conn[:phases].where(id: r2_id).first, quest),
+    refute @runner.send(:awaiting_briefing?, conn[:phases].where(id: r2_id).first, quest),
            "round_no == 1 is the rule's own condition"
 
     # never-STARTED is the rule's other condition: a started pending r1 runs
     conn[:phases].where(id: r1_id).update(started_at: Time.now)
-    refute @runner.send(:never_started_briefing?, conn[:phases].where(id: r1_id).first, quest)
+    refute @runner.send(:awaiting_briefing?, conn[:phases].where(id: r1_id).first, quest)
 
-    # agenda staged flips the rule off (the autonomy hand-off)
+    # A STAGED AGENDA NO LONGER RELEASES THE BUILD: the quest still awaits.
     conn[:phases].where(id: r1_id).update(started_at: nil)
     OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                      snapshot: "agenda bytes", role: "agenda")
-    refute @runner.send(:never_started_briefing?, conn[:phases].where(id: r1_id).first, quest)
+    assert @runner.send(:awaiting_briefing?, conn[:phases].where(id: r1_id).first, quest),
+           "agenda_staged stops being the hand-off — Finalize is (D4)"
 
-    # the rule ON: pending, started_at nil, no agenda
-    conn[:quest_sources].delete
-    assert @runner.send(:never_started_briefing?, conn[:phases].where(id: r1_id).first, quest)
+    # FINALIZE releases it: one accepted briefing session, no quests write.
+    session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
+                                        phase_id: r1_id, mode: "interactive", driver: "operator",
+                                        model: "test-provider", purpose: "briefing",
+                                        started_at: Sequel.lit("now()"))
+    # ONE transaction, like the door's: `now()` is the transaction's start, so
+    # the two stamps cannot invert (`ck_sessions_finalized`) — this file is
+    # non-transactional, where `now()` advances per statement.
+    conn.transaction do
+      conn[:sessions].where(id: session_id).update(ended_at: Sequel.lit("now()"))
+      conn[:sessions].where(id: session_id).update(finalized_at: Sequel.lit("now()"))
+    end
+    refute @runner.send(:awaiting_briefing?, conn[:phases].where(id: r1_id).first, quest),
+           "the terminus releases the pen — the build may start"
+    assert_equal quest.fetch(:state), conn[:quests].where(id: @quest_id).get(:state),
+                 "and no quests state was written to say so"
   end
 
   def test_sr02_web_call_counting_includes_agenda_stage_rows

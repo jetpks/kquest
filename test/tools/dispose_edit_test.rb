@@ -279,7 +279,7 @@ class DisposeEditTest < Minitest::Test
   def test_edit_refuses_no_fields_theta_unknown_and_reason_required
     accepted_chapter
     assert_refusal("edit", "no-fields",
-                   slots: {fields: "title=, intent=, theta=, expansion="}) do
+                   slots: {fields: "title=, intent=, theta=, expansion=, move_to="}) do
       edit(position: 1)
     end
     assert_refusal("edit", "theta-unknown",
@@ -364,6 +364,152 @@ class DisposeEditTest < Minitest::Test
                    slots: {target: "ch.1 \"An accepted chapter\"", state: "active"}) do
       dispose(position: 1, disposition: "accept")
     end
+  end
+
+  # ── I51 `briefing-pen`: the lifecycle dispositions and the order ──────
+
+  # retire → the chapter leaves the accepted scope: the outline counts it
+  # `out_of_scope`, it stops being owed, and its sections stay in the DOCUMENT
+  # (a retired chapter is still an address — the operator can restore it).
+  # MEASURED, not assumed: `totals.sections` does NOT drop (the reader walks
+  # every non-staged chapter), `owed` drops by its owed sections and
+  # `out_of_scope` rises by exactly its section count.
+  def test_retire_takes_an_active_chapter_out_of_scope_and_restore_reverses_it
+    accepted_chapter(position: 1, title: "one")
+    accepted_chapter(position: 2, title: "two")
+    accepted_chapter(position: 3, title: "three")
+    reader = Kquest::Queries::ContractedOutline.new(conn: conn)
+
+    before = reader.call(quest_id: @quest_id)
+    reply = dispose(position: 2, disposition: "retire")
+    after = reader.call(quest_id: @quest_id)
+
+    assert_includes reply, "retired: ch.2 \"two\" is RETIRED"
+    assert_includes reply, "NOT owed and NOT a section"
+    assert_includes reply, "0 filed question(s), 0 linked claim(s)"
+    assert_includes reply, "downward routing of a retired chapter is NOT built"
+    assert_equal "retired", chapter_row(2).fetch(:state)
+    assert_equal before[:totals][:owed] - 1, after[:totals][:owed],
+                 "a retired chapter is not owed (BRIEF §6 L3)"
+    assert_equal before[:totals][:out_of_scope] + 1, after[:totals][:out_of_scope],
+                 "and the outline counts it out_of_scope"
+    assert_equal before[:totals][:sections], after[:totals][:sections],
+                 "the DOCUMENT still lists its address — measured, not assumed"
+    assert_equal "retired",
+                 after[:sections].find { |sec| sec[:address] == "2" }.fetch(:chapter)[:state],
+                 "the row keeps its place, with its own state"
+
+    restored = dispose(position: 2, disposition: "restore")
+    assert_includes restored, "restored: ch.2 \"two\" is ACTIVE"
+    assert_equal "active", chapter_row(2).fetch(:state)
+    assert_equal before, reader.call(quest_id: @quest_id),
+                 "restore reverses it byte-for-byte (the same graph, the same payload)"
+  end
+
+  def test_retire_names_what_stands_under_the_chapter
+    id = accepted_chapter(position: 1, title: "one")
+    staged_question(need: "filed beside it", chapter_id: id, state: "open")
+
+    reply = dispose(position: 1, disposition: "retire")
+
+    assert_includes reply, "1 filed question(s), 0 linked claim(s)",
+                    "the operator retires with the number in hand (note §2.7 Hazard 5)"
+  end
+
+  def test_retire_refuses_a_staged_chapter_and_restore_refuses_an_active_one
+    staged_chapter(position: 1, title: "A staged root")
+    assert_refusal("dispose", "not-active",
+                   slots: {target: "ch.1 \"A staged root\"", state: "proposed"}) do
+      dispose(position: 1, disposition: "retire")
+    end
+    assert_equal "proposed", chapter_row(1).fetch(:state), "the refusal wrote nothing"
+
+    accepted_chapter(position: 2, title: "An accepted chapter")
+    assert_refusal("dispose", "not-retired",
+                   slots: {target: "ch.2 \"An accepted chapter\"", state: "active"}) do
+      dispose(position: 2, disposition: "restore")
+    end
+  end
+
+  def test_a_question_has_no_retirement_door
+    id = staged_question(need: "a staged question", chapter_id: accepted_chapter(position: 1))
+
+    assert_refusal("dispose", "not-proposed",
+                   slots: {target: "Q1", state: "proposed"}) do
+      dispose(question: "Q1", disposition: "retire")
+    end
+    assert_equal "proposed", conn[:frontier_entries].where(id: id).get(:state)
+  end
+
+  # `move_to`: contiguous, collision-free (the lock), and a success when it
+  # names the place the row already holds.
+  def test_move_to_renumbers_contiguously_and_keeps_the_other_fields
+    accepted_chapter(position: 1, title: "one")
+    accepted_chapter(position: 2, title: "two")
+    accepted_chapter(position: 3, title: "three")
+
+    reply = edit(position: 3, move_to: 1, title: "three, renamed")
+
+    assert_includes reply, "moved: ch.3 \"three\" → position 1 of 3"
+    assert_includes reply, "renumbered 1..3 contiguously"
+    assert_includes reply, "the outline's addresses are POSITIONAL"
+    assert_includes reply, "wrote title", "the field write rode the same call"
+    assert_equal [[1, "three, renamed"], [2, "one"], [3, "two"]],
+                 conn[:chapters].where(quest_id: @quest_id).order(:position)
+                                .select_map(%i[position title]),
+                 "the order is 1..N with no gap and no duplicate"
+  end
+
+  def test_move_to_swaps_without_colliding_on_the_unique_position
+    accepted_chapter(position: 1, title: "one")
+    accepted_chapter(position: 2, title: "two")
+
+    edit(position: 1, move_to: 2)
+
+    assert_equal [[1, "two"], [2, "one"]],
+                 conn[:chapters].where(quest_id: @quest_id).order(:position)
+                                .select_map(%i[position title])
+  end
+
+  def test_move_to_the_current_position_succeeds_and_says_so
+    accepted_chapter(position: 1, title: "one")
+    accepted_chapter(position: 2, title: "two")
+
+    reply = edit(position: 2, move_to: 2)
+
+    assert_includes reply, "stays at position 2"
+    assert_includes reply, "nothing to renumber"
+    assert_equal [[1, "one"], [2, "two"]],
+                 conn[:chapters].where(quest_id: @quest_id).order(:position)
+                                .select_map(%i[position title])
+  end
+
+  def test_move_to_outside_the_range_is_position_unknown
+    accepted_chapter(position: 1, title: "one")
+    accepted_chapter(position: 2, title: "two")
+
+    assert_refusal("edit", "position-unknown", slots: {got: "9", range: "1..2"}) do
+      edit(position: 1, move_to: 9)
+    end
+    assert_refusal("edit", "position-unknown", slots: {got: "0", range: "1..2"}) do
+      edit(position: 1, move_to: 0)
+    end
+    assert_equal [[1, "one"], [2, "two"]],
+                 conn[:chapters].where(quest_id: @quest_id).order(:position)
+                                .select_map(%i[position title]),
+                 "a refused move wrote nothing"
+  end
+
+  def test_move_to_counts_staged_rows_in_the_order
+    accepted_chapter(position: 1, title: "one")
+    staged_chapter(position: 2, title: "A staged root")
+
+    edit(position: 1, move_to: 2)
+
+    assert_equal [[1, "A staged root"], [2, "one"]],
+                 conn[:chapters].where(quest_id: @quest_id).order(:position)
+                                .select_map(%i[position title]),
+                 "a staged row keeps its place in the order (it has a position by construction)"
   end
 
   def test_target_required_refuses_two_targets_and_none

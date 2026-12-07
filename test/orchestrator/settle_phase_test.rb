@@ -62,6 +62,22 @@ class SettlePhaseTest < Minitest::Test
                               config: read_config, event: event)
   end
 
+
+  # THE ENTRY EDGE AT ITS OWN SEAM (I51 `briefing-pen`, fence extension F-4).
+  # These rigs prove the `briefing-init → band` transition ROW, and since I51
+  # the RELEASE belongs to Finalize: `run_next` returns `:awaiting_briefing`
+  # until a briefing is accepted (AC4.3). A finalized quest always owns a phase
+  # (`open_session!` mints the binding decompose r1; `sessions.phase_id` is NOT
+  # NULL with `fk_sessions_phase` and no production path deletes a phase), so the
+  # `phase.nil?` branch is unreachable THROUGH `run_next` — the row is therefore
+  # evaluated through the SAME reader `run_next` calls (`evaluate_transition`,
+  # never a copy of the rule), and the release path is proved in
+  # `briefing_purpose_test.rb` and `finalize_terminus_test.rb`.
+  def enter_from_briefing_init
+    @runner.send(:evaluate_transition, quest: quest_row, phase: nil,
+                                       event: "phase_complete", from_phase: "briefing-init")
+  end
+
   def preview(event: "phase_complete")
     @runner.preview_boundary(quest_id: @quest_id, event: event)
   end
@@ -353,7 +369,7 @@ class SettlePhaseTest < Minitest::Test
   def test_a_balanced_quest_enters_settle_from_the_staged_agenda
     stage_agenda
 
-    verdict = @runner.run_next(@quest_id)
+    verdict = enter_from_briefing_init
 
     assert_equal :entered, verdict
     minted = conn[:phases].where(quest_id: @quest_id).to_a
@@ -376,7 +392,7 @@ class SettlePhaseTest < Minitest::Test
     assert_equal "explore", dry.fetch(:transition).fetch(:to_phase)
     assert_equal :green, dry.fetch(:verdict)
 
-    verdict = @runner.run_next(@quest_id)
+    verdict = enter_from_briefing_init
 
     assert_equal :entered, verdict, "the breadth entry row fires (autonomy-handoff)"
     assert_equal %w[explore], conn[:phases].where(quest_id: @quest_id).select_map(:kind)
@@ -387,7 +403,7 @@ class SettlePhaseTest < Minitest::Test
   def test_the_retired_decompose_entry_row_is_gone
     stage_agenda # a balanced quest: only the settle entry row can serve it
 
-    verdict = @runner.run_next(@quest_id)
+    verdict = enter_from_briefing_init
 
     assert_equal :entered, verdict
     assert_empty conn[:phases].where(quest_id: @quest_id, kind: "decompose").to_a,

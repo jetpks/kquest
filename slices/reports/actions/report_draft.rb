@@ -28,7 +28,8 @@ module Reports
         end
 
         session = Kquest::Ui::OperatorWrite.open_session!(
-          conn, user: {id: user.id, username: user.username}, quest: quest
+          conn, user: {id: user.id, username: user.username}, quest: quest,
+          purpose: "operator_write"
         )
 
         args = {section: section, body: body}

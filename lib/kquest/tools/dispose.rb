@@ -30,6 +30,18 @@ module Kquest
     # those two shapes. No read rewrites it (the readers never write) and no
     # later `edit` of an unrelated field touches it.
     #
+    # THE LIFECYCLE DISPOSITIONS (I51 `briefing-pen`, Spec §S4.1): `retire`
+    # takes an `active` chapter to `retired` and `restore` takes it back. A
+    # retired chapter is NOT OWED and NOT A SECTION of the accepted scope
+    # (BRIEF §6 L3/L22): the outline counts it `out_of_scope`, every queue of its
+    # questions stops asking, and the rows under it KEEP their state — the
+    # downward routing of a retired chapter is not built (note §2.7 Hazard 5; arc
+    # 4). The reply says what stands under it (the filed questions, the linked
+    # claims) so the operator retires with the number in hand, never blind.
+    # A QUESTION is not retirable here: its lifecycle is accept | reject, and
+    # question-level retirement has no door in this arc (`not-proposed`'s line
+    # teaches both shapes).
+    #
     # A ROOT-LEVEL FILING IS NOT ONE OF THEM: `ck_frontier_expansion_provenance`
     # makes the triple all-or-nothing WITH a parent (`parent_id IS NOT NULL`),
     # and `propose chapter_position=` writes that shape with its
@@ -43,7 +55,7 @@ module Kquest
 
       tool_name "dispose"
 
-      DISPOSITIONS = %w[accept reject].freeze
+      DISPOSITIONS = %w[accept reject retire restore].freeze
 
       parameters do
         {"type" => "object",
@@ -67,7 +79,8 @@ module Kquest
         disposition = args[:disposition].to_s.strip
         unless DISPOSITIONS.include?(disposition)
           refuse("dispose", "target-required",
-                 got: "disposition=#{args[:disposition].to_s.inspect} (the two are accept | reject)")
+                 got: "disposition=#{args[:disposition].to_s.inspect} (the four are " \
+                      "#{DISPOSITIONS.join(' | ')})")
         end
 
         case target
@@ -134,6 +147,9 @@ module Kquest
 
       def dispose_chapter!(position, disposition, override)
         chapter = chapter_at(position, tool: "dispose")
+        return retire_chapter!(chapter) if disposition == "retire"
+        return restore_chapter!(chapter) if disposition == "restore"
+
         unless chapter.fetch(:state) == "proposed"
           refuse("dispose", "not-proposed", target: "ch.#{chapter.fetch(:position)} " \
                                                "\"#{chapter.fetch(:title)}\"",
@@ -162,9 +178,14 @@ module Kquest
 
       def dispose_question!(ref, disposition, override)
         question = question_at(ref, tool: "dispose")
-        unless question.fetch(:state) == "proposed"
-          refuse("dispose", "not-proposed",
-                 target: question_alias(question), state: question.fetch(:state))
+        # A QUESTION is disposed of by accept | reject only: §S4.1's deliberate
+        # narrowing — `retire`/`restore` name a CHAPTER's lifecycle, and a
+        # question-level retirement has no door in this arc. `not-proposed` is
+        # the frozen class; its line teaches both lifecycles.
+        if %w[retire restore].include?(disposition) ||
+           question.fetch(:state) != "proposed"
+          refuse("dispose", "not-proposed", target: question_alias(question),
+                                            state: question.fetch(:state))
         end
 
         if disposition == "accept"
@@ -181,6 +202,53 @@ module Kquest
           "rejected: #{question_alias(question)} is DELETED — a staged row never became anything, " \
             "so nothing is retired; the audit row is the record"
         end
+      end
+
+      # ── the lifecycle dispositions (§S4.1) ──────────────────────────────
+
+      # `active` → `retired`. Anything else is the frozen `not-active` class,
+      # whose line names the state it found and the two doors that fit it.
+      def retire_chapter!(chapter)
+        unless chapter.fetch(:state) == "active"
+          refuse("dispose", "not-active", target: chapter_label(chapter),
+                                          state: chapter.fetch(:state))
+        end
+        conn[:chapters].where(id: chapter.fetch(:id)).update(state: "retired")
+        under = downward_numbers(chapter)
+        "retired: #{chapter_label(chapter)} is RETIRED — it is NOT owed and NOT a section of " \
+          "the accepted scope (the outline counts it out_of_scope), and every queue of its " \
+          "questions stops asking; the rows under it keep their state (#{under[:questions]} " \
+          "filed question(s), #{under[:claims]} linked claim(s)) — the downward routing of a " \
+          "retired chapter is NOT built (note §2.7 Hazard 5; arc 4). restore it with " \
+          "disposition=restore"
+      end
+
+      # `retired` → `active`. Anything else is the frozen `not-retired` class.
+      def restore_chapter!(chapter)
+        unless chapter.fetch(:state) == "retired"
+          refuse("dispose", "not-retired", target: chapter_label(chapter),
+                                           state: chapter.fetch(:state))
+        end
+        conn[:chapters].where(id: chapter.fetch(:id)).update(state: "active")
+        "restored: #{chapter_label(chapter)} is ACTIVE again — it is scope and it is owed " \
+          "exactly as it was (the rows under it never moved); retire it again with " \
+          "disposition=retire"
+      end
+
+      def chapter_label(chapter)
+        "ch.#{chapter.fetch(:position)} \"#{chapter.fetch(:title)}\""
+      end
+
+      # WHAT STANDS UNDER THE CHAPTER — the two counts the operator retires with
+      # (note §2.7 Hazard 5): the questions filed beside its branch (open AND
+      # closed) and the claims linked to it, the `claims.built_for_chapter_id`
+      # column included through the SAME union the coverage reader uses.
+      def downward_numbers(chapter)
+        {questions: conn[:frontier_entries].where(quest_id: quest_id,
+                                                  chapter_id: chapter.fetch(:id)).count,
+         claims: Kquest::Queries::ChapterCoverage.new(conn: conn)
+                                                 .effective_links(quest_id: quest_id)
+                                                 .count { |l| l[:chapter_id] == chapter.fetch(:id) }}
       end
 
       # ── the tripwire (§S3.2) ────────────────────────────────────────────

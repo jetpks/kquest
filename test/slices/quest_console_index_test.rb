@@ -213,7 +213,8 @@ class QuestConsoleIndexTest < Minitest::Test
   def open_repair_session
     quest = conn[:quests].where(id: @tenancy[:quest_id]).first
     Kquest::Ui::OperatorWrite.open_session!(
-      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest
+      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest,
+      purpose: "operator_write"
     )
   end
 

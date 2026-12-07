@@ -75,6 +75,22 @@ class ExplorePhaseTest < Minitest::Test
     @runner.evaluate_boundary(quest: quest_row, phase: phase, config: read_config, event: event)
   end
 
+
+  # THE ENTRY EDGE AT ITS OWN SEAM (I51 `briefing-pen`, fence extension F-4).
+  # These rigs prove the `briefing-init → band` transition ROW, and since I51
+  # the RELEASE belongs to Finalize: `run_next` returns `:awaiting_briefing`
+  # until a briefing is accepted (AC4.3). A finalized quest always owns a phase
+  # (`open_session!` mints the binding decompose r1; `sessions.phase_id` is NOT
+  # NULL with `fk_sessions_phase` and no production path deletes a phase), so the
+  # `phase.nil?` branch is unreachable THROUGH `run_next` — the row is therefore
+  # evaluated through the SAME reader `run_next` calls (`evaluate_transition`,
+  # never a copy of the rule), and the release path is proved in
+  # `briefing_purpose_test.rb` and `finalize_terminus_test.rb`.
+  def enter_from_briefing_init
+    @runner.send(:evaluate_transition, quest: quest_row, phase: nil,
+                                       event: "phase_complete", from_phase: "briefing-init")
+  end
+
   def preview(event: "phase_complete") = @runner.preview_boundary(quest_id: @quest_id, event: event)
 
   def guard_values(phase_id: nil)
@@ -188,7 +204,7 @@ class ExplorePhaseTest < Minitest::Test
       assert_match(/quest_theta = #{theta}/, guard_of(dry),
                    "the entry row reads the resolved θ — never a mode")
 
-      verdict = @runner.run_next(@quest_id)
+      verdict = enter_from_briefing_init
 
       assert_equal :entered, verdict
       minted = conn[:phases].where(quest_id: @quest_id).to_a

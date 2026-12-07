@@ -50,5 +50,13 @@ module Quest
     get  "/quests/:quest_id/briefing/agenda/:source_id", to: "briefing_agenda_source"
     post "/quests/:quest_id/briefing/session",     to: "briefing_session"
     post "/quests/:quest_id/briefing/turns",       to: "briefing_turn"
+    # I51 `briefing-pen`: the briefing's TERMINUS (the one door that accepts the
+    # skeleton and releases the pen) and the pen's three verbs, each a thin door
+    # onto the audited funnel (`OperatorWrite.write!`) — one door per write, no
+    # page-side mutation (note §2.6, Spec §S3.3/§S3.6).
+    post "/quests/:quest_id/briefing/finalize",    to: "briefing_finalize"
+    post "/quests/:quest_id/briefing/propose",     to: "briefing_propose"
+    post "/quests/:quest_id/briefing/dispose",     to: "briefing_dispose"
+    post "/quests/:quest_id/briefing/edit",        to: "briefing_edit"
   end
 end

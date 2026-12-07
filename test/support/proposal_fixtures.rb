@@ -28,15 +28,16 @@ module ProposalFixtures
   # column, and a Ruby `Time.now` here would put `created_at < anchor` on the
   # next statement inside one transaction (test_isolation.rb's ruled
   # consequence: `now()` is the TRANSACTION's start, not the statement's).
-  def operator_session(conn, tenancy, started_at: :db)
+  def operator_session(conn, tenancy, started_at: :db, purpose: "briefing")
     id = conn[:sessions].insert(
       user_id: tenancy.fetch(:user_id), quest_id: tenancy.fetch(:quest_id),
       phase_id: tenancy.fetch(:phase_id), mode: "interactive", driver: "operator",
       model: "test-model", transcript_blob_key: "sessions/#{SecureRandom.uuid}/transcript.jsonl",
-      started_at: started_at == :db ? Sequel.lit("now()") : started_at
+      started_at: started_at == :db ? Sequel.lit("now()") : started_at, purpose: purpose
     )
     {id: id, user_id: tenancy.fetch(:user_id), quest_id: tenancy.fetch(:quest_id),
-     phase_id: tenancy.fetch(:phase_id), model: "test-model", driver: "operator"}
+     phase_id: tenancy.fetch(:phase_id), model: "test-model", driver: "operator",
+     purpose: purpose}
   end
 
   # A chapter row. Everything the DDL owns is a parameter; `state` defaults to

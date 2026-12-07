@@ -55,7 +55,8 @@ module Kquest
           quest = conn[:quests].where(id: quest_id).first
           begin
             Kquest::Ui::OperatorWrite.open_session!(
-              conn, user: {id: user.id, username: user.username}, quest: quest
+              conn, user: {id: user.id, username: user.username}, quest: quest,
+              purpose: "operator_write"
             )
           rescue Kquest::Engine::Error => e
             # The row survives a refused session (the write gate may be held,

@@ -52,7 +52,8 @@ class LaunchGateTest < Minitest::Test
 
   def launch(sup, driver: "orchestrator")
     sup.launch(user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id,
-               mode: "autonomous", driver: driver, model: "engine-test-model")
+               mode: "autonomous", driver: driver, model: "engine-test-model",
+               purpose: driver == "operator" ? "operator_write" : "phase")
   end
 
   def test_concurrent_second_writer_refused_under_for_update

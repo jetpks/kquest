@@ -12,9 +12,18 @@ value travels with its why. The columns then say `theta_set_by=operator` or
 `expansion_set_by=operator`: an override is a visible disposition, never an
 invisible column.
 
-`edit` carries NO `state` and NO `position`: one door per transition. A
-proposal is minted by `propose`, accepted or rejected by `dispose`, and a
-chapter's `active`/`further_work`/`retired` lifecycle has no door here.
+`edit` carries NO `state`: one door per transition. A proposal is minted by
+`propose`, accepted or rejected by `dispose` (and retired or restored by
+`dispose` too), while `edit` writes the skeleton's own vocabulary.
+
+`move_to=<index>` is the ORDER, not a field: the target is `1..N` over the
+quest's chapters in position order (any state — a staged row keeps its place),
+and the renumber is CONTIGUOUS: the row leaves the order, re-enters at the
+target, and every chapter is rewritten `1..N`. A `move_to` equal to the
+chapter's current position succeeds and says so — pressing the same arrow is
+not an error, and nothing renumbers. The consequence is stated by the reply: the
+outline's ADDRESSES are positional, so the sections at and after the moved row
+renumber (I49's stated rule), and nothing else moves.
 
 `title=` is the operator's own text. There is no sentence-slicing anywhere: a
 title that runs long stays long, and the whole question stays in `intent=`.
@@ -31,6 +40,10 @@ title that runs long stays long, and the whole question stays in `intent=`.
 
 ```json
 {"position": 5, "expansion": "rival", "reason": "the operator judges the staged cut an alternative explanation, not a narrower one"}
+```
+
+```json
+{"position": 3, "move_to": 1}
 ```
 
 ### refusal: operator-only
@@ -72,3 +85,11 @@ REFUSAL: REASON-REQUIRED: %{field} carries no why — a value travels with its r
 ```
 
 EVIDENCE: config/db/migrate/20261209090000_proposal_unit.rb § ck_chapters_expansion_provenance
+
+### refusal: position-unknown
+
+```
+REFUSAL: POSITION-UNKNOWN: move_to=%{got} is not a place in this quest's order — the chapters in position order are %{range}, so pass an index inside that range; a renumber is contiguous by construction, so the target is a POSITION IN THE LIST, never a gap
+```
+
+EVIDENCE: config/db/migrate/20261202040000_add_chapters.rb § uq_chapters_quest_position (a contiguous renumber is what the uniqueness law allows)

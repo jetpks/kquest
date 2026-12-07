@@ -18,10 +18,12 @@ module Kquest
     # bank_session!), and the phases writes are the briefing round-1 mint
     # (open_session!, I01 DR-13) and the re-open mint (reopen!, I02 DR-18).
     # The I18 chat (the §8 amendment): the topic
-    # questions are the AGENT's write (the topic_questions tool, worker side)
-    # — this module adds the operator-turn ENQUEUE door (enqueue_turn!, the
-    # ONLY [:briefing_turns] writer in the web tree) and the dead-letter mark
-    # on sign-off (end_session!).
+    # questions are the CHAPTERS' own text (§S2 row 22's I50 re-point; the
+    # `topic_questions` tool is gone), written by the agent through `propose`
+    # and disposed of by the operator through `dispose`, with `edit` as the
+    # operator's pen — this module adds the operator-turn ENQUEUE door
+    # (enqueue_turn!, the ONLY [:briefing_turns] writer in the web tree) and
+    # the dead-letter mark on sign-off (end_session!).
     #
     # The I19 grant-admin (the dashboard's workspace-admin WRITE half, Spec
     # Part 1): the writes are USER-scoped — no quest, no session — and every
@@ -72,11 +74,32 @@ module Kquest
       # synthesis_phase_id to a kind-synthesis phase) makes the binding phase
       # the only shape the L13 report writes can land through. Returns the
       # session row (a Hash).
-      def open_session!(conn, user:, quest:)
+      #
+      # `purpose:` is REQUIRED (I51 `briefing-pen`, note §2.10): the DOOR names
+      # the contract that serves the session, and the REUSE path follows the
+      # table below — this is where a door's purpose could otherwise be lost,
+      # because find-or-launch answers with somebody else's session.
+      #
+      #   open session's purpose | briefing / repair door        | operator_write door
+      #   -----------------------+-------------------------------+--------------------
+      #   the same               | reuse (claimed into liveness) | reuse
+      #   the other conversation | WriteGuard refusal (422)      | reuse
+      #   operator_write         | ADOPT: set purpose = the door's| reuse
+      #
+      # A live CONVERSATION is never re-purposed — you cannot turn a repair into
+      # a briefing under an open session (the supervisor's own refusal). An
+      # inert `operator_write` session has no contract to reinterpret, so a
+      # conversational door ADOPTS it (one column, same transaction) and the
+      # graph/one-off doors in turn reuse any open operator session and never
+      # re-purpose it: they need the gate, not a conversation. Without the
+      # adoption arm, "add a need on the frontier" then "open the briefing"
+      # would refuse the operator with a text about themselves holding the gate.
+      def open_session!(conn, user:, quest:, purpose:)
+        purpose = purpose.to_s
         sup = supervisor(conn)
         if (open = current_session(conn, quest_id: quest.fetch(:id)))
-          sup.live_sessions << open.fetch(:id) # claim into liveness (reuse)
-          return open
+          sup.live_sessions << open.fetch(:id) # claim into liveness (every reuse arm)
+          return reuse!(conn, open: open, purpose: purpose, quest_id: quest.fetch(:id), sup: sup)
         end
 
         # No operator session: a live holder of ANY other session is the
@@ -95,16 +118,45 @@ module Kquest
         model = model_for(conn, quest, "decompose")
         session_id = sup.launch(
           user_id: user.fetch(:id), quest_id: quest.fetch(:id), phase_id: phase.fetch(:id),
-          mode: "interactive", driver: "operator", model: model
+          mode: "interactive", driver: "operator", model: model, purpose: purpose
         )
         conn[:sessions].where(id: session_id).first
       end
 
+      # The reuse table's three arms (see `open_session!`): the same purpose
+      # reuses; an inert `operator_write` row is ADOPTED by a conversational
+      # door (one column, its own transaction — the row had no contract to
+      # reinterpret); a live session of the OTHER conversation is the
+      # supervisor's frozen WriteGuard refusal, verbatim (you cannot turn a
+      # live conversation into a different one). An `operator_write` door
+      # reuses anything and re-purposes nothing.
+      def reuse!(conn, open:, purpose:, quest_id:, sup:)
+        held = open.fetch(:purpose).to_s
+        return open if held == purpose # the same contract — and operator_write on operator_write
+        return open if purpose == "operator_write" # an inert door needs the GATE, not a conversation
+        return adopt!(conn, open: open, purpose: purpose) if held == "operator_write" # ADOPT
+
+        raise Kquest::Engine::Error.new(
+          sup.write_guard_refusal(quest_id: quest_id, session_id: open.fetch(:id), driver: "operator"),
+          error_class: "WriteGuard"
+        )
+      end
+
+      def adopt!(conn, open:, purpose:)
+        conn.transaction do
+          conn[:sessions].where(id: open.fetch(:id)).update(purpose: purpose)
+        end
+        open.merge(purpose: purpose)
+      end
+
       # The open operator session row or nil (read-only — the briefing/write
       # actions 422 with a teaching refusal when a required session is absent).
-      def current_session(conn, quest_id:)
-        conn[:sessions].where(quest_id: quest_id, driver: "operator", ended_at: nil)
-                       .order(Sequel.desc(:started_at), Sequel.desc(:id)).first
+      # `purpose:` nil keeps the every-purpose find (readers); a purpose filters
+      # (the briefing turn/pen doors ask for THEIR contract).
+      def current_session(conn, quest_id:, purpose: nil)
+        dataset = conn[:sessions].where(quest_id: quest_id, driver: "operator", ended_at: nil)
+        dataset = dataset.where(purpose: purpose.to_s) if purpose
+        dataset.order(Sequel.desc(:started_at), Sequel.desc(:id)).first
       end
 
       # ONE Sequel transaction: the write-guard recheck (the FM-16 defense in
@@ -205,12 +257,61 @@ module Kquest
                 "briefing session (open one first)"
         end
         supervisor(conn).bank_session!(session_id: session.fetch(:id))
+        dead_letter_turns!(conn, quest_id: quest_id)
+        session
+      end
+
+      # The briefing's TERMINUS (I51 `briefing-pen`, note §2.6, Spec §S1.3):
+      # ONE transaction of SESSION writes and NOTHING else — the two stamps
+      # (`ended_at` through the landed `bank_session!`, `finalized_at` from the
+      # DATABASE's `now()`, which is the transaction's start and therefore
+      # `<= ended_at`: `ck_sessions_finalized` is the proof the two clocks
+      # cannot invert) and the quest-keyed dead letter of still-`enqueued`
+      # turns. No `quests` row, no `phases`, no `chapters`, no report version,
+      # no blob — Finalize ACCEPTS the skeleton, it does not re-run the
+      # briefing. The four preconditions are the four refusals, each teaching,
+      # and each writes nothing.
+      #
+      # The empty-accepted-set guard is a ZERO, never a ceiling (note §2.2
+      # forbids a count cap): a finalized skeleton with nothing accepted owes
+      # nothing (BRIEF §6 L3), which routes straight past the build
+      # (`decompose phase_complete v_unbuilt_chapters > 0` cannot match), so the
+      # door refuses the one shape that would look like a hand-off and be none.
+      # The same door finalizes a skeleton of sixty accepted chapters.
+      #
+      # The four preconditions and their wording live in `Queries::BriefingState`
+      # (`#finalize_refusal`) — the SAME read the briefing page's `can_finalize`
+      # renders, so the door and the page cannot say different things. This module
+      # reads no `chapters` row of its own (Spec §S1.4's one reader).
+      def finalize_briefing!(conn, quest_id:, user:)
+        state = Kquest::Queries::BriefingState.new(conn: conn)
+        finalized = nil
+        conn.transaction do
+          if (refusal = state.finalize_refusal(quest_id: quest_id))
+            raise Kquest::Engine::Error, refusal
+          end
+
+          session = state.open_session(quest_id: quest_id)
+          supervisor(conn).bank_session!(session_id: session.fetch(:id))
+          dead_letter_turns!(conn, quest_id: quest_id)
+          conn[:sessions].where(id: session.fetch(:id))
+                         .update(finalized_at: Sequel.lit("now()"))
+          finalized = conn[:sessions].where(id: session.fetch(:id)).first
+        end
+        finalized
+      end
+
+      # The dead-letter mark (I18 Spec Part 2.1 + the banked-session edge):
+      # the QUEST's operator sessions' still-`enqueued` turns flip `skipped` —
+      # ONE UPDATE. Keyed to the QUEST (not just the session being ended)
+      # because a governor-banked session closes its row without this door, and
+      # its leftover enqueued turns can never be consumed afterwards.
+      def dead_letter_turns!(conn, quest_id:)
         conn[:briefing_turns]
           .where(session_id: conn[:sessions].where(quest_id: quest_id,
                                                    driver: "operator").select(:id),
                  state: "enqueued")
           .update(state: "skipped")
-        session
       end
 
       # ── I19 grant-admin doors (the dashboard's workspace-admin WRITE half;
@@ -630,7 +731,7 @@ module Kquest
                   "path — operator #{user.fetch(:username)}"
           )
           begin
-            session = open_session!(conn, user: user, quest: locked)
+            session = open_session!(conn, user: user, quest: locked, purpose: "repair")
           rescue Kquest::Engine::Error => e
             # Only the write-guard refusal (the in-flight attempt holding the
             # gate) degrades to the held shape; anything else re-raises.

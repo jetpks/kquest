@@ -132,8 +132,18 @@ module Kquest
       def need_targets(row)
         # Open AND closed needs keep their vectors (the order is the need's
         # ledger order, not a work-queue's liveness filter).
+        #
+        # A STAGED need is NOT accepted scope (I51 `briefing-pen` §S2.0/S6.1;
+        # note §2.8, BRIEF §6 L3): `proposed` is a proposal the operator has not
+        # disposed of, so a vector for it would index a row no queue, total or
+        # report reads — and it would survive the proposal's rejection as a
+        # dangling vector. The embedder's own need leg already reads
+        # `state='open'` (`SkeletonEmbedder#texts`); this leg's OPEN+CLOSED
+        # order is the ledger's, so the exclusion is the one state that is not
+        # scope at all.
         conn[:frontier_entries]
           .where(user_id: row[:user_id], quest_id: row[:quest_id])
+          .exclude(state: "proposed")
           .order(:opened_at, :id)
           .select(:id, :need)
           .map { |r| {id: r[:id], kind: "frontier_need", text: r[:need]} }

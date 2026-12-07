@@ -49,6 +49,13 @@ a hundred staged rows, and the operator's disposal is the count.
 {"question": "the studies reporting that active allocation DOES persist", "parent": "Q11", "expansion": "rival", "reason": "a rival line is owed wherever the parent's premise is contested", "operator_asked": true}
 ```
 
+The proposal records WHO staged it: `actor=model` (the default — the agent's
+own hand) or `actor=operator` (the operator's). It is an explicit argument
+because at the briefing the agent runs INSIDE the operator session, so the
+session's driver cannot tell the two writers apart. The row carries it —
+`expansion_set_by` and `chapters.source` (`propose` versus `propose:operator`) —
+and the operator's own proposal is not paced: their hand is not the agent's turn.
+
 ### refusal: text-blank
 
 ```
@@ -120,3 +127,11 @@ REFUSAL: PROPOSAL-PACE: %{count} proposals are already staged in this turn (anch
 ```
 
 EVIDENCE: notes/note-20261207T0414Z-arc-2-briefing-co-editing.md §2.2 (one or two per turn; runaway is a signal, never a refusal on the total)
+
+### refusal: actor-unknown
+
+```
+REFUSAL: ACTOR-UNKNOWN: %{got} is not an actor — a proposal records WHO staged it and the row must not name a hand that did not write it: pass actor=model (the agent's own, the default) or actor=operator (the operator's), and nothing else; the two are %{takes}
+```
+
+EVIDENCE: notes/note-20261207T0414Z-arc-2-briefing-co-editing.md §2.4 (the pen is shared at every level) + §2.1 (provenance is the law)

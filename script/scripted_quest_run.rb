@@ -280,7 +280,8 @@ module ScriptedQuest
               race_supervisor.launch(user_id: user_id, quest_id: quest_id,
                                      phase_id: decompose_phase.fetch(:id),
                                      mode: "interactive", driver: "operator",
-                                     model: "scripted-quest-model")
+                                     model: "scripted-quest-model",
+                                     purpose: "briefing")
               race_error = "SECOND-WRITER-LEAKED: the racing launch was NOT refused"
               break
             rescue Kquest::Engine::Error => e

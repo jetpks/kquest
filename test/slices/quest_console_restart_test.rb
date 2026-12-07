@@ -82,7 +82,8 @@ class QuestConsoleRestartTest < Minitest::Test
     quest = conn[:quests].where(id: @tenancy[:quest_id]).first
     conn[:phases].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], kind: "decompose")
     session = Kquest::Ui::OperatorWrite.open_session!(
-      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest
+      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest,
+      purpose: "operator_write"
     )
     before = conn[:quest_lifecycle_events].count
     status, _, body = post_restart({})

@@ -33,7 +33,10 @@ puts "#{total} text(s) pending"
 
 if apply && total.positive?
   user_row = conn[:users].where(id: quest[:user_id]).first
-  session = Kquest::Ui::OperatorWrite.open_session!(conn, user: {id: user_row[:id], username: user_row[:username]}, quest: quest)
+  # `operator_write`: a one-off steering write that then runs the embedding
+  # batches through the operator session (I51 `briefing-pen` — the door names
+  # the contract, and this one is not a conversation).
+  session = Kquest::Ui::OperatorWrite.open_session!(conn, user: {id: user_row[:id], username: user_row[:username]}, quest: quest, purpose: "operator_write")
   n = Sync do
     embedder.embed!(quest_id: quest[:id], user_id: quest[:user_id], session: session,
                     on_batch: ->(kind, i, tot, size) { puts "  #{kind} batch #{i}/#{tot} (#{size})…" })

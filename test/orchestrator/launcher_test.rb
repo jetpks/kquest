@@ -121,12 +121,21 @@ class LauncherTest < Minitest::Test
   ensure
     Sync { registry&.unregister! }
   end
-  # The no-work law (2026-11-28): a quest has work unless it is exactly the
-  # never-started-briefing shape — no staged agenda, no phase beyond
-  # unstarted decompose-r1, no open operator session. Bare quests and
-  # unstarted decompose-r1 quests get NO worker (they would exit
-  # :awaiting_briefing in milliseconds and churn); every transition out of
-  # the shape boots on the next tick.
+  # THE NO-WORK LAW, RE-CUT BY I51 (Spec §S1.7, D4): a quest has work when the
+  # BUILD may run (`BriefingState`'s `finalized?` or `build_begun?` — the RELEASE
+  # gate is Finalize, so a staged agenda no longer hands the build off) OR a live
+  # CONVERSATION is waiting to be served (an open `briefing`/`repair` session —
+  # purpose-scoped: an inert `operator_write` session has no turn to serve). Bare
+  # quests and unstarted decompose-r1 quests get NO worker (they would exit
+  # :awaiting_briefing in milliseconds and churn); every transition out of the
+  # shape boots on the next tick.
+  #
+  # The `briefed` arm is the main path's own guard: `create_quest` mints an
+  # ACTIVE quest with a binding decompose-r1 `pending` phase and an open session,
+  # and `briefing_turn` enqueues rows that ONLY this worker consumes — a
+  # selection that dropped the conversation conjunct would leave the briefing
+  # chat dead, and every other briefing proof in the suite calls `run_next`
+  # directly, so nothing else would see it.
   def test_quests_with_work_excludes_the_never_started_briefing_shape
     bare = OrchestratorFixtures.mint_quest(conn, user_id: @user_id,
                                            topic: "bare active quest", state: "active")
@@ -134,18 +143,18 @@ class LauncherTest < Minitest::Test
                                                 topic: "unstarted r1", state: "active")
     conn[:phases].insert(user_id: @user_id, quest_id: unstarted, kind: "decompose",
                          round_no: 1, attempt_no: 1, state: "pending")
+    # A staged agenda is NOT work any more (D4): the build waits for Finalize.
     staged = OrchestratorFixtures.mint_quest(conn, user_id: @user_id,
                                              topic: "agenda staged", state: "active")
-    source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: staged,
-                                              snapshot: "staged fixture snapshot")
+    OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: staged,
+                                     snapshot: "staged fixture snapshot")
     launched = OrchestratorFixtures.mint_quest(conn, user_id: @user_id,
                                                 topic: "launched r1", state: "active")
     conn[:phases].insert(user_id: @user_id, quest_id: launched, kind: "decompose",
                          round_no: 1, attempt_no: 1, state: "pending",
                          started_at: Time.now)
-    # The session-ALONE signal: the phases are the unstarted shape (no work
-    # by phases), but the open operator session IS work — the worker serves
-    # the briefing turns.
+    # The conversational arm: `create_quest`'s own shape — an ACTIVE quest whose
+    # only phase is the unstarted binding r1, with an open BRIEFING session.
     briefed = OrchestratorFixtures.mint_quest(conn, user_id: @user_id,
                                               topic: "operator mid-briefing", state: "active")
     briefed_phase = conn[:phases].insert(user_id: @user_id, quest_id: briefed,
@@ -153,7 +162,33 @@ class LauncherTest < Minitest::Test
                                          state: "pending")
     conn[:sessions].insert(user_id: @user_id, quest_id: briefed,
                            phase_id: briefed_phase, mode: "interactive",
-                           driver: "operator", model: "m", started_at: Time.now)
+                           driver: "operator", model: "m", started_at: Time.now,
+                           purpose: "briefing")
+    # … and the SAME shape with an INERT session: an `operator_write` session has
+    # no conversation to serve, so it must not summon a worker (S1.7's bullet).
+    writing = OrchestratorFixtures.mint_quest(conn, user_id: @user_id,
+                                              topic: "operator writing", state: "active")
+    writing_phase = conn[:phases].insert(user_id: @user_id, quest_id: writing,
+                                         kind: "decompose", round_no: 1, attempt_no: 1,
+                                         state: "pending")
+    conn[:sessions].insert(user_id: @user_id, quest_id: writing,
+                           phase_id: writing_phase, mode: "interactive",
+                           driver: "operator", model: "m", started_at: Time.now,
+                           purpose: "operator_write")
+    # … and a FINALIZED briefing with no begun phase is work too: the terminus
+    # releases the build, so a worker must be there to start it.
+    accepted = OrchestratorFixtures.mint_quest(conn, user_id: @user_id,
+                                               topic: "finalized skeleton", state: "active")
+    accepted_phase = conn[:phases].insert(user_id: @user_id, quest_id: accepted,
+                                          kind: "decompose", round_no: 1, attempt_no: 1,
+                                          state: "pending")
+    accepted_session = conn[:sessions].insert(user_id: @user_id, quest_id: accepted,
+                                              phase_id: accepted_phase, mode: "interactive",
+                                              driver: "operator", model: "m",
+                                              started_at: Sequel.lit("now()"),
+                                              purpose: "briefing")
+    conn[:sessions].where(id: accepted_session).update(ended_at: Sequel.lit("now()"))
+    conn[:sessions].where(id: accepted_session).update(finalized_at: Sequel.lit("now()"))
 
     launcher = Kquest::Orchestrator::Launcher.new(
       conn: conn,
@@ -165,9 +200,38 @@ class LauncherTest < Minitest::Test
 
     refute_includes with_work, bare, "a bare quest has no work"
     refute_includes with_work, unstarted, "unstarted decompose-r1 has no work"
-    assert_includes with_work, staged, "staged agenda is work"
+    refute_includes with_work, staged, "a staged agenda is NOT the hand-off any more (Finalize is)"
     assert_includes with_work, launched, "a started phase is work"
-    assert_includes with_work, briefed, "an open operator session is work (the worker serves it)"
+    assert_includes with_work, briefed,
+                    "an open BRIEFING session is work (the worker serves its turns)"
+    refute_includes with_work, writing,
+                    "an inert operator_write session summons no worker — it has nothing to serve"
+    assert_includes with_work, accepted, "a finalized skeleton is work (the build may start)"
+
+    # The paused half: `repair_hold_quests`, purpose-scoped, is what boots a
+    # worker for an open conversation on a paused/stopped quest.
+    paused_briefing = OrchestratorFixtures.mint_quest(conn, user_id: @user_id,
+                                                      topic: "paused mid-briefing",
+                                                      state: "paused")
+    paused_phase = conn[:phases].insert(user_id: @user_id, quest_id: paused_briefing,
+                                        kind: "decompose", round_no: 1, attempt_no: 1,
+                                        state: "pending")
+    conn[:sessions].insert(user_id: @user_id, quest_id: paused_briefing,
+                           phase_id: paused_phase, mode: "interactive",
+                           driver: "operator", model: "m", started_at: Time.now,
+                           purpose: "briefing")
+    paused_writing = OrchestratorFixtures.mint_quest(conn, user_id: @user_id,
+                                                     topic: "paused writing", state: "paused")
+    paused_writing_phase = conn[:phases].insert(user_id: @user_id, quest_id: paused_writing,
+                                                kind: "decompose", round_no: 1, attempt_no: 1,
+                                                state: "pending")
+    conn[:sessions].insert(user_id: @user_id, quest_id: paused_writing,
+                           phase_id: paused_writing_phase, mode: "interactive",
+                           driver: "operator", model: "m", started_at: Time.now,
+                           purpose: "operator_write")
+    hold = launcher.send(:repair_hold_quests).map { |q| q.fetch(:id) }
+    assert_includes hold, paused_briefing, "a briefing on a paused quest is served (note §2.10)"
+    refute_includes hold, paused_writing, "an operator_write session earns no worker"
   end
 
 end

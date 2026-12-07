@@ -49,7 +49,15 @@ class ProposalReaderCensusTest < Minitest::Test
     "lib/kquest/tools/dispose.rb"                         => [28],
     "lib/kquest/tools/edit.rb"                            => [28],
     # The DDL itself: the migration's honest `down` counts the staged rows.
-    "config/db/migrate/20261209090000_proposal_unit.rb"   => [31]
+    "config/db/migrate/20261209090000_proposal_unit.rb"   => [31],
+    # I51 `briefing-pen` (Spec §S1.4 / AC4; fence extension F-3, 2026-12-07):
+    # THE FINALIZE ZERO GUARD'S COUNT of accepted chapters — the same read the
+    # briefing page's `can_finalize` renders, so the door and the page cannot
+    # disagree. Disposition **EXCL** with the accepted-scope predicate
+    # (`state = 'active'`): a staged or retired chapter is not scope (BRIEF §6
+    # L3). `OperatorWrite.finalize_briefing!` calls this reader for the guard
+    # rather than counting itself, which is why that module is NOT a row here.
+    "lib/kquest/queries/briefing_state.rb"                => [32]
   }.freeze
 
   DELETED = %w[lib/kquest/queries/chapter_seed.rb

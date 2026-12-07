@@ -170,7 +170,8 @@ class QuestConsoleResumeTest < Minitest::Test
   def test_a_live_operator_session_holding_the_quest_refuses_naming_the_holder
     quest = conn[:quests].where(id: @tenancy[:quest_id]).first
     session = Kquest::Ui::OperatorWrite.open_session!(
-      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest
+      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest,
+      purpose: "operator_write"
     )
     before = conn[:quest_lifecycle_events].count
     status, _, body = post_resume({})

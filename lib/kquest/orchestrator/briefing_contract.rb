@@ -51,8 +51,26 @@ module Kquest
       # The LoopDriver's contract half (a): the assembled context. The
       # messages half is the durable conversation (the driver applies it once
       # through the caller-built chat — phase_runner.rb#build_chat's recipe).
+      #
+      # NO CONTRACT MAY SHIP INSTRUCTIONS WITHOUT A SUBJECT (I51 `briefing-pen`,
+      # Spec §S2.2; BRIEF §6 L10 — the prompt is the codebook). This is the ONE
+      # assembly point both conversations inherit, so the assertion lives here:
+      # a subclass that overrides `#instructions` and drops `boundary_state`
+      # (which is what `RepairContract` did until this iteration, and what made a
+      # paused quest's operator session research a subject it invented) fails
+      # LOUD at assembly, on the first turn, never silently. The shape is the
+      # `phase_contract.rb` `PREAMBLE_KEY` law's: loud, named, at assembly.
       def assemble_context(turn)
-        {instructions: instructions, messages: conversation}
+        ctx = {instructions: instructions, messages: conversation}
+        assembled = ctx[:instructions].to_s
+        unless assembled.lines.any? { |l| l.start_with?("TOPIC: ") }
+          raise Kquest::Engine::Error,
+                "the contract #{self.class} assembled instructions with no `TOPIC: ` line — " \
+                "every session contract must name the subject it serves (the 2026-11-28 " \
+                "shakedown, BRIEF §6 L10); a subclass that overrides #instructions must " \
+                "re-include boundary_state"
+        end
+        ctx
       end
 
       # Terminal on the no-tool stop WITH content — the PhaseContract's exact
