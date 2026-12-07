@@ -26,9 +26,22 @@ import { CappedListing, GradeCounts, OverhangRow, SharedProps } from '@/types'
 //
 // The GRADES (stage 2, I22 `report-view`): each chapter's rollup gains a
 // second line — the grade counts over its linked claims.
+// THE TREE (I48 `question-tree`): every row carries the question's own alias
+// (`question_seq` — the Q the tools address), its subject claim WHEN it has
+// one (`claim_seq` is nullable now: a question may hang off a parent question
+// or off nothing but its chapter), and its derived position — the parent's
+// alias, the expansion stance, the depth and the branch's INHERITED root
+// chapter. All of it is the SERVER's (v_question); the page never walks.
 export type FrontierEntry = {
   entry_id: string
-  claim_seq: number
+  question_seq: number
+  claim_seq: number | null
+  parent_seq?: number | null
+  expansion_kind?: 'aspect' | 'refinement' | 'rival' | null
+  depth?: number | null
+  root_chapter_id?: string | null
+  root_chapter_position?: number | null
+  root_chapter_title?: string | null
   need: string
   uncertainty: number
   relevance: number
@@ -53,7 +66,7 @@ export type ChapterRollup = {
   terminal: number
   path_closed: number
   open: number
-  on_path_needs: Pick<FrontierEntry, 'entry_id' | 'claim_seq' | 'need' | 'uncertainty' | 'relevance' | 'mass' | 'chapter_set_by' | 'chapter_reason'>[]
+  on_path_needs: Pick<FrontierEntry, 'entry_id' | 'question_seq' | 'claim_seq' | 'parent_seq' | 'expansion_kind' | 'depth' | 'need' | 'uncertainty' | 'relevance' | 'mass' | 'root_chapter_id' | 'root_chapter_position' | 'root_chapter_title' | 'chapter_set_by' | 'chapter_reason'>[]
   links?: ChapterLink[]
   grades?: GradeCounts
 }
@@ -179,9 +192,12 @@ export default function Index() {
                       {ch.on_path_needs.length > 0 && (
                         <ul className="space-y-1 border-l border-border pl-3" data-testid="chapter-needs">
                           {ch.on_path_needs.map((n) => (
-                            <li key={n.entry_id} className="flex items-baseline gap-2">
-                              <span className="font-mono text-muted-foreground">K{n.claim_seq}</span>
+                            <li key={n.entry_id} className="flex flex-wrap items-baseline gap-2">
+                              <span className="font-mono text-muted-foreground">{questionAlias(n)}</span>
                               <span className="flex-1">{n.need}</span>
+                              <span className="text-xs text-muted-foreground" data-testid="chapter-need-tree">
+                                {positionLabel(n)}
+                              </span>
                               <FilingProvenance setBy={n.chapter_set_by} reason={n.chapter_reason} />
                             </li>
                           ))}
@@ -251,11 +267,17 @@ export default function Index() {
                 <Card key={e.entry_id} data-testid="entry" data-chapter-id={e.chapter_id ?? undefined}>
                   <CardContent className="space-y-2 pt-4 text-sm">
                     <div className="flex items-baseline gap-3">
-                      <span className="font-mono text-muted-foreground">K{e.claim_seq}</span>
+                      <span className="font-mono text-muted-foreground">{questionAlias(e)}</span>
                       <span className="flex-1">{e.need}</span>
                       <span className="text-muted-foreground">u{e.uncertainty} r{e.relevance} · mass {e.mass}</span>
                       {e.closed_at && <span className="text-muted-foreground">closed ({e.closure_type})</span>}
                     </div>
+                    <p className="text-xs text-muted-foreground" data-testid="entry-tree"
+                       data-depth={e.depth ?? undefined}
+                       data-parent={e.parent_seq ?? undefined}
+                       data-expansion={e.expansion_kind ?? undefined}>
+                      {positionLabel(e)}
+                    </p>
                     {!e.closed_at && (
                       <p className="text-xs text-muted-foreground" data-testid="entry-filing"
                          data-chapter-id={e.chapter_id ?? undefined}>
@@ -284,6 +306,28 @@ export function gradeLine(counts: GradeCounts, labels: Record<string, string>): 
     .filter(([, n]) => n > 0)
     .map(([g, n]) => `${n} ${labels[g] ?? g}`)
   return parts.length > 0 ? parts.join(' · ') : 'no claims linked yet'
+}
+
+// THE QUESTION'S ADDRESS (I48 `question-tree`): its own alias, with the
+// subject claim's K beside it WHEN it has one — never a bare `K` with no
+// number and never `Knull`.
+function questionAlias(e: Pick<FrontierEntry, 'question_seq' | 'claim_seq'>): string {
+  return e.claim_seq ? `Q${e.question_seq} (K${e.claim_seq})` : `Q${e.question_seq}`
+}
+
+// THE POSITION LINE, derived on the SERVER (v_question): `root ch.3 "…"` /
+// `descent from Q7 (refinement, depth 2)` / `map root` /
+// `map · descent from Q11 (aspect)`. The page renders, it never walks.
+function positionLabel(e: Pick<FrontierEntry, 'parent_seq' | 'expansion_kind' | 'depth' |
+  'root_chapter_position' | 'root_chapter_title' | 'root_chapter_id'>): string {
+  const root = e.root_chapter_id
+    ? `ch.${e.root_chapter_position} "${e.root_chapter_title}"`
+    : null
+  if (e.parent_seq) {
+    const stance = [e.expansion_kind, e.depth ? `depth ${e.depth}` : null].filter(Boolean).join(', ')
+    return `descent from Q${e.parent_seq}${stance ? ` (${stance})` : ''}${root ? ` · ${root}` : ' · map'}`
+  }
+  return root ? `root ${root}` : 'map root'
 }
 
 // A chapter's display label (position + title), or an honest fallback when

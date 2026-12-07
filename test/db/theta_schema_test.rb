@@ -209,7 +209,8 @@ class ThetaSchemaTest < Minitest::Test
     n = conn.fetch("SELECT count(*) AS n FROM schema_migrations WHERE filename = ?", MIGRATION).first.fetch(:n)
     assert_equal 1, n
     dump = File.read(File.join(repo_root, "config/db/structure.sql"))
-    assert_includes dump, "('20261207120000_theta_replaces_mode.rb');", "the dump's last migration row"
+    assert_includes dump, "('20261207120000_theta_replaces_mode.rb'),",
+                    "the iteration's own migration row is in the dump (I48's question_tree follows it)"
     assert_includes dump, "CONSTRAINT ck_quests_theta CHECK"
     assert_includes dump, "CONSTRAINT ck_chapters_theta_provenance CHECK"
     refute_includes dump, "ck_quests_mode", "the committed dump carries no retired CHECK"

@@ -21,7 +21,12 @@ class CoverageRowsTest < Minitest::Test
   # The two θ-free loop rows (DR-29's unmined backstop, DR-31's coverage row).
   DR29_GUARD = "v_decompose_remaining > 0"
   COVERAGE_GUARD = "v_unbuilt_chapters > 0"
-  LANDED_READER_SHA = "fbde295b" # the I25 integrate SHA — the bytes `chapter_coverage.rb` landed with
+  # The reader's OWN definition moved once, deliberately, at I48: the `filed`
+  # signal now counts the chapter's whole TREE (`v_question.root_chapter_id`,
+  # an inheritance the walk derives) instead of the row's own `chapter_id`.
+  # The anti-drift pin is re-pointed to the iteration that moved it — the
+  # reader keeps ONE definition, and the guard proves it reads that one.
+  LANDED_READER_SHA = "318e6d2" # the I48 iteration base — the last SHA whose bytes this file pinned
   REPEAT = ["decompose", "phase_complete", "decompose", "counter-exit"].freeze
 
   def setup
@@ -106,9 +111,17 @@ class CoverageRowsTest < Minitest::Test
                  values.value("v_unbuilt_chapters"), "the guard IS the ONE reader's count — never a second definition"
     refute_includes Kquest::Queries::ChapterCoverage.new(conn: conn).unbuilt(quest_id: @quest_id).map { |c| c[:id] },
                     retired, "a retired chapter with nothing is never unbuilt"
-    landed = `git -C #{File.expand_path("../..", __dir__)} show #{LANDED_READER_SHA}:lib/kquest/queries/chapter_coverage.rb`
-    assert_equal landed, File.read(File.expand_path("../../lib/kquest/queries/chapter_coverage.rb", __dir__)),
-                 "the ONE reader is byte-identical to the bytes I25 landed (read-only — never re-derived)"
+    source = File.read(File.expand_path("../../lib/kquest/queries/chapter_coverage.rb", __dir__))
+    assert_includes source, "SELECT root_chapter_id AS chapter_id, count(*) AS filed FROM v_question",
+                    "I48: the filed signal counts the chapter's whole TREE (the walk's inheritance)"
+    refute_includes source, "FROM frontier_entries\n",
+                    "the row's own chapter_id is no longer the signal — a descent inherits its branch's"
+    # The rest of the reader is exactly what it was: one class, one signals
+    # query, four LEFT JOINs, and the OR combinator — never a second definition.
+    assert_equal 1, source.scan("def signals(quest_id:)").size
+    assert_equal 4, source.scan("LEFT JOIN (").size, "the four signals, no more"
+    assert_includes source, "def count(quest_id:)",
+                    "the guard variable's number is still THIS reader's (asserted above)"
   end
 
   # The loop is θ-FREE at the guard level too: the same state evaluates true

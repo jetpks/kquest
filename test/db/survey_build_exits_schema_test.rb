@@ -141,7 +141,8 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
                           "'survey-build'::text, 'explore-build'::text, 'theta-band-handoff'::text, " \
                           "'map-promote'::text",
                     "the widened CHECK's tail: the base's labels, then this iteration's two"
-    assert_includes dump, "('20261207120000_theta_replaces_mode.rb');", "the dump's last migration row"
+    assert_includes dump, "('20261207120000_theta_replaces_mode.rb'),",
+                    "the iteration's own migration row is in the dump (a later one follows it now)"
   end
 
   # ── a rollback past the widening refuses loudly ───────────────────────

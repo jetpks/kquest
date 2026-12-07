@@ -73,7 +73,14 @@ class TextsTest < Minitest::Test
     # count-neutral) + unchunked-source (+1); non-sliced-read/
     # pattern-required re-taught (count-neutral); the other 25 tools
     # unchanged. 49 − 3 + 2 + 1 = 49, +1 dual-arm = 50.
-    assert_equal 85, Kquest::Tools::Texts.tool_names
+    # 85 → 98 (I48 `question-tree`): the tree's own refusals — frontier_add
+    # gains no-anchor, unknown-question, parent-closed, expansion-unknown,
+    # expansion-reason-required and parent-and-chapter (+6); frontier_close
+    # anchor-required, unknown-question and no-open-question (+3);
+    # frontier_file anchor-required, unknown-question and descent-not-filable
+    # (+3); frontier_list question-mode and unknown-question (+2). No section
+    # is removed: every landed refusal keeps its byte copy. 85 + 14 = 99.
+    assert_equal 99, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

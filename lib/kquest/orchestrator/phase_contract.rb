@@ -368,6 +368,14 @@ module Kquest
         mass_row = @conn[:v_frontier_mass].where(quest_id: quest_id).first
         parts << "MASS: open=#{mass_row ? mass_row.fetch(:open_entries) : 0} " \
                  "mass=#{mass_row ? mass_row.fetch(:mass) : 0}"
+        # THE TREE (I48 `question-tree`; BRIEF §3, §6 L17): every kind, beside
+        # MASS — the quest's roots and its descents in ONE line, so the round
+        # can see at the boundary whether it is working a chapter's root or a
+        # question's child. Read through the ONE tree reader (its `counts` is
+        # the same summary the operator's page reads), chapters in position
+        # order capped at the house 12 with the honest (+N more), `none open`
+        # at zero — never silence.
+        parts << tree_line
         if kind == "decompose"
           unmined = @conn[:v_unmined_sources].where(quest_id: quest_id).to_a
           parts << "UNMINED: #{unmined.map { |r| "#{r.fetch(:urn)} #{r.fetch(:title)}" }.join('; ')}"
@@ -417,8 +425,7 @@ module Kquest
           cap = Kquest::Tools.config_value(tool_config, "ui.listing_cap.frontier")
           queue = Kquest::Queries::SettleQueue.new(conn: @conn).list(quest_id: quest_id, cap: cap)
           needs = queue.fetch(:needs).map do |r|
-            "K#{r.fetch(:claim_seq)} #{r.fetch(:need)} (beside ch.#{r.fetch(:position)} " \
-            "\"#{r.fetch(:title)}\")"
+            "#{question_cell(r)} #{r.fetch(:need)} (#{tree_cell(r)})"
           end
           needs << "(+#{queue.fetch(:needs_more)} more)" if queue.fetch(:needs_more).positive?
           needs = ["none open"] if needs.empty?
@@ -443,8 +450,8 @@ module Kquest
           cap = Kquest::Tools.config_value(tool_config, "ui.listing_cap.frontier")
           map = Kquest::Queries::SettleQueue.new(conn: @conn).unfiled(quest_id: quest_id, cap: cap)
           unfiled = map.fetch(:entries).map do |r|
-            "K#{r.fetch(:claim_seq)} #{r.fetch(:need)} (u#{r.fetch(:uncertainty)} " \
-              "r#{r.fetch(:relevance)} mass#{r.fetch(:mass)})"
+            "#{question_cell(r)} #{r.fetch(:need)} (u#{r.fetch(:uncertainty)} " \
+              "r#{r.fetch(:relevance)} mass#{r.fetch(:mass)}) [#{tree_cell(r)}]"
           end
           unfiled << "(+#{map.fetch(:more)} more)" if map.fetch(:more).positive?
           unfiled = ["none unfiled"] if unfiled.empty?
@@ -491,8 +498,7 @@ module Kquest
                   end
           label = kind == "explore" ? "EXPLORE QUEUE" : "SURVEY QUEUE"
           entries = queue.fetch(:entries).map do |r|
-            beside = r.fetch(:chapter_id) ? " (filed beside a chapter)" : ""
-            "K#{r.fetch(:claim_seq)} #{r.fetch(:need)}#{beside}"
+            "#{question_cell(r)} #{r.fetch(:need)} (#{tree_cell(r)})"
           end
           entries << "(+#{queue.fetch(:more)} more)" if queue.fetch(:more).positive?
           entries = ["none owed"] if entries.empty?
@@ -540,6 +546,52 @@ module Kquest
           lines << "THETA OVERRIDES: (+#{overrides.size - shown.size} more)"
         end
         lines
+      end
+
+      # ── the question tree (I48 `question-tree`) ─────────────────────────
+
+      # THE TREE LINE (§S5.2): every chapter's OPEN question count and deepest
+      # live descent, in position order, then the map's own — read through the
+      # ONE tree reader (`QuestionTree#counts`, the same summary the operator's
+      # page reads), capped at the house 12 with the honest (+N more),
+      # `none open` at zero. This is what tells the agent, at the boundary,
+      # whether the quest is working roots or descents.
+      def tree_line
+        counts = Kquest::Queries::QuestionTree.new(conn: @conn).counts(quest_id: quest_id)
+        chapters = counts.fetch(:chapters)
+        map = counts.fetch(:map)
+        return "TREE: none open" if chapters.empty? && map.fetch(:open).zero?
+
+        shown = chapters.first(UNBUILT_CHAPTERS_CAP)
+        cells = shown.map do |c|
+          cell = "ch.#{c.fetch(:position)} \"#{c.fetch(:title)}\" open=#{c.fetch(:open)}"
+          c.fetch(:open).positive? ? "#{cell} depth=#{c.fetch(:max_depth)}" : cell
+        end
+        cells << "map open=#{map.fetch(:open)}"
+        line = "TREE: #{cells.join(' · ')}"
+        line += " (+#{chapters.size - shown.size} more)" if chapters.size > shown.size
+        line
+      end
+
+      # The question's own address: `Q<n>` with its subject claim's `K<m>`
+      # when it has one — never a bare `K` with no number.
+      def question_cell(row)
+        row[:claim_seq] ? "Q#{row.fetch(:question_seq)} (K#{row[:claim_seq]})" : "Q#{row.fetch(:question_seq)}"
+      end
+
+      # THE POSITION CELL on a queue line (§S5.1): `beside ch.3 "…", root` /
+      # `beside ch.3 "…", from Q7 refinement, depth 2` / `map root` /
+      # `map, from Q11 aspect, depth 1` — from the row the queue already
+      # carries, never a second walk.
+      def tree_cell(row)
+        roots = row[:root_chapter_id].nil? ? "map" : "ch.#{row[:root_position]} \"#{row[:root_title]}\""
+        if row[:parent_seq]
+          "#{roots}, from Q#{row[:parent_seq]} #{row[:expansion_kind]}, depth #{row[:depth]}"
+        elsif row[:root_chapter_id].nil?
+          "map root"
+        else
+          "beside #{roots}, root"
+        end
       end
 
       def theta_cell(band, theta: nil)

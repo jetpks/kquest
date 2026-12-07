@@ -7,12 +7,19 @@ DR-16): the unfiled questions are the map; a filed question is owed by its
 chapter's next work round — the queue's needs side IS the filed set.
 `frontier_add chapter_position=` is the one-call pose-and-file form; this
 tool files an entry that already exists. A move (the entry already beside another chapter) rewrites
-the filing; the same chapter is refused.
+the filing; the same chapter is refused. Address the question by exactly ONE
+of `claim=` (the claim's open entry) or `question=Q<n>` (the question's own
+alias). A DESCENT is refused: a branch is filed by its ROOT, and a descent
+inherits its root's chapter — never a second tree position.
 
 ### canonical
 
 ```json
 {"claim": "K12", "chapter_position": 3, "reason": "the chapter's claim that testimony is handled by regressive justification depends on whether this study separates trust from competence"}
+```
+
+```json
+{"question": "Q9", "chapter_position": 3, "reason": "the chapter's verdict on policy dominance hinges on whether the 93.6 percent is the policy component alone"}
 ```
 
 ### refusal: unknown-node
@@ -62,3 +69,27 @@ REFUSAL: ALREADY-BESIDE: %{alias}'s open entry is already beside chapter %{posit
 ```
 
 EVIDENCE: config/db/migrate/20261202050000_add_frontier_chapter_provenance.rb § ck_frontier_entries_chapter_provenance
+
+### refusal: anchor-required
+
+```
+REFUSAL: ANCHOR-REQUIRED: name exactly one question to file — either claim=<K-alias> (the claim whose open entry files) or question=<Q-alias> (the question itself); %{got} is ambiguous, and neither is a silent default
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.4 (a question is addressed by its own alias, not only by its claim)
+
+### refusal: unknown-question
+
+```
+REFUSAL: UNKNOWN-QUESTION: %{id} is not a question of this quest — a question is addressed by its Q-alias (Q1, Q2, …), the first token on each frontier_list line; list the frontier (frontier_list) and copy the alias, or pose the question first (frontier_add)
+```
+
+EVIDENCE: lib/kquest/queries/question_tree.rb § the Q<n> alias derivation (v_question.question_seq — the rank by opened_at, id)
+
+### refusal: descent-not-filable
+
+```
+REFUSAL: DESCENT-NOT-FILABLE: %{alias} is a DESCENT of %{root} — a branch is filed by its ROOT, and a descent inherits its root's chapter; file the root (%{root}) beside the chapter instead, or pose the question at the root with frontier_add chapter_position=
+```
+
+EVIDENCE: schema-law (ck_frontier_parent_exclusive — one tree position per question; a descent carries its parent, never a chapter)

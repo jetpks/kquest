@@ -499,7 +499,7 @@ CREATE TABLE public.frontier_entries (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     user_id uuid NOT NULL,
     quest_id uuid NOT NULL,
-    claim_id uuid NOT NULL,
+    claim_id uuid,
     need text NOT NULL,
     uncertainty integer NOT NULL,
     relevance integer NOT NULL,
@@ -513,12 +513,21 @@ CREATE TABLE public.frontier_entries (
     chapter_set_by text,
     chapter_reason text,
     closure_note text,
+    parent_id uuid,
+    expansion_kind text,
+    expansion_set_by text,
+    expansion_reason text,
     CONSTRAINT ck_frontier_closure_note CHECK ((COALESCE((closure_type = ANY (ARRAY['undetermined'::text, 'not-checkable'::text])), false) = ((closure_note IS NOT NULL) AND (closure_note ~ '\S'::text)))),
     CONSTRAINT ck_frontier_closure_pair CHECK ((((state = 'open'::text) AND (closed_at IS NULL) AND (closure_type IS NULL)) OR ((state = 'closed'::text) AND (closed_at IS NOT NULL) AND (closure_type IS NOT NULL)))),
     CONSTRAINT ck_frontier_closure_type CHECK ((closure_type = ANY (ARRAY['fetch'::text, 'internal'::text, 'refusal'::text, 'undetermined'::text, 'not-checkable'::text]))),
     CONSTRAINT ck_frontier_entries_chapter_provenance CHECK ((((chapter_id IS NULL) AND (chapter_set_by IS NULL)) OR ((chapter_id IS NOT NULL) AND (chapter_set_by IS NOT NULL)))),
     CONSTRAINT ck_frontier_entries_chapter_set_by CHECK (((chapter_set_by IS NULL) OR (chapter_set_by = ANY (ARRAY['model'::text, 'operator'::text])))),
+    CONSTRAINT ck_frontier_expansion_kind CHECK (((expansion_kind IS NULL) OR (expansion_kind = ANY (ARRAY['aspect'::text, 'refinement'::text, 'rival'::text])))),
+    CONSTRAINT ck_frontier_expansion_provenance CHECK ((((parent_id IS NULL) AND (expansion_kind IS NULL) AND (expansion_set_by IS NULL) AND (expansion_reason IS NULL)) OR ((parent_id IS NOT NULL) AND (expansion_kind IS NOT NULL) AND (expansion_set_by IS NOT NULL) AND (expansion_reason IS NOT NULL) AND (expansion_reason ~ '\S'::text)))),
+    CONSTRAINT ck_frontier_expansion_set_by CHECK (((expansion_set_by IS NULL) OR (expansion_set_by = ANY (ARRAY['model'::text, 'operator'::text])))),
     CONSTRAINT ck_frontier_need_nonempty CHECK ((char_length(btrim(need)) > 0)),
+    CONSTRAINT ck_frontier_parent_exclusive CHECK (((parent_id IS NULL) OR (chapter_id IS NULL))),
+    CONSTRAINT ck_frontier_parent_not_self CHECK (((parent_id IS NULL) OR (parent_id <> id))),
     CONSTRAINT ck_frontier_relevance CHECK (((relevance >= 1) AND (relevance <= 5))),
     CONSTRAINT ck_frontier_state CHECK ((state = ANY (ARRAY['open'::text, 'closed'::text]))),
     CONSTRAINT ck_frontier_uncertainty CHECK (((uncertainty >= 1) AND (uncertainty <= 5)))
@@ -1465,7 +1474,7 @@ CREATE VIEW public.v_frontier_open AS
     f.spawned_by_phase_id,
     f.opened_at
    FROM (public.frontier_entries f
-     JOIN public.claims c ON (((c.id = f.claim_id) AND (c.quest_id = f.quest_id))))
+     LEFT JOIN public.claims c ON (((c.id = f.claim_id) AND (c.quest_id = f.quest_id))))
   WHERE (f.state = 'open'::text)
   ORDER BY f.quest_id, (f.uncertainty * f.relevance) DESC, c.quest_seq, f.id;
 
@@ -1573,6 +1582,95 @@ CREATE VIEW public.v_quest_lineage AS
    FROM ((lin
      JOIN public.quests q ON ((q.id = lin.quest_id)))
      JOIN public.quests qa ON ((qa.id = lin.ancestor_quest_id)));
+
+
+--
+-- Name: v_question; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_question AS
+ WITH RECURSIVE ranked AS (
+         SELECT f.id,
+            f.quest_id,
+            f.claim_id,
+            f.parent_id,
+            f.chapter_id,
+            f.chapter_set_by,
+            f.chapter_reason,
+            f.expansion_kind,
+            f.expansion_set_by,
+            f.expansion_reason,
+            f.need,
+            f.uncertainty,
+            f.relevance,
+            (f.uncertainty * f.relevance) AS mass,
+            f.state,
+            f.opened_at,
+            f.closed_at,
+            f.closure_type,
+            f.spawned_by_phase_id,
+            row_number() OVER (PARTITION BY f.quest_id ORDER BY f.opened_at, f.id) AS question_seq
+           FROM public.frontier_entries f
+        ), tree(id, quest_id, parent_id, root_question_id, root_chapter_id, depth, path) AS (
+         SELECT r_1.id,
+            r_1.quest_id,
+            r_1.parent_id,
+            r_1.id,
+            r_1.chapter_id,
+                CASE
+                    WHEN (r_1.chapter_id IS NULL) THEN 0
+                    ELSE 1
+                END AS "case",
+            ARRAY[r_1.id] AS "array"
+           FROM ranked r_1
+          WHERE (r_1.parent_id IS NULL)
+        UNION ALL
+         SELECT r_1.id,
+            r_1.quest_id,
+            r_1.parent_id,
+            t_1.root_question_id,
+            t_1.root_chapter_id,
+            (t_1.depth + 1),
+            (t_1.path || r_1.id)
+           FROM (ranked r_1
+             JOIN tree t_1 ON ((r_1.parent_id = t_1.id)))
+          WHERE (NOT (r_1.id = ANY (t_1.path)))
+        )
+ SELECT r.id,
+    r.quest_id,
+    r.claim_id,
+    c.quest_seq AS claim_seq,
+    r.need,
+    r.uncertainty,
+    r.relevance,
+    r.mass,
+    r.state,
+    r.opened_at,
+    r.closed_at,
+    r.closure_type,
+    r.spawned_by_phase_id,
+    r.chapter_id,
+    r.chapter_set_by,
+    r.chapter_reason,
+    r.parent_id,
+    p.question_seq AS parent_seq,
+    r.expansion_kind,
+    r.expansion_set_by,
+    r.expansion_reason,
+    r.question_seq,
+    t.root_question_id,
+    rq.question_seq AS root_seq,
+    t.root_chapter_id,
+    ch."position" AS root_chapter_position,
+    ch.title AS root_chapter_title,
+    t.depth
+   FROM (((((ranked r
+     JOIN tree t ON ((t.id = r.id)))
+     LEFT JOIN public.claims c ON (((c.id = r.claim_id) AND (c.quest_id = r.quest_id))))
+     LEFT JOIN ranked p ON ((p.id = r.parent_id)))
+     LEFT JOIN ranked rq ON ((rq.id = t.root_question_id)))
+     LEFT JOIN public.chapters ch ON (((ch.id = t.root_chapter_id) AND (ch.quest_id = r.quest_id))))
+  ORDER BY r.quest_id, t.depth, r.opened_at, r.id;
 
 
 --
@@ -2168,6 +2266,14 @@ ALTER TABLE ONLY public.evidence
 
 ALTER TABLE ONLY public.evidence
     ADD CONSTRAINT uq_evidence_quest_range UNIQUE (quest_id, source_id, byte_start, byte_end);
+
+
+--
+-- Name: frontier_entries uq_frontier_id_quest; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.frontier_entries
+    ADD CONSTRAINT uq_frontier_id_quest UNIQUE (id, quest_id);
 
 
 --
@@ -3136,6 +3242,14 @@ ALTER TABLE ONLY public.frontier_entries
 
 
 --
+-- Name: frontier_entries fk_frontier_parent; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.frontier_entries
+    ADD CONSTRAINT fk_frontier_parent FOREIGN KEY (parent_id, quest_id) REFERENCES public.frontier_entries(id, quest_id);
+
+
+--
 -- Name: frontier_entries fk_frontier_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3473,4 +3587,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261205010000_add_build_provenance.rb'),
 ('20261205140000_add_remediate_phase_kind.rb'),
 ('20261206090000_add_survey_build_and_explore_build_exits.rb'),
-('20261207120000_theta_replaces_mode.rb');
+('20261207120000_theta_replaces_mode.rb'),
+('20261208090000_question_tree.rb');
