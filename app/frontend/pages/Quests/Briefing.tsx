@@ -20,6 +20,7 @@ import { InputGroupTextarea } from '@/components/ui/input-group'
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
+import SkeletonPen from '@/components/SkeletonPen'
 import TranscriptChat, { MarkdownText } from '@/components/TranscriptChat'
 import { AgendaRow, BriefingProps, SharedProps } from '@/types'
 
@@ -28,14 +29,27 @@ import { AgendaRow, BriefingProps, SharedProps } from '@/types'
 // operator's send box ENQUEUEs a turn (POST to the turns door with the
 // `_csrf_token` wire name — NO LLM in the web process; the worker executes
 // the agent half), still-enqueued turns render as queued, and the agenda
-// list + the agenda_staged gate state + the topic questions + the topic
-// render AS TRANSCRIPT CONTEXT — never as forms (no staging inputs, no
-// question inputs, no topic-freeze box anywhere in this tree). The
-// open-session button (absent session) and the sign-off button (the console
-// door, disabled without a session) carry the honest gate line: sign-off
-// without staged agenda leaves the worker awaiting_briefing — presented,
-// never blocked. ONE EventSource on the frozen stream URL; EVERY event
-// reloads the page props (the transcript + queued + gate context refetch).
+// list + the agenda_staged gate state + the topic render AS TRANSCRIPT
+// CONTEXT — never as forms (no staging inputs, no question inputs, no
+// topic-freeze box anywhere in this tree). The open-session button (absent
+// session) carries the honest gate line. ONE EventSource on the frozen
+// stream URL; EVERY event reloads the page props (the transcript + queued +
+// gate context refetch).
+//
+// I51 `briefing-pen` gives the page the PEN and a TERMINUS (Spec §S5.3, note
+// §2.4/§2.6): the skeleton arrives as the ONE `p.skeleton` payload — the same
+// artefact the Report tab and the frontier panel mount, through the same
+// `components/Outline.tsx` — with its staged rows, the operator's controls on
+// each chapter, the add form, the staged/accepted/budget signal and the
+// `Finalize` button, all composed by `components/SkeletonPen.tsx`. The flat
+// `Topic questions` list is GONE (it was the chapter texts' stand-in; the
+// artefact itself is here now — BRIEF §6 L17/L22), and so is the console
+// sign-off form this page used to offer: Finalize is the terminus, and the
+// sign-off door stays reachable from the console (§2.6). The two `sign-off`
+// sentences are rewritten with it: staging an agenda is still a conjunct of
+// the build's own transition, but it no longer hands autonomy off — the
+// Finalize does (D4).
+//
 // ONE agenda row — expand-under, lazily fetched: the snapshot text rides
 // its own GET (briefing_agenda_source), fetched on FIRST open only, so a
 // thirty-page agenda never bloats the page props. The briefing stays the
@@ -188,10 +202,20 @@ export default function Briefing() {
                 <p data-testid="session-live">
                   live session {p.session!.id.slice(0, 8)} ({p.session!.model}) — the operator holds
                   the write gate
+                  {p.session!.purpose && <> · purpose {p.session!.purpose}</>}
                 </p>
               ) : (
                 <p data-testid="session-absent" className="text-muted-foreground">
                   no open briefing session.
+                </p>
+              )}
+              {/* A session's PURPOSE is the contract that serves it (§S1.5): a
+                  repair session is not a briefing, and the pen writes through a
+                  briefing one. The server's word, never a guess. */}
+              {live && p.session!.purpose && p.session!.purpose !== 'briefing' && (
+                <p data-testid="session-purpose" className="text-xs text-muted-foreground">
+                  this is a {p.session!.purpose} session — a repair session stewards the graph and
+                  cannot accept a skeleton; the pen writes through a briefing session.
                 </p>
               )}
               {!live && (
@@ -202,28 +226,30 @@ export default function Briefing() {
                   </button>
                 </form>
               )}
-              <form method="post" action={`/quests/${p.quest.id}/console/session/end`}>
-                <input type="hidden" name="_csrf_token" value={csrfToken()} />
-                <button type="submit" disabled={!live}
-                        className="rounded border px-2 py-1 text-sm disabled:opacity-40">
-                  Sign-off (ends the session)
-                </button>
-                <span className="ml-2 text-xs text-muted-foreground" data-testid="gate-honesty">
-                  {p.agenda_staged
-                    ? 'the sign-off is the autonomy threshold — the orchestrator resumes at its next tick'
-                    : 'sign-off without staged agenda leaves the worker awaiting_briefing (presented, never blocked)'}
-                </span>
-              </form>
+              {/* The TERMINUS (I51 §S5.3, note §2.6): this page used to offer
+                  the console sign-off as its end. It does not any more —
+                  Finalize accepts the skeleton and releases the build, and
+                  signing a session off without it leaves the quest in briefing.
+                  The console door stays reachable (the links below). */}
+              <span className="text-xs text-muted-foreground" data-testid="gate-honesty">
+                Finalize (below) is the terminus — it accepts the skeleton and releases the build.
+                Closing this session without it leaves the quest in briefing; the sign-off door is
+                still on the console.
+              </span>
             </CardContent>
           </Card>
         </section>
 
+        {/* The agenda_staged STATE is still the build's own conjunct
+            (`briefing-init phase_complete agenda_staged AND quest_theta=…`) — but
+            it no longer hands autonomy off, so the sentence says what it is now: a
+            conjunct of the build's transition, not the hand-off. I51 §D4. */}
         <section data-testid="agenda-gate" className="text-sm">
           <span className="font-medium">agenda_staged gate: </span>
           <span data-testid="agenda-staged-state" className={p.agenda_staged ? '' : 'text-muted-foreground'}>
             {p.agenda_staged
-              ? 'STAGED — the briefing-init phase_complete → decompose transition hands autonomy.'
-              : 'not staged — sign-off without staged agenda leaves the worker awaiting_briefing (presented, never blocked).'}
+              ? 'STAGED — the decompose transition still needs a readable corpus; Finalize is what hands the build off (until it, the worker holds awaiting_briefing).'
+              : 'not staged — the decompose transition needs a readable corpus; until you Finalize, the worker holds awaiting_briefing.'}
           </span>
         </section>
 
@@ -290,10 +316,27 @@ export default function Briefing() {
           </form>
         </section>
 
+        {/* THE SKELETON AND THE PEN (I51 §S5.3): the one artefact, its staged
+            rows, the operator's controls on each chapter, the add form, the
+            signal and the Finalize terminus — all from `p.skeleton` /
+            `p.terminus`, rendered by ONE component that derives nothing. It sits
+            between the conversation and the context: the operator reads, then
+            writes the skeleton, then checks what it stands on. */}
+        <section data-testid="briefing-skeleton" className="space-y-2">
+          <header className="space-y-1">
+            <h2 className="text-lg font-semibold">The skeleton</h2>
+            <p className="text-sm text-muted-foreground">
+              the briefing&apos;s product — the same document the report and the frontier show.
+            </p>
+          </header>
+          <SkeletonPen questId={p.quest.id} skeleton={p.skeleton} terminus={p.terminus} />
+        </section>
+
         {/* The lower area's own sections: Context heads it (an h2 peer
-            of Conversation), then Topic, Topic questions, and Agenda each
-            carry their own labeled block — three subsections, not one
-            strip. */}
+            of Conversation), and Topic and Agenda each carry their own
+            labeled block. The `Topic questions` block that used to sit between
+            them is GONE (I51): it was the chapter texts flattened into a list,
+            and the skeleton above is the artefact itself (BRIEF §6 L17/L22). */}
         <section data-testid="context-strip" className="space-y-5">
           <header className="space-y-1">
             <h2 className="text-lg font-semibold">Context</h2>
@@ -307,30 +350,6 @@ export default function Briefing() {
               Topic
             </h3>
             <p className="text-base leading-relaxed">{p.topic}</p>
-          </div>
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold">
-              Topic questions ({p.topic_questions.length})
-            </h3>
-            {/* The briefing's product: each question is its own scannable
-                row — a number chip, breathing room, readable leading —
-                never a wall of text. */}
-            {p.topic_questions.length > 0 ? (
-              <ol className="mt-2 space-y-3">
-                {p.topic_questions.map((q, i) => (
-                  <li key={`${i}-${q}`} className="flex gap-3">
-                    <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-xs text-muted-foreground">
-                      {i + 1}
-                    </span>
-                    <p className="text-sm leading-relaxed">{q}</p>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                none recorded yet — the agent writes them.
-              </p>
-            )}
           </div>
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Agenda ({p.agenda.rows.length})</h3>

@@ -152,7 +152,21 @@ export type StopRuleRow = {
   config_key: string
 }
 export type MuteRow = { key: string; text_value: string | null; provenance: string }
-export type OperatorSessionRow = { id: string; model: string; started_at: string; phase_id: string }
+// `sessions.purpose` — the DOOR that opened the session, and therefore the
+// CONTRACT that serves it (I51 `briefing-pen`, migration 38, BRIEF §6 L10; note
+// §2.10): the closed four-value vocabulary `ck_sessions_purpose` admits. The
+// runner serves by it and never by `quests.state`, so a page that wants to say
+// WHICH conversation is live reads this cell and nothing else. Optional here
+// because only the briefing page's prop carries it today (the console's
+// `session_props` is byte-preserved — `slices/quest/**` is not this lane's).
+export type SessionPurpose = 'phase' | 'briefing' | 'repair' | 'operator_write'
+export type OperatorSessionRow = {
+  id: string
+  model: string
+  started_at: string
+  phase_id: string
+  purpose?: SessionPurpose
+}
 
 // The I06 RepairSession boundary preview (Lane A's ONE dry-run reader,
 // PhaseRunner#preview_boundary — the frozen cross-lane interface; the doors
@@ -343,25 +357,68 @@ export type QueuedTurn = { id: string; seq: number; body: string; created_at: st
 // same fields, different state; I20 Part 7).
 
 // The I18 CHAT page (the §8 amendment — replaced the I17 staging forms): the
-// agenda list, the agenda_staged gate state, and the topic questions ride in
-// AS CONTEXT, never as forms; the conversation replays from the ledger blob
-// (tail-capped, honest omitted count) and the still-enqueued turns render as
-// queued.
+// agenda list and the agenda_staged gate state ride in AS CONTEXT, never as
+// forms; the conversation replays from the ledger blob (tail-capped, honest
+// omitted count) and the still-enqueued turns render as queued.
+//
+// I51 `briefing-pen` makes the page the PEN's surface (Spec §S5.2/§S5.3):
+// `skeleton` is the ONE `ContractedOutline` payload the Report tab and the
+// frontier panel already mount (the same object, one `call` per request) and
+// `terminus` is `Queries::BriefingState#terminus` — the derived state and the
+// Finalize preconditions, composed from the SAME read the door refuses on, so
+// the page renders the server's words instead of guessing. `topic_questions`
+// is GONE from this type: the flat chapter-text list it carried was the
+// skeleton's stand-in, and the skeleton now arrives as the artefact itself
+// (the Ruby prop stays served, unread — Spec D9's recorded follow-up).
 export type BriefingProps = {
   quest: { id: string; topic: string; state: string }
   session: OperatorSessionRow | null
   agenda: CappedListing<AgendaRow>
   agenda_staged: boolean
-  topic_questions: string[]
   topic: string
   transcript: { lines: TranscriptLine[]; omitted: number }
   queued: QueuedTurn[]
   unsent: QueuedTurn[]
   binding_phase_id: string | null
   binding_phase: string | null
+  // the one outline payload (its `staged` rows included) — the same value the
+  // Report tab and the frontier panel render
+  skeleton: Outline
+  // the briefing's derived state and its terminus (§S1.4) — `can_finalize` and
+  // `finalize_refusal` come from the door's own four preconditions
+  terminus: BriefingTerminus
   stream_url: string
   console_url: string
   view_url: string
+}
+
+// `Queries::BriefingState#terminus` (§S1.4), field for field: the briefing's
+// DERIVED state from its one reader. `can_finalize`/`finalize_refusal` are
+// composed from the same four preconditions `OperatorWrite.finalize_briefing!`
+// raises on, so the page renders the door's own words beside a button it
+// disables on the server's verdict — never on a count of anything.
+//
+// `staged`/`accepted` are nil when the caller passed no `outline:` (a reader
+// that did not compute the payload gets no number it did not read); the
+// briefing action always passes it. `budget` is the quest's three budget lines
+// with the unit each one already carries: `web_calls` = provider web calls,
+// `tokens` = tokens, `spend_usd` = US dollars. The page names them; it does not
+// convert, divide or extrapolate them.
+export type BriefingTerminus = {
+  finalized: boolean
+  finalized_at: string | null
+  finalized_session_id: string | null
+  open_session: { id: string; purpose: SessionPurpose; started_at: string } | null
+  build_begun: boolean
+  awaiting: boolean
+  staged: number | null
+  accepted: number | null
+  budget: { web_calls: number | null; tokens: number | null; spend_usd: number | null }
+  can_finalize: boolean
+  finalize_refusal: string | null
+  // the FROZEN sentences (the I49 `LABELS` posture): what Finalize is, and what a
+  // staged count can never mean
+  label: { terminus: string; signal: string }
 }
 
 // ── the grade view (quest restructure stage 2, I22 `report-view`) ──────────
@@ -526,6 +583,18 @@ export type OutlineLabels = {
   map: string
 }
 
+export type OutlineStagedRow = {
+  position: number
+  title: string
+  intent: string | null
+  // the row's own `chapters.state` — `proposed`, and nothing else: every other
+  // state is compiled into `sections` by the reader
+  state: 'proposed'
+  // the stance — how the row stands to what it was cut from — or nil when the
+  // proposer recorded none (the three columns are all-or-nothing)
+  expansion: { kind: 'aspect' | 'refinement' | 'rival'; set_by: 'model' | 'operator'; reason: string } | null
+}
+
 export type Outline = {
   quest_id: string
   // the cap actually applied (ContractedOutline::OUTLINE_CAP): `sections` is
@@ -535,6 +604,14 @@ export type Outline = {
   // sections NOT shown — honest, never silent (L15)
   more: number
   totals: OutlineTotals
+  // A STAGED ROW IS NOT A SECTION (§S5.1, note §2.8): the `proposed` chapters in
+  // `position` order, beside the document — every other cell above is unchanged
+  // by their existence. Optional in this transcription, not in the payload: the
+  // reader always sends the key (an empty list is `[]`), but two landed
+  // fixtures (Reports/Show.outline.test.tsx, Frontier/Index.outline.test.tsx) build
+  // `Outline` literals and are outside I51's fence, so the key is additive here
+  // and a consumer reads `?? []`. The surfaces that predate I51 ignore it.
+  staged?: OutlineStagedRow[]
   // open questions whose branch stands beside no chapter: the MAP (BRIEF §3),
   // never a section and never owed
   map: { open: number }

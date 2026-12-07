@@ -71,7 +71,7 @@ describe('Frontier/Index', () => {
 
 describe('Frontier/Index — the map (stage 1 step 3)', () => {
   const chapters = [
-    { id: 'c1', position: 1, title: 'Which fields study text-as-evidence', intent: 'the whole question', state: 'active', source: 'topic_questions[0]',
+    { id: 'c1', position: 1, title: 'Which fields study text-as-evidence', intent: 'the whole question', state: 'active', source: 'propose',
       claims: 3, intended: 1, terminal: 2, path_closed: 1, open: 0,
       on_path_needs: [{ entry_id: 'e9', question_seq: 9, claim_seq: 9, need: 'an adjacent question', uncertainty: 3, relevance: 4, mass: 12 }] },
     { id: 'c2', position: 2, title: 'The two proof structures', intent: null, state: 'further_work', source: 'operator',
@@ -154,6 +154,12 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
   it('renders the skeleton empty state when there are no chapters', () => {
     const { container } = renderPage({ chapters: [], split: { open: 3, on_path: 0, filed: 3 } })
     expect(container.querySelector('[data-testid="skeleton-empty"]')!.textContent).toContain('No chapters yet')
+    // I51 paid this owed-forward: the line named a script the tree deleted. It
+    // now names the door that actually mints chapters — the briefing's own
+    // proposals, accepted by the operator.
+    expect(container.textContent).not.toContain('script/seed_chapters')
+    expect(container.querySelector('[data-testid="skeleton-empty"]')!.textContent)
+      .toContain("The briefing's proposals seed the skeleton")
   })
 
   it('an unfiled entry says so and offers no filing control', () => {
