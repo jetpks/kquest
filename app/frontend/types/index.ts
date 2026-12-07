@@ -445,6 +445,102 @@ export type ReportView = {
   default_tab: 'report' | 'view'
 }
 
+// ── THE CONTRACTED OUTLINE (I49 `contracted-outline`; BRIEF §3, §6 L22) ────
+
+// Kquest::Queries::ContractedOutline's payload (§S1.3), field for field: the
+// question tree with every unary chain contracted to its deepest question —
+// ONE reader, recomputed at read time and handed to BOTH pages as the same
+// value (report_show.rb / frontier_index.rb call it once each on the same
+// connection, and the surfaces test asserts they are JSON-equal). This file
+// is a TRANSCRIPTION of the Ruby, not a design: when the two disagree, the
+// Ruby is right. Nothing here is derived on the page — the address, the
+// level, the partition, θ and the counts are the server's, and the `label`
+// sentences are the server's words, rendered verbatim.
+export type OutlineTheta = {
+  // θ is the shape of attention: the three values Theta::THETAS admits.
+  value: 'depth' | 'balanced' | 'breadth'
+  set_by: 'operator' | 'model'
+  reason: string | null
+  // whose row HOLDS the value: this section's own chapter override, or the quest's
+  set_on: 'chapter' | 'quest'
+  // false only for a CHAPTER section whose own row carries the override; every
+  // question section is inherited (there is no per-question θ column, and
+  // I49 adds none)
+  inherited: boolean
+}
+
+export type OutlineChainStep = {
+  // the Q the tools address — the section's contracted run, root→deepest
+  question_seq: number
+  state: 'open' | 'closed'
+  depth: number
+  // the edge that created this question; nil at the run's head (a FILING, not a stance)
+  expansion_kind: 'aspect' | 'refinement' | 'rival' | null
+}
+
+export type OutlineSection = {
+  // the dotted positional ADDRESS ("2.1.3") — never a heading level: `level`
+  // is derived by the server and carried separately, and `level` is what
+  // indents the row (§S3)
+  address: string
+  level: number
+  parent_address: string | null
+  kind: 'chapter' | 'question'
+  // a chapter's own title, or the surviving question's `need`
+  title: string
+  // the branch's ROOT chapter — every section of a branch names it
+  chapter: { position: number; title: string; state: 'active' | 'further_work' | 'retired' }
+  // the contracted run, root→deepest; [] for a chapter section
+  chain: OutlineChainStep[]
+  // the question-graph PROXY for per-section acceptance (label.coverage says
+  // which signal it is and who owns the real thing)
+  section: 'settled' | 'partial' | 'fresh'
+  open: number
+  closed: number
+  theta: OutlineTheta
+  // CHAPTERS ONLY (§S5.3): the effective association × v_path_status tally —
+  // a claim attaches to a chapter, never to a question, so a question section
+  // carries none
+  warrant: { claims: number; terminal: number; path_closed: number; open: number } | null
+}
+
+export type OutlineTotals = {
+  // over the WHOLE outline, not the capped array — so `more` cannot disagree
+  sections: number
+  settled: number
+  partial: number
+  fresh: number
+  owed: number
+  with_content: number
+  out_of_scope: number
+}
+
+// The FROZEN sentences (§S5.5): the server says the words, the page detects
+// nothing. Each names its number's signal and, where the number is a proxy,
+// who owns the real thing — so the page cannot render a number without its
+// limit.
+export type OutlineLabels = {
+  sections: string
+  coverage: string
+  warrant: string
+  map: string
+}
+
+export type Outline = {
+  quest_id: string
+  // the cap actually applied (ContractedOutline::OUTLINE_CAP): `sections` is
+  // the pre-order document truncated to it
+  cap: number
+  sections: OutlineSection[]
+  // sections NOT shown — honest, never silent (L15)
+  more: number
+  totals: OutlineTotals
+  // open questions whose branch stands beside no chapter: the MAP (BRIEF §3),
+  // never a section and never owed
+  map: { open: number }
+  label: OutlineLabels
+}
+
 // The serve route's JSON (GET /quests/:id/graph/evidence/:evidence_id/span —
 // Graph::Actions::EvidenceSpan): the cited snapshot byte range, byte-pinned.
 export type EvidenceSpan = {

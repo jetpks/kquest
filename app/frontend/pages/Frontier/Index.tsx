@@ -5,7 +5,8 @@ import { Badge } from '@/components/ui/badge'
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
-import { CappedListing, GradeCounts, OverhangRow, SharedProps } from '@/types'
+import Outline from '@/components/Outline'
+import { CappedListing, GradeCounts, Outline as OutlineDocument, OverhangRow, SharedProps } from '@/types'
 
 // THE MAP (stage 1 step (3) of the quest restructure; space note
 // notes/plan-20261202T021930Z-quest-restructure.md §12). The frontier is the
@@ -32,6 +33,11 @@ import { CappedListing, GradeCounts, OverhangRow, SharedProps } from '@/types'
 // or off nothing but its chapter), and its derived position — the parent's
 // alias, the expansion stance, the depth and the branch's INHERITED root
 // chapter. All of it is the SERVER's (v_question); the page never walks.
+// THE OUTLINE (I49 `contracted-outline`): above the skeleton cards sits the
+// quest's contracted outline — the same document the Report page's Outline tab
+// renders, from the same prop through the same `components/Outline.tsx`, so
+// the operator steers from the thing they read. It is READ-ONLY here: no
+// control, no form, no "go deep here" — the steer write is arc 2/3's.
 export type FrontierEntry = {
   entry_id: string
   question_seq: number
@@ -94,6 +100,10 @@ export type FrontierProps = {
   chapters?: ChapterRollup[]
   split?: { open: number; on_path: number; filed: number }
   grade_labels?: Record<string, string>
+  // the contracted outline from the ONE reader (I49) — optional so a payload
+  // without it renders the component's absent state rather than crashing on
+  // `undefined`
+  outline?: OutlineDocument
 }
 
 export default function Index() {
@@ -114,6 +124,19 @@ export default function Index() {
             the field&apos;s open questions. Nothing here is owed — the queue is derived from the skeleton below.
           </p>
         </header>
+
+        {/* THE OUTLINE (I49 `contracted-outline`; BRIEF §3, §6 L22): the
+            document, above the map it derives from. The one component the
+            Report page also mounts, verbatim from the server's `outline` prop
+            — read-only, because the steer write does not exist yet (§S10). */}
+        <section data-testid="outline-panel" className="space-y-2">
+          <h2 className="text-lg font-semibold">Outline</h2>
+          <Card>
+            <CardContent className="pt-4">
+              <Outline outline={p.outline} testId="outline-frontier" />
+            </CardContent>
+          </Card>
+        </section>
 
         <section data-testid="map-split" className="flex flex-wrap items-baseline gap-3 text-sm">
           <span className="font-medium">{split.open} open</span>
