@@ -733,6 +733,24 @@ CREATE TABLE public.quests (
 
 
 --
+-- Name: report_baselines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.report_baselines (
+    id text NOT NULL COLLATE pg_catalog."C",
+    user_id uuid NOT NULL,
+    quest_id uuid NOT NULL,
+    blob_key text NOT NULL,
+    sha256 character(64) NOT NULL,
+    created_session_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_report_baselines_blob_key CHECK ((blob_key ~ '^reports/quest-[1-9A-HJ-NP-Za-km-z]{10}/v000-baseline-[1-9A-HJ-NP-Za-km-z]{10}\.md$'::text)),
+    CONSTRAINT ck_report_baselines_id CHECK ((id ~ '^baseline-[1-9A-HJ-NP-Za-km-z]{10}$'::text)),
+    CONSTRAINT ck_report_baselines_sha CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text))
+);
+
+
+--
 -- Name: report_citations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1971,6 +1989,14 @@ ALTER TABLE ONLY public.quests
 
 
 --
+-- Name: report_baselines report_baselines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.report_baselines
+    ADD CONSTRAINT report_baselines_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: report_citations report_citations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2360,6 +2386,14 @@ ALTER TABLE ONLY public.phases
 
 ALTER TABLE ONLY public.quests
     ADD CONSTRAINT uq_quests_id_user UNIQUE (id, user_id);
+
+
+--
+-- Name: report_baselines uq_report_baselines_quest; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.report_baselines
+    ADD CONSTRAINT uq_report_baselines_quest UNIQUE (quest_id);
 
 
 --
@@ -2837,6 +2871,13 @@ CREATE UNIQUE INDEX uq_quest_lifecycle_archive_once ON public.quest_lifecycle_ev
 --
 
 CREATE UNIQUE INDEX uq_quests_handle_lower ON public.quests USING btree (lower(handle));
+
+
+--
+-- Name: uq_report_baselines_id_lower; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_report_baselines_id_lower ON public.report_baselines USING btree (lower(id));
 
 
 --
@@ -3350,6 +3391,22 @@ ALTER TABLE ONLY public.quests
 
 
 --
+-- Name: report_baselines fk_report_baselines_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.report_baselines
+    ADD CONSTRAINT fk_report_baselines_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id);
+
+
+--
+-- Name: report_baselines fk_report_baselines_session; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.report_baselines
+    ADD CONSTRAINT fk_report_baselines_session FOREIGN KEY (created_session_id) REFERENCES public.sessions(id);
+
+
+--
 -- Name: report_citations fk_report_citations_import_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3620,4 +3677,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261209090000_proposal_unit.rb'),
 ('20261210090000_session_purpose.rb'),
 ('20261211090000_uuid_v7_defaults.rb'),
-('20261211100000_report_identity_handles.rb');
+('20261211100000_report_identity_handles.rb'),
+('20261212090000_report_baselines.rb');

@@ -138,6 +138,7 @@ module OrchestratorFixtures
   def sweep_all(conn)
     conn[:report_citations].delete
     conn[:report_versions].delete
+    conn[:report_baselines].delete # I55 `frozen-artifact`: FKs onto quests and sessions
     conn[:conflict_sources].delete
     conn[:conflicts].delete
     conn[:evidence_edges].delete
@@ -173,6 +174,7 @@ module OrchestratorFixtures
 
     conn[:report_citations].where(user_id: user_id).delete
     conn[:report_versions].where(user_id: user_id).delete
+    conn[:report_baselines].where(user_id: user_id).delete # I55 `frozen-artifact`: the promise
     conn[:conflict_sources].where(user_id: user_id).delete
     conn[:conflicts].where(user_id: user_id).delete
     conn[:evidence_edges].where(user_id: user_id).delete

@@ -266,11 +266,14 @@ class ProposalSchemaTest < Minitest::Test
     sql = File.read(File.join(repo_root, "config", "db", "structure.sql"))
     assert_includes sql, "('20261209090000_proposal_unit.rb')",
                     "the dump carries this migration's row"
-    # I52 `report-identity` lands migrations 39 and 40 (20261211090000_uuid_v7_defaults.rb,
-    # 20261211100000_report_identity_handles.rb): this census is the dump's own
-    # company, so it moves WITH the count (I51 moved it 37 → 38).
-    assert_equal 40, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
-                 "the migration census reads 40 (§AC9 + I52 §S2/§S3)"
+    # I52 `report-identity` landed migrations 39 and 40 (20261211090000_uuid_v7_defaults.rb,
+    # 20261211100000_report_identity_handles.rb) and I55 `frozen-artifact` lands 41
+    # (20261212090000_report_baselines.rb): this census is the dump's own company, so
+    # it moves WITH the count (I51 moved it 37 → 38, I52 → 40, I55 → 41). The pin is a
+    # LITERAL on a growing directory by design — a silent migration is the thing it
+    # forbids — so every future migration moves this line too.
+    assert_equal 41, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
+                 "the migration census reads 41 (§AC9 + I52 §S2/§S3 + I55 §S3)"
     (RECREATED + CREATED).each do |name|
       assert_includes sql, "CONSTRAINT #{name} ", "#{name} is in the dump"
     end

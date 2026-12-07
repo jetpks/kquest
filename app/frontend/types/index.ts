@@ -502,6 +502,49 @@ export type ReportView = {
   default_tab: 'report' | 'view'
 }
 
+// ── THE FROZEN ARTIFACTS (I55 `frozen-artifact`; Spec §S6/§S10) ────────────
+
+// THE QUEST'S PROMISE — `Kquest::Queries::ReportBaseline`'s prop, field for
+// field. `present: false` is a NAMED absence, never a missing key and never an
+// empty object: `reason` says which rung of the ladder fired and `sentence` is
+// the server's frozen sentence for it (rendered verbatim — the page words
+// nothing). Present carries the row's identity, the composed `kq:` URI and the
+// download door for the `v000-baseline-…` artifact.
+export type Baseline = {
+  present: boolean
+  reason: 'not_finalized' | 'pre_artifact' | 'missing_object' | null
+  sentence: string | null
+  id: string | null
+  uri: string | null
+  download_url: string | null
+  created_at: string | null
+}
+
+// A PAST VERSION'S OUTLINE, read FROM ITS ARTIFACT (`Kquest::Queries::FrozenOutline`,
+// §S6): the four arms and nothing else. `draft` (a draft carries prose),
+// `missing_object` (the bytes are gone), `pre_artifact` (bound before the region
+// existed) — or the payload itself, the same shape the live tab renders through
+// the same `components/Outline.tsx`, with the reader's frozen `label` sentences
+// re-attached. The page derives nothing: `outline` is exactly what the artifact said.
+export type BoundOutline = {
+  version_seq: number
+  present: boolean
+  reason: 'draft' | 'missing_object' | 'pre_artifact' | null
+  sentence: string | null
+  outline: Outline | null
+}
+
+// THE NAMED DIFFERENCE between the promise and the live outline
+// (`ReportBaseline.promise_vs_now`, §S10): compared by CHAPTER TITLE on the
+// server, with the sentence that says so. `identical` is both lists empty — the
+// page never compares anything itself.
+export type PromiseDelta = {
+  appeared: string[]
+  retired: string[]
+  identical: boolean
+  sentence: string
+}
+
 // ── THE CONTRACTED OUTLINE (I49 `contracted-outline`; BRIEF §3, §6 L22) ────
 
 // Kquest::Queries::ContractedOutline's payload (§S1.3), field for field: the

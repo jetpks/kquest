@@ -45,8 +45,7 @@ module Kquest
   #                      exists because a handle deliberately carries NO
   #                      ordering (§2.9 ruling 3) — `ls` should read as history,
   #                      and the field widens past 999 rather than truncating.
-  #                      The baseline's `v000-baseline-…` is ENTRY 4's and must
-  #                      NOT get a location kind here.)
+  #                      The baseline's `v000-baseline-…` is I55's (`:baseline` below).)
   #   kind: :transcript→ sessions/<session-uuid>/transcript.jsonl
   #                      (the I01 CHECK law on sessions.transcript_blob_key —
   #                      `^sessions/[0-9a-f-]{36}/transcript\.jsonl$` — schema
@@ -85,6 +84,14 @@ module Kquest
         # disagrees with the object on disk.
         "reports/#{ids.fetch(:quest_handle)}/" \
           "v#{format('%03d', ids.fetch(:version_seq))}-#{ids.fetch(:report_handle)}.md"
+      when :baseline
+        # THE PROMISE'S PLACE IN THE QUEST'S HISTORY (I55 `frozen-artifact`, Spec
+        # §S3; note §2.7/§2.9). `v000` is the zero prefix the layout freezes: the
+        # baseline is not a report version, so it carries no `version_seq`, and the
+        # prefix is what makes `ls` read baseline → v001 → vN. CHECKed by
+        # `ck_report_baselines_blob_key` on the row, so the shape and the column
+        # cannot disagree.
+        "reports/#{ids.fetch(:quest_handle)}/v000-#{ids.fetch(:baseline_handle)}.md"
       when :transcript
         unless ids[:session_id]
           raise ArgumentError,
@@ -93,7 +100,7 @@ module Kquest
         end
         "sessions/#{ids.fetch(:session_id)}/transcript.jsonl"
       else raise ArgumentError, "unknown blob kind: #{kind.inspect} " \
-                                "(expected :snapshot, :raw, :report, or :transcript)"
+                                "(expected :snapshot, :raw, :report, :baseline, or :transcript)"
       end
     end
   end

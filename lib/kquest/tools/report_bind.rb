@@ -124,7 +124,22 @@ module Kquest
         end
 
         # The footnote block rides the body blob (deterministic render).
-        bound_body = body + "\n\n" + result[:footnote_block]
+        #
+        # THE FROZEN OUTLINE (I55 `frozen-artifact` §S5): the artifact carries the
+        # outline the version was written against, in the machine region at its head,
+        # rendered from the ONE reader's payload (`Kquest::Queries::ContractedOutline`
+        # — this line consumes it and re-derives no section, address, θ or count).
+        #
+        # ORDER IS THE LAW HERE, not style: the region is composed AFTER
+        # `binder.bind(body:)` and after the hash scan and the alias refusal, over the
+        # DRAFT body — so the ordinal scan (`ORDINAL_TOKEN`) and the hash scan never
+        # see it. A question need that happens to contain `[^1]` or `kb:src:abc` rides
+        # inside the frozen document as text: it mints no `report_citations` row and
+        # trips no refusal. And because `report_draft` only ever APPENDS its sections,
+        # a head-inserted region can never be overwritten by a later draft write.
+        outline = Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: quest_id)
+        region = Kquest::Queries::OutlineRegion.render(outline)
+        bound_body = "#{region}\n#{body}\n\n#{result[:footnote_block]}"
         # The address comes from the ONE writer (I52 §AC3); the three facts are
         # the parent's handle, the object's own, and the version sequence.
         Kquest::BlobUploader.store(StringIO.new(bound_body), kind: :report,

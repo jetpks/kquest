@@ -267,9 +267,15 @@ module Kquest
       # DATABASE's `now()`, which is the transaction's start and therefore
       # `<= ended_at`: `ck_sessions_finalized` is the proof the two clocks
       # cannot invert) and the quest-keyed dead letter of still-`enqueued`
-      # turns. No `quests` row, no `phases`, no `chapters`, no report version,
-      # no blob — Finalize ACCEPTS the skeleton, it does not re-run the
-      # briefing. The four preconditions are the four refusals, each teaching,
+      # turns. No `quests` row, no `phases`, no `chapters`, no report version —
+      # Finalize ACCEPTS the skeleton, it does not re-run the briefing. Since I55
+      # the terminus ALSO writes the PROMISE: one
+      # `report_baselines` row and its `v000-baseline-…` artifact, stored inside
+      # this same transaction (blob before row) because this command is called
+      # from more than the slice's door — a hook in the action would leave a
+      # Finalize that writes no promise (§S4/§S5, F-55.2) — and a store failure
+      # refuses the whole Finalize rather than leaving a stamp over a missing
+      # artifact. The four preconditions are the four refusals, each teaching,
       # and each writes nothing.
       #
       # The empty-accepted-set guard is a ZERO, never a ceiling (note §2.2
@@ -292,6 +298,13 @@ module Kquest
           end
 
           session = state.open_session(quest_id: quest_id)
+          # THE PROMISE (§S4). The artifact is stored before its row, inside this
+          # transaction: a committed Finalize has exactly one baseline row and exactly
+          # one object, and a store failure aborts the whole Finalize (`finalized_at`
+          # stays NULL). First wins — a later briefing's Finalize finds the row and
+          # writes no second one.
+          Kquest::Queries::ReportBaseline.write!(conn, quest_id: quest_id,
+                                                       session_id: session.fetch(:id))
           supervisor(conn).bank_session!(session_id: session.fetch(:id))
           dead_letter_turns!(conn, quest_id: quest_id)
           conn[:sessions].where(id: session.fetch(:id))
