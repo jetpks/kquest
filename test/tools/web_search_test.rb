@@ -8,7 +8,7 @@ require_relative "../support/mock_exa_server"
 class WebSearchTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/web_search.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/web_search.md", __dir__)
 
   def setup
     mint

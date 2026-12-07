@@ -11,7 +11,7 @@ require_relative "../support/tool_rig"
 class SourceGrepZeroMatchTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/source_grep.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/source_grep.md", __dir__)
 
   def setup
     mint

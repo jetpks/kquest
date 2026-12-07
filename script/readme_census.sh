@@ -13,7 +13,7 @@
 #
 # Sources (all committed; no database needed):
 #   registered tools   lib/kquest/tools.rb — the registry's `"name" => "Class"` rows
-#   refusal texts      design/I05-tool-surface/artifacts/fixtures/*.md — `### refusal:` sections
+#   refusal texts      lib/kquest/tools/fixtures/*.md — `### refusal:` sections (moved out of the v2 corpus)
 #   phase kinds        config/db/structure.sql — ck_phases_kind's CHECK list (the regenerated dump)
 #   transition rows    config/db/seeds/transitions.tsv
 #   stop rules         config/db/seeds/stop-rules.tsv
@@ -23,7 +23,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 tools=$(grep -cE '^\s*"[a-z_]+"\s+=>\s*"[A-Z][A-Za-z]+",?\s*$' lib/kquest/tools.rb)
-refusals=$(cat design/I05-tool-surface/artifacts/fixtures/*.md | grep -c '^### refusal:')
+refusals=$(cat lib/kquest/tools/fixtures/*.md | grep -c '^### refusal:')
 kinds=$(grep 'CONSTRAINT ck_phases_kind CHECK' config/db/structure.sql | grep -o "'[a-z-]*'::text" | wc -l | tr -d ' ')
 transitions=$(awk 'NR > 1 && NF' config/db/seeds/transitions.tsv | wc -l | tr -d ' ')
 stop_rules=$(awk 'NR > 1 && NF' config/db/seeds/stop-rules.tsv | wc -l | tr -d ' ')

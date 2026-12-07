@@ -14,7 +14,7 @@ class RegistryTest < Minitest::Test
 
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/claim_add.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/claim_add.md", __dir__)
 
   def setup
     mint

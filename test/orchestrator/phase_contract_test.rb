@@ -8,7 +8,7 @@ require "json"
 # not the briefing's): the 2026-11-28 shakedown fix pins the topic part.
 # The prompt used to carry "enumerate the topic's clusters" WITHOUT the
 # topic — the agent confabulated one from tool-fixture examples (Brinson,
-# from design/I05 fixtures) and honestly flagged its own guess. The
+# from the I05 tool fixtures) and honestly flagged its own guess. The
 # prompt now names the quest's topic and carries the briefing's DR-14
 # questions, numbered.
 class PhaseContractTest < Minitest::Test

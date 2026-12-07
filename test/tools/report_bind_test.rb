@@ -9,7 +9,7 @@ require "stringio"
 class ReportBindTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/report_bind.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/report_bind.md", __dir__)
 
   def setup
     mint

@@ -4,7 +4,7 @@ module Kquest
   module Tools
     # The ONE source of every frozen refusal text and canonical call (I14
     # Part 2): the frozen fixture files under
-    # design/I05-tool-surface/artifacts/fixtures/ are PARSED AT RUNTIME — no
+    # lib/kquest/tools/fixtures/ are PARSED AT RUNTIME — no
     # refusal text, canonical call, or canonical answer shape is copied into
     # any tool, query object, or test (copies drift; the fixtures are the
     # byte source of record). `check-fixtures.sh` parses the same strict
@@ -34,7 +34,7 @@ module Kquest
     # (26 tools / 65 refusal sections + 1 answer segment) parses 1:1 with
     # check-fixtures.sh.
     module Texts
-      FIXTURES_DIR = File.expand_path("../../../design/I05-tool-surface/artifacts/fixtures", __dir__)
+      FIXTURES_DIR = File.expand_path("fixtures", __dir__)
 
       module_function
 
