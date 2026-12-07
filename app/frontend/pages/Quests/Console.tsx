@@ -883,7 +883,7 @@ function DoorForms({ questId, state, sessionOpen, muted, reopen }: {
   state: string
   sessionOpen: boolean
   muted: { key: string }[]
-  reopen: { mode: string; kind: string | null }
+  reopen: { theta: string; kind: string | null }
 }) {
   const mutedPairs = muted.map((m) => m.key.split('.').slice(-2).join('.'))
   // The 2026-11-28 visibility law: show only what is CURRENTLY actionable.
@@ -911,7 +911,7 @@ function DoorForms({ questId, state, sessionOpen, muted, reopen }: {
           nothing to steer — the quest is archived; an archived quest has no doors.
         </p>
       )}
-      {state === 'complete' && <ReopenQuest questId={questId} mode={reopen.mode} reopenKind={reopen.kind} />}
+      {state === 'complete' && <ReopenQuest questId={questId} theta={reopen.theta} reopenKind={reopen.kind} />}
       {showRepairOpen && (
       <Card data-testid="repair-open-card">
         <CardHeader>

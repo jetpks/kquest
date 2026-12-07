@@ -4,15 +4,17 @@ import type { ReactNode } from 'react'
 import type { ConsoleProps, SharedProps } from '@/types'
 
 // The re-open control's tests (quest restructure stage 2, I19 — the console
-// half of the I18 re-open door, I02 DR-18): the FOUR STATES each rendered,
-// never implied — empty (no kind yet: the mode named, no button), idle (the
-// vendored Button), loading (disabled, says so), error (the door's refusal
-// verbatim in the vendored Alert; an unreadable 422 falls back to the line
-// naming the door and the next step), success (the callbacks settle — the
-// success state IS the re-rendered page, proven by the mounted-console
-// sibling at the bottom: the quest active + the minted settle phase render
-// together). The wired path is pinned: router.post('/quests/q1/reopen',
-// FormData{kind, _csrf_token}, callbacks) — never a native <form>.
+// half of the I18 re-open door, I02 DR-18; re-pointed at θ by I47
+// `theta-replaces-mode`): the FOUR STATES each rendered, never implied —
+// empty (the θ names no band: θ named, no button), idle (the vendored Button,
+// the θ and the kind the band mints), loading (disabled, says so), error (the
+// door's refusal verbatim in the vendored Alert; an unreadable 422 falls back
+// to the line naming the door and the next step), success (the callbacks
+// settle — the success state IS the re-rendered page, proven by the
+// mounted-console sibling at the bottom: the quest active + the minted settle
+// phase render together). The wired path is pinned:
+// router.post('/quests/q1/reopen', FormData{kind, _csrf_token}, callbacks) —
+// never a native <form>.
 const { posted } = vi.hoisted(() => ({ posted: [] as unknown[][] }))
 const { usePageProps } = vi.hoisted(() => ({ usePageProps: { props: {} as Record<string, unknown> } }))
 
@@ -32,7 +34,7 @@ import Console from '@/pages/Quests/Console'
 
 function renderControl(page: Partial<Parameters<typeof ReopenQuest>[0]> = {}) {
   return render(
-    <ReopenQuest questId="q1" mode="report" reopenKind="settle" {...page} />,
+    <ReopenQuest questId="q1" theta="balanced" reopenKind="settle" {...page} />,
   )
 }
 
@@ -56,19 +58,20 @@ describe('ReopenQuest', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders the empty state when the mode has no work kind yet (no button)', () => {
-    const { container } = renderControl({ mode: 'depth', reopenKind: null })
+  it('renders the empty state when the θ names no band (θ said, no button)', () => {
+    const { container } = renderControl({ theta: 'library', reopenKind: null })
     const card = container.querySelector('[data-testid="reopen-quest"]')!
     expect(card.getAttribute('data-state')).toBe('empty')
-    expect(card.querySelector('[data-testid="reopen-empty"]')?.textContent).toContain('depth')
+    expect(card.querySelector('[data-testid="reopen-empty"]')?.textContent).toContain('library')
     expect(container.querySelector('[data-testid="reopen-submit"]')).toBeNull()
   })
 
-  it('renders the idle state with the vendored Button naming the mode kind', () => {
+  it('renders the idle state with the vendored Button naming the θ and the minted kind', () => {
     const { container } = renderControl()
     expect(container.querySelector('[data-testid="reopen-quest"]')?.getAttribute('data-state')).toBe('idle')
     const button = container.querySelector('[data-testid="reopen-submit"]')!
     expect(button.textContent).toBe('Re-open onto settle')
+    expect(container.textContent).toContain('the quest re-opens at θ balanced')
     expect(button.hasAttribute('disabled')).toBe(false)
   })
 
@@ -166,7 +169,7 @@ const consoleBase: ConsoleProps = {
   stream_url: '/quests/q1/stream',
   view_url: '/quests/q1',
   briefing_url: '/quests/q1/briefing',
-  reopen: { mode: 'report', kind: 'settle' },
+  reopen: { theta: 'balanced', kind: 'settle' },
 }
 
 function renderConsole(page: Partial<ConsoleProps>) {
