@@ -27,7 +27,9 @@ import {
 // archive — native form POSTs riding the landed csrf.ts idiom. The I17
 // addition (additive — the landed render is byte-preserved): the console +
 // briefing links (URLs constructed from the quest id) and the ShowingOf
-// import through the moved component.
+// import through the moved component. The header line carries the quest's θ
+// WITH who set it, its `stop` (I47 `theta-replaces-mode`; BRIEF §6 L5/L6) and
+// the fingerprint — the server's props, verbatim, never a client guess.
 export type QuestShowProps = {
   quest: QuestRow
   parity_line: string
@@ -53,7 +55,8 @@ export default function Show() {
         <section data-testid="quest-header">
           <h1 className="text-xl font-semibold">{p.quest.topic}</h1>
           <p className="text-sm text-muted-foreground">
-            {p.quest.state} · mode {p.quest.mode} · {p.quest.provenance_kind} · fingerprint{' '}
+            {p.quest.state} · θ {p.quest.theta ?? '—'} ({p.quest.theta_set_by ?? '—'}) · stop{' '}
+            {p.quest.stop ?? '—'} · {p.quest.provenance_kind} · fingerprint{' '}
             <span className="font-mono">{p.fingerprint ?? '—'}</span>
           </p>
         </section>

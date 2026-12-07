@@ -63,13 +63,17 @@ export type QuestRow = {
   state: string
   provenance_kind?: string
   created_at?: string
-  // The quest's MODE — the question it asks (report | depth | breadth |
-  // library; quests.mode, NOT NULL DEFAULT 'report' since I19). Optional
-  // here like provenance_kind: the quest page's action (quest_show) always
-  // sends it and its header line renders it (quest restructure stage 2, I21
-  // `explore-survey`); the capped listings (dashboard, alerts) do not
-  // select it.
-  mode?: string
+  // The quest's θ — the shape of attention (depth | balanced | breadth;
+  // quests.theta, NOT NULL DEFAULT 'balanced' since I47 `theta-replaces-mode`)
+  // — carried WITH who set it and why (BRIEF §6 L5), plus `stop`
+  // (scope-complete | churn), the terminus axis (BRIEF §6 L6). Optional here
+  // like provenance_kind: the quest page's action (quest_show) always sends
+  // them and its header line renders them; the capped listings (dashboard,
+  // alerts) do not select them.
+  theta?: string
+  theta_set_by?: string
+  theta_reason?: string | null
+  stop?: string
   // The I11 standby marker (quests.awaiting_inference_since): the derived
   // "waiting for inference since X" signal — a MARKER, never a lifecycle
   // state. Absent/null for quests not parked behind the inference thread.
@@ -231,7 +235,11 @@ export type ConsoleProps = {
   alert_param?: string | null
   ladder_passes: CappedListing<LadderPassRow>
   stop_rules: StopRuleRow[]
-  reopen: { mode: string; kind: string | null }
+  // The re-open door's server props (I47): the quest's θ and the work kind
+  // its BAND mints — OperatorWrite.reopen_kind_for reads the one band table,
+  // so the page never picks a kind (an off-dial θ yields a nil kind and the
+  // control says so).
+  reopen: { theta: string; kind: string | null }
   lifecycle: CappedListing<LifecycleEvent>
   mutes: CappedListing<MuteRow>
   session: OperatorSessionRow | null
