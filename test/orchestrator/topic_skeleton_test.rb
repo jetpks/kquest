@@ -48,18 +48,18 @@ class TopicSkeletonTest < Minitest::Test
      process: {}, model_config: {}, stop_rules: []}
   end
 
-  def chapter(position:, state: "active", title: "chapter #{position}")
+  def chapter(position:, state: "active", title: "chapter #{position}", intent: nil)
     conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: position,
-                           title: title, state: state, source: "test")
+                           title: title, intent: intent, state: state, source: "propose")
   end
 
-  # A completed phase whose result carries the briefing's topic questions.
-  def plant_questions(*questions, kind: "decompose", at: Time.now - 3600)
-    conn[:phases].insert(
-      user_id: @user_id, quest_id: @quest_id, kind: kind, round_no: 1, state: "complete",
-      started_at: at, ended_at: at + 60, created_at: at,
-      result: Sequel.lit("?::jsonb", JSON.generate({"topic_questions" => questions}))
-    )
+  # I50 `proposal-unit`: a quest's questions ARE its chapters' `intent || title`
+  # — there is no `phases.result` carrier any more, and a planted one is
+  # proved unread by `test_a_planted_carrier_is_never_read` below.
+  def plant_chapters(*questions, state: "active", from: 1)
+    questions.each_with_index do |q, i|
+      chapter(position: from + i, title: "chapter #{from + i}", intent: q, state: state)
+    end
   end
 
   def instructions(kind)
@@ -74,13 +74,12 @@ class TopicSkeletonTest < Minitest::Test
   end
 
   def test_every_work_kind_carries_the_chapter_list_under_the_topic_questions
-    plant_questions("what do the signatures prove", "how is the key kept secret")
-    chapter(position: 1, title: "the signatures chapter")
-    chapter(position: 2, title: "the key chapter")
+    chapter(position: 1, title: "the signatures chapter", intent: "what do the signatures prove")
+    chapter(position: 2, title: "the key chapter", intent: "how is the key kept secret")
 
     KINDS.each do |kind|
       text = instructions(kind)
-      questions_at = text.index("TOPIC_QUESTIONS (the briefing's decomposition — your anchors):")
+      questions_at = text.index("TOPIC_QUESTIONS (the accepted skeleton's questions — your anchors):")
       refute_nil questions_at, "#{kind}: the topic questions ride every prompt"
       assert_includes text, "\n1. what do the signatures prove\n2. how is the key kept secret\n",
                       "#{kind}: the questions block is byte-identical to the landed shape"
@@ -95,11 +94,10 @@ class TopicSkeletonTest < Minitest::Test
   end
 
   def test_the_chapter_lines_come_from_the_chapters_table_in_position_order
-    plant_questions("q1", "q2", "q3", "q4")
-    chapter(position: 2, title: "the second chapter")
-    chapter(position: 4, state: "retired", title: "the retired chapter")
-    chapter(position: 1, title: "the first chapter")
-    chapter(position: 3, state: "further_work", title: "the parked chapter")
+    chapter(position: 2, title: "the second chapter", intent: "q2")
+    chapter(position: 4, state: "retired", title: "the retired chapter", intent: "q4")
+    chapter(position: 1, title: "the first chapter", intent: "q1")
+    chapter(position: 3, state: "further_work", title: "the parked chapter", intent: "q3")
 
     text = instructions("settle")
     assert_includes text, "CHAPTERS (the skeleton — chapter N answers question N above):\n" \
@@ -112,19 +110,37 @@ class TopicSkeletonTest < Minitest::Test
   end
 
   def test_a_quest_with_no_chapters_says_so
-    plant_questions("q1", "q2")
-
     text = instructions("decompose")
-    assert_includes text, "2. q2\nCHAPTERS: none seeded\n",
-                    "never silence — the knowledge-graph quest's shape (questions, no skeleton)"
-
-    conn[:phases].where(quest_id: @quest_id).delete
-    text = instructions("synthesis")
-    assert_includes text, "CHAPTERS: none seeded", "no questions and no chapters still says so"
-    refute_includes text, "TOPIC_QUESTIONS"
+    assert_includes text, "TOPIC: Orchestrator fixture quest\nCHAPTERS: none seeded\n",
+                    "never silence"
+    refute_includes text, "TOPIC_QUESTIONS", "no chapters → no question lines at all"
   end
 
-  def test_chapters_are_listed_even_when_no_result_carries_the_questions
+  # AC6's positional-and-total pairing, both halves: no `intent` falls back to
+  # the title on BOTH lines, and a STAGED chapter contributes to NEITHER.
+  def test_the_pairing_is_positional_and_a_staged_chapter_contributes_to_neither
+    chapter(position: 1, title: "the titled one", intent: nil)
+    chapter(position: 2, title: "the staged one", intent: "the staged question", state: "proposed")
+
+    text = instructions("settle")
+    assert_includes text, "\n1. the titled one\n", "no intent → the title, on the question line"
+    refute_includes text, "the staged question", "a staged chapter contributes to neither line"
+    refute_includes text, '"the staged one"', "nor to the CHAPTERS list"
+    assert_includes text, 'CHAPTER 1 — "the titled one" [theta=balanced]' 
+  end
+
+  def test_a_planted_carrier_is_never_read
+    conn[:phases].insert(
+      user_id: @user_id, quest_id: @quest_id, kind: "decompose", round_no: 1, state: "complete",
+      result: Sequel.lit("?::jsonb",
+                         JSON.generate({"topic_questions" => ["a dead carrier's question"]}))
+    )
+    text = instructions("decompose")
+    refute_includes text, "a dead carrier's question",
+                    "the phases.result topic_questions carrier is not read any more"
+  end
+
+  def test_chapters_are_listed_even_when_no_phase_carries_anything
     chapter(position: 1, title: "the seeded chapter")
 
     assert_includes instructions("corroborate"), "CHAPTER 1 — \"the seeded chapter\""

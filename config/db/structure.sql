@@ -131,8 +131,14 @@ CREATE TABLE public.chapters (
     theta text,
     theta_set_by text,
     theta_reason text,
+    expansion_kind text,
+    expansion_set_by text,
+    expansion_reason text,
+    CONSTRAINT ck_chapters_expansion_kind CHECK (((expansion_kind IS NULL) OR (expansion_kind = ANY (ARRAY['aspect'::text, 'refinement'::text, 'rival'::text])))),
+    CONSTRAINT ck_chapters_expansion_provenance CHECK ((((expansion_kind IS NULL) AND (expansion_set_by IS NULL) AND (expansion_reason IS NULL)) OR ((expansion_kind IS NOT NULL) AND (expansion_set_by IS NOT NULL) AND (expansion_reason IS NOT NULL) AND (expansion_reason ~ '\S'::text)))),
+    CONSTRAINT ck_chapters_expansion_set_by CHECK (((expansion_set_by IS NULL) OR (expansion_set_by = ANY (ARRAY['model'::text, 'operator'::text])))),
     CONSTRAINT ck_chapters_position CHECK (("position" >= 1)),
-    CONSTRAINT ck_chapters_state CHECK ((state = ANY (ARRAY['active'::text, 'further_work'::text, 'retired'::text]))),
+    CONSTRAINT ck_chapters_state CHECK ((state = ANY (ARRAY['proposed'::text, 'active'::text, 'further_work'::text, 'retired'::text]))),
     CONSTRAINT ck_chapters_theta CHECK (((theta IS NULL) OR (theta = ANY (ARRAY['depth'::text, 'balanced'::text, 'breadth'::text])))),
     CONSTRAINT ck_chapters_theta_provenance CHECK ((((theta IS NULL) AND (theta_set_by IS NULL) AND (theta_reason IS NULL)) OR ((theta IS NOT NULL) AND (theta_set_by IS NOT NULL) AND (theta_reason IS NOT NULL) AND (theta_reason ~ '\S'::text)))),
     CONSTRAINT ck_chapters_theta_set_by CHECK (((theta_set_by IS NULL) OR (theta_set_by = ANY (ARRAY['model'::text, 'operator'::text])))),
@@ -518,7 +524,7 @@ CREATE TABLE public.frontier_entries (
     expansion_set_by text,
     expansion_reason text,
     CONSTRAINT ck_frontier_closure_note CHECK ((COALESCE((closure_type = ANY (ARRAY['undetermined'::text, 'not-checkable'::text])), false) = ((closure_note IS NOT NULL) AND (closure_note ~ '\S'::text)))),
-    CONSTRAINT ck_frontier_closure_pair CHECK ((((state = 'open'::text) AND (closed_at IS NULL) AND (closure_type IS NULL)) OR ((state = 'closed'::text) AND (closed_at IS NOT NULL) AND (closure_type IS NOT NULL)))),
+    CONSTRAINT ck_frontier_closure_pair CHECK ((((state = 'proposed'::text) AND (closed_at IS NULL) AND (closure_type IS NULL)) OR ((state = 'open'::text) AND (closed_at IS NULL) AND (closure_type IS NULL)) OR ((state = 'closed'::text) AND (closed_at IS NOT NULL) AND (closure_type IS NOT NULL)))),
     CONSTRAINT ck_frontier_closure_type CHECK ((closure_type = ANY (ARRAY['fetch'::text, 'internal'::text, 'refusal'::text, 'undetermined'::text, 'not-checkable'::text]))),
     CONSTRAINT ck_frontier_entries_chapter_provenance CHECK ((((chapter_id IS NULL) AND (chapter_set_by IS NULL)) OR ((chapter_id IS NOT NULL) AND (chapter_set_by IS NOT NULL)))),
     CONSTRAINT ck_frontier_entries_chapter_set_by CHECK (((chapter_set_by IS NULL) OR (chapter_set_by = ANY (ARRAY['model'::text, 'operator'::text])))),
@@ -529,7 +535,7 @@ CREATE TABLE public.frontier_entries (
     CONSTRAINT ck_frontier_parent_exclusive CHECK (((parent_id IS NULL) OR (chapter_id IS NULL))),
     CONSTRAINT ck_frontier_parent_not_self CHECK (((parent_id IS NULL) OR (parent_id <> id))),
     CONSTRAINT ck_frontier_relevance CHECK (((relevance >= 1) AND (relevance <= 5))),
-    CONSTRAINT ck_frontier_state CHECK ((state = ANY (ARRAY['open'::text, 'closed'::text]))),
+    CONSTRAINT ck_frontier_state CHECK ((state = ANY (ARRAY['proposed'::text, 'open'::text, 'closed'::text]))),
     CONSTRAINT ck_frontier_uncertainty CHECK (((uncertainty >= 1) AND (uncertainty <= 5)))
 );
 
@@ -3588,4 +3594,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261205140000_add_remediate_phase_kind.rb'),
 ('20261206090000_add_survey_build_and_explore_build_exits.rb'),
 ('20261207120000_theta_replaces_mode.rb'),
-('20261208090000_question_tree.rb');
+('20261208090000_question_tree.rb'),
+('20261209090000_proposal_unit.rb');

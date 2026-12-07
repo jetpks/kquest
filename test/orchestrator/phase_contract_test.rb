@@ -35,6 +35,12 @@ class PhaseContractTest < Minitest::Test
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
+  # A chapter row — the repointed source of the prompt's question lines.
+  def chapter(position:, title:, intent: nil, state: "active")
+    conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: position,
+                           title: title, intent: intent, state: state, source: "propose")
+  end
+
   def contract(process: {})
     Kquest::Orchestrator::PhaseContract.new(
       conn: conn, quest: conn[:quests].where(id: @quest_id).first,
@@ -45,19 +51,23 @@ class PhaseContractTest < Minitest::Test
     )
   end
 
-  def test_the_prompt_names_the_topic_and_carries_the_briefing_questions
+  # I50 `proposal-unit`: the questions are the ACCEPTED CHAPTERS' own text
+  # (`intent || title`, position order) — the `phases.result` carrier is not
+  # read, and a planted one proves it.
+  def test_the_prompt_names_the_topic_and_carries_the_accepted_chapters_questions
     conn[:quests].where(id: @quest_id).update(topic: "ruby fibers vs other green threads")
+    chapter(position: 1, title: "the switch", intent: "where does the fiber context switch live?")
+    chapter(position: 2, title: "what is goroutine stack growth?")
     conn[:phases].where(id: @phase_id).update(
-      result: Sequel.lit("?::jsonb", JSON.generate(
-        "topic_questions" => ["where does the fiber context switch live?",
-                              "what is goroutine stack growth?"]
-      ))
+      result: Sequel.lit("?::jsonb", JSON.generate("topic_questions" => ["a dead carrier"]))
     )
     instructions = contract.assemble_context(0).fetch(:instructions)
     assert_includes instructions, "TOPIC: ruby fibers vs other green threads"
-    assert_includes instructions, "TOPIC_QUESTIONS (the briefing's decomposition"
+    assert_includes instructions, "TOPIC_QUESTIONS (the accepted skeleton's questions — your anchors):"
     assert_includes instructions, "1. where does the fiber context switch live?"
-    assert_includes instructions, "2. what is goroutine stack growth?"
+    assert_includes instructions, "2. what is goroutine stack growth?",
+                    "no intent → the title, on both lines"
+    refute_includes instructions, "a dead carrier", "the carrier is not read"
   end
 
   def test_the_prompt_distinguishes_the_quest_budget_from_the_context_window
@@ -71,7 +81,7 @@ class PhaseContractTest < Minitest::Test
                    "the context window is — never skip a needed read to save tokens"
   end
 
-  def test_the_topic_alone_when_no_questions_recorded
+  def test_the_topic_alone_when_no_chapters_exist
     conn[:quests].where(id: @quest_id).update(topic: "the bare topic")
     instructions = contract.assemble_context(0).fetch(:instructions)
     assert_includes instructions, "TOPIC: the bare topic"

@@ -185,7 +185,10 @@ class RemediatePhaseTest < Minitest::Test
     assert_includes wildcards.fetch("any-work-phase"), "remediate"
     refute_includes wildcards.fetch("any-finisher-phase"), "remediate", "a work phase, never a finisher"
     surface = Kquest::Orchestrator::PhaseRunner::OPERATOR_SURFACE
-    assert_equal 25, surface.size, "the registered surface is byte-unchanged (the plan's 28 is the I05 fixtures census)"
+    # 25 → 26 (I50 `proposal-unit` §S8.2): `propose` joins the phase surface so
+    # a build round can propose; nothing else about this list moves.
+    assert_equal 26, surface.size, "one name added (propose), the rest byte-unchanged"
+    assert_includes surface, "propose"
     %w[evidence_add claim_set edge_add frontier_add frontier_file claim_add node_get status].each do |tool|
       assert_includes surface, tool, "remediate can fix anything with the registered tools"
     end

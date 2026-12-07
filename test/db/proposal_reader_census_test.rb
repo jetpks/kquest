@@ -1,0 +1,97 @@
+# frozen_string_literal: true
+
+require_relative "../test_helper"
+
+# THE READER CENSUS (I50 `proposal-unit`; AC2's second arm, §S2.1): a 31st
+# reader cannot appear silently.
+#
+# The grep is over the LIVE TREE (`lib/ slices/ app/ script/ config/`, every
+# `*.rb`), and it scans the WORKING TREE rather than the index — a new file is
+# exactly the shape this gate exists to catch, and `git grep` cannot see an
+# untracked one. The frozen set below is §S2's table, file by file, with the
+# row numbers each file serves. Adding a reader means editing this list, on
+# purpose, in a diff the judge reads.
+#
+# DELETED, so their absence is asserted too: `Queries::ChapterSeed` (§S2 row
+# 30), its backfill script and the `topic_questions` batch tool.
+class ProposalReaderCensusTest < Minitest::Test
+  # The four patterns every chapters read must match (§S2.1).
+  PATTERNS = ['[:chapters]', '["chapters"]', 'FROM chapters', 'JOIN chapters'].freeze
+
+  # §S2's table, as files: the row numbers each one serves.
+  READERS = {
+    "lib/kquest/queries/contracted_outline.rb"            => [1],
+    "lib/kquest/queries/chapter_coverage.rb"              => [2, 3, 4, 9],
+    "lib/kquest/queries/settle_queue.rb"                  => [5],
+    "lib/kquest/queries/corroborate_queue.rb"             => [6],
+    "lib/kquest/queries/chapter_map.rb"                   => [8, 23],
+    "lib/kquest/queries/surprise_sample.rb"               => [10, 24],
+    "lib/kquest/queries/question_tree.rb"                 => [11, 12, 13],
+    "lib/kquest/queries/theta.rb"                         => [14, 19],
+    "lib/kquest/queries/skeleton_embedder.rb"             => [15],
+    "lib/kquest/queries/chapter_claim_linker.rb"          => [16],
+    "lib/kquest/queries/chapter_adjacency_proposer.rb"    => [17],
+    "lib/kquest/orchestrator/phase_contract.rb"           => [18, 19, 20],
+    "lib/kquest/orchestrator/briefing_contract.rb"        => [21],
+    "slices/quest/actions/briefing_index.rb"              => [22],
+    "slices/graph/actions/frontier_index.rb"              => [23],
+    "slices/graph/actions/chapter_claim_unlink.rb"        => [27],
+    "slices/graph/actions/frontier_assign_chapter.rb"     => [28],
+    "lib/kquest/tools/node_get.rb"                        => [27],
+    "lib/kquest/tools/creation_common.rb"                 => [25, 26],
+    "lib/kquest/tools/frontier_add.rb"                     => [25],
+    "lib/kquest/tools/frontier_file.rb"                   => [25],
+    "script/link_claims_from_report.rb"                   => [29],
+    # §S2 rows 20–22's re-point and the three verbs this iteration adds: the
+    # writers and the shared law are chapters readers in their own right.
+    "lib/kquest/tools/propose.rb"                         => [20, 22],
+    "lib/kquest/tools/proposal_common.rb"                 => [25, 28],
+    "lib/kquest/tools/dispose.rb"                         => [28],
+    "lib/kquest/tools/edit.rb"                            => [28],
+    # The DDL itself: the migration's honest `down` counts the staged rows.
+    "config/db/migrate/20261209090000_proposal_unit.rb"   => [31]
+  }.freeze
+
+  DELETED = %w[lib/kquest/queries/chapter_seed.rb
+               script/seed_chapters_from_topic_questions.rb
+               lib/kquest/tools/topic_questions.rb].freeze
+  DELETED_TESTS = %w[test/queries/chapter_seed_test.rb
+                     test/queries/chapter_seed_initials_test.rb
+                     test/queries/chapter_seed_referenced_test.rb
+                     test/tools/topic_questions_test.rb].freeze
+
+  def repo_root = File.expand_path("../..", __dir__)
+
+  def scan
+    dirs = %w[lib slices app script config]
+    dirs.flat_map { |d| Dir[File.join(repo_root, d, "**", "*.rb")] }
+        .select do |path|
+          text = File.read(path)
+          PATTERNS.any? { |p| text.include?(p) } ||
+            text.match?(/\[:chapters\]|\["chapters"\]/) ||
+            text.match?(/(FROM|JOIN)\s+chapters/i)
+        end
+        .map { |path| path.delete_prefix("#{repo_root}/") }
+        .sort
+  end
+
+  def test_the_frozen_reader_set_is_exactly_what_the_tree_carries
+    assert_equal READERS.keys.sort, scan,
+                 "a new reader of `chapters` fails this gate instead of escaping §S2's enumeration " \
+                 "(add it to the table above AND to §S2)"
+  end
+
+  def test_the_deleted_seeder_and_the_batch_tool_are_gone_from_the_tree
+    (DELETED + DELETED_TESTS).each do |path|
+      refute File.exist?(File.join(repo_root, path)), "#{path} is deleted, not weakened"
+    end
+  end
+
+  # The census's own soundness: a file that DOES read chapters must be found by
+  # the scan (a pattern that stopped matching would read as a silent pass).
+  def test_the_scan_matches_a_file_that_really_does_read_chapters
+    assert_includes scan, "lib/kquest/queries/chapter_map.rb"
+    assert_includes scan, "lib/kquest/orchestrator/phase_contract.rb"
+    refute_includes scan, "lib/kquest/engine/tool_harness.rb"
+  end
+end

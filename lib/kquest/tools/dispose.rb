@@ -1,0 +1,217 @@
+# frozen_string_literal: true
+
+require_relative "proposal_common"
+
+module Kquest
+  module Tools
+    # Dispose of ONE staged row (I50 `proposal-unit`; BRIEF §6 L15/L20, note
+    # §2.1/§2.2). The operator's verb, and only the operator's.
+    #
+    # ACCEPT is the smallest write the law allows: a chapter's
+    # `state='proposed' → 'active'`, a question's `'proposed' → 'open'` —
+    # nothing else. The title, the intent, the position, the `Q` alias and the
+    # stance stay the proposal's, because accepting a proposal is not
+    # rewriting it (`edit` is the pen, and it is a separate door).
+    #
+    # REJECT DELETES the staged row: it never became anything, so there is
+    # nothing to retire and the audit row is the record. The
+    # `proposal-referenced` tripwire stands in front of the delete — a filed
+    # need, a linked claim, a build declaration or a built-for claim naming
+    # the row would vanish from under whatever holds it. Every writer refuses
+    # a staged chapter (§S2 row 25) and the one operator door that could file
+    # beside one is shut (§S2 row 28), so the tripwire is insurance, not the
+    # defence.
+    #
+    # THE STANCE OVERRIDE IS THE OPERATOR'S, ON THE TWO PARENT EDGES: a
+    # stance triple rides an EDGE — `chapters.expansion_*` for a root chapter,
+    # `frontier_entries.expansion_*` for a descent — so `expansion=` with
+    # `reason=` at accept writes those three columns with
+    # `expansion_set_by='operator'` and the operator's own why on exactly
+    # those two shapes. No read rewrites it (the readers never write) and no
+    # later `edit` of an unrelated field touches it.
+    #
+    # A ROOT-LEVEL FILING IS NOT ONE OF THEM: `ck_frontier_expansion_provenance`
+    # makes the triple all-or-nothing WITH a parent (`parent_id IS NOT NULL`),
+    # and `propose chapter_position=` writes that shape with its
+    # `chapter_id`/`chapter_set_by`/`chapter_reason` as its provenance and the
+    # proposer's chosen stance audited verbatim in the call. There is no edge
+    # to override, so an override on that shape is REFUSED here — before the
+    # write — with a frozen class that names the fix, never a raw CHECK
+    # violation out of the UPDATE.
+    class Dispose < Base
+      include ProposalCommon
+
+      tool_name "dispose"
+
+      DISPOSITIONS = %w[accept reject].freeze
+
+      parameters do
+        {"type" => "object",
+         "properties" => {
+           "position" => {"type" => "integer", "minimum" => 1},
+           "question" => {"type" => "string"},
+           "disposition" => {"type" => "string", "enum" => DISPOSITIONS},
+           "expansion" => {"type" => "string", "enum" => ProposalCommon::STANCES},
+           "reason" => {"type" => "string"}
+         },
+         "required" => %w[disposition]}
+      end
+
+      def mutates? = true
+
+      def execute(**args)
+        operator_only!("dispose")
+
+        target = one_target!(args)
+        override = override_columns(args)
+        disposition = args[:disposition].to_s.strip
+        unless DISPOSITIONS.include?(disposition)
+          refuse("dispose", "target-required",
+                 got: "disposition=#{args[:disposition].to_s.inspect} (the two are accept | reject)")
+        end
+
+        case target
+        when :chapter then dispose_chapter!(args[:position], disposition, override)
+        else dispose_question!(args[:question], disposition, override)
+        end
+      end
+
+      private
+
+      # Exactly ONE target (§S3.2). Both, or neither, is `target-required` —
+      # the class names the shape the call must take.
+      def one_target!(args)
+        has_position = args.key?(:position)
+        has_question = args.key?(:question)
+        return :chapter if has_position && !has_question
+        return :question if has_question && !has_position
+
+        refuse("dispose", "target-required",
+               got: has_position ? "position= AND question=" : "the call (no position=, no question=)",
+               disposition: "accept | reject")
+      end
+
+      # The operator's stance override, or empty. An override needs both the
+      # value and the why: `stance-unknown` is the class that teaches the
+      # shape (an override with no reason records nothing — the DDL's
+      # all-or-nothing provenance is exactly that law).
+      def override_columns(args)
+        return {} unless args.key?(:expansion) || args.key?(:reason)
+
+        value = args[:expansion].to_s.strip
+        reason = args[:reason].to_s.strip
+        if value.empty? || reason.empty?
+          got = if value.empty? then "reason= with no expansion="
+                elsif reason.empty? then "expansion=#{value} with no reason="
+                else "(no override)"
+                end
+          refuse("dispose", "stance-unknown", got: got, takes: ProposalCommon::STANCES.join(" | "))
+        end
+        unless ProposalCommon::STANCES.include?(value)
+          refuse("dispose", "stance-unknown", got: value, takes: ProposalCommon::STANCES.join(" | "))
+        end
+        stance_columns(value, set_by: "operator", reason: reason)
+      end
+
+      # The override's ADDRESS law: a stance is stored on a PARENT EDGE, and
+      # only the root chapter and the descent have one. A staged row with no
+      # parent (`parent_id IS NULL` — the root-level filing) can carry no
+      # triple at all, so its override is refused here rather than thrown at
+      # `ck_frontier_expansion_provenance` by the UPDATE (a raw
+      # `Sequel::CheckConstraintViolation` names no fix and is not a frozen
+      # class). `stance-unknown` is the class §S3.7 designates for an
+      # override; its line teaches both arms of the shape.
+      def refuse_edgeless_override!(question, override)
+        return if override.empty? || !question[:parent_id].nil?
+
+        refuse("dispose", "stance-unknown",
+               got: "expansion=#{override.fetch(:expansion_kind)} on the ROOT-LEVEL filing " \
+                    "#{question_alias(question)} (parent_id IS NULL)",
+               takes: ProposalCommon::STANCES.join(" | "))
+      end
+
+      # ── a staged chapter ────────────────────────────────────────────────
+
+      def dispose_chapter!(position, disposition, override)
+        chapter = chapter_at(position, tool: "dispose")
+        unless chapter.fetch(:state) == "proposed"
+          refuse("dispose", "not-proposed", target: "ch.#{chapter.fetch(:position)} " \
+                                               "\"#{chapter.fetch(:title)}\"",
+                                            state: chapter.fetch(:state))
+        end
+
+        if disposition == "accept"
+          # ACCEPT CHANGES ONLY `state` — plus the operator's override when
+          # they gave one. Nothing else is written, so the title, the intent,
+          # the position and the proposal's stance survive byte for byte.
+          conn[:chapters].where(id: chapter.fetch(:id)).update(state: "active", **override)
+          "accepted: ch.#{chapter.fetch(:position)} \"#{chapter.fetch(:title)}\" is ACTIVE — " \
+            "it is scope now#{override.empty? ? '' : ' (the stance override is the operator\'s)'}; " \
+            "every reader sees it, and every queue of its questions is owed"
+        else
+          refuse_referenced!("ch.#{chapter.fetch(:position)} \"#{chapter.fetch(:title)}\"",
+                             chapter_references(chapter))
+          conn[:chapters].where(id: chapter.fetch(:id)).delete
+          "rejected: ch.#{chapter.fetch(:position)} \"#{chapter.fetch(:title)}\" is DELETED — " \
+            "a staged row never became anything, so nothing is retired; position " \
+            "#{chapter.fetch(:position)} is free again and the audit row is the record"
+        end
+      end
+
+      # ── a staged question ───────────────────────────────────────────────
+
+      def dispose_question!(ref, disposition, override)
+        question = question_at(ref, tool: "dispose")
+        unless question.fetch(:state) == "proposed"
+          refuse("dispose", "not-proposed",
+                 target: question_alias(question), state: question.fetch(:state))
+        end
+
+        if disposition == "accept"
+          refuse_edgeless_override!(question, override)
+          conn[:frontier_entries].where(id: question.fetch(:id)).update(state: "open", **override)
+          where = question[:on_map] ? "a map root: on the frontier, unowed by any chapter" \
+                                    : "beside ch.#{question[:root_position]}"
+          override_cell = override.empty? ? "" : " (the stance override is the operator's)"
+          "accepted: #{question_alias(question)} is OPEN — it is owed now (#{where})" \
+            "#{override_cell}; the alias is unchanged — it was ranked when the row was staged"
+        else
+          refuse_referenced!(question_alias(question), question_references(question))
+          conn[:frontier_entries].where(id: question.fetch(:id)).delete
+          "rejected: #{question_alias(question)} is DELETED — a staged row never became anything, " \
+            "so nothing is retired; the audit row is the record"
+        end
+      end
+
+      # ── the tripwire (§S3.2) ────────────────────────────────────────────
+
+      def refuse_referenced!(target, held)
+        return if held.nil?
+
+        refuse("dispose", "proposal-referenced", target: target, held: held)
+      end
+
+      # What already points at the staged chapter — the four producers the
+      # build/pose/filing doors write. NIL when nothing does.
+      def chapter_references(chapter)
+        id = chapter.fetch(:id)
+        if (need = conn[:frontier_entries].where(quest_id: quest_id, chapter_id: id).first)
+          return "a filed need (#{entry_ref(need)})"
+        end
+        return "a linked claim (chapter_claims)" if conn[:chapter_claims].where(quest_id: quest_id, chapter_id: id).any?
+        return "a build declaration (chapter_builds)" if conn[:chapter_builds].where(quest_id: quest_id, chapter_id: id).any?
+        if conn[:claims].where(quest_id: quest_id, built_for_chapter_id: id).any?
+          return "a claim minted for it (claims.built_for_chapter_id)"
+        end
+
+        nil
+      end
+
+      # What already points at the staged question: a descent hangs off it.
+      def question_references(question)
+        child = conn[:frontier_entries].where(quest_id: quest_id, parent_id: question.fetch(:id)).first
+        child ? "a descent (#{question_alias(question_tree.position(entry_id: child.fetch(:id)))})" : nil
+      end
+    end
+  end
+end

@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require "json"
-
 module Quest
   module Actions
     # GET /quests/:quest_id/briefing — the CHAT page (I18 the §8 amendment;
@@ -9,8 +7,7 @@ module Quest
     # list (the quest's role-`agenda` sources via quest_sources ⋈ sources —
     # capped, surface `briefing`, the UNCHANGED query); the open briefing
     # session state; the binding decompose round-1 phase id; the current
-    # topic_questions (from that phase's `result` jsonb — the I03 DR-14
-    # carrier) + the topic; the TRANSCRIPT (the ledger blob replayed through
+    # topic_questions + the topic; the TRANSCRIPT (the ledger blob replayed through
     # the reader's sink seam — BriefingTranscript.for_session, tail-capped
     # with the honest omitted count) + the QUEUED (still-`enqueued` operator
     # turns of the open session — the worker's service order); and the
@@ -103,17 +100,18 @@ module Quest
         session && conn[:phases].where(id: session.fetch(:phase_id)).first
       end
 
-      # The topic questions (session-independent): the NEWEST phase result
-      # of the quest that carries them — the DR-14 carrier is durable; a
-      # banked session never erases recorded questions.
+      # REPOINTED AND INCLUDING `proposed` (§S2 row 22; G5): the page's prop is
+      # the chapters' own text — `intent || title`, in `position` order — with
+      # a staged row listed, because the briefing page is where the operator
+      # reads what the agent staged before disposing of it. Same prop name,
+      # same `Array<String>` shape: `app/frontend/**` is untouched.
+      #
+      # The `phases.result["topic_questions"]` carrier is NOT read any more —
+      # the fixture plants one to prove it.
       def questions_for(quest_id)
-        conn[:phases].where(quest_id: quest_id)
-                     .order(Sequel.desc(:created_at), Sequel.desc(:id))
-                     .each do |phase|
-          questions = topic_questions(phase)
-          return questions if questions && !questions.empty?
-        end
-        []
+        conn[:chapters].where(quest_id: quest_id).order(:position)
+            .select_map([:intent, :title])
+            .map { |intent, title| intent || title }
       end
 
       # The open session's still-`enqueued` turns in service order (the
@@ -166,20 +164,6 @@ module Quest
         )
       end
 
-      # The I03 DR-14 carrier: the topic questions ride the binding phase's
-      # `result` jsonb. The parsed jsonb object (Sequel's JSONBHash, a
-      # Delegator) is duck-typed — its delegated is_a?(Hash) is unreliable in
-      # this runtime; respond_to?(:key?) is the honest guard.
-      def topic_questions(phase)
-        result = phase.fetch(:result)
-        result = JSON.parse(result) if result.is_a?(String)
-        return [] unless result.respond_to?(:key?)
-
-        questions = result["topic_questions"] || []
-        questions.is_a?(Array) ? questions : []
-      rescue JSON::ParserError
-        []
-      end
     end
   end
 end

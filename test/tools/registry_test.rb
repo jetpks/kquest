@@ -35,6 +35,7 @@ class RegistryTest < Minitest::Test
                     web_search web_fetch
                     retrieve
                     report_draft report_bind
+                    propose dispose edit
                     harness quest_status subagent_spawn subagent_status],
                  Kquest::Tools::INVENTORY
   end

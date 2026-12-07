@@ -259,8 +259,13 @@ module Kquest
 
       # The day-one registered surface (the operator profile's tools minus
       # the subagent pair the rungs never spawn).
+      # I50 `proposal-unit` adds `propose` (§S8.2) — this list is NOT the
+      # phase runner's (it lacks frontier_file, frontier_list and
+      # chapter_build, by the rungs' own landed choice); `dispose`/`edit`
+      # ride neither.
       OPERATOR_SURFACE = %w[
         claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
+        propose
         status search list paths mass neighbors
         source_read source_grep source_list
         web_search web_fetch

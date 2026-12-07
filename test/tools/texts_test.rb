@@ -12,8 +12,11 @@ require_relative "../support/tool_rig"
 class TextsTest < Minitest::Test
   include ToolRig
 
-  def test_loader_census_27_tools_80_refusal_sections
-    assert_equal 28, Kquest::Tools::Texts.tool_names.size
+  def test_loader_census_31_tools_122_refusal_sections
+    # 28 → 31 (I50 `proposal-unit`): `propose` (9 classes), `dispose` (7) and
+    # `edit` (5) arrive with their fixture files, and frontier_add gains ONE
+    # (`addition-is-a-proposal`). 100 + 9 + 7 + 5 + 1 = 122.
+    assert_equal 31, Kquest::Tools::Texts.tool_names.size
     # 26 → 27 / 77 → 80 (I05 DR-16, the map made readable): the 27th tool
     # frontier_list — one NEW section (filed-invalid; its cursor refusal is
     # list's frozen line, borrowed — no second copy) and two NEW sections on
@@ -84,7 +87,7 @@ class TextsTest < Minitest::Test
     # gains expansion-without-parent (+1) — a stance named with no parent is
     # refused and taught instead of being silently dropped at the insert.
     # 99 + 1 = 100.
-    assert_equal 100, Kquest::Tools::Texts.tool_names
+    assert_equal 122, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

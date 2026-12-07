@@ -141,7 +141,12 @@ module Kquest
       # questions only — the tree a round can still work.
       def counts(quest_id:)
         rows = @conn[:v_question].where(quest_id: quest_id, state: "open").to_a
-        chapters = @conn[:chapters].where(quest_id: quest_id).order(:position).to_a
+        # EXCL (§S2 row 11): a staged chapter is not a position a round can
+        # work, so the boundary state's TREE: line never names one. (The
+        # question rows are already `state='open'`, so a staged question is
+        # absent from the tally by construction — §S1.2.6.)
+        chapters = @conn[:chapters].where(quest_id: quest_id).exclude(state: "proposed")
+                          .order(:position).to_a
         by_chapter = rows.reject { |r| r[:root_chapter_id].nil? }.group_by { |r| r[:root_chapter_id] }
         {
           chapters: chapters.map do |c|
