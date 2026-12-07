@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 
 # I23 `citation-index` (I02 DR-19) — the citation index over a FRESH quest:
 # a briefing stages every source as `agenda`, and the index must read them
@@ -19,11 +20,11 @@ class ReportBindingIndexTest < Minitest::Test
   end
 
   def mint_version
-    id = SecureRandom.uuid
+    id = IdentityFixtures.handle(:report)
     conn[:report_versions].insert(
       id: id, user_id: @user_id, quest_id: @quest_id, version_seq: 1,
       synthesis_phase_id: @session[:phase_id], created_session_id: @session[:id],
-      model: "test-model", body_blob_key: "reports/#{id}/v1.md",
+      model: "test-model", body_blob_key: IdentityFixtures.body_key(conn, quest_id: @quest_id, report_handle: id, version_seq: 1),
       body_sha256: "0" * 64, quest_fingerprint: "0" * 64
     )
     conn[:report_versions].where(id: id).first
@@ -78,7 +79,7 @@ class ReportBindingIndexTest < Minitest::Test
 
   def test_the_index_stays_scoped_to_this_quest_and_user
     mine = mint_source(snapshot: "mine", role: "agenda", added_at: Time.now - 60)
-    other_quest = conn[:quests].insert(user_id: @user_id, topic: "another quest of the same user",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "another quest of the same user",
                                        web_call_budget: 1, token_budget: 1, spend_budget_usd: 1.0)
     conn[:quest_sources].insert(quest_id: other_quest, source_id: mine[:id], user_id: @user_id)
 

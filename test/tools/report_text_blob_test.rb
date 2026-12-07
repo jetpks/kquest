@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 require "stringio"
 require "tmpdir"
 require "fileutils"
@@ -104,11 +105,11 @@ class ReportTextBlobTest < Minitest::Test
     # A version ROW with no blob yet (the pre-first-write state): the
     # draft's read hits the absent blob and the tool proceeds to the FIRST
     # write — Shrine::FileNotFound → "" is the ONLY swallowed class.
-    vid = SecureRandom.uuid
+    vid = IdentityFixtures.handle(:report)
     conn[:report_versions].insert(
       id: vid, user_id: @user_id, quest_id: @quest_id, version_seq: 1,
       synthesis_phase_id: @session[:phase_id], created_session_id: @session[:id],
-      model: "test-model", body_blob_key: "reports/#{vid}/v1.md",
+      model: "test-model", body_blob_key: IdentityFixtures.body_key(conn, quest_id: @quest_id, report_handle: vid, version_seq: 1),
       body_sha256: Digest::SHA256.hexdigest(""), quest_fingerprint: "a" * 64
     )
 
@@ -119,10 +120,21 @@ class ReportTextBlobTest < Minitest::Test
     assert_equal Digest::SHA256.hexdigest("\n## findings/premiere\n#{SECTION_BODY}"),
                  version[:body_sha256]
 
-    # The reader NEVER swallows the missing blob: a version with no stored
-    # body raises it straight out.
-    assert_raises Shrine::FileNotFound do
-      Kquest::Pipeline::ReadReport.call(report_version_id: SecureRandom.uuid)
+    # The reader NEVER swallows the missing blob: a version ROW whose body was
+    # never stored raises `Shrine::FileNotFound` straight out (the door's
+    # existing missing-blob class — I52's rewrite leaves pre-E3 objects
+    # unreachable and this is the class that surfaces them).
+    blank = IdentityFixtures.handle(:report)
+    conn[:report_versions].insert(
+      id: blank, user_id: @user_id, quest_id: @quest_id, version_seq: 2,
+      synthesis_phase_id: @session[:phase_id], created_session_id: @session[:id],
+      model: "test-model",
+      body_blob_key: IdentityFixtures.body_key(conn, quest_id: @quest_id,
+                                                     report_handle: blank, version_seq: 2),
+      body_sha256: Digest::SHA256.hexdigest(""), quest_fingerprint: "a" * 64
+    )
+    assert_raises(Shrine::FileNotFound) do
+      Kquest::Pipeline::ReadReport.call(conn: conn, report_version_id: blank)
     end
   end
 
@@ -162,7 +174,9 @@ class ReportTextBlobTest < Minitest::Test
     version = conn[:report_versions].where(quest_id: @quest_id).first
     vid = version.fetch(:id)
     bad = "ab\xFF".b
-    Kquest::BlobUploader.store(StringIO.new(bad), kind: :report, report_version_id: vid)
+    Kquest::BlobUploader.store(StringIO.new(bad), kind: :report,
+                                                  quest_handle: IdentityFixtures.quest_handle(conn, @quest_id),
+                                                  report_handle: vid, version_seq: 1)
 
     error = assert_raises Kquest::Engine::Error do
       execute_tool(@tool, section: "trouvailles/deux", body: SECTION_BODY)
@@ -201,9 +215,11 @@ class ReportTextBlobTest < Minitest::Test
     Kquest::BlobUploader.uploaded_file(report_blob_data(version_id)).read
   end
 
+  # The address comes from the RESOLVER (I52 §AC3.4) — a test that re-derived it
+  # would stop proving the seam.
   def report_blob_data(version_id)
-    JSON.generate({"id" => Kquest::BlobUploader.location_for(
-      :report, report_version_id: version_id
+    JSON.generate({"id" => Kquest::Pipeline::ReadReport.location(
+      conn: conn, report_version_id: version_id
     ), "storage" => "store"})
   end
 end

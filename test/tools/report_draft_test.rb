@@ -71,8 +71,9 @@ class ReportDraftTest < Minitest::Test
 
     assert_includes text, "section findings/two written"
     assert_equal 1, conn[:report_versions].where(quest_id: @quest_id).count, "no second version minted"
-    assert_includes Kquest::Pipeline::ReadReport.call(report_version_id:
-                  conn[:report_versions].where(quest_id: @quest_id).first[:id]), "body2"
+    assert_includes Kquest::Pipeline::ReadReport.call(
+      conn: conn, report_version_id: conn[:report_versions].where(quest_id: @quest_id).first[:id]
+    ), "body2"
   end
 
   def test_the_v_label_on_a_bound_version_refuses_frozen

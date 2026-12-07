@@ -60,6 +60,7 @@ conn[:embedding_models].where(id: MODEL_ID).delete
 now = Time.now
 conn[:users].insert(id: USER_ID, handle: "i12-smoke", github_uid: "i12-smoke-uid", username: "i12-smoke")
 conn[:quests].insert(id: QUEST_ID, user_id: USER_ID, topic: "I12 live embed smoke",
+  handle: Kquest::Identity.mint(:quest),
   web_call_budget: 0, token_budget: 0, spend_budget_usd: 1.0)
 conn[:phases].insert(id: PHASE_ID, user_id: USER_ID, quest_id: QUEST_ID, kind: "decompose",
   state: "complete", started_at: now)

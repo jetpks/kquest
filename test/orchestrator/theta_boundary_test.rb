@@ -141,7 +141,11 @@ class ThetaBoundaryTest < Minitest::Test
 
   def plant_need(spawner:, beside: true, opened_at: nil)
     claim_id = claim
-    row = {user_id: @user_id, quest_id: @quest_id, claim_id: claim_id, need: "a question ##{claim_id[0, 8]}",
+    # The discriminator is the id's TAIL, not its prefix: a uuidv7's leading hex
+    # is the mint's unix millisecond (I52 migration 39), so a prefix is not
+    # unique under same-millisecond minting — `uq_frontier_need (quest_id, need)`
+    # would refuse two questions planted together.
+    row = {user_id: @user_id, quest_id: @quest_id, claim_id: claim_id, need: "a question ##{claim_id[-8..]}",
            uncertainty: 3, relevance: 3, state: "open", spawned_by_phase_id: spawner,
            chapter_id: beside ? chapter : nil, chapter_set_by: beside ? "operator" : nil}
     row[:opened_at] = opened_at if opened_at

@@ -3,6 +3,7 @@
 require "securerandom"
 require "digest"
 require_relative "pipeline_fixtures"
+require_relative "identity_fixtures"
 
 # The orchestrator suite's fixture mint (all keyless — the mock wires ARE the
 # wires; local redis/postgres are infrastructure, never credentials). Follows
@@ -33,6 +34,7 @@ module OrchestratorFixtures
                                   name: "Orchestrator Fixture", created_at: Time.now)
     quest_id = conn[:quests].insert(
       user_id: user_id, topic: topic, state: state,
+      handle: IdentityFixtures.handle(:quest),
       web_call_budget: web_call_budget, token_budget: token_budget,
       spend_budget_usd: spend_budget_usd, theta: theta, stop: stop,
       process_config: Sequel.lit("?::jsonb", JSON.generate(process_config)),
@@ -50,7 +52,8 @@ module OrchestratorFixtures
                  process_config: {}, model_config: {},
                  theta: "balanced", stop: "scope-complete")
     quest_id = conn[:quests].insert(
-      user_id: user_id, topic: topic, state: state, web_call_budget: web_call_budget,
+      user_id: user_id, topic: topic, state: state,
+      handle: IdentityFixtures.handle(:quest), web_call_budget: web_call_budget,
       token_budget: token_budget, spend_budget_usd: spend_budget_usd,
       theta: theta, stop: stop,
       process_config: Sequel.lit("?::jsonb", JSON.generate(process_config)),

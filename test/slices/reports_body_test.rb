@@ -2,6 +2,7 @@
 
 require_relative "../actions/action_test_helper"
 require_relative "../support/orchestrator_fixtures"
+require_relative "../support/identity_fixtures"
 
 # GET /quests/:quest_id/report/versions/:version_seq/body — the ONE read-only
 # report action (I16 Part 7): the body blob streamed as an attachment THROUGH
@@ -42,27 +43,35 @@ class ReportsBodyTest < Minitest::Test
                                     kind: "synthesis", round_no: version_seq)
     session_id = PipelineFixtures.mint_session(conn, user_id: @tenancy[:user_id],
                                                quest_id: @tenancy[:quest_id], phase_id: phase_id)
-    vid = conn[:report_versions].insert(
+    vid = IdentityFixtures.handle(:report)
+    conn[:report_versions].insert(
+      id: vid,
       user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], version_seq: version_seq,
       synthesis_phase_id: phase_id, created_session_id: session_id, model: "test-model",
-      body_blob_key: "reports/#{vid_placeholder(version_seq)}/v#{version_seq}.md",
+      body_blob_key: IdentityFixtures.body_key(conn, quest_id: @tenancy[:quest_id], report_handle: vid, version_seq: version_seq),
       body_sha256: "c" * 64, quest_fingerprint: "a" * 64, standing: version_seq == 1
     )
-    # The STORE address is the uploader's, not the CHECK-law bookkeeping column:
-    # the row's body_blob_key mirrors the layout but the READ goes through
-    # location_for(:report, report_version_id:).
-    Kquest::BlobUploader.store(StringIO.new(BODY), kind: :report, report_version_id: vid)
+    # The STORE address is the uploader's (I52 §AC3): the row's body_blob_key
+    # is CHECK-law bookkeeping and the READ goes through `ReadReport.location`,
+    # which resolves the same `location_for` call.
+    Kquest::BlobUploader.store(StringIO.new(BODY), kind: :report,
+                                                  quest_handle: IdentityFixtures.quest_handle(conn, @tenancy[:quest_id]),
+                                                  report_handle: vid, version_seq: version_seq)
     vid
   end
 
-  def vid_placeholder(version_seq) = "00000000-0000-4000-8000-#{format('%012d', version_seq)}"
-
   def test_body_streams_from_the_uploader_seam_as_an_attachment
-    mint_version(version_seq: 3)
+    @vid = mint_version(version_seq: 3)
     status, headers, body = get("/quests/#{@tenancy[:quest_id]}/report/versions/3/body")
     assert_equal 200, status
     assert_match "text/markdown", headers["content-type"]
-    assert_match(/attachment.*report-#{@tenancy[:quest_id]}-v3\.md/, headers["content-disposition"])
+    # §G4 D9: the download filename IS the stored object's basename — the last
+    # operator-visible report string that carried a uuid is now the object's own
+    # name, so the artifact and the object agree.
+    assert_match(/attachment; filename="#{Regexp.escape(File.basename(IdentityFixtures.body_key(conn, quest_id: @tenancy[:quest_id], report_handle: @vid, version_seq: 3)))}"/,
+                 headers["content-disposition"])
+    refute_match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/,
+                 headers["content-disposition"], "no uuid in the operator-visible filename")
     assert_equal BODY, Array(body).join
   end
 

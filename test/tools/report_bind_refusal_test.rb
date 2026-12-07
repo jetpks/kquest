@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 require "digest"
 require "stringio"
 
@@ -40,7 +41,7 @@ class ReportBindRefusalTest < Minitest::Test
   # The user's tenancy stages a source in ANOTHER quest — the condition that
   # made the base's import-unmarked heuristic trivially true on an empty index.
   def plant_other_quest_source(role: "citable")
-    other_quest = conn[:quests].insert(user_id: @user_id, topic: "another quest of this user",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "another quest of this user",
                                        web_call_budget: 1, token_budget: 1, spend_budget_usd: 1.0)
     urn = "kb:src:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10]
     sha = Digest::SHA256.hexdigest(urn)
@@ -159,7 +160,10 @@ class ReportBindRefusalTest < Minitest::Test
 
   def raw_body!(text)
     draft("seed", "placeholder") # the session's draft version row
-    Kquest::BlobUploader.store(StringIO.new(text), kind: :report, report_version_id: version.fetch(:id))
+    Kquest::BlobUploader.store(StringIO.new(text), kind: :report,
+                                                  quest_handle: IdentityFixtures.quest_handle(conn, @quest_id),
+                                                  report_handle: version.fetch(:id),
+                                                  version_seq: version.fetch(:version_seq))
   end
 
   def test_a_body_without_section_headings_says_the_place_cannot_be_named

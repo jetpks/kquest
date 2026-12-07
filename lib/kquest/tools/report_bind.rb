@@ -125,8 +125,12 @@ module Kquest
 
         # The footnote block rides the body blob (deterministic render).
         bound_body = body + "\n\n" + result[:footnote_block]
+        # The address comes from the ONE writer (I52 §AC3); the three facts are
+        # the parent's handle, the object's own, and the version sequence.
         Kquest::BlobUploader.store(StringIO.new(bound_body), kind: :report,
-                                                             report_version_id: version.fetch(:id))
+                                                             quest_handle: quest_handle,
+                                                             report_handle: version.fetch(:id),
+                                                             version_seq: version.fetch(:version_seq))
 
         now = Time.now
         conn[:report_versions].where(id: version.fetch(:id)).update(
@@ -148,7 +152,13 @@ module Kquest
         # transaction), so a missing blob at bind is corruption and must be
         # LOUD — never an EMPTY report bound standing (the silent wipe's
         # cousin at the bind seam).
-        Kquest::Pipeline::ReadReport.call(report_version_id: version.fetch(:id))
+        Kquest::Pipeline::ReadReport.call(conn: conn, report_version_id: version.fetch(:id))
+      end
+
+      # The parent's handle, read once per write (§G4 D7: a version row carries
+      # only the quest's uuid, and the address needs the parent's name).
+      def quest_handle
+        conn[:quests].where(id: quest_id).get(:handle)
       end
     end
   end

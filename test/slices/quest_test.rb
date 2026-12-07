@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../test_helper"
+require_relative "../support/identity_fixtures"
 
 # The quest slice: the fourteen pinned relation keys (tenancy chain, the I06
 # CONFIG TABLES, ladder_passes, and the lineage/visibility views).
@@ -38,6 +39,7 @@ class SlicesQuestTest < Minitest::Test
     )
     quest_id = SecureRandom.uuid
     conn[:quests].insert(
+      handle: IdentityFixtures.handle(:quest),
       id: quest_id, user_id: user_id, topic: "quest slice round-trip",
       web_call_budget: 1, token_budget: 1, spend_budget_usd: 0
     )

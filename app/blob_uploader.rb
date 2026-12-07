@@ -37,7 +37,16 @@ module Kquest
   #                      anchoring target, byte-pinned to snapshot_char_count)
   #   kind: :raw       → raw/<user>/<fetch-id>           (the raw response,
   #                      provenance)
-  #   kind: :report    → reports/<report-version-id>     (D8's third blob class)
+  #   kind: :report    → reports/<parent-handle>/v<seq:03d>-<handle>.md
+  #                      (D8's third blob class — ONE object space per quest,
+  #                      §2.7/§2.9: the DIRECTORY is the parent's handle and the
+  #                      FILENAME is the object's own, joined by `/` where the
+  #                      `kq:` URI joins by `:`. The zero-padded sequence prefix
+  #                      exists because a handle deliberately carries NO
+  #                      ordering (§2.9 ruling 3) — `ls` should read as history,
+  #                      and the field widens past 999 rather than truncating.
+  #                      The baseline's `v000-baseline-…` is ENTRY 4's and must
+  #                      NOT get a location kind here.)
   #   kind: :transcript→ sessions/<session-uuid>/transcript.jsonl
   #                      (the I01 CHECK law on sessions.transcript_blob_key —
   #                      `^sessions/[0-9a-f-]{36}/transcript\.jsonl$` — schema
@@ -67,7 +76,15 @@ module Kquest
       case kind
       when :snapshot then "snapshots/#{ids.fetch(:user)}/#{ids.fetch(:source_urn)}"
       when :raw      then "raw/#{ids.fetch(:user)}/#{ids.fetch(:fetch_id)}"
-      when :report   then "reports/#{ids.fetch(:report_version_id)}"
+      when :report
+        # THE ONLY PLACE A REPORT ADDRESS IS WRITTEN (I52 `report-identity`
+        # §AC3). It takes the three facts the address has: the PARENT's handle,
+        # the object's own handle, and the version sequence. Nothing else in
+        # the tree may spell `reports/…`, and `Pipeline::ReadReport` is the only
+        # place one is RESOLVED back — so a caller cannot build an address that
+        # disagrees with the object on disk.
+        "reports/#{ids.fetch(:quest_handle)}/" \
+          "v#{format('%03d', ids.fetch(:version_seq))}-#{ids.fetch(:report_handle)}.md"
       when :transcript
         unless ids[:session_id]
           raise ArgumentError,

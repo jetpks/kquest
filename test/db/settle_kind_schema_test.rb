@@ -169,7 +169,10 @@ class SettleKindSchemaTest < Minitest::Test
     end
     names = conn.fetch("SELECT conname FROM pg_constraint WHERE conrelid = 'quests'::regclass " \
                        "AND contype = 'c' ORDER BY conname").select_map(:conname)
-    assert_equal %w[ck_quests_provenance ck_quests_provenance_pair ck_quests_spend_budget ck_quests_state
+    # I52 `report-identity` adds `ck_quests_handle` (§AC6): the quest's handle is
+    # NOT NULL, CHECKed to `^quest-<b58:10>$` and uniquely indexed on lower().
+    # The list is otherwise untouched — exactly one element is new.
+    assert_equal %w[ck_quests_handle ck_quests_provenance ck_quests_provenance_pair ck_quests_spend_budget ck_quests_state
                     ck_quests_stop ck_quests_theta ck_quests_theta_set_by ck_quests_token_budget
                     ck_quests_topic_nonempty ck_quests_web_budget], names,
                  "the quests CHECK set — the retired column's CHECK is not among them (AC1)"

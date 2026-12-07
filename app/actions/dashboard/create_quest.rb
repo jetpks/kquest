@@ -44,14 +44,24 @@ module Kquest
 
           return halt_unprocessable(res, errors) unless errors.empty?
 
-          quest_id = conn[:quests].insert(
-            user_id: user.id, topic: topic, state: "active", provenance_kind: "fresh",
-            web_call_budget: web_call_budget, token_budget: token_budget,
-            spend_budget_usd: spend_budget_usd, theta: theta, stop: stop,
-            theta_set_by: "operator",
-            model_config: Sequel.lit("?::jsonb", JSON.generate(model_config)),
-            process_config: Sequel.lit("?::jsonb", JSON.generate(process_config))
-          )
+          # THE DOOR MINTS THE QUEST'S NAME (I52 `report-identity` §S6.1):
+          # `quests.handle` is NOT NULL because the blob layout needs a printable
+          # PARENT (`reports/quest-<b58>/…`), and base58 has no SQL encoder — so
+          # the mint is Ruby's and rides the name-collision retry loop. The uuid
+          # PK is untouched: the block returns the id its insert produced, and
+          # nothing downstream re-reads the quest by anything else (§AC6).
+          quest_id = Kquest::Identity.with_minted_handle(conn, relation: :quests,
+                                                               type: :quest) do |handle|
+            conn[:quests].insert(
+              handle: handle,
+              user_id: user.id, topic: topic, state: "active", provenance_kind: "fresh",
+              web_call_budget: web_call_budget, token_budget: token_budget,
+              spend_budget_usd: spend_budget_usd, theta: theta, stop: stop,
+              theta_set_by: "operator",
+              model_config: Sequel.lit("?::jsonb", JSON.generate(model_config)),
+              process_config: Sequel.lit("?::jsonb", JSON.generate(process_config))
+            )
+          end
           quest = conn[:quests].where(id: quest_id).first
           begin
             # purpose "briefing" — a CONVERSATION (BriefingState::CONVERSATIONS): the launcher summons, the runner serves.

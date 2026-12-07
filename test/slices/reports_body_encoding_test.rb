@@ -2,6 +2,7 @@
 
 require_relative "../actions/action_test_helper"
 require_relative "../support/orchestrator_fixtures"
+require_relative "../support/identity_fixtures"
 require "tmpdir"
 require "fileutils"
 require "shrine/storage/file_system"
@@ -53,18 +54,20 @@ class ReportsBodyEncodingTest < Minitest::Test
                                     kind: "synthesis", round_no: version_seq)
     session_id = PipelineFixtures.mint_session(conn, user_id: @tenancy[:user_id],
                                                quest_id: @tenancy[:quest_id], phase_id: phase_id)
-    vid = SecureRandom.uuid
+    vid = IdentityFixtures.handle(:report)
     conn[:report_versions].insert(
       id: vid, user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
       version_seq: version_seq, synthesis_phase_id: phase_id,
       created_session_id: session_id, model: "test-model",
-      body_blob_key: "reports/#{vid}/v#{version_seq}.md",
+      body_blob_key: IdentityFixtures.body_key(conn, quest_id: @tenancy[:quest_id], report_handle: vid, version_seq: version_seq),
       body_sha256: Digest::SHA256.hexdigest(BODY), quest_fingerprint: "a" * 64
     )
     # The STORE address is the uploader's; the write goes through the REAL
     # FileSystem store, so the bytes on disk are served back BINARY — the
     # mis-tagged read the canonical reader heals.
-    Kquest::BlobUploader.store(StringIO.new(BODY), kind: :report, report_version_id: vid)
+    Kquest::BlobUploader.store(StringIO.new(BODY), kind: :report,
+                                                  quest_handle: IdentityFixtures.quest_handle(conn, @tenancy[:quest_id]),
+                                                  report_handle: vid, version_seq: version_seq)
     vid
   end
 
@@ -86,8 +89,8 @@ class ReportsBodyEncodingTest < Minitest::Test
     # the FileSystem store is BINARY — the UTF-8 tag comes from the
     # canonical reader, not from the store.
     raw = Kquest::BlobUploader.uploaded_file(
-      JSON.generate({"id" => Kquest::BlobUploader.location_for(
-        :report, report_version_id: vid
+      JSON.generate({"id" => Kquest::Pipeline::ReadReport.location(
+        conn: conn, report_version_id: vid
       ), "storage" => "store"})
     ).read
     assert_equal Encoding::ASCII_8BIT, raw.encoding

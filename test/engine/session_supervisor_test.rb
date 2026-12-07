@@ -4,6 +4,7 @@ require_relative "../test_helper"
 require "fast/completions"
 require_relative "../support/pipeline_fixtures"
 require_relative "../support/mock_completions_server"
+require_relative "../support/identity_fixtures"
 
 # The SessionSupervisor — quest-scoped session lifecycle (I04 §5). FM-02's
 # supervisor leg / FM-16 / FM-19 / FM-21 / E-1W / E-PAUSE / E-CEIL land here.
@@ -212,7 +213,7 @@ class SessionSupervisorTest < Minitest::Test
     Kquest::Engine::SessionSupervisor.registry_clear
 
     # a separate quest holds the operator launch (one writer PER QUEST)
-    quest2 = conn[:quests].insert(user_id: @user_id, topic: "second quest",
+    quest2 = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "second quest",
                                   web_call_budget: 1, token_budget: 1, spend_budget_usd: 1.0)
     phase2 = conn[:phases].insert(user_id: @user_id, quest_id: quest2, kind: "decompose")
     @quest_id = quest2

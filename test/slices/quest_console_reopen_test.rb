@@ -2,6 +2,7 @@
 
 require_relative "../actions/action_test_helper"
 require_relative "../support/orchestrator_fixtures"
+require_relative "../support/identity_fixtures"
 require "json"
 
 # POST /quests/:quest_id/reopen — the lifecycle door's RE-OPEN half (I18
@@ -206,11 +207,11 @@ class QuestConsoleReopenTest < Minitest::Test
                                         phase_id: synthesis_id, mode: "autonomous",
                                         driver: "orchestrator", model: "test-model",
                                         started_at: created, ended_at: created + 30)
-    vid = SecureRandom.uuid
+    vid = IdentityFixtures.handle(:report)
     conn[:report_versions].insert(
       id: vid, user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], version_seq: 1,
       synthesis_phase_id: synthesis_id, created_session_id: session_id,
-      model: "test-model", body_blob_key: "reports/#{vid}/v1.md",
+      model: "test-model", body_blob_key: IdentityFixtures.body_key(conn, quest_id: @tenancy[:quest_id], report_handle: vid, version_seq: 1),
       body_sha256: Digest::SHA256.hexdigest("bound"), quest_fingerprint: "a" * 64,
       standing: true, bound_at: Time.now, binding_pass: "i02-9/i14"
     )

@@ -342,7 +342,7 @@ module ScriptedQuest
 
       if ladder
         conn[:ladder_passes].insert(
-          id: SecureRandom.uuid, model: "scripted-quest-model", rung: "full",
+          id: Kquest::Identity.uuid_v7, model: "scripted-quest-model", rung: "full",
           serving_stack: "in-process mock wires",
           passed_at: Time.now,
           evidence_ref: "rung=full quest=#{quest_id} sessions=#{session_ids.join(',')} " \

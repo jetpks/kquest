@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 require "stringio"
 
 # report_bind — the deterministic finalization pass (I02 §9, transcribed):
@@ -77,7 +78,7 @@ class ReportBindTest < Minitest::Test
     # the cited ordinal exists in the user's tenancy but OUTSIDE this quest's
     # corpus — the manifest is the only legal route (never silent)
     require "digest"
-    other_quest = conn[:quests].insert(user_id: @user_id, topic: "another fixture quest",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "another fixture quest",
                                        web_call_budget: 1, token_budget: 1, spend_budget_usd: 1.0)
     urn = "kb:src:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10]
     sha = Digest::SHA256.hexdigest("b")

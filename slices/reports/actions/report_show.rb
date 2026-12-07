@@ -56,7 +56,7 @@ module Reports
 
         {
           versions: versions,
-          standing: standing && standing_props(standing),
+          standing: standing && standing_props(standing, quest_handle(quest_id)),
           citations: citations(user, quest_id, standing),
           binding_index: binding(user, quest_id, standing),
           staleness: staleness(quest_id, standing),
@@ -90,14 +90,25 @@ module Reports
         }
       end
 
-      def standing_props(version)
+      # `id` keeps its name and is now the HANDLE, by design: the row's primary
+      # key IS its `kq:` component (§AC1 — two identities forever is the thing
+      # this entry kills). `uri` is the COMPOSED form, rendered here at the UI
+      # boundary from the parent chain — the stored value stays the component, and
+      # nothing derives it twice (I52 `report-identity` §S5.4).
+      def standing_props(version, parent_handle)
         {
           id: version.fetch(:id), version_seq: version.fetch(:version_seq),
           standing: version.fetch(:standing), bound_at: version.fetch(:bound_at),
           binding_pass: version.fetch(:binding_pass), model: version.fetch(:model),
           quest_fingerprint: version.fetch(:quest_fingerprint),
+          uri: Kquest::Identity.uri(parent_handle, version.fetch(:id)),
           body_url: body_url(version)
         }
+      end
+
+      # The parent's handle, read once per page (§G4 D7).
+      def quest_handle(quest_id)
+        conn[:quests].where(id: quest_id).get(:handle)
       end
 
       def body_url(version)

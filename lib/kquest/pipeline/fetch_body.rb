@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "digest"
-require "securerandom"
 require "stringio"
 require "uri"
 require "cgi"
@@ -100,7 +99,7 @@ module Kquest
           # serves many quests); the blobs are already durable (same urn
           # ⇒ same snapshot bytes).
           register_membership!(conn, quest_id, existing[:id], user_id)
-          mint_complete_row!(conn, SecureRandom.uuid, user_id, quest_id, phase_id,
+          mint_complete_row!(conn, Kquest::Identity.uuid_v7, user_id, quest_id, phase_id,
             idem_key, existing[:id]) unless conn[:embed_jobs].where(idem_key: idem_key).first
           # The production wiring (plan ENTRY 1 §1) on the DEDUP path too —
           # BEFORE the early return: a re-stage of a pre-fix source self-heals
@@ -113,7 +112,7 @@ module Kquest
                   title: existing[:title], chunk_job_id: chunk_job_id}
         end
 
-        fetch_id = SecureRandom.uuid
+        fetch_id = Kquest::Identity.uuid_v7
         # floor(6): timestamptz stores microseconds — the created flag's
         # equality check round-trips exactly.
         fetched_at = Time.now.floor(6)
