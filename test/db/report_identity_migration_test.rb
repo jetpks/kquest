@@ -175,8 +175,11 @@ class ReportIdentityMigrationTest < Minitest::Test
     MIGRATIONS.each do |name|
       assert_includes sql, "('#{name}')", "the dump carries #{name}'s row"
     end
-    assert_equal 40, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
-                 "the migration census reads 40 (I52 lands 39 and 40)"
+    # I52 landed 39 and 40; I55 `frozen-artifact` lands 41
+    # (20261212090000_report_baselines.rb). The pin is a LITERAL on a growing
+    # directory by design, so every future migration moves this line too.
+    assert_equal 41, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
+                 "the migration census reads 41 (I52 lands 39 and 40; I55 lands 41)"
   end
 
   private

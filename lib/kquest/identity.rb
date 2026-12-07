@@ -74,7 +74,14 @@ module Kquest
     # index, so both of its collisions report `uq_quests_handle_lower`. Every
     # other index — `uq_report_versions_quest_seq` above all — is not a name and
     # re-raises immediately: the loop is never a blanket retry.
-    NAME_INDEXES = %w[report_versions_pkey uq_report_versions_id_lower uq_quests_handle_lower].freeze
+    #
+    # The same pair for the promise (I55 `frozen-artifact` §S11 F-55.1): a baseline
+    # is a minted name too (`TYPES` already declares `baseline => 10`), so its exact
+    # collision must re-mint on `report_baselines_pkey` and its case-differing twin
+    # on `uq_report_baselines_id_lower` — otherwise §2.9's "a collision is a retry,
+    # not corruption" would be false for the one handle this arc adds.
+    NAME_INDEXES = %w[report_versions_pkey uq_report_versions_id_lower uq_quests_handle_lower
+                      report_baselines_pkey uq_report_baselines_id_lower].freeze
 
     def self.type_table
       TYPES.map { |name, length| "#{name}=#{length}" }.join(", ")
@@ -89,7 +96,7 @@ module Kquest
       length = TYPES.fetch(name) do
         raise Kquest::Engine::Error,
               "identity: #{type.inspect} is not a handle type — the grammar declares five " \
-              "(#{type_table}); only `quest` and `report` have columns in this build"
+              "(#{type_table}); only `quest`, `report` and `baseline` have columns in this build"
       end
       body = Kquest::Pipeline::Base58.encode(entropy)[0, length]
       "#{name}-#{body}"

@@ -62,9 +62,20 @@ class QuestHandleTest < Minitest::Test
   # The set, not the count: a lane that dropped one composite FK and added
   # another would pass a count and fail this (the base's set is read out of the
   # base's own dump, never transcribed here).
+  #
+  # I55 `frozen-artifact` adds ONE quest-scoped relation, and its FK is the house's
+  # composite shape on purpose (`report_baselines` FKs on `(quest_id, user_id)`, so a
+  # baseline cannot point at another tenant's quest — the `fk_report_versions_quest`
+  # precedent). The base's set is therefore compared with exactly that one entry
+  # ADDED, and nothing else: a DROPPED FK still fails, and any second unlisted
+  # reference still fails.
+  ADDED_BY_I55 = [["fk_report_baselines_quest",
+                   "FOREIGN KEY (quest_id, user_id) REFERENCES quests(id, user_id)"]].freeze
+
   def test_the_foreign_keys_referencing_quests_are_the_bases_set
-    assert_equal base_quest_fk_set, live_quest_fk_set,
-                 "the set of foreign keys referencing quests is IDENTICAL to #{BASE}'s"
+    assert_equal (base_quest_fk_set + ADDED_BY_I55).sort, live_quest_fk_set,
+                 "the set of foreign keys referencing quests is #{BASE}'s set plus exactly the " \
+                 "promise's — every other FK is unlisted-but-still-compared"
   end
 
   # ── the refusals ────────────────────────────────────────────────────────

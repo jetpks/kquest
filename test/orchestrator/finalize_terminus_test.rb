@@ -8,15 +8,21 @@ require_relative "../../lib/kquest/ui/operator_write"
 require_relative "../../lib/kquest/orchestrator/phase_runner"
 require_relative "../../lib/kquest/orchestrator/launcher"
 require_relative "../../lib/kquest/engine/session_supervisor"
+require_relative "../../lib/kquest/queries/report_baseline"
+require_relative "../../lib/kquest/queries/outline_region"
 
-# FINALIZE IS THE ONLY ACCEPTOR, AND IT WRITES ONLY THE SESSION (I51
-# `briefing-pen`; AC4, Spec §S1.3, note §2.6). The terminus is a fact on the
-# briefing's own row: `ended_at` (the landed Ruby clock, through
-# `bank_session!`), `finalized_at` (the DATABASE's `now()`, which is the
-# transaction's start), and the dead letter of that session's still-`enqueued`
-# turns. NOTHING else moves — no `quests` row, no phase, no chapter, no report
-# version, no blob — which this file proves by whole-row snapshots, and the
-# count guard is a ZERO, never a ceiling (sixty accepted chapters finalize).
+# FINALIZE IS THE ONLY ACCEPTOR, AND IT WRITES THE SESSION … AND THE PROMISE
+# (I51 `briefing-pen`; AC4, Spec §S1.3, note §2.6 — amended by I55
+# `frozen-artifact` §S9.2, which this assertion's own comment named as its
+# owner). The terminus is a fact on the briefing's own row: `ended_at` (the
+# landed Ruby clock, through `bank_session!`), `finalized_at` (the DATABASE's
+# `now()`, which is the transaction's start), and the dead letter of that
+# session's still-`enqueued` turns. Since I55 it ALSO writes exactly one
+# `report_baselines` row and its `v000-baseline-…` artifact — the accepted
+# skeleton, empty of content, frozen once (§2.7 is ENTRY 4, and ENTRY 4 is I55).
+# NOTHING ELSE moves — no `quests` row, no phase, no chapter, no report VERSION —
+# which this file proves by whole-row snapshots, and the count guard is a ZERO,
+# never a ceiling (sixty accepted chapters finalize).
 class FinalizeTerminusTest < Minitest::Test
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
@@ -60,13 +66,29 @@ class FinalizeTerminusTest < Minitest::Test
 
   def finalize! = Kquest::Ui::OperatorWrite.finalize_briefing!(conn, quest_id: @quest_id, user: user)
 
-  # The whole-row snapshot the AC demands: five tables, every column.
+  # The whole-row snapshot the AC demands: six tables, every column. The sixth
+  # (`report_baselines`) is I55's — the promise — and it is the ONE table a
+  # successful Finalize may add to (§S9.2). The five landed tables stay the
+  # row-identity law and are compared as `snapshot.except(:report_baselines)`.
+  TABLES = %i[quests phases chapters frontier_entries report_versions report_baselines].freeze
+
   def snapshot
     {quests: conn[:quests].where(id: @quest_id).all,
      phases: conn[:phases].where(quest_id: @quest_id).order(:created_at).all,
      chapters: conn[:chapters].where(quest_id: @quest_id).order(:position).all,
      frontier_entries: conn[:frontier_entries].where(quest_id: @quest_id).order(:created_at).all,
-     report_versions: conn[:report_versions].where(quest_id: @quest_id).all}
+     report_versions: conn[:report_versions].where(quest_id: @quest_id).all,
+     report_baselines: conn[:report_baselines].where(quest_id: @quest_id).all}
+  end
+
+  # The promise, read back through the ONE reader's own artifact (I55 §S6).
+  def promise_payload
+    row = Kquest::Queries::ReportBaseline.for_quest(conn, quest_id: @quest_id)
+    Kquest::Queries::OutlineRegion.parse(Kquest::Queries::ReportBaseline.artifact(conn, row))
+  end
+
+  def live_outline
+    Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: @quest_id)
   end
 
   def refusal_of
@@ -83,13 +105,33 @@ class FinalizeTerminusTest < Minitest::Test
                                             session_id: session_id, seq: 1,
                                             body: "never served")
     before = snapshot
-    reports = conn[:report_versions].where(quest_id: @quest_id).count
+    outline_at_finalize = live_outline
 
     row = finalize!
 
-    assert_equal before, snapshot,
+    assert_equal before.except(:report_baselines), snapshot.except(:report_baselines),
                  "quests/phases/chapters/frontier_entries/report_versions are ROW-IDENTICAL"
-    assert_equal 0, reports, "and no baseline or bound artifact was written (§2.7 is ENTRY 4's)"
+    assert_equal 0, snapshot[:report_versions].size,
+                 "no report VERSION and no bound artifact — Finalize accepts the skeleton, it " \
+                 "does not write a report"
+    assert_equal 0, before[:report_baselines].size, "nothing named the promise before the terminus"
+    assert_equal 1, snapshot[:report_baselines].size,
+                 "and exactly ONE baseline row (§2.7 is ENTRY 4's — this entry)"
+    promise = promise_payload
+    assert_equal outline_at_finalize[:sections], promise[:sections],
+                 "the promise's payload IS the one reader's outline at the instant of acceptance"
+    assert_equal outline_at_finalize[:totals], promise[:totals]
+    assert_equal outline_at_finalize[:map], promise[:map]
+    assert_equal 0, promise[:totals][:with_content],
+                 "and it is empty of content — the skeleton, not the work"
+    baseline = snapshot[:report_baselines].first
+    assert_equal Digest::SHA256.hexdigest(
+      Kquest::Queries::ReportBaseline.artifact(conn, baseline)
+    ), baseline[:sha256].strip, "the row's sha is the ARTIFACT's digest, byte for byte"
+    assert_equal Kquest::BlobUploader.location_for(
+      :baseline, quest_handle: conn[:quests].where(id: @quest_id).get(:handle),
+                 baseline_handle: baseline[:id]
+    ), baseline[:blob_key], "at the ONE seam's address"
 
     assert_equal session_id, row.fetch(:id)
     refute_nil row.fetch(:ended_at), "a finalize ENDS the briefing"

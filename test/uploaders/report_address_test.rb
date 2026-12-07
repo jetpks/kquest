@@ -4,6 +4,7 @@ require_relative "../test_helper"
 require_relative "../support/orchestrator_fixtures"
 require_relative "../support/pipeline_fixtures"
 require_relative "../support/identity_fixtures"
+require_relative "../../lib/kquest/queries/outline_region"
 
 # THE ADDRESS IS WRITTEN IN ONE PLACE AND RESOLVED IN ONE PLACE (I52
 # `report-identity`; §AC3).
@@ -54,13 +55,46 @@ class ReportAddressTest < Minitest::Test
       Kquest::BlobUploader.location_for(:report, report_version_id: "report-2nepo7sxTQ")
     end
     assert_includes error.message, "quest_handle"
-    # §2.7 puts the baseline in ENTRY 4: this build must not announce a kind it
-    # does not have.
-    error = assert_raises(ArgumentError) { Kquest::BlobUploader.location_for(:baseline, quest_handle: "x") }
-    assert_includes error.message, ":snapshot, :raw, :report, or :transcript"
+    # I55 `frozen-artifact` §S9.3 (this comment's own promise: the baseline was
+    # ENTRY 4's, and ENTRY 4 is this entry): the `:baseline` kind now exists, and
+    # the round trip is the proof. `v000` is the promise's place in the quest's
+    # history — the baseline is not a report version, so it carries no
+    # `version_seq`, and the zero prefix is what makes `ls` read baseline → v001.
+    assert_equal "reports/#{@quest_handle}/v000-baseline-2nepo7sxTQ.md",
+                 Kquest::BlobUploader.location_for(:baseline, quest_handle: @quest_handle,
+                                                               baseline_handle: "baseline-2nepo7sxTQ")
+    # The keyword map is just as narrow as `:report`'s: `fetch` names the keyword
+    # that is missing rather than inventing an address.
+    error = assert_raises(KeyError) do
+      Kquest::BlobUploader.location_for(:baseline, quest_handle: @quest_handle,
+                                                   report_handle: "report-2nepo7sxTQ")
+    end
+    assert_includes error.message, "baseline_handle"
+    # …and the `else` lists four kinds plus the promise's.
+    error = assert_raises(ArgumentError) { Kquest::BlobUploader.location_for(:promise, quest_handle: "x") }
+    assert_includes error.message,
+                    "(expected :snapshot, :raw, :report, :baseline, or :transcript)"
   end
 
   # ── 2. the store → read round trip ──────────────────────────────────────
+
+  def test_a_baseline_stored_through_the_address_reads_back_byte_for_byte
+    artifact = "#{Kquest::Queries::OutlineRegion::BEGIN_MARKER}\n{\"format\": \"kq:outline:v1\"}\n" \
+               "#{Kquest::Queries::OutlineRegion::END_MARKER}\n"
+    handle = "baseline-2nepo7sxTQ"
+    Kquest::BlobUploader.store(StringIO.new(artifact), kind: :baseline,
+                                                       quest_handle: @quest_handle,
+                                                       baseline_handle: handle)
+
+    address = Kquest::BlobUploader.location_for(:baseline, quest_handle: @quest_handle,
+                                                           baseline_handle: handle)
+    stored = Kquest::BlobUploader.uploaded_file(
+      JSON.generate({"id" => address, "storage" => "store"})
+    ).read
+    assert_equal artifact, stored, "the promise's object lands at the one address, byte for byte"
+    assert_match(%r{\Areports/quest-[1-9A-HJ-NP-Za-km-z]{10}/v000-baseline-[1-9A-HJ-NP-Za-km-z]{10}\.md\z},
+                 address, "the shape `ck_report_baselines_blob_key` CHECKs")
+  end
 
   def test_a_body_stored_through_the_address_reads_back_byte_for_byte_and_utf8_tagged
     id = version(version_seq: 3)
@@ -101,7 +135,10 @@ class ReportAddressTest < Minitest::Test
     # And nothing anywhere carries the retired `reports/<uuid>` shape — every
     # report key the uploader ever wrote is one object space per quest. Collected
     # into ONE assertion so the count does not depend on test order.
-    shape = %r{\Areports/quest-[1-9A-HJ-NP-Za-km-z]{10}/v[0-9]{3,}-report-[1-9A-HJ-NP-Za-km-z]{10}\.md\z}
+    # I55 §S9.3: the promise lives in the SAME object space (one directory per quest,
+    # the filename the object's own) — its `v000-baseline-…` name is the second
+    # lawful shape, not a stray.
+    shape = %r{\Areports/quest-[1-9A-HJ-NP-Za-km-z]{10}/(v[0-9]{3,}-report|v000-baseline)-[1-9A-HJ-NP-Za-km-z]{10}\.md\z}
     strays = Kquest::BlobUploader.storages[:store].store.keys.grep(/\Areports\//).grep_v(shape)
     assert_empty strays, "ONE object space per quest, and the filename is the object's own name"
   end

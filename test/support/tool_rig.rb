@@ -36,6 +36,7 @@ module ToolRig
     if @user_id
       conn[:report_citations].where(user_id: @user_id).delete
       conn[:report_versions].where(user_id: @user_id).delete
+      conn[:report_baselines].where(user_id: @user_id).delete # I55 `frozen-artifact`: the promise
       conn[:evidence_edges].where(user_id: @user_id).delete
       conn[:evidence].where(user_id: @user_id).delete
       conn[:claim_derivations].where(user_id: @user_id).delete
