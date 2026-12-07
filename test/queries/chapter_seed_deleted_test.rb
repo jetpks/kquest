@@ -22,8 +22,22 @@ class ChapterSeedDeletedTest < Minitest::Test
   include ToolRig
 
   PATTERN = "ChapterSeed|chapter_seed|title_for|seed_chapters_from_topic_questions".freeze
-  # The one historical exception: a landed migration's comment.
-  HISTORICAL = "config/db/migrate/20261202040000_add_chapters.rb".freeze
+  # The historical exceptions: LANDED MIGRATIONS' comments — a migration is a
+  # record, never law (BRIEF §11). Two, because two migrations speak of it: the
+  # one that created `chapters` (the old path's fingerprint) and I50's own, which
+  # records what it deleted and why.
+  HISTORICAL = %w[
+    config/db/migrate/20261202040000_add_chapters.rb
+    config/db/migrate/20261209090000_proposal_unit.rb
+  ].freeze
+  # The corpus is PRODUCTION code. The tests that ASSERT the deletion are not
+  # evidence against it, and the arm must read the same in a lane worktree and on
+  # the landed tree: a `git grep` over the tracked tree cannot see a lane's new
+  # files (untracked) and DOES see them the moment integrate commits them — the
+  # 2026-12-07 post-integration red, where this test's own PATTERN line and the
+  # census's DELETED list became hits. Scanned from the WORKING TREE, like the
+  # reader census, so merge state cannot move the verdict.
+  CORPUS = %w[lib slices app script config].freeze
 
   FakeBridge = Struct.new(:model_id, :table, :model_row)
 
@@ -42,15 +56,26 @@ class ChapterSeedDeletedTest < Minitest::Test
 
   # ── the grep arm ───────────────────────────────────────────────────────
 
-  def test_the_heuristic_survives_only_as_one_landed_migrations_comment
-    hits = `git -C #{File.expand_path("../..", __dir__)} grep -nE '#{PATTERN}' -- '*.rb'`
-           .lines.reject { |l| l.start_with?("#{HISTORICAL}:") }
-    assert_empty hits, "the live Ruby tree names none of it (SEED_GONE_OK's shell arm is the gate)"
-    # And the exception is real: the historical line IS there, or the exclusion
-    # above would be hiding nothing.
-    historical = `git -C #{File.expand_path("../..", __dir__)} grep -nE '#{PATTERN}' -- #{HISTORICAL}`
-    assert_equal 1, historical.lines.size, "the one historical line is real, not a vacuous exclusion"
-    assert_includes historical, "ChapterSeed"
+  def repo_root = File.expand_path("../..", __dir__)
+
+  # Every PRODUCTION file that still names the deleted heuristic.
+  def scan
+    CORPUS.flat_map { |d| Dir[File.join(repo_root, d, "**", "*.rb")] }
+          .map { |path| path.delete_prefix("#{repo_root}/") }
+          .reject { |path| HISTORICAL.include?(path) }
+          .select { |path| File.read(File.join(repo_root, path)).match?(/#{PATTERN}/) }
+          .sort
+  end
+
+  def test_the_heuristic_survives_only_in_the_landed_migrations_comments
+    assert_empty scan, "no live PRODUCTION path names the deleted heuristic (SEED_GONE_OK's shell arm is the gate)"
+    # And the exceptions are real: each historical line IS there, or the
+    # exclusion above would be hiding nothing.
+    HISTORICAL.each do |path|
+      text = File.read(File.join(repo_root, path))
+      assert_match(/ChapterSeed|chapter_seed/, text,
+                   "#{path} is a landed record, not a vacuous exclusion")
+    end
   end
 
   def test_the_deleted_files_cannot_be_required
