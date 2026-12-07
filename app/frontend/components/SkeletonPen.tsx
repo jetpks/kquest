@@ -9,7 +9,13 @@ import { Textarea } from '@/components/ui/textarea'
 import Outline from '@/components/Outline'
 import { THETAS, THETA_READINGS } from '@/components/QuestThetaSelect'
 import { csrfToken } from '@/lib/csrf'
-import type { BriefingTerminus, Outline as OutlineDocument, OutlineSection } from '@/types'
+import { usePenDoor } from '@/lib/pen-door'
+import type {
+  BriefingTerminus,
+  Outline as OutlineDocument,
+  OutlineSection,
+  OutlineStagedRow,
+} from '@/types'
 
 // THE SKELETON AND THE PEN (I51 `briefing-pen`; BRIEF §6 L3/L15/L17/L20/L22,
 // note §2.1/§2.4/§2.6/§2.8, Spec §S5.3). The briefing page's own surface: the
@@ -39,9 +45,17 @@ import type { BriefingTerminus, Outline as OutlineDocument, OutlineSection } fro
 // never fetches: success is the document + the pen below; empty is a skeleton
 // with no chapters (Outline's own empty line) and no staged rows (the honest
 // sentence below); error is `terminus.finalize_refusal` — the server's words
-// beside the disabled Finalize, and a refused write comes back as the flash
-// toast `AppLayout` renders; loading is NOT REACHABLE — there is no request to
-// wait for, so this component draws no spinner and pretends none exists.
+// beside the disabled Finalize — or a door's refusal, rendered under the
+// control that was refused (§S3); loading is the submitting control's own
+// disabled button while its visit is in flight, never a spinner over the pen.
+//
+// THE SUBMISSIONS (I54 `pen-liveness`). Every write here is a
+// `<form method="post" action=…>` whose onSubmit goes through `usePenDoor`
+// (`lib/pen-door.ts`): the attributes stay (a JS failure must still POST, never
+// GET, and the page's form census counts them), the native submit is cancelled
+// by the seam, and the visit carries `preserveScroll` so the operator's draft
+// in every OTHER field survives the write. This file adds SUBMISSION, not
+// derivation: no door, field, refusal text or cell is re-worded.
 export default function SkeletonPen({ questId, skeleton, terminus }: {
   questId: string
   skeleton: OutlineDocument
@@ -52,6 +66,9 @@ export default function SkeletonPen({ questId, skeleton, terminus }: {
   // always sends the list, and an absent one means no staged rows to show.
   const staged = skeleton.staged ?? []
   const door = (name: string) => `/quests/${questId}/briefing/${name}`
+  // The one door in the parent: the terminus. It holds a hook, so it is called
+  // unconditionally here even in the arm where the form is not rendered.
+  const finalizeDoor = usePenDoor(door('finalize'))
 
   return (
     <div className="space-y-4" data-testid="skeleton-pen">
@@ -77,36 +94,9 @@ export default function SkeletonPen({ questId, skeleton, terminus }: {
             </p>
           ) : (
             staged.map((row) => (
-              <div key={row.position} data-testid="staged-row" data-position={row.position}
-                   className="space-y-1 border-b border-border/40 pb-2 last:border-0 last:pb-0">
-                <div className="flex flex-wrap items-baseline gap-2 text-sm">
-                  <span className="font-mono text-muted-foreground">{row.position}</span>
-                  <span className="font-medium">{row.title}</span>
-                  <Badge variant="secondary" data-testid="staged-state">{row.state}</Badge>
-                  {row.intent && <span className="w-full text-muted-foreground">{row.intent}</span>}
-                </div>
-                {/* the stance, whole: how it stands and WHO said why — the row's
-                    own triple, or the fact that none was recorded */}
-                <p className="text-xs text-muted-foreground" data-testid="staged-stance">
-                  {row.expansion
-                    ? `stance ${row.expansion.kind} · set by ${row.expansion.set_by} — ${row.expansion.reason}`
-                    : 'no stance recorded'}
-                </p>
-                <div className="flex gap-2">
-                  <form method="post" action={door('dispose')} data-testid="staged-accept">
-                    <input type="hidden" name="_csrf_token" value={csrfToken()} />
-                    <input type="hidden" name="position" value={row.position} />
-                    <input type="hidden" name="disposition" value="accept" />
-                    <Button type="submit" size="sm">Accept</Button>
-                  </form>
-                  <form method="post" action={door('dispose')} data-testid="staged-reject">
-                    <input type="hidden" name="_csrf_token" value={csrfToken()} />
-                    <input type="hidden" name="position" value={row.position} />
-                    <input type="hidden" name="disposition" value="reject" />
-                    <Button type="submit" size="sm" variant="outline">Reject</Button>
-                  </form>
-                </div>
-              </div>
+              // A staged row holds no draft, so its identity is still its
+              // position — only the chapter cards have text to misattribute.
+              <StagedRow key={row.position} questId={questId} row={row} />
             ))
           )}
         </CardContent>
@@ -115,9 +105,18 @@ export default function SkeletonPen({ questId, skeleton, terminus }: {
       {/* THE PEN ON THE CHAPTERS (§2.4, L20): one card per CHAPTER section —
           the payload's own `kind` cell decides, so a question section gets no
           card and the document above stays the only rendering of it. */}
+      {/* THE CARD'S KEY IS ITS IDENTITY (§S5): an address is POSITIONAL, so
+          `address` alone survives a renumber and would let this card keep one
+          chapter's typed title while its `position` input points at the
+          chapter that now answers that address — one more click writes the
+          wrong row. `address` + `title` re-mounts exactly when a different
+          chapter answers the address, and never on an unrelated props merge. */}
       {skeleton.sections.map((section) => (
         section.kind === 'chapter'
-          ? <ChapterPen key={section.address} questId={questId} section={section} />
+          ? (
+            <ChapterPen key={`${section.address}\u0000${section.title}`} questId={questId}
+                        section={section} />
+          )
           : null
       ))}
 
@@ -160,9 +159,11 @@ export default function SkeletonPen({ questId, skeleton, terminus }: {
               re-accept.
             </p>
           ) : (
-            <form method="post" action={door('finalize')} data-testid="finalize-form" className="space-y-1">
+            <form method="post" action={door('finalize')} data-testid="finalize-form"
+                  className="space-y-1" onSubmit={finalizeDoor.submit}>
               <input type="hidden" name="_csrf_token" value={csrfToken()} />
-              <Button type="submit" disabled={!terminus.can_finalize} data-testid="finalize">
+              <Button type="submit" disabled={!terminus.can_finalize || finalizeDoor.posting}
+                      data-testid="finalize">
                 Finalize — accept the skeleton and end the briefing
               </Button>
               {terminus.finalize_refusal && (
@@ -170,10 +171,71 @@ export default function SkeletonPen({ questId, skeleton, terminus }: {
                   {terminus.finalize_refusal}
                 </p>
               )}
+              {finalizeDoor.refusal && (
+                <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
+                  {finalizeDoor.refusal}
+                </p>
+              )}
             </form>
           )}
         </CardContent>
       </Card>
+    </div>
+  )
+}
+
+// ONE staged row and its two disposals (§2.1/§2.8), lifted out of the map so
+// each door can hold its own hook (the rules of hooks). The DOM is identical to
+// the inline row it replaced — same wrapper, same testids, same two forms, same
+// hidden fields — and `key={row.position}` stays at the call site.
+function StagedRow({ questId, row }: { questId: string; row: OutlineStagedRow }) {
+  // One hook per form, never one shared: two doors, two refusals, and the
+  // refusal belongs to the control that was refused.
+  const acceptDoor = usePenDoor(`/quests/${questId}/briefing/dispose`)
+  const rejectDoor = usePenDoor(`/quests/${questId}/briefing/dispose`)
+
+  return (
+    <div data-testid="staged-row" data-position={row.position}
+         className="space-y-1 border-b border-border/40 pb-2 last:border-0 last:pb-0">
+      <div className="flex flex-wrap items-baseline gap-2 text-sm">
+        <span className="font-mono text-muted-foreground">{row.position}</span>
+        <span className="font-medium">{row.title}</span>
+        <Badge variant="secondary" data-testid="staged-state">{row.state}</Badge>
+        {row.intent && <span className="w-full text-muted-foreground">{row.intent}</span>}
+      </div>
+      {/* the stance, whole: how it stands and WHO said why — the row's own
+          triple, or the fact that none was recorded */}
+      <p className="text-xs text-muted-foreground" data-testid="staged-stance">
+        {row.expansion
+          ? `stance ${row.expansion.kind} · set by ${row.expansion.set_by} — ${row.expansion.reason}`
+          : 'no stance recorded'}
+      </p>
+      <div className="flex gap-2">
+        <form method="post" action={`/quests/${questId}/briefing/dispose`} data-testid="staged-accept"
+              onSubmit={acceptDoor.submit}>
+          <input type="hidden" name="_csrf_token" value={csrfToken()} />
+          <input type="hidden" name="position" value={row.position} />
+          <input type="hidden" name="disposition" value="accept" />
+          <Button type="submit" size="sm" disabled={acceptDoor.posting}>Accept</Button>
+          {acceptDoor.refusal && (
+            <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
+              {acceptDoor.refusal}
+            </p>
+          )}
+        </form>
+        <form method="post" action={`/quests/${questId}/briefing/dispose`} data-testid="staged-reject"
+              onSubmit={rejectDoor.submit}>
+          <input type="hidden" name="_csrf_token" value={csrfToken()} />
+          <input type="hidden" name="position" value={row.position} />
+          <input type="hidden" name="disposition" value="reject" />
+          <Button type="submit" size="sm" variant="outline" disabled={rejectDoor.posting}>Reject</Button>
+          {rejectDoor.refusal && (
+            <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
+              {rejectDoor.refusal}
+            </p>
+          )}
+        </form>
+      </div>
     </div>
   )
 }
@@ -189,6 +251,14 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
   const position = section.chapter.position
   const state = section.chapter.state
   const action = `/quests/${questId}/briefing/edit`
+  // Five doors in one card, five hooks, all called unconditionally: the
+  // lifecycle pair is rendered on mutually exclusive arms but a hook may never
+  // depend on one.
+  const titleDoor = usePenDoor(action)
+  const intentDoor = usePenDoor(action)
+  const moveDoor = usePenDoor(action)
+  const restoreDoor = usePenDoor(`/quests/${questId}/briefing/dispose`)
+  const retireDoor = usePenDoor(`/quests/${questId}/briefing/dispose`)
 
   return (
     <Card data-testid="chapter-pen" data-position={position} data-state={state}>
@@ -202,7 +272,7 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
       <CardContent className="space-y-3">
         {/* the title: prefilled with the payload's own cell */}
         <form method="post" action={action} data-testid="chapter-title-form"
-              className="flex flex-wrap items-end gap-2">
+              className="flex flex-wrap items-end gap-2" onSubmit={titleDoor.submit}>
           <input type="hidden" name="_csrf_token" value={csrfToken()} />
           <input type="hidden" name="position" value={position} />
           <div className="min-w-48 flex-1 space-y-1">
@@ -211,13 +281,21 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
             </Label>
             <Input id={`title-${position}`} name="title" defaultValue={section.title} required />
           </div>
-          <Button type="submit" size="sm" variant="outline">Save the title</Button>
+          <Button type="submit" size="sm" variant="outline" disabled={titleDoor.posting}>
+            Save the title
+          </Button>
+          {titleDoor.refusal && (
+            <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
+              {titleDoor.refusal}
+            </p>
+          )}
         </form>
 
         {/* the intent: the whole question. The outline prop carries a chapter's
             TITLE, not its intent (the artefact is a document), so this field is
             write-only — the row keeps its intent unless this names a new one. */}
-        <form method="post" action={action} data-testid="chapter-intent-form" className="space-y-1">
+        <form method="post" action={action} data-testid="chapter-intent-form" className="space-y-1"
+              onSubmit={intentDoor.submit}>
           <input type="hidden" name="_csrf_token" value={csrfToken()} />
           <input type="hidden" name="position" value={position} />
           <Label htmlFor={`intent-${position}`} className="text-xs text-muted-foreground">
@@ -225,7 +303,14 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
           </Label>
           <Textarea id={`intent-${position}`} name="intent" rows={2} required
                     placeholder="write the intent as the row should carry it" />
-          <Button type="submit" size="sm" variant="outline">Write the intent</Button>
+          <Button type="submit" size="sm" variant="outline" disabled={intentDoor.posting}>
+            Write the intent
+          </Button>
+          {intentDoor.refusal && (
+            <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
+              {intentDoor.refusal}
+            </p>
+          )}
         </form>
 
         {/* θ — the shape of attention, with its why (§S4.1, L21) */}
@@ -242,20 +327,30 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
         {/* the order (§S4.2): `move_to` is the target index over the quest's
             chapters, and the arrows name the two neighbours. Out of range is
             the server's `position-unknown`, whose line names the range. */}
-        <form method="post" action={action} data-testid="chapter-move" className="flex flex-wrap items-center gap-2">
+        <form method="post" action={action} data-testid="chapter-move"
+              className="flex flex-wrap items-center gap-2" onSubmit={moveDoor.submit}>
           <input type="hidden" name="_csrf_token" value={csrfToken()} />
           <input type="hidden" name="position" value={position} />
+          {/* TWO submit buttons, ONE hook: `move_to` rides the clicked button
+              into the FormData (`SubmitEvent.submitter`) — dropping it would
+              turn both arrows into a `no-fields` refusal, a control that looks
+              dead. */}
           <Button type="submit" size="sm" variant="outline" name="move_to" value={position - 1}
-                  data-testid="move-up">
+                  data-testid="move-up" disabled={moveDoor.posting}>
             Move ↑
           </Button>
           <Button type="submit" size="sm" variant="outline" name="move_to" value={position + 1}
-                  data-testid="move-down">
+                  data-testid="move-down" disabled={moveDoor.posting}>
             Move ↓
           </Button>
           <span className="text-xs text-muted-foreground">
             the outline&apos;s addresses are positional — the sections at and after the move renumber
           </span>
+          {moveDoor.refusal && (
+            <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
+              {moveDoor.refusal}
+            </p>
+          )}
         </form>
 
         {/* the lifecycle (§S4.1). `retire` takes an active chapter; `restore`
@@ -263,27 +358,41 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
             under it keep their state, and their downward routing is arc 4's. */}
         {state === 'retired' ? (
           <form method="post" action={`/quests/${questId}/briefing/dispose`} data-testid="chapter-restore"
-                className="space-y-1">
+                className="space-y-1" onSubmit={restoreDoor.submit}>
             <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <input type="hidden" name="position" value={position} />
             <input type="hidden" name="disposition" value="restore" />
-            <Button type="submit" size="sm" variant="outline">Restore</Button>
+            <Button type="submit" size="sm" variant="outline" disabled={restoreDoor.posting}>
+              Restore
+            </Button>
             <p className="text-xs text-muted-foreground">
               restored, it is scope and it is owed exactly as it was — the rows under it never moved.
             </p>
+            {restoreDoor.refusal && (
+              <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
+                {restoreDoor.refusal}
+              </p>
+            )}
           </form>
         ) : state === 'active' ? (
           <form method="post" action={`/quests/${questId}/briefing/dispose`} data-testid="chapter-retire"
-                className="space-y-1">
+                className="space-y-1" onSubmit={retireDoor.submit}>
             <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <input type="hidden" name="position" value={position} />
             <input type="hidden" name="disposition" value="retire" />
-            <Button type="submit" size="sm" variant="outline">Retire</Button>
+            <Button type="submit" size="sm" variant="outline" disabled={retireDoor.posting}>
+              Retire
+            </Button>
             <p className="text-xs text-muted-foreground" data-testid="retire-limit">
               retiring keeps every question and claim under this chapter exactly where it is —
               nothing moves them, and the downward routing of a retired chapter is not built yet
               (note §2.7 Hazard 5; arc 4).
             </p>
+            {retireDoor.refusal && (
+              <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
+                {retireDoor.refusal}
+              </p>
+            )}
           </form>
         ) : (
           <p className="text-xs text-muted-foreground" data-testid="chapter-lifecycle-closed">
@@ -323,10 +432,13 @@ function DialForm({ questId, position, field, legend, values, readings, initial,
 }) {
   const [value, setValue] = useState<string | null>(initial)
   const id = `${field}-${position}`
+  // The hook lives INSIDE the dial (a component, so it is legal): θ and the
+  // stance are two instances of one control with two doors of their own.
+  const door = usePenDoor(`/quests/${questId}/briefing/edit`)
 
   return (
     <form method="post" action={`/quests/${questId}/briefing/edit`}
-          data-testid={`chapter-${field}-form`} className="space-y-1">
+          data-testid={`chapter-${field}-form`} className="space-y-1" onSubmit={door.submit}>
       <input type="hidden" name="_csrf_token" value={csrfToken()} />
       <input type="hidden" name="position" value={position} />
       <input type="hidden" name={field} value={value ?? ''} data-testid={`${field}-value`} />
@@ -345,12 +457,19 @@ function DialForm({ questId, position, field, legend, values, readings, initial,
         </Select>
         <Input name="reason" required placeholder="why — required" aria-label={`${legend} — why`}
                data-testid={`${field}-reason`} className="min-w-48 flex-1" />
-        <Button type="submit" size="sm" variant="outline" disabled={value === null}>{save}</Button>
+        <Button type="submit" size="sm" variant="outline" disabled={value === null || door.posting}>
+          {save}
+        </Button>
       </div>
       <p className="text-xs text-muted-foreground">
         the reason is required: the row records who set this and why (an override is a visible
         disposition, never an invisible column).
       </p>
+      {door.refusal && (
+        <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
+          {door.refusal}
+        </p>
+      )}
     </form>
   )
 }
@@ -362,6 +481,14 @@ function DialForm({ questId, position, field, legend, values, readings, initial,
 // artefact, one disposal, never a second write shape.
 function AddChapter({ questId }: { questId: string }) {
   const [stance, setStance] = useState<string | null>(null)
+  // The ONE control that resets on success (§S4): the hard reload this lane
+  // removes was clearing this form, and a preserved state would leave the last
+  // proposal's title/question/reason one click away from a duplicate row. The
+  // stance is `useState` behind a hidden input, so `reset()` cannot clear it.
+  const door = usePenDoor(`/quests/${questId}/briefing/propose`, {
+    resetOnSuccess: true,
+    onSuccess: () => setStance(null),
+  })
 
   return (
     <Card data-testid="add-chapter">
@@ -372,7 +499,8 @@ function AddChapter({ questId }: { questId: string }) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form method="post" action={`/quests/${questId}/briefing/propose`} className="space-y-2">
+        <form method="post" action={`/quests/${questId}/briefing/propose`} className="space-y-2"
+              onSubmit={door.submit}>
           <input type="hidden" name="_csrf_token" value={csrfToken()} />
           <div className="space-y-1">
             <Label htmlFor="add-title" className="text-xs text-muted-foreground">
@@ -410,7 +538,14 @@ function AddChapter({ questId }: { questId: string }) {
             </Label>
             <Input id="add-reason" name="reason" required placeholder="why this chapter, and why this stance" />
           </div>
-          <Button type="submit" size="sm" disabled={stance === null}>Stage the chapter</Button>
+          <Button type="submit" size="sm" disabled={stance === null || door.posting}>
+            Stage the chapter
+          </Button>
+          {door.refusal && (
+            <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
+              {door.refusal}
+            </p>
+          )}
         </form>
       </CardContent>
     </Card>
