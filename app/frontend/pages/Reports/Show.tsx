@@ -4,9 +4,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import AppLayout from '@/layouts/AppLayout'
 import TraceBackPane from '@/components/TraceBackPane'
+import Outline from '@/components/Outline'
 import { csrfToken } from '@/lib/csrf'
 import ShowingOf from '@/components/ShowingOf'
-import { CappedListing, GradeCounts, GradeWord, ReportView, SharedProps } from '@/types'
+import { CappedListing, GradeCounts, GradeWord, Outline as OutlineDocument, ReportView, SharedProps } from '@/types'
 
 // The REPORT VIEW (I08 §4 row 5 / I16 Part 7): the version chain (capped),
 // the standing body's citation map, the binding-pass manifest (read-only),
@@ -28,6 +29,17 @@ import { CappedListing, GradeCounts, GradeWord, ReportView, SharedProps } from '
 // page detects nothing and words nothing. The prose report's sections are
 // unchanged inside the first tab (ProseBody — the same render with or
 // without the view).
+//
+// THE OUTLINE (I49 `contracted-outline`; BRIEF §3's skeleton bullet, §6 L22)
+// rides as the THIRD tab: the quest's contracted outline — the question tree
+// with every unary chain contracted to its deepest question, a chapter always
+// a section, θ visible per section — rendered by the ONE
+// `components/Outline.tsx` from the server's `outline` prop, verbatim. That
+// same component is the Frontier page's outline panel, so the document the
+// operator reads here and the surface they steer from there are one artefact
+// and cannot drift. The tab lives INSIDE the Tabs block, so it is present
+// exactly when the server declares tabs (`#props` always sends `view`), and
+// the prose body, the view tab and the no-`view` fallback are untouched.
 export type VersionRow = {
   id: string
   version_seq: number
@@ -55,6 +67,10 @@ export type ReportProps = {
   staleness: { stale: boolean; pinned_fingerprint: string | null; live_fingerprint: string | null }
   stop_markers: { rule_id: string; phase_no: number; phase_kind: string; reason: string; route: string }[]
   view?: ReportView
+  // the contracted outline from the ONE reader (I49) — optional so a payload
+  // without it renders the component's absent state rather than crashing the
+  // render on `undefined`; the tab itself only exists when `view` does
+  outline?: OutlineDocument
 }
 
 export default function Show() {
@@ -76,6 +92,7 @@ export default function Show() {
             <TabsList>
               <TabsTrigger value="report" data-testid="tab-report">Prose report</TabsTrigger>
               <TabsTrigger value="view" data-testid="tab-view">Graph view</TabsTrigger>
+              <TabsTrigger value="outline" data-testid="tab-outline">Outline</TabsTrigger>
             </TabsList>
             <TabsContent value="report" data-testid="tab-report-content">
               <ProseBody p={p} questId={questId} />
@@ -131,6 +148,9 @@ export default function Show() {
                   ))}
                 </div>
               </section>
+            </TabsContent>
+            <TabsContent value="outline" data-testid="tab-outline-content">
+              <Outline outline={p.outline} testId="outline-report" />
             </TabsContent>
           </Tabs>
         ) : (
