@@ -6,22 +6,21 @@ require_relative "../support/orchestrator_fixtures"
 require_relative "../../lib/kquest/orchestrator/phase_runner"
 require_relative "../../lib/kquest/queries/chapter_coverage"
 
-# I26 `coverage-gate` (I01 DR-31 — the operator's rulings (2) and (3),
-# 2026-12-04): THE TWO COVERAGE ROWS, THE GUARD VARIABLE, AND THE ORDER'S
-# IMMATERIALITY. DR-29's declared proxy ("every staged source has ≥1
-# anchor") is superseded-as-proxy by the skeleton's own predicate — the
-# row STAYS as the structural backstop: `v_unbuilt_chapters` (the ONE
-# reader, Kquest::Queries::ChapterCoverage) loops the build while an
-# ACTIVE chapter has none of the four signals (declaration, built-for
-# claim, filed need, chapter_claims link — OR), for report (ruling (2))
-# and for depth (ruling (3)); breadth and library have no coverage row.
-# Both repeat rows fire `→ decompose (counter-exit)`, so which of them a
-# state reaches first is immaterial — the truth table here proves it on
-# the live seeded table.
+# THE COVERAGE ROWS (I26 `coverage-gate`, I01 DR-31 — the operator's coverage
+# ruling (2), 2026-12-04 — re-earned at I47 `theta-replaces-mode`; BRIEF §6
+# L3). The build LOOPS while an ACTIVE chapter has none of the four signals
+# (declaration, built-for claim, filed need, chapter_claims link — OR) or a
+# staged source is unmined, and it loops for EVERY θ: the base's mode-guarded
+# pair (report / depth only; `library` — the mode both live probes ran — had
+# no coverage row at all) is now ONE θ-free row, which is the mechanism this
+# iteration exists to fix. Both repeat rows fire `→ decompose
+# (counter-exit)`, so which a state reaches first is immaterial — the truth
+# table here proves it on the live seeded table, and the guard variable reads
+# the ONE reader (Kquest::Queries::ChapterCoverage).
 class CoverageRowsTest < Minitest::Test
-  REPORT_GUARD = "quest_mode = report AND v_unbuilt_chapters > 0"
-  DEPTH_GUARD = "quest_mode = depth AND v_unbuilt_chapters > 0"
-  DR29_GUARD = "quest_mode = report AND v_decompose_remaining > 0"
+  # The two θ-free loop rows (DR-29's unmined backstop, DR-31's coverage row).
+  DR29_GUARD = "v_decompose_remaining > 0"
+  COVERAGE_GUARD = "v_unbuilt_chapters > 0"
   LANDED_READER_SHA = "fbde295b" # the I25 integrate SHA — the bytes `chapter_coverage.rb` landed with
   REPEAT = ["decompose", "phase_complete", "decompose", "counter-exit"].freeze
 
@@ -42,51 +41,43 @@ class CoverageRowsTest < Minitest::Test
 
   def shape(row) = [row[:from_phase], row[:event], row[:to_phase], row[:phase_kind_exit]]
 
-  # ── the two rows, their place in the table ─────────────────────────────
+  # ── the two loop rows, their place in the table ───────────────────────
 
-  def test_the_report_coverage_row_sits_below_dr_29_and_directly_above_the_report_hand_off
-    row = rows.find { |r| r[:guard] == REPORT_GUARD }
-    refute_nil row, "the report coverage repeat row"
-    assert_equal 20, row[:ordinal], "ordinal 20: DR-29's unmined row stays 19, the report hand-off moves to 21"
-    assert_equal REPEAT, shape(row), "→ decompose, counter-exit (the counter's exit — no CHECK change)"
-    assert_equal DR29_GUARD, row_at(19)[:guard], "DR-29's row STAYS above it (the structural backstop)"
-    assert_equal ["quest_mode = report", "settle", "autonomy-handoff"],
-                 [row_at(21)[:guard], row_at(21)[:to_phase], row_at(21)[:phase_kind_exit]],
-                 "directly above the report hand-off — nothing specific between"
-    refute_match(/bare_claims|unreferenced|dual_arm_claims/, row[:guard], "no zeros clause (I21's law)")
-    assert_match(/design-law \(I01\/DR-31\)/, row[:evidence], "the row cites its decision")
-    assert_match(/v_unbuilt_chapters = 0/, row[:evidence], "the hand-off's condition is named in the row")
+  def test_the_two_loop_rows_sit_directly_above_the_theta_hand_offs
+    dr29 = rows.find { |r| r[:guard] == DR29_GUARD }
+    coverage = rows.find { |r| r[:guard] == COVERAGE_GUARD }
+    refute_nil dr29, "DR-29's unmined backstop"
+    refute_nil coverage, "the coverage row — ONE, θ-free (the base's mode split is gone)"
+    assert_equal [28, 29], [dr29[:ordinal], coverage[:ordinal]], "the loop leads the decompose block"
+    assert_equal REPEAT, shape(dr29)
+    assert_equal REPEAT, shape(coverage)
+    assert_match(/design-law \(I01\/DR-29\)/, dr29[:evidence], "the row cites its decision")
+    assert_match(/design-law \(I01\/DR-31\)/, coverage[:evidence])
+    assert_match(/v_unbuilt_chapters = 0/, coverage[:evidence], "the hand-off's condition is named in the row")
+    {dr29 => /bare_claims|unreferenced|dual_arm_claims/,
+     coverage => /bare_claims|unreferenced|dual_arm_claims/}.each do |row, zeros|
+      refute_match(zeros, row[:guard], "no zeros clause — the boundary's sweep owns the zeros for decompose")
+    end
+    assert_equal [30, 31, 32], [row_at(30), row_at(31), row_at(32)].map { |r| r[:ordinal] },
+                 "the three θ hand-offs follow the loop"
+    assert_equal %w[settle corroborate explore], [30, 31, 32].map { |o| row_at(o)[:to_phase] },
+                 "balanced → settle, depth → corroborate, breadth → explore"
+    assert_equal ["quest_theta = balanced", "quest_theta = depth", "quest_theta = breadth"],
+                 [30, 31, 32].map { |o| row_at(o)[:guard] }
+    [30, 31, 32].each { |o| assert_equal "autonomy-handoff", row_at(o)[:phase_kind_exit] }
   end
 
-  def test_the_depth_coverage_row_sits_directly_above_the_depth_hand_off
-    row = rows.find { |r| r[:guard] == DEPTH_GUARD }
-    refute_nil row, "the depth coverage repeat row"
-    assert_equal 22, row[:ordinal], "ordinal 22: the report hand-off (21) stays above it, the depth hand-off moves to 23"
-    assert_equal REPEAT, shape(row)
-    assert_equal ["quest_mode = depth", "corroborate", "autonomy-handoff"],
-                 [row_at(23)[:guard], row_at(23)[:to_phase], row_at(23)[:phase_kind_exit]],
-                 "directly above the depth hand-off — nothing specific between"
-    refute_match(/bare_claims|unreferenced|dual_arm_claims/, row[:guard], "no zeros clause")
-    assert_match(/design-law \(I01\/DR-31\)/, row[:evidence])
-  end
-
-  def test_the_four_hand_offs_keep_their_relative_order_and_the_wildcards_close_the_table
-    assert_equal %w[settle corroborate explore survey],
-                 [21, 23, 24, 25].map { |o| row_at(o)[:to_phase] },
-                 "report, depth, breadth, library — the I21 order, the two repeats interleaved above their own hand-off"
-    assert_equal ["quest_mode = report", "quest_mode = depth", "quest_mode = breadth", "quest_mode = library"],
-                 [21, 23, 24, 25].map { |o| row_at(o)[:guard] }
-    # I30 (I01 DR-32): the zeros-refusal route row leads the wildcard block;
-    # ENTRY 4b `budget-enforcement` (R-13) puts the build's budget-pause row
-    # at ordinal 54 (I01 DR-34 moved it four places), so the route row leads
-    # the block at 55 and the base seven follow byte-identical at 56..62.
-    assert_equal 62, rows.size
-    assert_equal %w[decompose budget_exhausted paused], rows[53].values_at(:from_phase, :event, :to_phase)
-    assert_equal %w[any-phase graph_invalid remediate], rows[54].values_at(:from_phase, :event, :to_phase)
-    assert_equal %w[any-phase any-phase any-phase any-phase any-work-phase any-finisher-phase any-work-phase],
-                 rows.last(7).map { |r| r[:from_phase] }, "ordinals 56..62 are the base wildcard block"
+  def test_the_table_closes_with_the_wildcards_and_the_loop_rows_are_the_only_ones
+    assert_equal 69, rows.size
+    assert_equal %w[decompose budget_exhausted paused], rows[32].values_at(:from_phase, :event, :to_phase),
+                 "the build's budget checkpoint closes the decompose block"
+    assert_equal %w[any-phase graph_invalid remediate], rows[61].values_at(:from_phase, :event, :to_phase)
+    assert_equal %w[any-phase any-phase any-phase any-phase any-phase any-work-phase any-finisher-phase any-work-phase],
+                 rows.last(8).map { |r| r[:from_phase] }, "ordinals 62..69 are the wildcard block"
     coverage = rows.select { |r| r[:guard].include?("v_unbuilt_chapters") }
-    assert_equal [20, 22], coverage.map { |r| r[:ordinal] }, "exactly the two coverage rows (ruling (3): no breadth/library twin)"
+    assert_equal [29], coverage.map { |r| r[:ordinal] },
+                 "exactly ONE coverage row — every θ loops the build (BRIEF §6 L3)"
+    refute rows.any? { |r| r[:guard].match?(/mode/) }, "no guard names a retired mode (AC1)"
   end
 
   # ── the guard variable reads the ONE reader ────────────────────────────
@@ -117,27 +108,31 @@ class CoverageRowsTest < Minitest::Test
                     retired, "a retired chapter with nothing is never unbuilt"
     landed = `git -C #{File.expand_path("../..", __dir__)} show #{LANDED_READER_SHA}:lib/kquest/queries/chapter_coverage.rb`
     assert_equal landed, File.read(File.expand_path("../../lib/kquest/queries/chapter_coverage.rb", __dir__)),
-                 "the ONE reader is byte-identical to the bytes I25 landed (read-only for I26 — never re-derived)"
+                 "the ONE reader is byte-identical to the bytes I25 landed (read-only — never re-derived)"
   end
 
-  def test_the_guard_strings_evaluate_under_the_runner
+  # The loop is θ-FREE at the guard level too: the same state evaluates true
+  # for every admitted θ — the base's mode conjuncts are gone.
+  def test_the_loop_guards_evaluate_for_every_theta
     runner = Kquest::Orchestrator::PhaseRunner.new(
       conn: conn, supervisor: Kquest::Engine::SessionSupervisor.new(conn: conn), publisher: nil, stderr: StringIO.new
     )
     chapter(1)
-    conn[:quests].where(id: @quest_id).update(mode: "report")
-    one = Kquest::Orchestrator::GuardValues.new(
+    Kquest::Queries::Theta::THETAS.each do |theta|
+      conn[:quests].where(id: @quest_id).update(theta: theta)
+      fresh = Kquest::Orchestrator::GuardValues.new(
+        conn: conn, quest: conn[:quests].where(id: @quest_id).first, phase: nil,
+        config: {engine: {}, tools: {}, process: {}, stop_rules: []}, session_id: nil, watcher: nil
+      )
+      assert_equal true, runner.send(:evaluate_guard, COVERAGE_GUARD, fresh),
+                   "#{theta}: an unbuilt chapter loops the build"
+    end
+    conn[:chapters].where(quest_id: @quest_id).update(state: "retired")
+    built = Kquest::Orchestrator::GuardValues.new(
       conn: conn, quest: conn[:quests].where(id: @quest_id).first, phase: nil,
       config: {engine: {}, tools: {}, process: {}, stop_rules: []}, session_id: nil, watcher: nil
     )
-    assert_equal true, runner.send(:evaluate_guard, REPORT_GUARD, one), "report, one unbuilt"
-    assert_equal false, runner.send(:evaluate_guard, DEPTH_GUARD, one), "the depth twin names depth ONLY"
-    conn[:quests].where(id: @quest_id).update(mode: "depth")
-    two = Kquest::Orchestrator::GuardValues.new(
-      conn: conn, quest: conn[:quests].where(id: @quest_id).first, phase: nil,
-      config: {engine: {}, tools: {}, process: {}, stop_rules: []}, session_id: nil, watcher: nil
-    )
-    assert_equal true, runner.send(:evaluate_guard, DEPTH_GUARD, two)
-    assert_equal false, runner.send(:evaluate_guard, REPORT_GUARD, two)
+    assert_equal false, runner.send(:evaluate_guard, COVERAGE_GUARD, built),
+                 "no active unbuilt chapter → the hand-off may fire"
   end
 end

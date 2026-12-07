@@ -25,7 +25,8 @@ module OrchestratorFixtures
   # minted explicitly by the tests that need them.
   def mint_tenancy(conn, topic: "Orchestrator fixture quest", state: "active",
                    web_call_budget: 16, token_budget: 1_000_000, spend_budget_usd: 1.0,
-                   process_config: {}, model_config: {})
+                   process_config: {}, model_config: {},
+                   theta: "balanced", stop: "scope-complete")
     user_id = conn[:users].insert(handle: "gh-#{SecureRandom.hex(6)}",
                                   github_uid: SecureRandom.uuid,
                                   username: "u#{SecureRandom.hex(6)}",
@@ -33,7 +34,7 @@ module OrchestratorFixtures
     quest_id = conn[:quests].insert(
       user_id: user_id, topic: topic, state: state,
       web_call_budget: web_call_budget, token_budget: token_budget,
-      spend_budget_usd: spend_budget_usd,
+      spend_budget_usd: spend_budget_usd, theta: theta, stop: stop,
       process_config: Sequel.lit("?::jsonb", JSON.generate(process_config)),
       model_config: Sequel.lit("?::jsonb", JSON.generate(model_config))
     )
@@ -41,13 +42,17 @@ module OrchestratorFixtures
   end
 
   # A quest with its steering config (the budgets are the quest columns, L9;
-  # process_config is the quest-local config carrier, R-060/R-064).
+  # process_config is the quest-local config carrier, R-060/R-064; θ and `stop`
+  # are the I47 dial and terminus axis — their defaults are the columns' own,
+  # so every pre-I47 caller is unchanged).
   def mint_quest(conn, user_id:, topic: "Orchestrator fixture quest", state: "active",
                  web_call_budget: 16, token_budget: 1_000_000, spend_budget_usd: 1.0,
-                 process_config: {}, model_config: {})
+                 process_config: {}, model_config: {},
+                 theta: "balanced", stop: "scope-complete")
     quest_id = conn[:quests].insert(
       user_id: user_id, topic: topic, state: state, web_call_budget: web_call_budget,
       token_budget: token_budget, spend_budget_usd: spend_budget_usd,
+      theta: theta, stop: stop,
       process_config: Sequel.lit("?::jsonb", JSON.generate(process_config)),
       model_config: Sequel.lit("?::jsonb", JSON.generate(model_config))
     )

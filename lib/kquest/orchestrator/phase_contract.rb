@@ -140,6 +140,13 @@ module Kquest
                                                                  supervisor: nil)
       end
 
+      # The ONE θ reader (I47 `theta-replaces-mode`; BRIEF §6 L5): the round's
+      # band and every chapter's resolved θ come from Kquest::Queries::Theta —
+      # the prompt never re-derives a θ→kind mapping (AC3).
+      def theta_reader
+        @theta_reader ||= Kquest::Queries::Theta.new(conn: @conn)
+      end
+
       def repair_teach_cap
         Integer(@config.fetch(:process)[REPAIR_TEACH_CAP_KEY])
       rescue TypeError, ArgumentError
@@ -184,10 +191,12 @@ module Kquest
         chapters = @conn[:chapters].where(quest_id: quest_id).order(:position).to_a
         return ["CHAPTERS: none seeded"] if chapters.empty?
 
+        resolved = theta_reader.chapters(quest_id: quest_id).to_h { |c| [c.fetch(:id), c] }
         ["CHAPTERS (the skeleton — chapter N answers question N above):"] +
           chapters.map do |c|
             state = c.fetch(:state) == "active" ? "" : " (#{c.fetch(:state)})"
-            "CHAPTER #{c.fetch(:position)} — \"#{c.fetch(:title)}\"#{state}"
+            theta_cell = " [theta=#{resolved.fetch(c.fetch(:id)).fetch(:theta)}]"
+            "CHAPTER #{c.fetch(:position)} — \"#{c.fetch(:title)}\"#{state}#{theta_cell}"
           end
       end
 
@@ -237,7 +246,39 @@ module Kquest
                 "first part cannot assemble; seed the row (config/db/seeds.rb) — a config " \
                 "defect is caught loud at assembly, never silently"
         end
-        "TASK: #{preamble_text}\n\n#{text}"
+        "TASK: #{band_text("#{preamble_text}\n\n#{text}")}"
+      end
+
+      # THE CLOSED θ PLACEHOLDER VOCABULARY (I47 `theta-replaces-mode`; BRIEF §6
+      # L5/L10): the seeded instruments are band-parameterised, and the round's
+      # shape reaches them through exactly four names — `%{theta}`,
+      # `%{fan_out}`, `%{effort}`, `%{order}` — substituted from the ONE band
+      # table (Kquest::Queries::Theta) at the ONE load site. A text naming any
+      # OTHER name is a teaching refusal, never a silent `format` no-op: the
+      # same law the missing-row raise above follows (a config defect is caught
+      # loud at assembly). A literal `%` in a future text ("50% of the field")
+      # is caught the same way — Ruby's `format` refuses it, and the refusal
+      # names the four admitted placeholders and the escaping rule.
+      PLACEHOLDERS = %w[theta fan_out effort order].freeze
+
+      def band_text(text)
+        strays = text.scan(/%\{([a-zA-Z_][a-zA-Z0-9_]*)\}/).flatten.uniq - PLACEHOLDERS
+        unless strays.empty?
+          raise Kquest::Engine::Error,
+                "the phase task text names %{#{strays.first}} — the closed θ placeholder " \
+                "vocabulary is #{PLACEHOLDERS.map { |p| "%{#{p}}" }.join(', ')} (I47; seed the row " \
+                "with one of those, or write the literal without a %)"
+        end
+
+        values = theta_reader.values(quest_id: quest_id)
+        band = values.fetch(:band)
+        format(text, theta: values.fetch(:theta), fan_out: band.fetch(:fan_out),
+                     effort: band.fetch(:effort), order: band.fetch(:order))
+      rescue ArgumentError, TypeError, KeyError => e
+        raise Kquest::Engine::Error,
+              "the phase task text carries a '%' that is not one of the four θ placeholders " \
+              "(#{(PLACEHOLDERS.map { |p| "%{#{p}}" }).join(', ')}) — #{e.message}; a literal " \
+              "percent is written '%%' (I47; the prompt is the codebook, BRIEF §6 L10)"
       end
 
       # The SHARED PREAMBLE (quest restructure stage 2, I19 `settle`; I01
@@ -323,6 +364,7 @@ module Kquest
       def boundary_state
         kind = @phase.fetch(:kind)
         parts = []
+        parts.concat(theta_lines)
         mass_row = @conn[:v_frontier_mass].where(quest_id: quest_id).first
         parts << "MASS: open=#{mass_row ? mass_row.fetch(:open_entries) : 0} " \
                  "mass=#{mass_row ? mass_row.fetch(:mass) : 0}"
@@ -471,6 +513,39 @@ module Kquest
         markers = carried_stop_markers
         parts << "STOP MARKERS: #{markers.join(' | ')}" unless markers.empty?
         parts.join("\n")
+      end
+
+      # THE ROUND'S SHAPE, NAMED (I47 `theta-replaces-mode`; BRIEF §6 L5, §4.2;
+      # AC9): every boundary state carries the resolved shape — θ, the band's
+      # kind, the effort band, the fan-out ceiling and the traversal order,
+      # plus the terminus axis — because θ is read at EVERY boundary and the
+      # round the agent is about to work IS that shape. A chapter whose own θ
+      # differs from the quest's is named too, one line each, position order:
+      # an override is a visible disposition, never an invisible column
+      # (note-20261207T0018Z §2.1), capped with the house's honest (+N more).
+      def theta_lines
+        values = theta_reader.values(quest_id: quest_id)
+        band = values.fetch(:band)
+        lines = ["THETA: #{theta_cell(band, theta: values.fetch(:theta))} stop=#{values.fetch(:stop)}"]
+        overrides = theta_reader.chapters(quest_id: quest_id).reject { |c| c.fetch(:inherited) }
+        return lines if overrides.empty?
+
+        shown = overrides.first(UNBUILT_CHAPTERS_CAP)
+        shown.each do |c|
+          lines << "THETA OVERRIDES: ch.#{c.fetch(:position)} \"#{c.fetch(:title)}\" " \
+                   "theta=#{c.fetch(:theta)} set_by=#{c.fetch(:set_by)} " \
+                   "reason=\"#{c.fetch(:reason)}\" #{theta_cell(theta_reader.band(c.fetch(:theta)))}"
+        end
+        if overrides.size > shown.size
+          lines << "THETA OVERRIDES: (+#{overrides.size - shown.size} more)"
+        end
+        lines
+      end
+
+      def theta_cell(band, theta: nil)
+        prefix = theta ? "theta=#{theta} " : ""
+        "#{prefix}band=#{band.fetch(:kind)} effort=#{band.fetch(:effort)} " \
+          "fan-out=#{band.fetch(:fan_out)} order=#{band.fetch(:order)}"
       end
 
       VIOLATIONS_CAP = 12

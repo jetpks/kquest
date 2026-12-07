@@ -2,7 +2,7 @@ test/actions/authorize_user_test.rb	0.089735
 test/actions/csrf_rejection_test.rb	0.058346
 test/actions/dashboard_add_workspace_member_test.rb	0.165277
 test/actions/dashboard_create_public_grant_test.rb	0.198514
-test/actions/dashboard_create_quest_mode_test.rb	0.147578
+test/actions/dashboard_create_quest_theta_test.rb	0.147578
 test/actions/dashboard_create_quest_test.rb	0.159257
 test/actions/dashboard_create_workspace_grant_test.rb	0.207687
 test/actions/dashboard_create_workspace_test.rb	0.153880
@@ -161,7 +161,7 @@ test/slices/quest_costs_export_test.rb	0.119418
 test/slices/quest_costs_index_test.rb	0.199375
 test/slices/quest_pause_test.rb	0.140808
 test/slices/quest_resume_test.rb	0.144418
-test/slices/quest_show_mode_test.rb	0.176103
+test/slices/quest_show_theta_test.rb	0.176103
 test/slices/quest_show_test.rb	0.328990
 test/slices/quest_test.rb	0.070411
 test/slices/reports_body_encoding_test.rb	0.102234

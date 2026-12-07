@@ -253,7 +253,7 @@ class CorroborateSchemaTest < Minitest::Test
 
   def test_the_transition_checks_admit_the_five_rows_and_refuse_unknown_legs
     insert_transition(from: "briefing-init", event: "phase_complete",
-                      guard: "agenda_staged AND quest_mode = depth", to: "corroborate",
+                      guard: "agenda_staged AND quest_theta = depth", to: "corroborate",
                       exit_kind: "autonomy-handoff")
     insert_transition(from: "corroborate", event: "phase_complete",
                       guard: "v_corroborate_queue > 0", to: "corroborate",
@@ -262,9 +262,9 @@ class CorroborateSchemaTest < Minitest::Test
                       guard: "v_corroborate_queue = 0", to: "synthesis",
                       exit_kind: "queue-drained-exit")
     insert_transition(from: "decompose", event: "phase_complete",
-                      guard: "quest_mode = report", to: "settle", exit_kind: "autonomy-handoff")
+                      guard: "quest_theta = balanced", to: "settle", exit_kind: "autonomy-handoff")
     insert_transition(from: "decompose", event: "phase_complete",
-                      guard: "quest_mode = depth", to: "corroborate", exit_kind: "autonomy-handoff")
+                      guard: "quest_theta = depth", to: "corroborate", exit_kind: "autonomy-handoff")
     assert_equal 5, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count
 
     assert_raises(Sequel::CheckConstraintViolation) do

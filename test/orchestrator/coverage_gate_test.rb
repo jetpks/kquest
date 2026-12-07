@@ -9,16 +9,19 @@ require_relative "../../lib/kquest/orchestrator/phase_contract"
 require_relative "../../lib/kquest/engine/session_supervisor"
 require_relative "../../lib/kquest/queries/chapter_coverage"
 
-# I26 `coverage-gate` (I01 DR-31 — the operator's rulings (2) and (3),
-# 2026-12-04): THE COVERAGE-GATED HAND-OFF, pinned BOTH WAYS on the REAL
-# runner and the live seeded `phase_transitions`. The build REPEATS while
-# an ACTIVE chapter is unbuilt (none of the four signals — declaration,
-# built-for claim, filed need open or closed, chapter_claims link — OR) OR
-# a staged source is unmined (DR-29's row, the structural backstop); the
-# hand-off is reached only when BOTH counters read zero. Report and depth
-# loop; breadth and library hand off UNCHANGED (ruling (3) — their terminus
-# is the budget). Which repeat row a state reaches first is immaterial: both
-# fire → decompose (counter-exit). The loop's backstops are the wildcards.
+# I47 `theta-replaces-mode` re-earns I26's coverage gate (I01 DR-31) on the
+# live seeded `phase_transitions`: THE BUILD'S LOOP IS θ-FREE. It REPEATS for
+# EVERY θ while an ACTIVE chapter is unbuilt (none of the four signals —
+# declaration, built-for claim, filed need open or closed, chapter_claims
+# link — OR) or a staged source is unmined (DR-29's row, the structural
+# backstop), and the θ hand-off is reached only when BOTH counters read zero
+# (BRIEF §6 L3 — "the build loops until every chapter is worked" is not a
+# θ-dependent law). The base's ruling (3) split — report and depth loop,
+# breadth and library hand off "unchanged" at the budget — is exactly the
+# mechanism that left the two live library quests with 11 of 16 chapters dark,
+# and it is retired with the mode. Which repeat row a state reaches first is
+# immaterial: both fire → decompose (counter-exit). The loop's backstops are
+# the wildcards.
 class CoverageGateTest < Minitest::Test
   def setup
     @tenancy = OrchestratorFixtures.mint_tenancy(conn)
@@ -47,7 +50,11 @@ class CoverageGateTest < Minitest::Test
 
   def read_config = @runner.send(:read_config, quest_row)
 
-  def mode(name) = conn[:quests].where(id: @quest_id).update(mode: name)
+  # The dial is written where the operator writes it (the quest row), and the
+  # runner's live re-read sees it at the next boundary (BRIEF §6 L5).
+  def dial(theta:, stop: "scope-complete")
+    conn[:quests].where(id: @quest_id).update(theta: theta, stop: stop)
+  end
 
   def chapter(position, title: "chapter #{position}", state: "active")
     conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: position,
@@ -129,17 +136,17 @@ class CoverageGateTest < Minitest::Test
                                      snapshot: "an unmined primer")
   end
 
-  # ── report mode: repeat while unbuilt OR unmined, hand off when both are zero ──
+  # ── the balanced band: repeat while unbuilt OR unmined, hand off when both are zero ──
 
   def test_a_report_quest_with_an_unbuilt_chapter_repeats_decompose_and_the_prompt_names_it
-    mode("report")
+    dial(theta: "balanced")
     chapter(1, title: "the decay horizon")
     chapter(2, title: "the decay rate")
     chapter(3, title: "the worked one")
     declare(conn[:chapters].where(quest_id: @quest_id, position: 3).first[:id], phase_id: completed_decompose)
 
     assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)]
-    assert_equal 20, matched.fetch(:ordinal), "the DR-31 coverage row fires (nothing unmined — DR-29's row is guard-false)"
+    assert_equal 29, matched.fetch(:ordinal), "the DR-31 coverage row fires (nothing unmined — DR-29's row is guard-false)"
 
     verdict = boundary(complete_round(1))
     assert_equal :entered, verdict
@@ -181,7 +188,7 @@ class CoverageGateTest < Minitest::Test
     "a_filed_open_need" => :open_need, "a_filed_closed_need" => :closed_need,
     "a_chapter_claims_link" => :link }.each do |signal, kind|
     define_method("test_a_report_quest_whose_only_chapter_is_built_by_#{signal}_hands_off_to_settle") do
-      mode("report")
+      dial(theta: "balanced")
       cid = chapter(1)
       phase_id = completed_decompose
       case kind
@@ -194,7 +201,7 @@ class CoverageGateTest < Minitest::Test
 
       assert_equal 0, Kquest::Queries::ChapterCoverage.new(conn: conn).count(quest_id: @quest_id), "#{signal} alone"
       assert_equal ["settle", "autonomy-handoff"], [matched.fetch(:to_phase), exit_label(matched)], signal
-      assert_equal 21, matched.fetch(:ordinal), "the report hand-off row itself (not a repeat)"
+      assert_equal 30, matched.fetch(:ordinal), "the θ hand-off row itself (not a repeat)"
 
       assert_equal :entered, boundary(phase_id)
       assert_equal "settle", latest_kind, "#{signal}: one built chapter, nothing unmined → settle"
@@ -203,14 +210,14 @@ class CoverageGateTest < Minitest::Test
   end
 
   def test_a_built_report_quest_with_an_unmined_source_still_repeats_on_dr_29_s_row
-    mode("report")
+    dial(theta: "balanced")
     chapter(1)
     source = stage_unmined_source
     phase_id = completed_decompose
     declare(conn[:chapters].where(quest_id: @quest_id, position: 1).first[:id], phase_id: phase_id)
 
     assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)]
-    assert_equal 19, matched.fetch(:ordinal), "DR-29's unmined row STILL fires — the structural backstop stays"
+    assert_equal 28, matched.fetch(:ordinal), "DR-29's unmined row STILL fires — the structural backstop stays"
 
     conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], reading: "a reading",
                            byte_start: 0, byte_end: 8, snapshot_byte_count: "an unmined primer".bytesize)
@@ -218,70 +225,78 @@ class CoverageGateTest < Minitest::Test
   end
 
   def test_the_repeat_is_repeat_while_unbuilt_or_unmined_and_the_row_order_is_immaterial
-    mode("report")
+    dial(theta: "balanced")
     chapter(1)
     source = stage_unmined_source
     phase_id = completed_decompose
 
     both = matched                                   # unbuilt + unmined → DR-29's row first (ordinal 19)
-    assert_equal [19, "decompose", "counter-exit"], [both[:ordinal], both[:to_phase], exit_label(both)]
+    assert_equal [28, "decompose", "counter-exit"], [both[:ordinal], both[:to_phase], exit_label(both)]
 
     declare(conn[:chapters].where(quest_id: @quest_id, position: 1).first[:id], phase_id: phase_id)
     unmined_only = matched                           # built + unmined → still DR-29's row
-    assert_equal [19, "decompose", "counter-exit"], [unmined_only[:ordinal], unmined_only[:to_phase], exit_label(unmined_only)]
+    assert_equal [28, "decompose", "counter-exit"], [unmined_only[:ordinal], unmined_only[:to_phase], exit_label(unmined_only)]
 
     conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], reading: "a reading",
                            byte_start: 0, byte_end: 8, snapshot_byte_count: "an unmined primer".bytesize)
     conn[:chapters].where(quest_id: @quest_id).update(state: "retired")
-    chapter(2)                                       # unbuilt + mined → the DR-31 row (ordinal 20)
+    chapter(2)                                       # unbuilt + mined → the DR-31 row (ordinal 29)
     unbuilt_only = matched
-    assert_equal [20, "decompose", "counter-exit"], [unbuilt_only[:ordinal], unbuilt_only[:to_phase], exit_label(unbuilt_only)]
+    assert_equal [29, "decompose", "counter-exit"], [unbuilt_only[:ordinal], unbuilt_only[:to_phase], exit_label(unbuilt_only)]
     assert_equal [both[:to_phase], exit_label(both)], [unbuilt_only[:to_phase], exit_label(unbuilt_only)],
                  "whichever repeat row a state reaches first, the outcome is the same: → decompose, counter-exit"
 
     declare(conn[:chapters].where(quest_id: @quest_id, position: 2).first[:id], phase_id: phase_id)
     drained = matched                                # built + mined → the hand-off
-    assert_equal [21, "settle", "autonomy-handoff"], [drained[:ordinal], drained[:to_phase], exit_label(drained)]
+    assert_equal [30, "settle", "autonomy-handoff"], [drained[:ordinal], drained[:to_phase], exit_label(drained)]
   end
 
-  # ── depth mode: the coverage loop only (ruling (3)) ────────────────────
+  # ── the depth band: the SAME loop, then its own hand-off ──────────────
 
   def test_a_depth_quest_with_an_unbuilt_chapter_repeats_decompose_and_hands_off_to_corroborate_when_built
-    mode("depth")
+    dial(theta: "depth")
     cid = chapter(1)
     phase_id = completed_decompose
 
     assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)]
-    assert_equal 22, matched.fetch(:ordinal), "the depth twin"
+    assert_equal 29, matched.fetch(:ordinal), "the ONE coverage row — the base's depth twin merged into it"
     assert_equal :entered, boundary(phase_id)
-    assert_equal "decompose", latest_kind, "the build REPEATS in depth mode"
+    assert_equal "decompose", latest_kind, "the build REPEATS at depth"
 
     declare(cid, phase_id: phase_id)
-    stage_unmined_source # DR-29's row is report-only: depth does not loop on the unmined counter (declared)
+    stage_unmined_source # the loop is θ-free: an unmined source repeats the build at EVERY θ
+    assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)]
+    assert_equal 28, matched.fetch(:ordinal), "DR-29's unmined row — no θ exemption"
+
+    conn[:quest_sources].where(quest_id: @quest_id).delete
     assert_equal ["corroborate", "autonomy-handoff"], [matched.fetch(:to_phase), exit_label(matched)]
-    assert_equal 23, matched.fetch(:ordinal)
+    assert_equal 31, matched.fetch(:ordinal), "the depth band's hand-off"
   end
 
-  # ── breadth and library: NO coverage row — the hand-off fires UNCHANGED ──
+  # ── the breadth band: the loop applies HERE TOO (the failure this fixes) ──
 
-  [["breadth", "explore", 24], ["library", "survey", 25]].each do |mode_name, kind, ordinal|
-    define_method("test_a_#{mode_name}_quest_with_an_unbuilt_chapter_hands_off_to_#{kind}_unchanged") do
-      mode(mode_name)
-      chapter(1)
+  [["breadth", "explore", 32], ["depth", "corroborate", 31]].each do |theta, kind, ordinal|
+    define_method("test_a_#{theta}_quest_with_an_unbuilt_chapter_loops_the_build_then_hands_off_to_#{kind}") do
+      dial(theta: theta)
+      cid = chapter(1)
       phase_id = completed_decompose
 
       assert_equal 1, Kquest::Queries::ChapterCoverage.new(conn: conn).count(quest_id: @quest_id)
-      assert_equal [kind, "autonomy-handoff"], [matched.fetch(:to_phase), exit_label(matched)], mode_name
-      assert_equal ordinal, matched.fetch(:ordinal), "#{mode_name}: its hand-off row, no coverage row above it"
+      assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)],
+                   "#{theta}: an unbuilt chapter loops the build"
       assert_equal :entered, boundary(phase_id)
-      assert_equal kind, latest_kind
+      assert_equal "decompose", latest_kind
+
+      declare(cid, phase_id: phase_id)
+      assert_equal [kind, "autonomy-handoff"], [matched.fetch(:to_phase), exit_label(matched)], theta
+      assert_equal ordinal, matched.fetch(:ordinal), "#{theta}: its band's hand-off row, once the build holds"
     end
   end
 
   # ── the edges the predicate declares ───────────────────────────────────
 
   def test_a_retired_or_further_work_chapter_with_nothing_does_not_repeat_the_build
-    mode("report")
+    dial(theta: "balanced")
     chapter(1, state: "retired")
     chapter(2, state: "further_work")
     phase_id = completed_decompose
@@ -292,7 +307,7 @@ class CoverageGateTest < Minitest::Test
   end
 
   def test_a_quest_with_no_chapters_reads_zero_and_hands_off
-    mode("report")
+    dial(theta: "balanced")
     phase_id = completed_decompose
 
     assert_equal 0, Kquest::Queries::ChapterCoverage.new(conn: conn).count(quest_id: @quest_id),
@@ -302,7 +317,7 @@ class CoverageGateTest < Minitest::Test
   end
 
   def test_the_phase_cap_backstop_still_routes_an_unbuilt_build_to_synthesis
-    mode("report")
+    dial(theta: "balanced")
     chapter(1)
     conn[:quests].where(id: @quest_id)
                  .update(process_config: Sequel.lit("?::jsonb", JSON.generate("quest.max_phases" => 1)))

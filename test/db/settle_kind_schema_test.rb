@@ -5,12 +5,15 @@ require_relative "../support/orchestrator_fixtures"
 require_relative "../support/pipeline_fixtures"
 require_relative "../../lib/kquest/queries/settle_queue"
 
-# The I19 `settle` schema proofs (quest restructure stage 2, AC2): the LIVE
-# database carries the widened vocabularies — `ck_phases_kind` (seven kinds,
-# 'settle' last, 'mining' still refused), the three `phase_transitions` CHECKs
-# (the settle rows' legs admitted, unknown legs/labels refused), and
-# `quests.mode` (default 'report', the four questions admitted, everything
-# else and NULL refused) — plus the derived queue's ONE reader: SettleQueue
+# The I19 `settle` schema proofs (quest restructure stage 2, AC2), re-pointed
+# at I47 `theta-replaces-mode`: the LIVE database carries the kind vocabulary
+# (`ck_phases_kind`, 'settle' admitted, 'mining' still refused), the three
+# `phase_transitions` CHECKs (the settle rows' legs admitted, unknown
+# legs/labels refused), and the θ/`stop` trio that replaced `quests.mode`
+# (`theta` default 'balanced' admitting the three postures, `stop` default
+# 'scope-complete' admitting the two termini, `theta_set_by` default
+# 'operator' — everything outside a CHECK, and NULL, refused) — plus the
+# derived queue's ONE reader: SettleQueue
 # counts open needs FILED BESIDE a chapter and claims under ACTIVE chapters
 # that neither terminate nor close by derivation (a claim owed by two
 # chapters counts once, lists twice; a retired chapter owes nothing). The
@@ -101,7 +104,7 @@ class SettleKindSchemaTest < Minitest::Test
 
   def test_the_transition_checks_admit_the_settle_rows
     insert_transition(from: "briefing-init", event: "phase_complete",
-                      guard: "agenda_staged AND quest_mode = report", to: "settle",
+                      guard: "agenda_staged AND quest_theta = balanced", to: "settle",
                       exit_kind: "autonomy-handoff")
     insert_transition(from: "settle", event: "phase_complete",
                       guard: "v_settle_queue > 0", to: "settle",
@@ -134,33 +137,59 @@ class SettleKindSchemaTest < Minitest::Test
     assert_empty conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).to_a
   end
 
-  # ── the quest's question ──────────────────────────────────────────────
+  # ── the quest's dial and terminus axis (I47; BRIEF §6 L5/L6) ─────────
 
-  def test_quests_mode_defaults_to_report
-    assert_equal "report", conn[:quests].where(id: @quest_id).first[:mode]
+  def test_the_quest_carries_the_column_defaults
+    row = conn[:quests].where(id: @quest_id).first
+    assert_equal "balanced", row[:theta], "the dial's default (§S3: balanced)"
+    assert_equal "scope-complete", row[:stop], "the terminus axis's default"
+    assert_equal "operator", row[:theta_set_by], "who set it — the default is the operator"
+    assert_nil row[:theta_reason], "a default carries no why"
   end
 
-  def test_quests_mode_admits_the_four_questions
-    %w[depth breadth library report].each do |mode|
-      conn[:quests].where(id: @quest_id).update(mode: mode)
-      assert_equal mode, conn[:quests].where(id: @quest_id).first[:mode]
+  def test_quests_theta_admits_the_three_postures
+    Kquest::Queries::Theta::THETAS.each do |theta|
+      conn[:quests].where(id: @quest_id).update(theta: theta)
+      assert_equal theta, conn[:quests].where(id: @quest_id).first[:theta]
     end
   end
 
-  def test_the_mode_constraint_is_named_ck_quests_mode
-    name = conn.fetch("SELECT conname FROM pg_constraint WHERE conrelid = 'quests'::regclass " \
-                      "AND pg_get_constraintdef(oid) LIKE '%mode = ANY%'").first&.fetch(:conname)
-    assert_equal "ck_quests_mode", name, "the column's CHECK is the named constraint (I01 DR-24)"
+  def test_quests_stop_admits_the_two_termini
+    Kquest::Queries::Theta::STOPS.each do |stop|
+      conn[:quests].where(id: @quest_id).update(stop: stop)
+      assert_equal stop, conn[:quests].where(id: @quest_id).first[:stop]
+    end
   end
 
-  def test_quests_mode_refuses_an_unknown_word_and_null
+  def test_the_theta_checks_are_the_named_constraints
+    %w[ck_quests_theta ck_quests_stop ck_quests_theta_set_by].each do |name|
+      n = conn.fetch("SELECT count(*) AS n FROM pg_constraint WHERE conrelid = 'quests'::regclass " \
+                     "AND conname = ?", name).first.fetch(:n)
+      assert_equal 1, n, "#{name}: the column's CHECK is a NAMED constraint"
+    end
+    names = conn.fetch("SELECT conname FROM pg_constraint WHERE conrelid = 'quests'::regclass " \
+                       "AND contype = 'c' ORDER BY conname").select_map(:conname)
+    assert_equal %w[ck_quests_provenance ck_quests_provenance_pair ck_quests_spend_budget ck_quests_state
+                    ck_quests_stop ck_quests_theta ck_quests_theta_set_by ck_quests_token_budget
+                    ck_quests_topic_nonempty ck_quests_web_budget], names,
+                 "the quests CHECK set — the retired column's CHECK is not among them (AC1)"
+  end
+
+  def test_the_theta_checks_refuse_an_unknown_word_and_null
     assert_raises(Sequel::CheckConstraintViolation) do
-      conn.transaction { conn[:quests].where(id: @quest_id).update(mode: "fast") }
+      conn.transaction { conn[:quests].where(id: @quest_id).update(theta: "fast") }
+    end
+    assert_raises(Sequel::CheckConstraintViolation) do
+      conn.transaction { conn[:quests].where(id: @quest_id).update(stop: "whenever") }
+    end
+    assert_raises(Sequel::CheckConstraintViolation) do
+      conn.transaction { conn[:quests].where(id: @quest_id).update(theta_set_by: "nobody") }
     end
     assert_raises(Sequel::NotNullConstraintViolation) do
-      conn.transaction { conn[:quests].where(id: @quest_id).update(mode: nil) }
+      conn.transaction { conn[:quests].where(id: @quest_id).update(theta: nil) }
     end
-    assert_equal "report", conn[:quests].where(id: @quest_id).first[:mode]
+    row = conn[:quests].where(id: @quest_id).first
+    assert_equal %w[balanced scope-complete operator], [row[:theta], row[:stop], row[:theta_set_by]]
   end
 
   # ── the derived queue's needs side ────────────────────────────────────

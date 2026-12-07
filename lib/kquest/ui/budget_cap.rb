@@ -3,7 +3,8 @@
 module Kquest
   module Ui
     # The budget columns' ceilings, read from the LIVE catalog — never a Ruby
-    # list (the `OperatorWrite.quest_modes` precedent, I01 DR-26): a budget the
+    # list (the `OperatorWrite.thetas` precedent, the θ catalog reader this
+    # tree carries since I47; originally I01 DR-26): a budget the
     # database would refuse is the action layer's teaching 422, never a 500
     # (I01 DR-27 — the upper-bound twin of the I17 Part 8 ruling, "a negative
     # budget is the 422's teaching line, never a DB CHECK 500").

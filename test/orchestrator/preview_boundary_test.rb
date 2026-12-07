@@ -79,11 +79,11 @@ class PreviewBoundaryTest < Minitest::Test
                    terminal: {type: "primary-empirical", basis: "the shakedown"})
     d = mint_claim(4, "the other grounding claim")
     derive(c, d)
-    # I21 explore-survey: every mode hands off, so a completed agenda round
-    # now HAS a matched row (breadth → explore) — and the zeros still own the
-    # red: the boundary refuses at the sweep (step 1) before the table is
-    # consulted, whatever the matched row.
-    conn[:quests].where(id: @quest_id).update(mode: "breadth")
+    # I47: every θ hands off, so a completed agenda round HAS a matched row
+    # (breadth → explore) — and the zeros still own the red: the boundary
+    # refuses at the sweep (step 1) before the table is consulted, whatever
+    # the matched row.
+    conn[:quests].where(id: @quest_id).update(theta: "breadth")
     complete_phase("decompose")
 
     p = preview
@@ -169,12 +169,11 @@ class PreviewBoundaryTest < Minitest::Test
   # ── the GREEN shape ───────────────────────────────────────────────────
 
   def test_the_green_shape
-    OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
-                                     snapshot: "unmined fixture text")
-    # I21 explore-survey: every mode hands off — the matched row for a
-    # completed agenda round is the mode's kind (breadth → explore), never
-    # the legacy counter-exit (unreachable since the hand-off covers all four).
-    conn[:quests].where(id: @quest_id).update(mode: "breadth")
+    # no unmined source: the build's loop is θ-free (BRIEF §6 L3), so a mined
+    # corpus is what lets the θ hand-off be the matched row. The breadth band's
+    # kind (explore) is the row a completed agenda round reaches — never the
+    # legacy counter-exit.
+    conn[:quests].where(id: @quest_id).update(theta: "breadth")
     complete_phase("decompose")
 
     p = preview
@@ -187,7 +186,7 @@ class PreviewBoundaryTest < Minitest::Test
     assert_nil p.fetch(:firing_rule)
     transition = p.fetch(:transition)
     refute_nil transition, "the breadth hand-off row matched"
-    assert_equal "explore", transition.fetch(:to_phase), "the ONE agenda round, then the kind"
+    assert_equal "explore", transition.fetch(:to_phase), "the ONE agenda round, then the band's kind"
     assert_equal "autonomy-handoff", conn[:phase_transitions].where(ordinal: transition.fetch(:ordinal)).first[:phase_kind_exit]
     assert_instance_of Integer, transition.fetch(:ordinal)
     assert_nil p.fetch(:failing)

@@ -122,84 +122,30 @@ class RemediateSchemaTest < Minitest::Test
     route = seeded.find { |r| r[:event] == "graph_invalid" }
     assert_equal %w[any-phase graph_invalid remediate graph-remediate],
                  [route[:from_phase], route[:event], route[:to_phase], route[:phase_kind_exit]]
-    assert_equal 55, route[:ordinal], "the route row leads the wildcard block, directly above the stop-loud row"
-    stop = conn[:phase_transitions].where(ordinal: 56).first
+    assert_equal 62, route[:ordinal], "the route row leads the wildcard block, directly above the stop-loud row"
+    stop = conn[:phase_transitions].where(ordinal: 63).first
     assert_equal %w[any-phase graph_invalid stopped stop-loud],
-                 [stop[:from_phase], stop[:event], stop[:to_phase], stop[:phase_kind_exit]], "row 45 byte-unchanged, now ordinal 56"
+                 [stop[:from_phase], stop[:event], stop[:to_phase], stop[:phase_kind_exit]],
+                 "the stop-loud row, byte-unchanged, re-numbered once by I47's 69-row table"
   end
 
-  def test_the_down_refuses_to_delete_a_remediate_phase
-    phase("remediate")
-
+  # I47 `theta-replaces-mode` widened ck_phase_transitions_phase_kind_exit (28
+  # labels) and seeds θ-band rows carrying the two new labels. A rollback PAST
+  # that widening therefore refuses LOUDLY — the same law these down tests have
+  # always asserted, one widening later: history is never pruned by a rollback,
+  # so a rollback across a widening is a data decision the operator must take
+  # first. The rollback proof for the migration THIS lane adds (its honest
+  # `down`, restored byte-exactly and refusing on θ-band rows) lives in
+  # test/db/theta_schema_test.rb.
+  def test_a_rollback_past_the_i47_widening_refuses_loudly
     conn.transaction do
-      conn.run(migration_sql(:down, MIGRATION_DR34)) # the rollback order: DR-34's down first
-      err = assert_raises(Sequel::DatabaseError) { conn.run(migration_sql(:down)) }
-      assert_match(/remediate down: 1 phase row\(s\) of kind remediate exist/, err.message)
+      err = assert_raises(Sequel::DatabaseError) { conn.run(migration_sql(:down, MIGRATION_DR34)) }
+      assert_match(/ck_phase_transitions_phase_kind_exit/, err.message,
+                   "the narrowed CHECK cannot be re-added over θ-band rows")
       raise Sequel::Rollback
     end
-
-    assert_equal 1, conn[:phases].where(quest_id: @quest_id, kind: "remediate").count, "never pruned"
-    assert_equal 11, kinds.size, "no DDL ran — the refusal is atomic"
-    assert_equal 62, conn[:phase_transitions].count, "no row deleted — the rollback is whole"
+    assert_equal 69, conn[:phase_transitions].count, "no row deleted — the refusal is atomic"
+    assert_equal 11, kinds.size, "no DDL landed"
   end
 
-  def test_the_down_removes_exactly_the_seven_seeded_rows_and_keeps_the_rest
-    assert_equal 62, conn[:phase_transitions].count
-
-    conn.transaction do
-      conn.run(migration_sql(:down, MIGRATION_DR34)) # 62 − 4 = 58, the I30-era table
-      conn.run(migration_sql(:down))
-      remaining = conn[:phase_transitions].to_a
-      # 62 − 4 (I01 DR-34's four map-building rows) − 7 = 51: the table as the
-      # I27–I29 tree seeded it, PLUS ENTRY 4b's build budget-pause row (not
-      # I30's — it survives this down)
-      assert_equal 51, remaining.size, "the seven seeded I30 rows removed; every other row remains"
-      assert remaining.none? { |r| r[:from_phase] == "remediate" || r[:to_phase] == "remediate" }
-      # ordinals are NOT renumbered by a down (a prepare re-seeds them): the
-      # stop-loud row stays at 56, byte-identical — the rows the down removed
-      # are exactly ordinals 48..53 and 55, and DR-34's 11, 13, 16, 18
-      assert_equal %w[any-phase graph_invalid stopped stop-loud],
-                   conn[:phase_transitions].where(ordinal: 56).first.values_at(:from_phase, :event, :to_phase, :phase_kind_exit),
-                   "the base wildcard block is byte-unchanged"
-      expected_ordinals = (1..62).to_a - [11, 13, 16, 18] - (48..53).to_a - [55]
-      assert_equal expected_ordinals, remaining.map { |r| r[:ordinal] }.sort, "ordinals 44..49 and 51 removed, none renumbered"
-      raise Sequel::Rollback
-    end
-    assert_equal 62, conn[:phase_transitions].count, "rolled back — the table is whole"
-  end
-
-  def test_the_down_refuses_to_delete_an_operator_authored_row_on_the_new_legs
-    insert_transition(from: "remediate", event: "phase_complete", guard: "resumes_kind = decompose", to: "decompose",
-                      exit_kind: "remediated-return")
-
-    conn.transaction do
-      conn.run(migration_sql(:down, MIGRATION_DR34)) # the rollback order: DR-34's down first
-      err = assert_raises(Sequel::DatabaseError) { conn.run(migration_sql(:down)) }
-      assert_match(/not the seeded I30 rows/, err.message)
-      raise Sequel::Rollback
-    end
-    assert_equal 1, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count
-    assert_equal 7, conn[:phase_transitions].where(Sequel.like(:evidence, SEEDED_EVIDENCE)).count,
-                 "rolled back — the seven seeded rows the DELETE had removed are whole again"
-    assert_equal 11, kinds.size, "the narrowed CHECKs never landed"
-  end
-
-  def test_the_down_restores_the_prior_law_when_nothing_would_be_pruned_and_the_up_re_derives
-    conn.transaction do
-      conn.run(migration_sql(:down, MIGRATION_DR34)) # the rollback order: DR-34's down first
-      conn.run(migration_sql(:down))
-      assert_equal 10, kinds.size
-      refute_includes kinds, "remediate"
-      refute_includes constraint_def("ck_phase_transitions_phase_kind_exit", "phase_transitions"), "graph-remediate"
-      refute_includes constraint_def("ck_phase_transitions_from_phase", "phase_transitions"), "'remediate'::text"
-      refute_includes constraint_def("ck_phase_transitions_to_phase", "phase_transitions"), "'remediate'::text"
-      # the up, re-run inside the same rolled-back transaction, re-derives the I30 law
-      conn.run(migration_sql(:up))
-      assert_equal 11, kinds.size
-      assert_includes constraint_def("ck_phase_transitions_phase_kind_exit", "phase_transitions"), "remediated-return"
-      raise Sequel::Rollback
-    end
-    assert_equal 11, kinds.size
-    assert_equal 62, conn[:phase_transitions].count
-  end
 end

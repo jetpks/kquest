@@ -242,58 +242,29 @@ class ExploreSurveySchemaTest < Minitest::Test
                  "rolled back — the note was never pruned"
   end
 
-  def test_the_down_removes_exactly_the_eight_seeded_rows_and_keeps_the_rest
+  # I47 `theta-replaces-mode`: four of the I21 seed rows survive (the explore and
+  # survey repeat rows and their two hand-off rows are now θ-guarded rows of the
+  # same legs; the library entry row and the two build rows are gone).
+  def test_the_i21_seed_rows_that_survive_are_four
     seeded = conn[:phase_transitions].where(Sequel.like(:evidence, "%design-law (I01/DR-26)%")).count
-    assert_equal 8, seeded, "the eight I21 seed rows carry the DR-26 citation"
-
-    conn.transaction do
-      conn.run(migration_sql(:down, MIGRATION_DR34)) # DR-34 first — 62 → 58
-      conn.run(migration_sql(:down, MIGRATION_I30)) # then I30 — 58 → 51
-      conn.run(migration_sql(:down))
-      remaining = conn[:phase_transitions].to_a
-      # 62 − 4 (I01 DR-34's down, run first) − 7 (I30's down) − 8 = 43: the 39
-      # base rows + the I01 DR-29 report-mode repeat row + the two I01 DR-31
-      # coverage repeat rows + ENTRY 4b's build budget-pause row, which are
-      # not this migration's and survive its down.
-      assert_equal 43, remaining.size, "the eight seeded I21 rows removed; every other row remains"
-      assert remaining.none? { |r| r[:from_phase] == "explore" || r[:to_phase] == "survey" }
-      raise Sequel::Rollback
-    end
-    assert_equal 62, conn[:phase_transitions].count,
-                 "rolled back — the table is whole (51 + I30's seven + I01 DR-34's four)"
+    assert_equal 4, seeded, "the surviving I21-cited rows"
+    assert_equal 69, conn[:phase_transitions].count, "the frozen 69-row table"
   end
 
-  def test_the_down_refuses_to_delete_an_operator_authored_row_on_the_new_legs
-    insert_transition(from: "explore", event: "phase_complete", guard: "none", to: "explore",
-                      exit_kind: "explore-repeat")
-
+  # A rollback PAST I47's widening of ck_phase_transitions_phase_kind_exit
+  # refuses LOUDLY on a θ-carrying table (history is never pruned by a
+  # rollback): the I21 down's own guard fires first — rows on the explore/
+  # survey legs that are not the seeded I21 rows — and nothing is deleted.
+  # The rollback proof for the migration this lane adds lives in
+  # test/db/theta_schema_test.rb.
+  def test_a_rollback_past_the_i47_widening_refuses_loudly
     conn.transaction do
-      err = assert_raises(Sequel::DatabaseError) { conn.run(migration_sql(:down)) }
-      assert_match(/not the seeded I21 rows/, err.message)
+      err = assert_raises(Sequel::DatabaseError) { conn.run(migration_sql(:down, MIGRATION_I30)) }
+      assert_match(/not the seeded I30 rows|ck_phase_transitions_phase_kind_exit/, err.message)
       raise Sequel::Rollback
     end
-    assert_equal 1, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count
-  end
-
-  def test_the_down_restores_the_i20_era_law_when_nothing_would_be_pruned
-    conn.transaction do
-      conn.run(migration_sql(:down, MIGRATION_DR34)) # DR-34 first — the rollback order
-      conn.run(migration_sql(:down, MIGRATION_I30)) # then I30
-      conn.run(migration_sql(:down))
-      kinds = constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten
-      assert_equal 8, kinds.size
-      refute_includes kinds, "explore"
-      assert_equal %w[fetch internal refusal],
-                   constraint_def("ck_frontier_closure_type", "frontier_entries").scan(/'([a-z-]+)'::text/).flatten
-      refute_includes constraint_def("ck_phase_transitions_phase_kind_exit", "phase_transitions"), "budget-done"
-      columns = conn.fetch("SELECT count(*) AS n FROM information_schema.columns WHERE table_name = 'frontier_entries' AND column_name = 'closure_note'").first.fetch(:n)
-      assert_equal 0, columns
-      # the up, re-run inside the same rolled-back transaction, re-derives the I21 law
-      conn.run(migration_sql(:up))
-      assert_equal 10, constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten.size
-      raise Sequel::Rollback
-    end
-    # the live database carries I30's eleventh kind (I01 DR-32)
-    assert_equal 11, constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten.size
+    assert_equal 69, conn[:phase_transitions].count, "no row deleted — the refusal is atomic"
+    assert_equal 11, constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten.size,
+                 "no DDL landed"
   end
 end

@@ -87,8 +87,9 @@ class TopicSkeletonTest < Minitest::Test
       header_at = text.index(HEADER)
       refute_nil header_at, "#{kind}: the skeleton header rides the prompt"
       assert_operator questions_at, :<, header_at, "#{kind}: the chapter list sits UNDER the questions"
-      assert_includes text, "CHAPTER 1 — \"the signatures chapter\"\nCHAPTER 2 — \"the key chapter\"",
-                      "#{kind}: one line per chapter"
+      assert_includes text, "CHAPTER 1 — \"the signatures chapter\" [theta=balanced]\n" \
+                            "CHAPTER 2 — \"the key chapter\" [theta=balanced]",
+                      "#{kind}: one line per chapter, each carrying its resolved θ (I47)"
       assert_operator header_at, :<, text.index("STATUS:"), "#{kind}: before the status surface"
     end
   end
@@ -102,11 +103,12 @@ class TopicSkeletonTest < Minitest::Test
 
     text = instructions("settle")
     assert_includes text, "CHAPTERS (the skeleton — chapter N answers question N above):\n" \
-                          "CHAPTER 1 — \"the first chapter\"\n" \
-                          "CHAPTER 2 — \"the second chapter\"\n" \
-                          "CHAPTER 3 — \"the parked chapter\" (further_work)\n" \
-                          "CHAPTER 4 — \"the retired chapter\" (retired)",
-                    "position order from the chapters table; a non-active chapter says its state"
+                          "CHAPTER 1 — \"the first chapter\" [theta=balanced]\n" \
+                          "CHAPTER 2 — \"the second chapter\" [theta=balanced]\n" \
+                          "CHAPTER 3 — \"the parked chapter\" (further_work) [theta=balanced]\n" \
+                          "CHAPTER 4 — \"the retired chapter\" (retired) [theta=balanced]",
+                    "position order from the chapters table; a non-active chapter says its state; " \
+                    "the θ cell is appended LAST so the state marker keeps its place (I47)"
   end
 
   def test_a_quest_with_no_chapters_says_so

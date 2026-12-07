@@ -537,34 +537,43 @@ module Kquest
         end
       end
 
-      # The mode → entry-kind table (quest restructure stage 2, I19; I01
-      # DR-24): the kind a quest re-opens onto is the work kind its MODE
-      # enters at the briefing handoff. Every mode has its kind since I21
-      # (`depth → corroborate` is the I20 line, I01 DR-25; `breadth →
-      # explore` and `library → survey` are the I21 lines, I01 DR-26); a
-      # value outside the four modes still yields nil — the console says
-      # so; it never picks a kind.
-      REOPEN_KIND_BY_MODE = {
-        "report" => "settle", "depth" => "corroborate",
-        "breadth" => "explore", "library" => "survey"
-      }.freeze
-
-      def reopen_kind_for(mode)
-        REOPEN_KIND_BY_MODE[mode.to_s]
+      # The θ → entry-kind read (I47 `theta-replaces-mode`; BRIEF §6 L5, §4.1):
+      # the kind a completed quest re-opens onto is the work kind the resolved
+      # θ's BAND enters — read from Kquest::Queries::Theta::BAND, the ONE
+      # place a θ becomes a kind, so the door and the boundary hand-off cannot
+      # disagree (AC3/AC4). A θ outside the dial still yields nil — the
+      # console says so; it never picks a kind.
+      def reopen_kind_for(theta)
+        Kquest::Queries::Theta::BAND.dig(theta.to_s, :kind)
       end
 
-      # The quest modes the DATABASE's law admits, read from the live
-      # `ck_quests_mode` definition — the CHECK is the one source of truth
-      # (the phase_kinds twin), so the create door's validation never
-      # carries a Ruby list a later migration would have to chase (I21).
-      QUEST_MODES_SQL = <<~SQL.freeze
+      # The θ and `stop` values the DATABASE's law admits, read from the live
+      # `ck_quests_theta` / `ck_quests_stop` definitions — the CHECKs are the
+      # one source of truth (the phase_kinds twin), so the create door's
+      # validation never carries a Ruby list a later migration would have to
+      # chase (I21's law, carried to the dial by I47).
+      THETAS_SQL = <<~SQL.freeze
         SELECT pg_get_constraintdef(oid) AS def
         FROM pg_constraint
-        WHERE conname = 'ck_quests_mode' AND conrelid = 'quests'::regclass
+        WHERE conname = 'ck_quests_theta' AND conrelid = 'quests'::regclass
       SQL
 
-      def quest_modes(conn)
-        row = conn.fetch(QUEST_MODES_SQL).first
+      STOPS_SQL = <<~SQL.freeze
+        SELECT pg_get_constraintdef(oid) AS def
+        FROM pg_constraint
+        WHERE conname = 'ck_quests_stop' AND conrelid = 'quests'::regclass
+      SQL
+
+      def thetas(conn)
+        check_values(conn, THETAS_SQL)
+      end
+
+      def stops(conn)
+        check_values(conn, STOPS_SQL)
+      end
+
+      def check_values(conn, sql)
+        row = conn.fetch(sql).first
         row ? row[:def].scan(/'([a-z0-9-]+)'::text/).flatten : []
       end
 

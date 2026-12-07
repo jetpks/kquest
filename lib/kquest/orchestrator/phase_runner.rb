@@ -13,6 +13,7 @@ require_relative "../engine/retry_governor"
 require_relative "../engine/tool_harness"
 require_relative "../tools"
 require_relative "../queries/status_snapshot"
+require_relative "../queries/theta"
 require_relative "../queries/report_binding"
 require_relative "phase_contract"
 require_relative "briefing_executor"
@@ -71,8 +72,9 @@ module Kquest
 
       # Every phase kind the wildcards cover — the LITERAL vocabulary a
       # transition guard's right-hand side may name (`resumes_kind = <kind>`,
-      # I01 DR-32 — the `quest_mode = <mode>` precedent, GuardValues::QUEST_MODES).
-      # Derived from the wildcards, never a second literal list.
+      # I01 DR-32 — the literal-RHS precedent the θ and `stop` guards reuse,
+      # GuardValues::Theta literals). Derived from the wildcards, never a
+      # second literal list.
       PHASE_KIND_LITERALS = (WILDCARDS.fetch("any-phase") + WILDCARDS.fetch("any-finisher-phase")).uniq.freeze
 
       # The drain loud law (I06 §4.3 ENDGAME DRAIN, I12 — the dead loud-exits
@@ -1395,10 +1397,14 @@ module Kquest
         "quest.spend_budget_usd" => :spend_budget_usd
       }.freeze
 
-      # The quest mode vocabulary (I01 DR-24 — the `quests.mode` CHECK): an
-      # entry row's `quest_mode = <mode>` clause resolves its literal RHS to
-      # itself, so the guard reads the mode with no Ruby list per row.
-      QUEST_MODES = %w[report depth breadth library].freeze
+      # The θ and `stop` vocabularies (I47 `theta-replaces-mode`; BRIEF §6
+      # L5/L6 — the `ck_quests_theta` / `ck_quests_stop` CHECKs): an entry or
+      # re-route row's `quest_theta = <θ>` / `quest_stop = <stop>` clause
+      # resolves its literal RHS to itself, so the guard reads the dial with no
+      # Ruby list per row. The lists are Kquest::Queries::Theta's — the ONE
+      # place a θ becomes a band — never a second copy (AC3).
+      THETA_LITERALS = (Kquest::Queries::Theta::THETAS +
+                        Kquest::Queries::Theta::STOPS).freeze
 
       # The consecutive-remediate cap's code fallback (I01 DR-32 — the
       # `phase.repair_teach_cap` / `descent.drain_rounds_max` precedent): the
@@ -1466,7 +1472,8 @@ module Kquest
         when "bare_claims" then status[:bare_claims]
         when "unreferenced" then status[:unreferenced]
         when "dual_arm_claims" then status[:dual_arm_claims]
-        when "quest_mode" then @quest.fetch(:mode)
+        when "quest_theta" then @quest.fetch(:theta)
+        when "quest_stop" then @quest.fetch(:stop)
         when "v_settle_queue" then settle_queue
         when "v_corroborate_queue" then corroborate_queue
         when "v_explore_queue" then explore_queue
@@ -1503,7 +1510,8 @@ module Kquest
         when "session_inactivity_s" then session_inactivity_s
         when "phase_elapsed_s" then phase_elapsed_s
         when /\A(quest|phase|descent|engine|tools|assurance)\.[a-z_]+\z/ then config_key(name)
-        when *QUEST_MODES then name # an entry row's `quest_mode = <mode>` literal
+        when *THETA_LITERALS
+          name # an entry row's `quest_theta = <θ>` / `quest_stop = <stop>` literal
         when *PhaseRunner::PHASE_KIND_LITERALS then name # a return row's `resumes_kind = <kind>` literal (I01 DR-32)
         else raise Kquest::Engine::Error,
                   "unresolvable guard identifier #{name.inspect} — the I06 §3 vocabulary, a " \

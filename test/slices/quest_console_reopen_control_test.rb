@@ -3,12 +3,12 @@
 require_relative "../actions/action_test_helper"
 require_relative "../support/orchestrator_fixtures"
 
-# The re-open control's server props (quest restructure stage 2, I19; AC8):
-# GET /quests/:quest_id/console passes `reopen` = the quest's mode and the
-# work kind that mode re-opens onto (OperatorWrite.reopen_kind_for — the
-# mode → entry-kind table, I01 DR-24). Since I21 every mode has its kind
-# (breadth → explore, library → survey); a value outside the four modes
-# still yields nil — the control says so; the page never picks.
+# The re-open control's server props (I47 `theta-replaces-mode`; BRIEF §6 L5,
+# §4.1): GET /quests/:quest_id/console passes `reopen` = the quest's θ and the
+# work kind its BAND re-opens onto (OperatorWrite.reopen_kind_for, reading
+# Kquest::Queries::Theta::BAND — the ONE place a θ becomes a kind, so the door
+# and the boundary hand-off cannot disagree). A θ outside the dial still
+# yields nil — the control says so; the page never picks.
 class QuestConsoleReopenControlTest < Minitest::Test
   include ActionTestHelper
 
@@ -48,41 +48,47 @@ class QuestConsoleReopenControlTest < Minitest::Test
     parse_json(body)["props"]["reopen"]
   end
 
-  def test_a_report_quest_consoles_the_control_with_the_settle_kind
+  def test_a_balanced_quest_consoles_the_control_with_the_settle_kind
     status, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/console")
     assert_equal 200, status
-    assert_equal({"mode" => "report", "kind" => "settle"},
+    assert_equal({"theta" => "balanced", "kind" => "settle"},
                  parse_json(body)["props"]["reopen"],
-                 "the server names the kind — report re-opens onto settle")
+                 "the server names the kind — the balanced band re-opens onto settle")
   end
 
   def test_a_depth_quest_consoles_the_control_with_the_corroborate_kind
-    conn[:quests].where(id: @tenancy[:quest_id]).update(mode: "depth")
-    assert_equal({"mode" => "depth", "kind" => "corroborate"}, console_reopen_props,
-                 "depth re-opens onto corroborate — the I20 line (I01 DR-25)")
+    conn[:quests].where(id: @tenancy[:quest_id]).update(theta: "depth")
+    assert_equal({"theta" => "depth", "kind" => "corroborate"}, console_reopen_props,
+                 "the depth band re-opens onto corroborate (I01 DR-25)")
   end
 
-  # I21 explore-survey: breadth and library gained their kinds, so the nil-kind
-  # console state is reachable by no mode (the unit table still yields nil for
-  # a value outside the four — the frontend's empty-state rendering keeps that
-  # path); the server names each mode's kind.
+  # Every admitted θ has its band, so the nil-kind console state is reachable
+  # by no stored value (the unit table still yields nil for a value outside
+  # the dial — the frontend's empty-state rendering keeps that path).
   def test_a_breadth_quest_consoles_the_control_with_the_explore_kind
-    conn[:quests].where(id: @tenancy[:quest_id]).update(mode: "breadth")
-    assert_equal({"mode" => "breadth", "kind" => "explore"}, console_reopen_props,
-                 "breadth re-opens onto explore — the I21 line (I01 DR-26)")
+    conn[:quests].where(id: @tenancy[:quest_id]).update(theta: "breadth")
+    assert_equal({"theta" => "breadth", "kind" => "explore"}, console_reopen_props,
+                 "the breadth band re-opens onto explore")
   end
 
-  def test_a_library_quest_consoles_the_control_with_the_survey_kind
-    conn[:quests].where(id: @tenancy[:quest_id]).update(mode: "library")
-    assert_equal({"mode" => "library", "kind" => "survey"}, console_reopen_props,
-                 "library re-opens onto survey — the I21 line (I01 DR-26)")
+  # The console's quest props carry the dial and the terminus axis (never a
+  # mode): the re-open copy names θ AND what `stop` means.
+  def test_the_console_quest_props_carry_theta_and_stop
+    conn[:quests].where(id: @tenancy[:quest_id]).update(theta: "depth", stop: "churn")
+    _, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/console")
+    quest = parse_json(body)["props"]["quest"]
+    assert_equal "depth", quest["theta"]
+    assert_equal "churn", quest["stop"]
+    refute quest.key?("mode"), "the retired prop is gone from the console wire"
   end
 
   def test_reopen_kind_for_is_the_one_table
-    assert_equal "settle", Kquest::Ui::OperatorWrite.reopen_kind_for("report")
+    assert_equal "settle", Kquest::Ui::OperatorWrite.reopen_kind_for("balanced")
     assert_equal "corroborate", Kquest::Ui::OperatorWrite.reopen_kind_for("depth")
     assert_equal "explore", Kquest::Ui::OperatorWrite.reopen_kind_for("breadth")
-    assert_equal "survey", Kquest::Ui::OperatorWrite.reopen_kind_for("library")
-    assert_nil Kquest::Ui::OperatorWrite.reopen_kind_for("no-such-mode")
+    assert_equal Kquest::Queries::Theta::BAND.transform_values { |b| b.fetch(:kind) },
+                 Kquest::Queries::Theta::THETAS.to_h { |t| [t, Kquest::Ui::OperatorWrite.reopen_kind_for(t)] },
+                 "the door reads the ONE band table — never a second mapping"
+    assert_nil Kquest::Ui::OperatorWrite.reopen_kind_for("no-such-theta")
   end
 end
