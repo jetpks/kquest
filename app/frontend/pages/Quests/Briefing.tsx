@@ -105,7 +105,22 @@ function AgendaDoc({ questId, doc }: { questId: string; doc: AgendaRow }) {
 export default function Briefing() {
   const { current_user } = usePage<SharedProps>().props
   const p = usePage<BriefingProps>().props
-  const live = !!p.session
+  // `live` means an open CONVERSATION, never merely "a session row exists"
+  // (I53 `creation-door`, Spec §S2): the runner serves a session BY ITS PURPOSE
+  // and the launcher summons a worker only for the two conversations
+  // (`Queries::BriefingState::CONVERSATIONS` — briefing | repair). An
+  // `operator_write` session holds the write gate for its own tool calls and
+  // has nothing for a worker to serve. Keying this on `!!p.session` hid the one
+  // control that would ADOPT such a row while it held the gate — the stop the
+  // creation door produced (the operator: "there's no open briefing button").
+  // That Ruby list is the ONE copy; this is its two-value transcription (the
+  // page cannot import Ruby). A session with no purpose is NOT a conversation.
+  const open = p.session
+  const live = !!open && (open.purpose === 'briefing' || open.purpose === 'repair')
+  // The inert state: a session is open and no conversation serves it. The
+  // briefing door ADOPTS such a row (one column, `OperatorWrite.reuse!`), so the
+  // page names that door instead of pretending nothing is open.
+  const inert = !!open && !live
 
   // The draft + the Inertia send: preserveScroll keeps the page where it
   // was (the old native full-page POST landed at the top — the 2026-11-27
@@ -164,7 +179,10 @@ export default function Briefing() {
   const lastLine = p.transcript.lines[p.transcript.lines.length - 1]
   const age = lastEventAt === null ? null : now - lastEventAt
   const status: { label: string; detail: string; dot: string } = (() => {
-    if (!live) return { label: 'no session', detail: 'open a briefing session to steer the agent', dot: 'bg-muted-foreground/40' }
+    if (!open) return { label: 'no session', detail: 'open a briefing session to steer the agent', dot: 'bg-muted-foreground/40' }
+    // A session IS open here — never say "no session" over one (an inert row is
+    // the stop, not an absence: the adopt door below is the next step).
+    if (inert) return { label: 'session inert', detail: 'no conversation to serve — open the briefing session to adopt it and the queued turns run', dot: 'bg-chart-5' }
     if (!lastLine || lastLine.kind === 'operator')
       return { label: 'turn queued', detail: 'the worker picks it up on its next tick', dot: 'bg-chart-3' }
     if (lastLine.kind === 'final')
@@ -198,11 +216,13 @@ export default function Briefing() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              {live ? (
+              {/* "a session is open" — keyed on `open`, NOT on `live`: an inert
+                  session holds the write gate and is not absent (§S2.2). */}
+              {open ? (
                 <p data-testid="session-live">
-                  live session {p.session!.id.slice(0, 8)} ({p.session!.model}) — the operator holds
+                  live session {open.id.slice(0, 8)} ({open.model}) — the operator holds
                   the write gate
-                  {p.session!.purpose && <> · purpose {p.session!.purpose}</>}
+                  {open.purpose && <> · purpose {open.purpose}</>}
                 </p>
               ) : (
                 <p data-testid="session-absent" className="text-muted-foreground">
@@ -211,11 +231,23 @@ export default function Briefing() {
               )}
               {/* A session's PURPOSE is the contract that serves it (§S1.5): a
                   repair session is not a briefing, and the pen writes through a
-                  briefing one. The server's word, never a guess. */}
-              {live && p.session!.purpose && p.session!.purpose !== 'briefing' && (
+                  briefing one. The server's word, never a guess. The warning is
+                  the REPAIR case only — printing it over an `operator_write`
+                  session would call an inert row a repair (§S2.3). */}
+              {open?.purpose === 'repair' && (
                 <p data-testid="session-purpose" className="text-xs text-muted-foreground">
-                  this is a {p.session!.purpose} session — a repair session stewards the graph and
+                  this is a repair session — a repair session stewards the graph and
                   cannot accept a skeleton; the pen writes through a briefing session.
+                </p>
+              )}
+              {/* …and the INERT case says its own truth: the gate is held, no
+                  worker has anything to serve, and the form below is the adopt. */}
+              {inert && (
+                <p data-testid="session-inert" className="text-xs text-muted-foreground">
+                  {open!.purpose ? `this is a ${open!.purpose} session` : 'this session names no purpose'} — it
+                  holds the write gate, but no conversation is queued for a worker to serve.
+                  “Open the briefing session” below ADOPTS this same session (one column) and the
+                  turns already queued are then served.
                 </p>
               )}
               {!live && (
@@ -303,7 +335,13 @@ export default function Briefing() {
               <InputGroupTextarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder={live ? 'steer the agent — it searches, stages, and writes the questions' : 'open a briefing session first'}
+                placeholder={
+                  live
+                    ? 'steer the agent — it searches, stages, and writes the questions'
+                    : inert
+                      ? 'this session is inert — open the briefing session above to adopt it, then steer the agent'
+                      : 'open a briefing session first'
+                }
                 disabled={!live}
                 rows={3}
               />

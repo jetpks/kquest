@@ -54,9 +54,10 @@ module Kquest
           )
           quest = conn[:quests].where(id: quest_id).first
           begin
+            # purpose "briefing" — a CONVERSATION (BriefingState::CONVERSATIONS): the launcher summons, the runner serves.
             Kquest::Ui::OperatorWrite.open_session!(
               conn, user: {id: user.id, username: user.username}, quest: quest,
-              purpose: "operator_write"
+              purpose: "briefing"
             )
           rescue Kquest::Engine::Error => e
             # The row survives a refused session (the write gate may be held,
