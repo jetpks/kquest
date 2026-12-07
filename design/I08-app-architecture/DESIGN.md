@@ -1,115 +1,98 @@
 # I08 — app-architecture: DESIGN
 
-> The application architecture that HOSTS the design phase's output: the
-> Hanami slices, the job topology, the SSE event stream (the quest-watch
-> successor), the UI surface map with the steering console, the deployment
-> shape, the security posture, the PoC fixtures plan, the ladder_passes
-> durable carrier decision, and the implementation-arc sequencing
-> proposal. Owned requirements: catalog §H, R-073–R-081. This entry
-> CONSUMES I01–I07; it re-litigates nothing. Owned rulings honored exactly:
-> ProviderDesk naming ("seam" retired — no component below is named one);
-> pause-and-present is the law for runtime decisions (the steering console
-> PRESENTS choices, the operator decides, nothing auto-enforces);
-> tripwires signal on the SSE `assurance_alert` slot; budget lines are
-> advisory-default except the sliced-read cap; the ladder is an eval
-> framework, never binding policy.
+> **Second edition — re-baselined 2026-12-06** from the November ratification and its eight decision
+> records, under BRIEF v2. The first edition is archived byte-identical at
+> `design-archive/v1/I08-app-architecture/` and is not required reading. Every section names its
+> sources. Where this document and the machine disagree, the machine wins.
 
-## 0. Method and what this entry consumes
+This is the application that hosts the other seven components: the six Hanami slices and the root app,
+the process topology (a launcher, one quest worker per active quest, one job worker), Redis's exact
+role, the object store, the SSE stream and its eleven events, the nine operator surfaces with the
+steering console, the security posture, the test topology, deployment, and the consumption law that
+ties the corpus together. It owns R-073–R-081 and consumes I01–I07 as they now stand; it proposes no
+new law about the graph, the loop, the process or the assurance machinery.
 
-This is the last design entry: nothing below is new law about the graph,
-the loop, or the process — all of that is I01–I07, consumed as-is. What
-is new here is only the HOST: which Hanami slice serves which subsystem,
-which process runs which job, which event crosses the wire, which page
-eats which view, and in what order the implementation arc builds it.
-Every design surface below cites the prior-law artifact it consumes; the
-consumption map (`artifacts/consumption-map.tsv`) is the machine-checkable
-inventory of that consumption, and `artifacts/check-consumption.sh`
-derives the minimum consumed set from the prior artifacts themselves
-(tables/views from the three schema files, the I01 canonical query
-objects, the I02/I03 query families, FM rows, I05 fixtures + parity
-fields, SR ids + config keys + transition pairs, tw_* predicates,
-I07 metrics + blind spots) and fails on any gap.
+## 1. What this component is for
 
-The hanami-base substrate (`repos/hanami-base/`) is read as CODE.
-Adopt-vs-specialize decisions cite real files: `config/app.rb`,
-`config/settings.rb`, `config/providers/{db,redis,job_queue}.rb`,
-`app/stream_action.rb`, `lib/template/sse.rb`, `lib/template/sse/fanout.rb`,
-`app/actions/ticker/{index,publish}.rb`, `app/attachment_uploader.rb`,
-`app/jobs/process_document.rb`, `bin/worker.rb`, `falcon.rb`, `bin/serve`,
-`Containerfile`, `gems/*`. D8's law: adopt, don't rebuild — the substrate
-is the harness and transport every project wants, carrying no domain.
+The design phase's last component answers one question: given the model (I01), the cross-quest law
+(I02), retrieval (I03), the loop (I04), the tool surface (I05), the process (I06) and assurance
+(I07), what process runs what kind of work, what crosses the wire, what the operator sees, how it is
+built and tested, and how it is deployed? I08 answers with the HOST and nothing else — which slice
+serves which subsystem, which process executes which job, which event carries which change, which
+page reads which view, and in what order the implementation arc built it. The host is not a
+subsystem of the quest engine; it is the surface through which a human and a browser reach one.
 
-## 1. Slice map (R-073) — subsystems → Hanami slices
+Two boundaries are worth stating because they are the ones a reader gets wrong. **The engine is not
+an HTTP surface**: I04's ten components live in `lib/kquest/engine/`, hosted only by a quest-worker
+process; no slice runs the loop and no route reaches it (§2.1, DR-01). **The stream is not the
+record**: the durable ledgers are the truth and the SSE streams are a live tail plus a reconnect
+backlog (§2.5); every panel that must survive a reconnect reads the ledger, and the stream's cap
+bounds memory rather than history.
 
-BRIEF §6 names the layers (app / engine / storage / tool surface /
-retrieval) and §2 the subsystems (Corpus, Graph, Process, Product,
-Engine, Retrieval). The Hanami 3 slice layout maps the HTTP-serving half
-of those subsystems one-to-one onto slices; the Engine (I04's ten
-components) is deliberately NOT a slice — see DR-01. The minted module
-name is `Kquest` (bin/bootstrap renames `Template` → `Kquest`; the
-substrate's two carry-overs the README flags — the `users.github_uid`
-column and the `read:org` scope — ride the mint unchanged and are
-revisited only if the authorization rule ever needs them).
+The consumption law is this component's own contribution to the corpus (§3.2): every artifact
+inherited from I01–I07 has a named consumer here, expressed in `artifacts/consumption-map.tsv` and
+proven by `artifacts/check-consumption.sh`, which derives its required set from the prior artifacts
+themselves. Seven components and a host that consumes none of them would be seven essays; the map is
+what makes the corpus one design.
 
-| slice | subsystem (BRIEF §2) | hosts | adopted substrate | kquest adds |
-|---|---|---|---|---|
-| `slices/corpus` | Corpus | sources, fetch staging, chunk strategies, snapshot reads | `app/attachment_uploader.rb` (the Shrine storages switch is §7), ROM relation pattern (`app/relations/documents.rb`, `app/repos/documents_repo.rb`) | source registration actions (role law: citable vs agenda), chunk-strategy config actions, `v_unmined_sources` surfaces |
-| `slices/retrieval` | Retrieval | embedding model registry, embed-job control, hybrid search service | the job-queue construction (`config/providers/job_queue.rb`) | registry pages (register/retire/A-B), embed-job launch actions, the hybrid RRF query service behind `retrieve` |
-| `slices/graph` | Graph | claims/evidence/edges/frontier read surfaces | — (no substrate analog; plain ROM relations over the I01 schema) | graph browser data actions, canonical-query service (I01 Q1–Q4 objects), hub review tab over `v_canonical_claims` |
-| `slices/quest` | Process | quests, phases, sessions, stop-rule/routing config, lifecycle, the steering console actions | session auth (`app/actions/sessions/`, `app/operations/authorize_user.rb`), cookie sessions (`config/app.rb` `SESSION_EXPIRE_AFTER`) | quest CRUD + lifecycle ops (pause/resume/archive — operator console surface, I04 §5.4), `process_config`/`model_config` editing, the interactive briefing |
-| `slices/reports` | Product | report versions, citation binding, report rendering | the uploader (report bodies are D8 blobs) | version chain pages, binding-pass launch, standing flip, import marking |
-| `slices/watch` | Assurance surfaces | SSE actions, metrics endpoint, alert queries | `app/stream_action.rb` + `lib/template/sse.rb` + `lib/template/sse/fanout.rb` (adopted wholesale) + the ticker pair as the wiring exemplar (`app/actions/ticker/{index,publish}.rb`) | quest-watch successor streams (§3), `assurance_alert` slot, `/metrics` (fast-prometheus shape, I07 §5), tripwire query surfaces |
+**Sources:** v1 §0, §1; DR-01; BRIEF §2, §6 L11, §8.
 
-Root `app/` keeps exactly what the substrate shipped: auth actions,
-home, healthcheck mount (`config/routes.rb` `/up`), force-ssl,
-credentials. The frontend kit (Vite + React + Inertia + Tailwind,
-`config/providers/inertia.rb`, `config/providers/vite.rb`) is adopted
-as-is; every slice's pages are Inertia pages over it. The two
-configuration points the substrate README names — the OAuth provider map
-(`config/app.rb` `OAUTH_PROVIDERS` + `config/settings.rb` `oauth_providers`)
-and the sign-in authorization rule (`app/operations/authorize_user.rb`)
-— are kquest's two adopt-then-configure points for D6: multi-user day
-one means any authenticated identity may hold a workspace (the default
-rule stands day one), with `v_resource_visibility` (I02) gating every
-domain read; workspaces + grants (I02 §8) are the sharing layer.
+## 2. The design
 
-**Engine placement (DR-01).** I04's ten components
-(`LoopDriver, ProviderDesk, RetryGovernor, ToolHarness, TranscriptLedger,
-SpendRecorder, SessionSupervisor, SubagentRunner, ContextBudgeter,
-StreamWatch`) live in `lib/kquest/engine/` — plain application code with
-no HTTP surface. The quest worker (§2.2) is their only host process;
-slices never run the loop, they only read its durable output (the I01
-ledgers) and drive its lifecycle through quest/steering actions. The
-`ProviderDesk` name is used verbatim (the I04-ratified component name;
-"seam" stays retired).
+This section states the host as the machine now has it: the slices and the root app (§2.1), the
+process topology (§2.2), Redis's exact role (§2.3), the store (§2.4), the event stream (§2.5, §2.6),
+the operator surfaces (§2.7), the steering console and its menus (§2.8), the launch gate and the
+worker registry (§2.9), the corpus pipeline (§2.10), the assurance wiring (§2.11), the security
+posture (§2.12), the test topology (§2.13), deployment (§2.14) and the implementation arc as it ran
+(§2.15).
 
-**Adopted wholesale, cited as code** (no kquest rebuild): the SSE
-transport (`app/stream_action.rb` — gate in `#handle` before
-`render_stream`, backlog-then-live-tail with the subscribe-first race
-discipline; `lib/template/sse.rb` — `entry_bound`/`entry_key`/`frame`;
-`lib/template/sse/fanout.rb` — one `XREAD BLOCK 0` task per key, the
-dedicated-connection pattern, 15 s heartbeat), the falcon topology
-(`falcon.rb` service `kquest.web` over `bin/serve`), the job queue
-(`config/providers/job_queue.rb`: Inline in test, redis processor
-otherwise; one shared Delegate construction — `app/jobs/process_document.rb`
-`build_redis_processor(prefix:)`), the redis provider
-(`config/providers/redis.rb`), the DB provider with fiber concurrency
-(`config/providers/db.rb`), the five in-tree gems (`hanami-credentials`,
-`hanami-force-ssl`, `hanami-healthcheck`, `inertia-hanami`, `vite-hanami`),
-and the Containerfile's three-stage build. **Specialized:** the
-uploader (§7), the worker topology (§2.2 — the substrate ships a
-DEV-ONLY worker and says so: `bin/worker.rb` "deliberately carries NO
-supervised/managed worker topology"), and the stream keys (per-quest,
-§3). **Excised:** the ticker demo pair, the documents example, and the
-example page — the README's mint law ("the script's own pattern strings
-are the tokens it sweeps") removes template tooling; the demo actions
-leave with it.
+**Sources:** v1 §1–§12; DR-01–DR-08; BRIEF §4, §6 L10, L13, L15, §8, §11.
 
-## 2. Job topology (R-074)
+### 2.1 The six slices and the root app
 
-The PoC's bash driver splits into three process classes plus two
-ledger-feeding side jobs. The named jobs (machine-checkable against the
-surface index):
+The Hanami 3 slice layout maps the HTTP-serving half of BRIEF §2's subsystems one-to-one onto slices.
+The minted module name is `Kquest`; `config/routes.rb` mounts `slice :quest`, `slice :graph`,
+`slice :reports` and `slice :watch` at `/` (each slice's own `routes.rb` carries its URLs) and routes
+the root to the dashboard. Fifty-six route lines carry a URL across `config/routes.rb` and the four
+slices' route files — a verb route or the root — and the five statements that do not are the four
+`slice` mounts and the healthcheck mount at `/up`.
+
+| slice | subsystem (BRIEF §2) | what it actually hosts | adopted substrate |
+|---|---|---|---|
+| `slices/corpus` | Corpus | relations and repos over `sources`, `quest_sources`, `chunk_strategies`, `chunks` and the two views `unmined_sources` / `decompose_remaining` — a data layer with **no route and no action** | the ROM relation/repo pattern |
+| `slices/retrieval` | Retrieval | relations and repos over `embedding_models`, `embed_jobs` and the two per-model vector tables `emb_bge_m3_1024` / `emb_minilm_ab_384` — a data layer with **no route and no action** | the job-queue construction (`config/providers/job_queue.rb`) |
+| `slices/graph` | Graph | the map (the frontier page and its CSV), the graph browser, the evidence-span door, the frontier's hand-add / file-beside-a-chapter / unfile doors, the conflict and hypothesis writes | plain ROM relations over the I01 schema; the I01 canonical-query objects |
+| `slices/quest` | Process | the quest view, the lifecycle doors (pause, resume, archive, re-open), the steering console and its repair-session doors, the cost views, the interactive briefing | session auth (`app/actions/sessions/`), cookie sessions (`config/app.rb`) |
+| `slices/reports` | Product | the report view and its body-blob door, and the write doors: draft, bind, flip, import mark | the uploader's storage half (§2.4) |
+| `slices/watch` | Assurance surfaces | the per-quest and per-user stream actions, `/metrics`, the alerting page and its acknowledge door | `app/stream_action.rb`, `lib/kquest/sse.rb`, `lib/kquest/sse/fanout.rb` (§2.5) |
+
+The root `app/` keeps what the substrate shipped — the auth actions, the healthcheck mount, force-ssl,
+the credentials store — plus the dashboard, the create-quest form and the seven workspace/grant write
+doors (`POST /workspaces`, `/workspaces/:id/rename`, `/members`, `/members/remove`, `/grants`,
+`/grants/public`, `/grants/:id/revoke`). **No slice runs the agent loop** (DR-01): I04's ten
+components are plain application code in `lib/kquest/engine/`, and their only host process is the
+quest worker of §2.2. The `ProviderDesk` name is used verbatim; "seam" stays retired as a component
+name.
+
+Two slices are deliberately thinner than the first edition drew them. `slices/corpus` and
+`slices/retrieval` carry relations and repos only — sixteen Ruby files, every one of them under
+`relations/` or `repos/`: there is no registry page, no embed-job launch button and no chunk-strategy
+editor in the running app (§5). Model registration and the corpus pipeline are operated at the data
+layer and through the job worker today; the pages the first edition drew were never built.
+
+**Sources:** v1 §1; DR-01; BRIEF §2, §6, §8; measured at the lane's base from `config/routes.rb`, the
+four `slices/*/routes.rb`, and `find slices/corpus slices/retrieval -name '*.rb'` (16 files, all
+`relations/` or `repos/`).
+
+### 2.2 The process topology — the launcher, the quest worker, the job worker
+
+Three process classes, one of them a supervisor of the second.
+
+```processes
+app            — the falcon web topology (bin/serve → falcon.rb service kquest.web): Inertia pages, SSE actions, auth
+quest worker   — one OS process per ACTIVE quest (bin/quest-worker.rb <quest_id>), booted and reaped by the launcher
+job worker     — the substrate worker (bin/worker.rb + app/jobs/delegate.rb): dequeues the corpus pipeline jobs
+```
 
 ```jobs
 phase runner
@@ -120,242 +103,128 @@ reaper sweep
 cap telemetry job
 ```
 
-```processes
-app            — the falcon web topology (bin/serve → falcon.rb; Inertia pages + SSE actions + auth)
-quest worker   — one OS process per ACTIVE quest; hosts the I04 engine + the phase runner + the run registry
-job worker     — the adopted substrate worker (bin/worker.rb shape); dequeues corpus pipeline jobs
-```
+The six names above are the job catalog the first edition fixed and this edition keeps, because the
+consumption map's cells and the surface index name the same six (§4.2). Five of them are processes or
+passes that run; the sixth — the cap telemetry job — is the corpus's name for a job the machine does
+NOT have, and §2.11 states what replaced it (§5 row 5).
 
-### 2.1 The phase runner (job: `phase runner`, process: quest worker)
+- **The quest worker** (`lib/kquest/orchestrator/quest_worker.rb`) runs one quest. It boots cold,
+  registers in the worker registry (§2.9), refuses to run unless the quest is `active`, and hosts the
+  phase runner's attempt loop, the transcript watcher, the ledger projector with its event publisher
+  (§2.5) and the session reaper pass at boot and periodically. It exits when the quest leaves
+  `active` — immediately safe by law, because nothing is live and a resume boots a fresh worker
+  against the durable state (BRIEF L13) — and it stays up while an operator session is open, so the
+  briefing's agent half keeps its turn loop.
+- **The launcher** (`lib/kquest/orchestrator/launcher.rb`, `bin/quest-worker-launcher.rb`) is the
+  only boot authority. Every tick it computes the set of quests that need a worker —
+  `Launcher.workers_to_boot(quests:, live:, repair_hold:)` over the active quests that have work
+  whose quest id no live registry entry claims, plus the **repair-hold** set (a paused or stopped
+  quest with an open operator session, so a repair session can run the audited tool surface) — boots
+  one child per quest, reaps exited children with a non-blocking wait, and hosts the assurance
+  poller (§2.11). Its decisions are registry-verified, never pidfile-guessed.
+- **The no-work law.** A quest in the never-started-briefing shape — no staged agenda row, no open
+  operator session, and no phase beyond an unstarted `decompose` round 1 — has nothing for a worker
+  to do; the launcher does not boot one. That is what stops a spawn/exit churn loop for every fresh
+  quest row, and a plain paused or stopped quest gets no worker either.
+- **The job worker** drains the corpus pipeline (§2.10) from the Redis job queue the substrate
+  ships, and sweeps its own orphaned job rows (`lib/kquest/orchestrator/job_sweeper.rb`) — the
+  `reaper sweep` of the quest side has its counterpart there, for the rows no quest worker owns.
+- **Dev is prod-shaped.** `bin/dev` turns the supervised worker topology ON
+  (`KQUEST_SUPERVISED_WORKERS=1`), so a dev session runs the launcher and the job worker under the
+  same falcon controller as the web service exactly as a deploy does (§2.14).
 
-The phase runner is the orchestrator of I04 §5.4 — it launches phase
-attempts as engine sessions through the launch gate, and it is a pure
-CONFIG CONSUMER of I06's two TSVs (I06 §14: "the implementation arc reads
-both TSVs as the config source for the phase runner"):
+The supervision itself is DR-08 ruling A, landed: `falcon.rb` declares the `kquest.web` service
+always, and the launcher and job-worker services only under the `KQUEST_SUPERVISED_WORKERS`
+environment switch, which the test suite leaves off so no suite ever boots a worker.
 
-- `design/I06-quest-process/artifacts/transitions.tsv` — the transition
-  law: each phase-boundary evaluation resolves the guards
-  (`bare_claims`, `unreferenced`, `dual_arm_claims` over `v_claim_closure`;
-  `v_decompose_remaining`; `v_frontier_open`; `fb_eligible`;
-  `mass_decay_sustained`; `plateau_flat`; `citation_coverage`;
-  `verification_clean`) against the current quest and walks the matching
-  `(from_phase, event, guard) → to_phase` row. The runner NEVER encodes
-  a transition; it evaluates the table (the same law the `status` tool
-  shows — I05 parity: the runner's boundary sweep fields are exactly the
-  parity fields).
-- `design/I06-quest-process/artifacts/stop-rules.tsv` — the 19 stop
-  rules with their config keys: every boundary, the runner re-reads the
-  live config (I06 §6.2: global defaults overlaid by
-  `quests.process_config` + the three budget columns +
-  `quests.model_config`), evaluates each rule's metric against the
-  rollups (web calls counted at the tool — I05 §7.1; tokens/spend over
-  `usage_events` at turn boundaries — I04 FM-17), and routes per the
-  rule's action column: `route-to-synthesis` (never-reportless: the
-  synthesis prompt carries the stop marker as provenance),
-  `pause-and-present` (§5 — a pause plus a steering-console menu),
-  `stop-loud` (graph_invalid only), `adjust` (behavioral change: refuse
-  new corpus ingestion, bank at the next turn boundary — SR-15).
-- Both TSVs ship as application seed data (checked into the repo, loaded
-  at boot), not as prose: the implementation arc entry 2 lands them as
-  the runner's config tables verbatim.
+**Sources:** v1 §2, §2.1, §2.2, §2.3, §2.7; DR-02, DR-08; BRIEF §6 L13, §8 D1.
 
-The runner's own lifecycle is a job: the quest worker boots when a quest
-reaches `active` (lifecycle event → enqueue), cold-boots per I04 §5.1,
-runs attempt loops until the quest leaves `active`, and exits when the
-quest is paused/stopped/complete/archived (the worker exiting on pause
-is safe: nothing is live; resume enqueues a fresh worker; L7 makes every
-boundary recoverable).
+### 2.3 Redis's exact role
 
-### 2.2 The fetch→chunk→embed pipeline (job: `fetch→chunk→embed
-pipeline`, process: job worker)
+Redis holds three families and nothing durable (DR-04). It is runtime state, never law — the posture
+I01 DR-12 fixed for liveness, applied to every use here.
 
-Consumes I03's `embed_jobs` ledger exactly as specified (I03 §3.2/§6):
+1. **The job queue.** `config/providers/job_queue.rb` constructs the substrate's queue — Inline in
+   test, the redis processor otherwise — under a `kquest` prefix; the web actions and the workers
+   enqueue corpus jobs and the job worker dequeues them.
+2. **The SSE streams.** Two key families, `kquest:sse:quest:<quest_uuid>` and
+   `kquest:sse:user:<user_uuid>` (`lib/kquest/orchestrator/event_publisher.rb`), written with
+   `XADD … MAXLEN ~ 5000` (§2.5).
+3. **The worker registry.** `kquest:worker:<worker_uuid>` — a heartbeat key written every 10 s with
+   a 30 s TTL, whose value is JSON `{pid, kind, host, boot_at, quest_id?, session_ids: []}`
+   (`lib/kquest/orchestrator/worker_registry.rb`), read by the launch gate and the reaper (§2.9). A
+   dead worker's entry expires with it, which is exactly I04 DR-05's honest crash signal: no reaper
+   can leak a stale liveness key, and the gate reads a source that is fresh by construction.
 
-- **fetch** — one job row per source fetch; the fetch itself is a
-  `web_fetch` tool call (the web-call budget's unit, counted at the
-  tool, I05 §7.1); fetch jobs record web-call spend, never token spend
-  (no usage row, by I03 law). The snapshot blob + raw response land in
-  object storage via §7's uploader in the same transaction as source +
-  quest membership registration.
-- **chunk** — strategy-scoped runs; re-chunk is a NEW strategy row + new
-  chunk rows, old generations retained in place (L10; I03 DR-10).
-- **embed** — model + target-family scoped (chunk-family embeds carry the
-  strategy); the job worker slices batches per the registry row's
-  `batch_max_texts`/`input_max_chars`, writes vectors into the generated
-  per-model table, and advances the durable resume cursor `done_items`
-  (per-target REPLACE semantics: each vector row is complete or absent).
-- **Idempotency + resumability** (I03, consumed exactly): caller-minted
-  deterministic `idem_key`; `uq_embed_jobs_idem_active` allows exactly
-  one non-failed row per key — rerunning a completed scope finds the
-  completed row and no-ops; a FAILED run's retry is a new row sharing
-  the key; a killed `running` row stays running until resumed from
-  `done_items` or reaped by the reaper sweep (the I01 DR-12 cold-boot
-  reasoning applied to pipeline jobs).
-- **J-SPEND both directions** (I03 constraint law E08/E21/E18,
-  `ck_embed_jobs_usage_kind` + `ck_embed_jobs_complete_spend` +
-  `fk_embed_jobs_usage`): a completed embed job links EXACTLY ONE
-tenancy-pinned `usage_events` row of kind `embedding` (input tokens =
-  batch totals, cost from the provider, NULL for local) — and
-  conversely a usage row of kind `embedding` implies its embed job
-  completed. The wiring direction matters: the job worker's SpendRecorder
-  call site writes the usage row at completion in the same transaction
-  as the job's terminal state, so both CHECK constraints hold by
-  construction, never by repair.
-- **Re-chunk / re-embed** (job: `re-chunk/re-embed job`): a re-chunk run
-  is a new strategy + chunk job + embed job generation (different idem
-  key — they compose, I03 §6); corpus-wide re-embeds run as explicit
-  per-quest jobs (one per (strategy, quest), I03 DR-06 ruling A —
-  `ck_embed_jobs_scope`), so every usage row lands on the quest that
-  spent it. The re-chunk/re-embed job is launched from the retrieval
-  slice's registry pages (register model / new strategy / re-embed
-  generation buttons) and the corpus pages.
+Nothing durable lives in Redis: the ledgers, the transcripts, the config and the spend are PostgreSQL
+or object storage, so a flushed Redis costs a live tail and a job queue's in-flight messages, never a
+fact. A cross-quest alert fires once because the poller is hosted by the singleton launcher rather
+than once per quest worker (§2.11).
 
-### 2.3 Worker processes + the worker registry (I04 DR-05's liveness source)
+**Sources:** v1 §2.3, §3.1, §6; DR-04; I01 DR-12; I04 DR-05; BRIEF §6 L13.
 
-- **Worker registry** (named surface): a redis-backed liveness registry.
-  Every worker process (quest worker, job worker) holds a heartbeat key
-  `kquest:worker:<worker_uuid>` with a TTL of 3× the heartbeat interval
-  (heartbeat interval 10 s, TTL 30 s), value = JSON
-  `{pid, kind, host, boot_at, quest_id?}`. A dead worker's entry
-  disappears with it (I04 DR-05's requirement, verbatim: "worker
-  liveness is the honest crash signal ... unlike heartbeat columns (new
-  schema) or pidfiles"); the TTL is the mechanism — no reaper can leak a
-  stale liveness key. Redis is the right home because liveness is
-  runtime state, never durable law (the I01 DR-12 posture), and because
-  the launch gate's transactional check (§2.4) needs a source that is
-  readable inside the gate transaction without a second PG round-trip
-  that could itself go stale.
-- **Launch gate wiring** (I04 DR-05, consumed exactly): the quest
-  worker's SessionSupervisor runs the gate — `SELECT … FOR UPDATE` on
-  the quests row FIRST (judge-F2 serialization), then the liveness
-  check: refuse the session insert if any session of the quest has
-  `ended_at IS NULL` AND its owning worker is live in the worker
-  registry. The refusal names the holder session and driver (FM-16).
-  The operator interactive attach (the briefing, §5.3) and the runner's
-  phase attempts compete for the SAME gate (L13).
-- **Reaper sweep** (named job, process: quest worker at boot + periodic;
-  the job worker self-sweeps its own orphaned job rows): sessions with
-  `ended_at IS NULL` whose worker is gone from the registry are stamped
-  `ended_at` (ledgered sweep — FM-21); a killed `running` embed job row
-  resumes from `done_items` or is marked failed with the error pair
-  (`ck_embed_jobs_error_pair`) when its owning worker is gone.
+### 2.4 The store: fetched, not uploaded
 
-### 2.4 The transcript watcher (job: `transcript watcher`, process: quest worker, in-process)
+The substrate's uploader (`app/attachment_uploader.rb`) is adopted for its STORAGE half only: the
+class-load storages switch (`Hanami.env?` — in-memory in test, filesystem otherwise, resolved from
+`__dir__` so the path is cwd-invariant), the `store(io) → JSON string in a text column`
+representation, and the `uploaded_file` reconstitution pattern. The corpus's own uploader
+(`app/blob_uploader.rb`) mirrors that switch and is the storage configuration point this component
+owns: swapping the filesystem store for an S3-class store is editing those two assignments, nothing
+else.
 
-I07 DR-07 ruled the durable SQL projections (tw_slowstall,
-  tw_size_ceiling) one-sided: audit bytes are a LOWER BOUND of live
-  transcript bytes — firing is reliable, quiet is not proof. The
-  byte-accurate LIVE half therefore rides THIS entry's watcher: the
-  quest worker's StreamWatch tails the session transcript blob's byte
-  growth (the same bytes TranscriptLedger appends — L8) and evaluates
-  the same I06 stop-rule keys the SQL projections read:
-  `engine.slow_stall_bytes` (100) over `engine.slow_stall_window_s`
-  (1200), `engine.transcript_ceiling_warn_bytes` (450000),
-  `engine.transcript_ceiling_hard_bytes` (496000), and
-  `engine.unattended_pause_s` (3600). The watcher's signals ride the
-  same rails as the SQL tripwires: the `assurance_alert` SSE slot (§3)
-  and the I06 transitions rows that own the consequence
-  (`transcript_ceiling → paused`, `slow_stall_unattended → paused`) — the
-  watcher never kills anything (FM-18), never ends a session, never
-  transitions a phase on its own; it DETECTS and SIGNALS. FM-14's
-  dropped-chunk count is a gem/runtime counter the watcher also reads
-  and reports (it is not a `tool_calls` error class — I07 named it here
-  for the watcher, not as SQL).
+Its `location_for(kind, **ids)` map defines **four storage roots**, one name per concept:
 
-### 2.5 Cap telemetry (job: `cap telemetry job`)
+| kind | location | what it is |
+|---|---|---|
+| `:snapshot` | `snapshots/<user>/<source-urn>` | the canonical anchoring target, byte-pinned to `snapshot_char_count` |
+| `:raw` | `raw/<user>/<fetch-id>` | the raw response, kept as provenance |
+| `:report` | `reports/<report-version-id>` | a report body (D8's third blob class) |
+| `:transcript` | `sessions/<session-uuid>/transcript.jsonl` | the session transcript — append-only |
 
-Every capped listing surface (frontier, search, corpus lists — L15,
-  I05 DR-09/I03 caps) emits a per-request cap record
-  `{surface, requested, cap, existed}` through the tool harness's audit
-  transaction. The cap telemetry job folds these into the
-  `capped_listing_overhang` blind-spot metric (I07 §6, deferred at I07
-  DR-05 to "cap telemetry" wiring — wired here) and the
-  `capped_listing_overhang` rows feed the dashboard's blind-spot panel
-  and the frontier inspector's overhang badge (§4).
+There is **no upload route**: no route accepts a file for the corpus. Sources enter only through the
+fetch path — a `web_fetch` tool call (a budgeted, audited unit of I05's web-call count) stores the
+snapshot blob, keeps the raw response as provenance, and registers source and quest membership in the
+same transaction. Report bodies are stored the same way. Transcripts are **append-mode and never
+written through the uploader**: `BlobUploader.store(kind: :transcript)` raises, and
+`lib/kquest/engine/transcript_ledger.rb` appends at the one layout function — the I01 CHECK on
+`sessions.transcript_blob_key` (`^sessions/[0-9a-f-]{36}/transcript\.jsonl$`) is the layout law of
+record, and the first edition's `transcripts/<quest>/<session>/` path was the stale prose that the
+schema beat. The fetch layer is therefore the single door through which outside text enters the
+system, and every byte of it is anchored, counted and audited.
 
-### 2.6 Subagent runs + the run registry
+**Sources:** v1 §7; DR-01, DR-07; BRIEF §6 L1, L13, §8 D8; `app/blob_uploader.rb` (the four kinds and
+the CHECK-law layout), `lib/kquest/engine/transcript_ledger.rb`.
 
-I04 E-SPAWN: the run registry is engine runtime state hosted by the
-  quest worker process (in-process, like the PoC's driver-side registry;
-  `subagent_spawn` returns immediately, `subagent_status` polls by run
-  id, no result ≠ no process — FM-20). Children write their results to
-  durable state through their own sessions' tool calls (L7), so the
-  registry's loss on worker death loses bookkeeping, never data; the
-  reaper sweep handles the orphaned children rows like any session. Run
-  lifecycle events project to the `subagent.run` SSE event (§3) so the
-  operator console can watch band-survey progress live.
+### 2.5 The SSE stream — the carrier and the stream families
 
-### 2.7 Topology
+- **Carrier and cap.** One redis stream per quest (`kquest:sse:quest:<uuid>`) and one per user
+  (`kquest:sse:user:<uuid>`), both `XADD`ed with `MAXLEN ~ 5000`
+  (`lib/kquest/orchestrator/event_publisher.rb`). The cap bounds Redis memory; history lives in
+  PostgreSQL, and the stream is a live tail plus a reconnect backlog, never a store.
+- **Envelope** (DR-03 — the substrate's shape, adopted unchanged): each entry carries exactly two
+  fields, `type` (the event name) and `data` (one JSON object). The redis ms-seq entry id rides the
+  SSE `id:` line verbatim, so a client's `Last-Event-ID` resumes exactly: `Kquest::SSE.entry_bound`
+  turns it into the exclusive `XRANGE` start bound (`"-"` — replay from the top — when it is absent
+  or unparseable), and `Kquest::SSE.frame` writes the wire frame.
+- **Serving** (`app/stream_action.rb`): the action gates inside `#handle` BEFORE `render_stream` —
+  authentication and the quest's visibility check over `v_resource_visibility` (I02) — because once
+  SSE headers are set an error can only surface as a broken stream. The body subscribes to the
+  fanout FIRST and then `xrange`s the backlog, deduping against the delivered cursor with the
+  numeric `[ms, seq]` tuple compare (`Kquest::SSE.entry_key`), never a string compare: at the same
+  millisecond, `-10` sorts before `-9` as a string and would drop behind.
+- **Fan-out** (`lib/kquest/sse/fanout.rb`): one `XREAD BLOCK 0` task per key, one `Async::Queue`
+  per connected client, a 15 s heartbeat comment (`HEARTBEAT_SECONDS`), and a resilient loop whose
+  timing values are constructor keywords defaulting to the production constants.
+- **Two stream families.** *Per-quest*: every event about one quest's work — the eleven-name catalog of
+  §2.6 — served by `GET /quests/:quest_id/stream`. *Per-user*: the cross-quest alert family, served
+  by `GET /alerts/stream`, carrying the two cross-quest predicates on top of their quest-scope
+  copies. A reader who needs history re-reads the ledgers; the stream is the live view, the database
+  is the truth.
 
-```mermaid
-flowchart LR
-  subgraph client
-    UI[Inertia pages + EventSource]
-  end
-  subgraph app[falcon app topology]
-    ACT[slices: corpus/graph/retrieval/quest/reports/watch]
-  end
-  PG[(postgres + pgvector)]
-  RD[(redis)]
-  OS[(object storage / filesystem)]
-  subgraph workers
-    QW[quest worker — engine + phase runner + watcher + reaper + run registry]
-    JW[job worker — fetch/chunk/embed pipeline]
-  end
-  UI -->|HTTP/SSE| ACT
-  ACT -->|enqueue| RD
-  ACT --> PG
-  RD -->|dequeue| JW
-  RD -->|boot on active| QW
-  QW -->|sessions/tool_calls/usage/embed_jobs| PG
-  QW -->|snapshot + transcript blobs| OS
-  JW -->|embed_jobs + vectors| PG
-  JW -->|snapshot blobs| OS
-  QW -->|XADD quest events| RD
-  ACT -->|XADD SSE / gate reads registry| RD
-  QW & JW -.->|heartbeat TTL keys| RD
-```
+**Sources:** v1 §3.1, §3.3; DR-03, DR-04; I02 (the visibility law); BRIEF §6 L11, L13, L17.
 
-Every arrow above is a consumed prior-law artifact: the enqueue path is
-`config/providers/job_queue.rb`; the SSE XADD is the ticker pair's
-capped-XADD idiom (`app/actions/ticker/publish.rb`); the heartbeat keys
-are §2.3; the gate is I04 DR-05; the transcript blob writes are I04
-TranscriptLedger; the vector writes are I03 §3.3's generated tables.
-
-## 3. SSE event design (R-075) — the quest-watch successor
-
-The PoC's `quest-watch` instrument panel (reference-claim-graph-mechanics
-§7: claims/frontier counts per phase, the graph-check echo, the
-fuse/queue reading) becomes a per-quest live event stream on the
-adopted substrate. Everything `quest-watch` rendered by polling a
-transcript file, the stream delivers as typed events the moment they
-land.
-
-### 3.1 Transport (adopted; DR-03)
-
-- **Carrier**: one redis stream per quest, key `kquest:sse:quest:<uuid>`,
-  `XADD` with `MAXLEN ~ 5000` (the ticker's capped-XADD idiom,
-  `app/actions/ticker/publish.rb`; the cap bounds redis memory — history
-  lives in PG ledgers, the stream is a live tail plus reconnect backlog,
-  not a store). One GLOBAL stream `kquest:sse:user:<uuid>` carries
-  cross-quest alerts for the dashboard's alerting panel (§4).
-- **Envelope** (the substrate's shape, unchanged): each entry carries
-  two fields, `type` (the event name below) and `data` (a single JSON
-  object); the redis `ms-seq` entry id rides the SSE `id:` line verbatim
-  so a reconnect's `Last-Event-ID` resumes exactly
-  (`lib/template/sse.rb` `frame`).
-- **Serving**: `Watch::QuestStream` subclasses the adopted
-  `StreamAction` and gates in `#handle` FIRST (the substrate's law:
-  gating before `render_stream` keeps the error response ordinary JSON;
-  once SSE headers are set an error can only surface as a broken
-  stream): the session user must pass the quest's visibility check
-  (`v_resource_visibility` — I02) before the stream opens.
-- **Fan-out**: `lib/template/sse/fanout.rb` adopted wholesale — one
-  `XREAD BLOCK 0` task per key, one `Async::Queue` per connected client,
-  15 s heartbeat comment, the dedicated-connection discipline the file
-  documents.
-
-### 3.2 Event catalog
+### 2.6 The eleven events
 
 ```events
 quest.state
@@ -363,6 +232,7 @@ quest.stop
 phase.state
 session.state
 tool.event
+tool.start
 spend.tick
 frontier.mass
 assurance_alert
@@ -372,454 +242,430 @@ watcher.bytes
 
 | event | payload fields | when emitted |
 |---|---|---|
-| `quest.state` | `quest_id, from_state, to_state, actor, note, fingerprint?` | every `quest_lifecycle_events` insert (I02's ledgered state machine: active→paused, paused→active, →complete, →stopped, stopped→active restart, →archived with the freeze fingerprint) |
-| `quest.stop` | `quest_id, rule_id, phase_no, phase_kind, reason, route` | every stop-rule firing that routes (the I06 §5 loud shape, item 3: "the operator surface ... as an alert-class event, not a log line to tail"; `route` ∈ route-to-synthesis / stop-loud / pause-and-present) |
-| `phase.state` | `quest_id, phase_id, phase_kind, attempt_no, phase_state, bare_claims, unreferenced, dual_arm_claims, decompose_remaining, frontier_open, frontier_mass` | every phase attempt start/boundary/complete — the gate sweep fields are EXACTLY the I05 parity fields (the runner sweeps and the status tool shows the same numbers; no asymmetric validators) |
-| `session.state` | `quest_id, session_id, driver, mode, session_state, banked?, note` | session insert / bank / pause-delivery / end (I04 §5; cold-boot rows are the durable truth, the event is the live mirror) |
-| `tool.event` | `quest_id, session_id, tool, ok, error_class?, duration_ms` | every tool call (mirrors the `tool_calls` audit row — L8; the event is a projection, the PG row + transcript blob are the audit) |
-| `spend.tick` | `quest_id, session_id, phase_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd` | every `usage_events` insert (the D10 ledger's live mirror; feeds the cost views) |
-| `frontier.mass` | `quest_id, frontier_open, frontier_total, frontier_mass` | every phase boundary (the quest-watch line's descendant: claims N · frontier open/total) |
-| `assurance_alert` | `quest_id, predicate, key fields` (predicate-specific: e.g. `tw_wedge` carries `last_tool`; `tw_size_ceiling` carries `band, bytes`; `tw_fingerprint_drift` carries `pin_kind`) | every I07 tripwire fire (SIGNAL ONLY — the I07 law: no tripwire ever transitions a phase, none ever auto-kills) + the transcript watcher's byte-accurate live signals (§2.4) under the same I06 stop-rule keys |
-| `subagent.run` | `quest_id, parent_session_id, run_id, profile, band, run_state` | subagent spawn/first-result/done/failed (I04 E-SPAWN; the run registry's projection) |
-| `watcher.bytes` | `quest_id, session_id, transcript_bytes, growth_bytes, window_s` | the transcript watcher's periodic byte census (the DR-07 live half; the operator sees growth, not just predicates) |
+| `quest.state` | `quest_id, from_state, to_state, actor, note` (+ `fingerprint` on the `archived` transition) | every `quest_lifecycle_events` insert — pause, resume, complete, stopped, the `stopped → active` restart, archive (I02's ledgered state machine) |
+| `quest.stop` | `quest_id, rule_id, phase_no, phase_kind, reason, route` | every stop-rule crossing the phase runner routes; the same crossing also emits an `assurance_alert` with `predicate: "boundary_crossing"` and its `rule_id`, so a filter by key sees both halves of one signal |
+| `phase.state` | `quest_id, phase_id, phase_kind, round_no, attempt_no, phase_state, started_at, ended_at, model, session_id, session_started_at, turns, tool_calls, context_tokens, context_window, web_calls_used, claims, evidence, bare_claims, unreferenced, dual_arm_claims, decompose_remaining, frontier_open, frontier_mass` | every phase attempt's start, boundary and completion, and a re-publish at tool-call cadence while it runs — the sweep fields are exactly the `status` tool's parity fields (I05); the session/id/timing/count fields are the console rail's live truth (DR-10) |
+| `session.state` | `quest_id, session_id, driver, mode, session_state, banked?, note` | session insert, bank, pause delivery and end (I04's session lifecycle: the durable row is the truth, the event the live mirror) |
+| `tool.event` | `quest_id, session_id, tool, ok, error_class` | every `tool_calls` audit row — the projection of the audit and the transcript append (BRIEF L13) |
+| `tool.start` | `quest_id, session_id, phase_id, tool, calls` | every tool INVOCATION, at dispatch before the tool runs — the console counts a call when the model makes it (a first-touch `source_read` constructs its source's chunks, so completion-time counting sat still, and "completed" reads as "successful"); `calls` is the session's cumulative invocation count, so a replay cannot double-count, and `tool.event` remains the completion-time audit projection (DR-10) |
+| `spend.tick` | `quest_id, session_id, phase_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, cost_usd, cum` | every `usage_events` insert — the D10 ledger's live mirror, feeding the cost views; `cum` is the cumulative per-leg mirror (no event ever carries a delta the client must sum — DR-10) |
+| `frontier.mass` | `quest_id, frontier_open, frontier_total, frontier_mass` | a phase boundary that carries a mass snapshot — mass is reported, never owed (BRIEF L4) |
+| `assurance_alert` | `predicate` plus every column of the fired predicate's row; the boundary-crossing variant carries `quest_id, predicate, rule_id` | every I07 tripwire fire, the runner's boundary crossings, and the transcript watcher's byte-accuracy signals — SIGNAL ONLY (§2.11) |
+| `subagent.run` | `quest_id, parent_session_id, run_id, profile, band, run_state` | a subagent run's state change — spawn, first result, done, failed (I04 E-SPAWN) |
+| `watcher.bytes` | `quest_id, session_id, transcript_bytes, growth_bytes, window_s, dropped_chunks` | the transcript watcher's periodic byte census of the session's own transcript sink — the operator sees growth, not only predicates |
 
-### 3.3 Resume semantics (adopted from the substrate, unchanged)
+Nothing in the catalog is a system state: every event is a projection of a durable row, and an event
+lost to the `MAXLEN` window costs a live view, never a fact. The producers are three: the ledger
+projector (`lib/kquest/orchestrator/ledger_projector.rb`) for the seven ledger families; the
+runner's crossing, the poller and the watcher for `quest.stop`, `assurance_alert` and
+`watcher.bytes`; and the tool harness, through the runner's dispatch seam, for `tool.start`. The catalog is a frozen constant (`EventPublisher::EVENT_TYPES`), so it cannot drift
+from the ledgers silently.
 
-A reconnecting client sends `Last-Event-ID` = the last `ms-seq` id it saw;
-`Template::SSE.entry_bound` turns it into the EXCLUSIVE xrange start
-bound; the action replays the stream's backlog (≤ MAXLEN entries) then
-live-tails. The subscribe-first-then-backlog discipline
-(`app/stream_action.rb`: subscribe, then `xrange`, dedupe against the
-delivered cursor with the numeric tuple compare) closes the
-subscribe/backlog race; unparseable/absent ids replay from `-` (the
-whole retained backlog). A client offline past the MAXLEN window finds
-the next event's `id:` discontinuity and re-reads history from the PG
-ledgers (the UI surface map marks which panel reads live events vs
-ledger queries — the stream is a tail, the database is the truth).
+**Sources:** v1 §3.2, §3.4; DR-03, DR-10; I04 (the session and spend ledgers); I07 DR-10 (the alert
+slot); `lib/kquest/orchestrator/{ledger_projector,transcript_watcher,assurance_poller}.rb`,
+`lib/kquest/engine/tool_harness.rb`.
 
-### 3.4 The assurance_alert slot
+### 2.7 The eight operator surfaces
 
-I07 DR-10 named the slot; this design is its host. Two producers write
-it: (a) the SQL tripwires — a poller on the watch slice evaluates the
-13 `tw_*` views on a cadence (default 30 s per live quest; the
-predicate's fire fixture proves the shape) and XADDs a fire with the
-predicate id + key fields; (b) the quest worker's in-process signals
-(transcript watcher byte-accurate half, StreamWatch dropped-chunk
-counts). Both carry `predicate` names; the SQL predicates carry their
-`tw_*` ids, the watcher's live half carries the SAME I06 stop-rule
-config keys (`engine.slow_stall_bytes` etc.) so a UI filter by key
-sees both halves of one signal. No consumer of this slot may act
-automatically on an alert: alerts land on the alerting surface (§4) and
-the steering console (§5) as REVIEWABLE choices — the standing lesson
-(eval/pause surfaces, never binding policy) is the wiring law here.
+Nine pages over eight catalog surface names plus the interactive briefing. Every read is
+visibility-gated (`v_resource_visibility`, I02); every write is an HTTP door in its slice, owner-gated
+and — where it mutates graph state — session-bearing, so it carries the same tools, constraints and
+audit as the agent (BRIEF L13). Every page renders the four states (loading, empty, error, success),
+and every listing renders "showing N of M" through `Kquest::Ui::CappedListing` when its rows are
+capped — never a silent truncation (BRIEF L17).
 
-## 4. UI surface map (R-076)
-
-Eight surfaces (the catalog's names, verbatim). Every read is visibility-
-gated (`v_resource_visibility` — I02; per-user sources, shared through
-workspaces + grants); every write action is an HTTP action in its slice.
-No surface is a mockup here — this is the data/action map; visual design
-is the implementation arc's business.
-
-| surface | reads | actions offered |
+| surface | reads | doors |
 |---|---|---|
-| `dashboard` | the user's quests (`quests` + `quest_lifecycle_events` state), live quest cards fed by `quest.state`/`phase.state`/`frontier.mass` events, blind-spot panel (I07 §6: `unmined_citable`, `fetched_never_cited`, `uncited_claims`, `aging_open_needs` — day-one SQL rows per I07 DR-05; `capped_listing_overhang` joins when §2.5 telemetry lands), the honesty-bounds panel (I07 §1's guarantee map: the ENFORCED/REDUCED/UNTOUCHED ladder as the assurance framing of everything below), workspace-admin reads (I02 workspaces/members/grants) | create quest (topic + agenda docs + budgets + routing map — the pre-briefing form), open quest view, pause/resume shortcuts, workspace + grant administration (the I02 deferral's grant authz UI) |
-| `quest view` | one quest: lifecycle ledger (`quest_lifecycle_events`), phase history (`phases` + result JSONs + attempt accounting), sessions (`sessions`), the live event feed (all §3 events), `quest_status` parity lines (budgets used/cap, writer, quest/phase state — I05 parity), `v_unmined_sources`/`v_decompose_remaining` counters, `process_config`/`model_config` (the routing map editor cites `ladder_passes` evidence — §10), quest fingerprint (`v_quest_graph_fingerprint`) | pause/resume (lifecycle ops), launch briefing (the interactive briefing, §5.3), edit config through pause only (D5), request archive, launch re-synthesis (I02 §7: repeat synthesis+verification over the same graph), open frontier inspector / graph browser / report view |
-| `frontier inspector` | `frontier_entries` + `v_frontier_open` + `v_frontier_mass` (open/total, the quest-watch fuse/queue reading), closure classes (`closure_type` fetch/internal/refusal), aging bands (`aging_open_needs`), the overhang badge (`capped_listing_overhang` via §2.5) | filter/sort by mass decile, age, state; add a frontier entry by hand (operator-authored need, an audited tool-call-shaped write); export the frontier snapshot |
-| `graph browser` | claims/evidence/edges/derivations (`claims`, `evidence`, `evidence_edges`, `claim_derivations`), closure status per claim (`v_claim_closure`), neighborhood + paths via the canonical query service (I01 Q3/Q1/Q1V/Q2 objects), lineage (`v_quest_lineage` — origin quests, graft chains), the cross-quest hub tab (`v_canonical_claims`: reuse lookup, type divergence rows feeding `tw_hub_divergence`, the near-dup designated slot's candidates), conflicts ledger (`conflicts` + `conflict_sources` + resolution hypotheses — the I07 §3 courtroom workflow's docket) | traverse (node → neighbors → derivation paths), open the source snapshot at span offsets (the evidence's return address), record a conflict resolution hypothesis, adjudicate a divergence in the SOURCE quest (ledger a conflict row) |
-| `report view` | the version chain (`report_versions` + pinned fingerprints), the standing body, `report_citations` (ordinals bound to URNs), the binding-pass manifest (I02 B1), staleness banner (`tw_fingerprint_drift`: pinned ≠ live fingerprint — I07's detected-not-prevented law), the arc's stop markers in the synthesis provenance (I06 §5 item 4: CUT AT MASS / DRAINED / STOPPED-LOUD as distinguishable forever) | draft new version (re-synthesis routing per I06 §7.3: cheap builder + strong writer), run the binding pass, flip standing (report_bind), mark imports explicitly, download the body blob |
-| `steering console` | §5 in full — the pause surface, the runtime-decision menus, the steering payload editor | pause request, choose from every presented menu, edit `process_config`/`model_config`/quest-local law overlays, resume |
-| `cost views` | `usage_events` rollups by the full D10 chain (session→phase→quest→user; `spend.tick` live), closure economics (`closure_economics_cost_per_class`), `cost_per_claim`/`cost_per_evidence`, `metabolism` ratios vs the R-018 constants (deviations are themselves signals), `empty_completion_rate`, embed spend via the J-SPEND-linked usage rows | filter by quest/phase/model/window; export CSV; NOTHING here throttles or blocks — reporting-only, the I07 DR-08 ruling verbatim ("these should not bind the operator") |
-| `alerting` | the `assurance_alert` feed (both streams: per-quest + user-level), the 13 `tw_*` predicates' current fire sets, `refusal_rate_session` + `refusal_class_census` (the quest-2 taxonomy's classes), `transcript_audit_bytes`, `tripwire_fires` counts, `mass_curve` anomalies | acknowledge (a UI state, never a system state), open the steering console pre-loaded with the alert's quest + menu, mute a predicate per quest (a display filter, recorded in config with who/why — the override is RECORDED, never hidden, and never blocks the signal's ledger row) |
+| `dashboard` | the user's quests and their lifecycle state, live cards fed by `quest.state`, `phase.state` and `frontier.mass`, the blind-spot panel (I07's five — four metric families plus the cap ledger's overhang), the honesty-bounds framing, workspace and grant reads | create a quest (topic, agenda, budgets, the routing map), open a quest, pause and resume shortcuts, the seven workspace/grant doors |
+| `quest view` | one quest's lifecycle ledger, phase history, sessions, the live event feed, the `status` parity lines (budgets used and cap, writer, quest and phase state), the unpicked-source and unbuilt-chapter counters, `process_config` / `model_config`, the quest fingerprint | pause, resume, launch the briefing, request archive, re-open a complete quest, open the map, the graph browser, the report view or the console |
+| `frontier inspector` | the map's two halves — the split (on-path versus filed) and the needs themselves — the skeleton's per-chapter rollups with their grade counts, aging bands, closure classes and the overhang badge | filter and sort, hand-add a need (session-bearing, through the `frontier_add` tool), file an entry beside a chapter or unfile it, export the snapshot as CSV |
+| `graph browser` | claims, evidence, edges, derivations, closure status (`v_claim_closure`), the neighborhood and paths (the I01 canonical-query objects), lineage, the cross-quest hub tab, the conflicts docket | traverse, open the source snapshot at a span's byte offsets, record a conflict and a resolution hypothesis, adjudicate in the SOURCE quest |
+| `report view` | the version chain (capped), the standing body, the bound citations, the staleness banner, the arc's stop markers, and the graph view beside the prose report as a second tab | draft a section, run the binding pass, flip standing, mark an import, download the body blob |
+| `steering console` | §2.8 — the pause surface, the derived room menus, the live agent transcript, the repair session | pause request, choose a presented option, edit config, budget lines and overlays, resume, stop, restart, mute a predicate, end a session, open and end a repair session |
+| `cost views` | `usage_events` rollups over the full chain (session, phase, quest, user), `spend.tick` live, closure economics, `cost_per_claim` / `cost_per_evidence`, the metabolism ratios, the empty-completion rate, embed spend through the J-SPEND-linked rows | filter by quest, phase, model or window; export CSV — reporting only, never a throttle or a block |
+| `alerting` | the `assurance_alert` feed from both stream families, the thirteen predicates' current fire sets, the refusal census, `transcript_audit_bytes`, `tripwire_fires`, mass-curve anomalies | acknowledge (a UI state, never a system state), open the console pre-loaded with a quest and a menu, mute a predicate per quest (recorded with who and why, never hidden, never a block) |
+| `interactive briefing` | the topic, the staged agenda with lazy snapshot expansion, the one chat surface, the sign-off state | stage an agenda source, send a turn, sign off — the door that hands autonomy to the phase runner |
 
-Surface placement: `dashboard` root `app/` (home redirects to it);
-`quest view` + `steering console` in `slices/quest`; `frontier inspector`
-+ `graph browser` in `slices/graph`; `report view` in `slices/reports`;
-`cost views` in `slices/quest` (spend ledger) with the live tail served by
-`slices/watch`; `alerting` in `slices/watch`.
+Three affordances are worth naming because a reader will look for them. **The map** is the page the
+catalog calls the frontier inspector: its route is `GET /quests/:quest_id/frontier`, the comment in
+`app/frontend/pages/Frontier/Index.tsx` names it "THE MAP", and it states both halves — the frontier
+as the stored, unowed map of the field, and the queue as derived from the skeleton (BRIEF L4). **The
+report view's graph tab** renders the graded view beside the prose report as a second tab on the
+vendored `Tabs`, with the server declaring the default tab
+(`app/frontend/pages/Reports/Show.tsx`), and **the trace-back pane**
+(`app/frontend/components/TraceBackPane.tsx`) is the report view's audit affordance: a sampled
+claim's warrant spans with their byte coordinates, and the source's bytes behind each span read on
+demand through the evidence-span route — nothing re-derived. **The one chat surface** is
+`app/frontend/components/TranscriptChat.tsx`, whose `AgentTranscript` export serves the console's live
+pane: the briefing, the steering console and the repair session all render through it, so a chat line
+looks and behaves the same wherever the operator meets the agent. The **re-open control**
+(`app/frontend/components/ReopenQuest.tsx`) offers one action with no kind picker, and offers nothing
+when the mode has no work kind (§2.8 item 7).
 
-Two I02-deferred UIs land here by name: the hub-review UI is the graph
-browser's hub tab; the workspace-admin/grant UI is the dashboard's
-admin panel (report-rendering is the report view).
+The frontend's working laws are `AGENTS.md`'s, by reference and not restated: the four states on
+every screen, the permanence of dark mode with semantic tokens only, one `AppLayout` per page, no
+hand-styled form controls, streaming over polling, server-declared signals never client-side
+detection, and capped listings that render their own "showing N of M".
 
-## 5. THE STEERING CONSOLE FLOW (R-076/D5) — pause → interactive session → resume
+**Sources:** v1 §4, §5.3; DR-05; BRIEF §5, §6 L11, L15, L17; `AGENTS.md` (the frontend laws); I07 §2.2.
 
-The steering console is the HITL core's one surface (BRIEF D5): the
-operator's hands on a quest, and the ONLY hands. Its interaction law is
-ratified law, restated as wiring (DR-05 of the decision records):
+### 2.8 The steering console — pause → present → resume
 
-1. **Pause is the only door** (I04 DR-04). The console's pause button
-   writes the lifecycle request → the quest ledger records `active →
-  paused` (I02's legal transition) → the quest worker's
-   SessionSupervisor delivers it at the next TURN BOUNDARY when the
-   in-flight turn can bank, else cancels it via `Chat#cancel` (FM-19:
-   `CancelledError`, no phantom terminal, the half-streamed turn never
-   appended; committed mutations survive — L7). Steer-while-running is
-   REJECTED (D5) and the console enforces the rejection structurally:
-   every config control is disabled while the quest is `active`, enabled
-   the moment it is `paused` — the console cannot express a mid-run
-   injection, so the race the PoC measured (the tender's restart
-   "would have raced the swap") cannot be typed into it.
-2. **Steering lands as durable config, never as a message.** Edits go to
-   `quests.process_config`, `quests.model_config`, the three budget
-   columns, and the quest-local law overlays (I06 §10.2) — re-read at
-   session start and every phase boundary (I06 §6.2). Nothing is
-   injected into a running session (there is no running session: the
-   quest is paused).
-3. **Resume** re-opens the gate: `paused → active` (ledgered), a fresh
-   quest worker boots, the new session cold-boots (I04 §5.1) and reads
-   the re-read config; phase attempt numbering continues across the
-   pause (the banked phase-86 → phase-87 precedent).
-4. **Interactive sessions are sessions** (I04 §5.4): the interactive
-   briefing and any operator attach run through the same launch gate,
-   same tools, same constraints, same audit (`sessions.driver =
-  'operator'`, mode `interactive`) — one active writer per quest holds
-   for both launch modes (L13).
+The console is the human-in-the-loop core's one surface (BRIEF D5, L15): the operator's hands on a
+quest, and the only hands.
 
-### 5.1 The runtime-decision menu catalog (pause-and-present, AC4)
+1. **Pause is the only door.** The pause button writes the lifecycle request; the quest ledger
+   records `active → paused`; the worker's session supervisor delivers the pause at the next turn
+   boundary when the in-flight turn can bank, else cancels it, and already-committed mutations survive
+   the cancel (BRIEF L13). **Steer-while-running is rejected structurally**: while the quest is
+   `active`, `Kquest::Ui::ConsoleMenus.derive` returns `{state: "active", menus: []}` and every config
+   control is disabled — the console cannot express a mid-run injection.
+2. **Steering lands as durable config, never as a message.** Edits go to `quests.process_config`,
+   `quests.model_config`, the three budget columns and the quest-local overlays, and are re-read at
+   session start and at every phase boundary (BRIEF L10's instrument law in wiring form).
+3. **Resume re-opens the gate.** `paused → active` is ledgered, a fresh worker boots, the new session
+   cold-boots and reads the config; phase attempt numbering continues across the pause.
+4. **The menus are a pure derivation** (`lib/kquest/ui/console_menus.rb`): each menu is
+   `{id, trigger, options, evidence}`, derived from durable state only — the quest row, the latest
+   orchestrator lifecycle note (the `PROCESS_STOP: <rule-id> …` token), the latest phase row, an
+   optional `?alert=` pointer, and the stop-rule config rows the caller fetched, which are the only
+   evidence source. No option is pre-picked, defaulted or timed out, and nothing auto-enforces.
+5. **The ten menus as the machine derives them.** `transcript-ceiling` (SR-16: swap at the wall,
+   compact-and-continue, refuse-and-report), `retry-cap` (SR-08: resume as-is, raise the cap, re-route,
+   stop), `budget-finisher` (SR-02/03/04 when a phase row exists: raise the crossed line, pause for
+   disposition), `briefing-caps` (SR-01/02/03/04 with no phase row: raise the cap, abandon),
+   `slow-stall` (SR-17/18/19, FM-18's never-killed-on-growth-alone carried verbatim: resume, re-route,
+   swap, stop), `verification-failed` (correct in place, re-synthesize, leave paused), `stop-loud`
+   (the one stop that cannot route to synthesis; restart or open a repair session, with the repair
+   path named in the note), `repair-session` (paused and stopped open directly), `adjudication` (the
+   `?alert=` pointer: open the docket, cross-examine in the source quest — `tw_hub_divergence` is
+   never muteable) and `model-qualification` (any pause: edit the routing map or keep, with the
+   `ladder_passes` evidence rows cited beside each model — reviewable, never a blocker).
+6. **The budget posture is enforcing** (BRIEF §6 L14, as amended 2026-12-06). The three `quest.*`
+   budget lines — `quest.web_call_budget`, `quest.token_budget`, `quest.spend_budget_usd` — are HARD
+   by default for every quest and every mode. A crossing routes by the transition table's specific
+   row first: a breadth or library work phase to `quest-done` (budget), a report-bearing work phase
+   to synthesis, never reportless, and the two pauses below. **The build pauses**: the seeds carry
+   `decompose / budget_exhausted → paused` as their own row at ordinal 54, and the console derives
+   `budget-finisher` with the raise-or-dispose options; a finisher's crossing pauses the same way
+   (`any-finisher-phase / budget_exhausted → paused`). The **per-quest opt-out**
+   (`process_config["modes"]`) restores `advisory` for that quest and line — the line then still
+   collects and signals and routes nothing, and **no menu fires for it**: the absence is the law, and
+   making a line hard is itself an operator config decision taken at pause. A `0` written into a
+   budget column is OFF — no cap — as the seeds' own evidence records for all three lines.
+7. **The re-open door.** A complete quest's console renders the re-open control: one action, no kind
+   picker, posting the ledgered `POST /quests/:quest_id/reopen` with the mode's work kind named by the
+   server. A quest whose mode has no work kind yet says so and offers nothing — never a guess.
+   Re-opening never touches a report version (BRIEF L18).
+8. **The repair session.** A paused or stopped quest can open an operator session that runs through
+   the full audited tool surface, with an audit-guarded end-and-resume; it is the alternative to
+   restarting after a stop-loud, and it reuses the one chat surface.
 
-Every runtime decision the design accumulated lands here as a REVIEWABLE
-menu. The console PRESENTS options with their evidence; the operator
-picks; the choice is recorded in config provenance / lifecycle notes;
-NOTHING auto-enforces (the standing lesson, third occurrence now law:
-design the evaluation/pause surface, not binding policy). The menus:
+The advisory **default** is gone from the machine, not merely from this prose, and the per-quest opt-out
+is the only route back to advisory: the first edition's
+"no menu fires" row is now the *only* fate of an opted-out line, and the ladder's rung gates remain a
+reviewable default rather than a gate (DR-06 — the durable carrier I07 named is a schema patch this
+host applied at arc entry 2, and its rows are the routing map's cited evidence).
 
-| menu | trigger (prior law) | presented options |
+**Sources:** v1 §5, §5.1, §5.2, §5.3; DR-05, DR-06; BRIEF §5, §6 L10, L13, L14, L15, L18; I04 DR-04,
+DR-06, DR-09; I06 (the routes and the seeds' rows); I02 DR-18 (the re-open door).
+
+### 2.9 The worker registry and the launch gate
+
+The worker registry is Redis-backed liveness (§2.3): every worker process holds
+`kquest:worker:<worker_uuid>` with a 10 s heartbeat and a 30 s TTL, the value naming its pid, kind,
+host, boot time, quest and the sessions it holds live. A session is live-held if and only if a live
+worker's entry lists it — that is the direct input to the launch gate and to the reaper sweep.
+
+The **launch gate** is I04 DR-05 consumed exactly: the session supervisor opens its transaction with
+a `SELECT … FOR UPDATE` on the quests row FIRST, then consults the registry, and refuses the session
+insert when any session of the quest has `ended_at IS NULL` while its owning worker is live. The
+refusal names the holder session and its driver (FM-16). The operator's interactive session and the
+runner's phase attempts compete for the same gate — one active writer per quest, in both launch modes
+(BRIEF L15).
+
+The **reaper sweep** stamps `ended_at` on sessions whose worker has disappeared from the registry (a
+ledgered sweep) and resumes or fails a killed `running` embed-job row from its durable cursor. The
+quest worker runs the sweep at boot and periodically; the job worker self-sweeps its own orphaned job
+rows. Neither can leak a stale liveness key, because the key is TTL'd rather than reaped.
+
+**Sources:** v1 §2.3; DR-04; I04 DR-05, DR-12; BRIEF §6 L13, L15; `lib/kquest/orchestrator/{worker_registry,reaper}.rb`,
+`lib/kquest/engine/session_supervisor.rb`.
+
+### 2.10 The corpus pipeline — fetch → chunk → embed
+
+This is the `fetch→chunk→embed pipeline` of the job catalog, consuming I03's `embed_jobs` ledger as
+I03 states it. **fetch** is a `web_fetch` tool call — the web call the budget counts — whose snapshot
+and raw response land through §2.4's store in the same transaction as the source and its quest
+membership; fetch jobs record web-call spend and never token spend. **chunk** runs strategy-scoped;
+re-chunking is a NEW strategy row plus new chunk rows, with the old generation retained in place (I03
+DR-10, BRIEF L10's append-only posture) — the `re-chunk/re-embed job` of the catalog. **embed** is
+model- and target-family scoped: the job worker slices batches per the registry row's
+`batch_max_texts` and `input_max_chars`, writes vectors into the generated per-model table and
+advances the durable resume cursor `done_items`, with per-target REPLACE semantics.
+
+Idempotency is I03's, consumed: a caller-minted deterministic `idem_key` with at most one non-failed
+row per key, so a rerun of a completed scope finds the completed row and no-ops, a failed run's retry
+is a new row sharing the key, and a killed `running` row resumes from its cursor or is reaped.
+**J-SPEND both ways**: a completed embed job links exactly one tenancy-pinned `usage_events` row of
+kind `embedding`, and a usage row of that kind implies its job completed — enforced by the CHECKs, so
+the wiring runs as the job worker's spend recording inside the job's terminal transaction, never as a
+repair afterwards. A corpus-wide re-embed runs as explicit per-quest jobs, one per strategy and quest,
+so every usage row lands on the quest that spent it.
+
+The pipeline has no UI: its door is the tool call and its operator surface is the corpus reads. The
+first edition's registry pages are unbuilt (§5).
+
+**Sources:** v1 §2.2; DR-02; I03 (the pipeline, J-SPEND); I05 §7.1 (the web-call unit); BRIEF §6 L10.
+
+### 2.11 Assurance wiring — the poller, the watcher, the cap ledger
+
+I07's assurance machinery is hosted here, and its wiring law is that **nothing acts on a signal**.
+
+- **The poller** (`lib/kquest/orchestrator/assurance_poller.rb`) evaluates the thirteen `tw_*`
+  predicates by name on a cadence read from config (`assurance.poll_interval_s`, defaulting to 30 s),
+  deduped in process by predicate and row identity, and publishes an `assurance_alert`; the two
+  cross-quest predicates (`tw_hub_divergence`, `tw_fingerprint_drift`) ride both the quest stream and
+  the user stream. It is hosted by the singleton launcher, so a cross-quest fire happens once
+  globally rather than once per worker.
+- **The transcript watcher** (`lib/kquest/orchestrator/transcript_watcher.rb`) is the byte-accurate
+  live half of the ceiling signal: it tails the session transcript's byte growth from the ledger's own
+  sink, evaluates the same I06 stop-rule keys the SQL projections read, and emits `watcher.bytes` and
+  an `assurance_alert` under the same keys, so a filter by key sees both halves of one signal. It
+  never kills, never ends a session and never transitions a phase.
+- **The cap ledger.** Every capped listing surface records `{surface, requested, cap, existed}` inside
+  the read's own transaction (`Kquest::Ui::CappedListing` writes through `Kquest::Ui::CapRecords`), and
+  `CapRecords#overhang_by_surface` rolls the records up for the dashboard's blind-spot panel and the
+  map's overhang badge. There is no `cap telemetry job`: the first edition's periodic job is not the
+  machine's shape, and the in-transaction record plus a read-side roll-up is stronger — the record
+  cannot be lost by a job that did not run (§5 row 5).
+
+**Sources:** v1 §2.4, §2.5, §3.4; DR-03, DR-04; I07 DR-05, DR-10; I06 §2.7 (the stop keys);
+`lib/kquest/ui/{capped_listing,cap_records}.rb`.
+
+### 2.12 The security posture — the four pillars, translated
+
+The PoC's four pillars were OS invariants of a sandboxed agent's world. A multi-user web app cannot
+ask the OS to contain one trusted operator's process, so each pillar becomes a structural containment
+of the app's own surfaces. The named carriers below are the surfaces the consumption map consumes:
+
+| PoC pillar | translation | carrier |
 |---|---|---|
-| **transcript ceiling** | `any-phase transcript_ceiling → paused` (SR-16 hard bytes; I04 DR-06 as ruled: "the operator decides") | (A) swap at the wall — pause-and-route the remainder to a large-window model per the routing map (the PoC's executed ruling; presented first — the only option with live evidence) · (B) compact-and-continue — cold-boot a successor session from a compacted transcript on the same provider · (C) refuse-and-report — leave the quest paused for disposition. The warn band (SR-15) had already refused new corpus ingestion and banked at the boundary before this menu opens |
-| **retry cap exhausted** | `any-phase retry_cap_exhausted → paused` (SR-08) | resume as-is (a fresh attempt on the same config) · raise `phase.retry_cap` (the v3 RETRY_CAP=8 precedent — a config edit recorded with who/why) · re-route the phase kind's model · stop the quest |
-| **budget exhausted at a finisher phase** | `any-finisher-phase budget_exhausted → paused` (SR-02/03/04 + FM-17; synthesis/verification are cap-exempt — the finisher reserve, I06 DR-06) | raise the crossed line (a recorded config edit; the half-written report is preserved) · pause here and let the operator dispose (a budget stop is never silently reportless) |
-| **budget signals, advisory** | SR-02/03/04 lines in advisory mode (I04 DR-09 as ruled: advisory by default, per-line toggleable to hard; I07 DR-08: reporting-only, "these should not bind the operator") | NO menu fires — advisory lines surface as quest view / cost views lines with the frozen `web_calls=<used>/<cap>` echo; the operator MAY pause and adjust on their own judgment. Making a line hard is itself an operator config decision, taken at pause, never automatic |
-| **slow stall, unattended** | `any-phase slow_stall_unattended → paused` (SR-17/18/19; FM-18: alert-only by itself, NEVER auto-kill on growth alone) | resume (the stall may be a slow local model — expected pace) · re-route · swap model · stop. The alert text carries the FM-18 rule verbatim ("the driver is NOT to be killed on this alone") |
-| **verification failed** | `verification verification_failed → paused` (rework-pause) | correct in place and resume (v4 astra corrected K227/E300 in-phase) · re-synthesize (the builder/writer routing, I06 §7.3) · leave paused. The drift between the pinned fingerprint and the reworked graph is detected, never prevented (I02 DR-17) |
-| **graph_invalid (stop-loud)** | `any-phase graph_invalid → stopped` (the ONE stop that cannot route to synthesis: a broken artifact cannot be honestly reported on) | the refusal names the repair path ("needs repair, not a restart"); resume is the `stopped → active` restart precedent (I02's ledgered pair); the console shows the exact failing gate fields |
-| **briefing-init caps** | `briefing-init budget_exhausted/phase_cap → paused` (SR-01/02/03/04) | raise the cap the briefing needs before autonomy, or abandon cleanly |
-| **divergence / conflict findings** | `tw_hub_divergence` / spot-check findings on `assurance_alert` | adjudicate in the SOURCE quest via the graph browser's courtroom workflow (ledger a conflict, hypothesize, cross-examine) — a review workflow, never an automatic merge (the hub is derived, holds no state to fix) |
-| **model qualification** | `quests.model_config` edit (any pause) | the routing map editor cites `ladder_passes` evidence per model (§10); the ladder's rung gates are the REVIEWABLE default — the operator may route a probe-only model anyway, the override recorded (who/why), never blocked (I07 DR-06 as ruled: eval framework, not binding policy) |
+| No shell, no arbitrary code | the model's tool surface contains no shell or exec tool; a tool outside the frozen registry is never instantiated and never declared on the wire, and an unoffered call gets the frozen in-band refusal | `process containment` |
+| Egress through two doors | the fetch layer egresses through exactly two configured doors — the provider gateway (`ProviderDesk`'s wire clients) and the configured web fetch API; web calls are counted at the tool with no rollup lag, the frozen `web_calls=<used>/<cap>` echo teaches, and a crossing routes or refuses per the line's mode | `fetch-layer budget boundary` |
+| Allowlisted reads and writes | tenancy as the allowlist: every domain row carries `user_id`, every tool is tenancy-scoped by construction (no tool takes a user parameter — the session binds it), every UI read passes `v_resource_visibility`, and spans read only through the sliced, offset-checked snapshot path, so no arbitrary filesystem read exists | `audit completeness`; the slices' visibility gate |
+| Key hygiene | credentials live in exactly two places — the credentials store and `api_key_ref` references in config rows; resolution happens at wire-build time and the resolved value never enters PostgreSQL, logs, prompts, tool output, error text or the transcript; a missing reference fails loudly and names it | `credentials boundary` |
 
-### 5.2 What the console is NOT
+The audit paragraph is unchanged in kind and wider in scope: every tool call is recorded verbatim in
+`tool_calls` and in the transcript; every mutation, its audit row and its transcript append share one
+transaction; every model and embedding call is a `usage_events` row; and sessions, phases and
+lifecycle rows give every row its return address. The web-app additions the PoC never needed are the
+substrate's own: cookie sessions, OmniAuth sign-in, the authorization policy point, force-ssl and host
+authorization in production, CSRF discipline, and SSE gating before headers.
 
-- Not an auto-enforcer: no menu pre-selects, no timeout auto-picks, no
-  policy default fires on operator silence (the unattended window
-  SR-19 PAUSES — it never chooses).
-- Not a mid-run control: while `active`, the console is read-only live
-  view (the quest view's event feed) + the pause button.
-- Not a second ledger: every choice lands in the existing ledgers —
-  `quest_lifecycle_events` (actor/note), config rows' provenance, the
-  steering session's own `tool_calls`-shaped audit when it mutates
-  graph state (L13: same tools, same constraints, same audit).
+**Sources:** v1 §8; DR-01, DR-04; BRIEF §6 L1, L9, L13, L15, L17, §8 (D1, D6, D8, D10).
 
-### 5.3 The interactive briefing (named surface)
+### 2.13 The test topology
 
-I06 §8 is the contract, wired here: the briefing is the entry point —
-an interactive session (`sessions.driver='operator'`, decompose round 1,
-I01 DR-13) in which operator + agent stage agenda documents
-(`quest_sources` role `agenda`: readable, NEVER anchorable or citable,
-  natively excluded from the decompose gate by `v_unmined_sources`'
-  citable filter — the C43 lesson is schema-native), freeze the topic,
-  and write the topic questions (the ground truth I03's mechanical
-  relevance embeds need-texts against). The `agenda_staged` gate then
-  hands autonomy to the phase runner (the `briefing-init
-  phase_complete → decompose` transition row); the operator watches on
-  the quest view and steers only through pause from then on. The
-  briefing's autonomy threshold is I06 DR-04's ratified call, not
-  re-opened here.
+One gate, two second commands, and one structural property.
 
-## 6. Deployment shape (R-077)
+- **The gate.** `bundle exec rake test` IS `test:serial` — one process, one strict run, `0 failures /
+  0 errors / 0 skips`, every failure real and never re-run past. Its budget is a minute, and
+  `rake test:perf` is the measurement that shows the wall/CPU split.
+- **The second command.** `rake test:parallel` — the same files in N worker processes, each on its own
+  `createdb -T` clone of the prepared database and its own Redis database; its summary must AGREE with
+  the serial summary in runs and assertions. It is a cross-check, never the gate.
+- **The third command.** `rake test:sweep` — every test method alone in a fresh process on the
+  fresh-prepare state: the order-independence proof.
+- **Transactional isolation.** Every test runs inside one rolled-back transaction
+  (`test/support/test_isolation.rb`); a class opts out with `non_transactional! "<reason>"` and gets a
+  per-test reset. Order-independence is structural, so a test that depends on another fails alone.
+- **One database per process.** A lane exports its own `DATABASE_URL` and prepares it; `kquest_test`
+  is never a lane's; the parallel clones and the Redis indices belong to the runner. Two suites never
+  run on one database, and never concurrently on one machine.
+- **The design corpus is a gate too.** The design census runs inside the serial suite
+  (`test/design/*_test.rb`), and the corpus's own checkers are shell gates (§4.1).
+- **What CI runs** (`.github/workflows/ci.yml`): `ruby-tests` (the serial gate), `parallel-second-command`
+  (the advisory second command), `design-regression` (the README census, the I01–I03 and I07
+  checkers, and the migration fidelity harness), `frontend` (`npm test`, `npm run check`),
+  `gem-suites` (the five in-tree gems) and `security-audit`.
 
-Seven moving parts; dev and prod run the same seven (DR-07), with the
-substrate's own environment switches as the only differences.
+**Sources:** v1 §12; DR-01; BRIEF §6 L13; `AGENTS.md` (the two-commands-one-gate law and the lane's
+database laws); `Rakefile`, `lib/tasks/{parallel_tests,test_perf}.rake`.
 
-| part | dev | prod | prior law / substrate |
-|---|---|---|---|
-| `app` | `bin/dev` (falcon :3000 + Vite :3036) | `bin/serve` → `falcon.rb` service `kquest.web`, fronted by the `gateway` | `falcon.rb`, `bin/serve`, `bin/dev`; `FALCON_BIND` override for container deploys (falcon.rb comment) |
-| `quest worker` | one terminal per active quest (`bin/quest-worker <quest_id>`) | same binary, supervised (DR-08) | §2.3; new (the substrate ships no worker topology and says so) |
-| `job worker` | `bin/worker.rb` (adopted verbatim; a Delegate routing kquest's corpus jobs) | same binary, supervised (DR-08) | `bin/worker.rb`, `config/providers/job_queue.rb` |
-| `postgres (+pgvector)` | local postgres + the pgvector extension, `DATABASE_URL` | managed/container PG with pgvector | D2/D4; the vector ops land with I03's hnsw indexes |
-| `redis` | `REDIS_URL` localhost | managed/container redis | `config/providers/redis.rb`; required by the SSE transport + job queues + worker registry (DR-04) |
-| `object storage` | Shrine `storage/{cache,store}` under the app root (filesystem day one) | same filesystem layout on a mounted volume, or S3-class = config swap | D8 + §7 (`app/attachment_uploader.rb` storages switch) |
-| `gateway` | none (direct :3000) | TLS-terminating reverse proxy in front of falcon's TCP endpoint — the virtual-host topology falcon.rb's comment describes | force-ssl + host authorization ON in prod (`config/settings.rb` `force_ssl/assume_ssl/permitted_hosts`, `hanami-force-ssl` gem); off in dev per the substrate defaults |
+### 2.14 Deployment
 
-**Dev/prod parity** (DR-07): the ONLY switches between the two worlds are
-the substrate's own — `Hanami.env?` gates (Shrine memory storages in
-test, filesystem otherwise; Inline job processor in test, redis
-otherwise — `app/attachment_uploader.rb`, `config/providers/job_queue.rb`),
-credentials (dev `bin/credentials edit` local master.key; prod
-`TEMPLATE_MASTER_KEY`-style env + "production never wires the credentials
-key — credentials.yml.enc stays inert" per the Containerfile header),
-and the gateway/force-ssl pair. Same schema (`hanami db prepare`), same
-redis keys, same stream keys, same worker binaries. The parity claim the
-PoC could never make (files → Postgres, bash driver → jobs) is the point:
-prod is dev plus TLS, supervision, and managed services — no bespoke
-prod-only code paths.
+The **deployment shape** is seven parts, and dev and prod run the same seven with the substrate's
+environment switches as the only differences (DR-07); supervision is falcon's (DR-08 ruling A,
+landed).
 
-**Supervision** is DR-08 (OPERATOR-RULING-NEEDED): the substrate's
-Containerfile carries the app as one supervised falcon topology and
-deliberately ships no worker supervision; kquest must decide (options:
-falcon `service` blocks in `falcon.rb` for both workers — one config
-file, one supervisor, falcon's own restart semantics; containerized
-under an orchestrator per the Containerfile pattern; launchd/systemd
-units). The decision record carries the recommendation (falcon service
-blocks, with the orchestrator door open).
-
-**Secrets/keys inventory at deploy time**: `DATABASE_URL`, `REDIS_URL`,
-`SESSION_SECRET`, provider credentials — all via environment at runtime
-("no secrets are baked in", Containerfile header) and the
-hanami-credentials store; the LLM provider API keys live ONLY as
-`api_key_ref` references (§8).
-
-## 7. Shrine specialization (R-078) — sources are FETCHED, not uploaded
-
-The substrate's uploader (`app/attachment_uploader.rb`) is adopted for
-its STORAGE half only. The substrate's upload flow (the `documents`
-example: POST a file → persist uploader JSON → enqueue) is NOT the
-corpus ingestion path and leaves with the demo actions at mint.
-
-- **What kquest keeps, cited**: the class-load storages switch
-  (`Shrine.storages` set from `Hanami.env?` — memory in test, filesystem
-  otherwise, resolved from `__dir__` so the path is cwd-invariant), the
-  `store(io) → JSON string in a text column` representation, and the
-  `uploaded_file` reconstitution pattern. This file IS the storage
-  configuration point (R-078): swapping filesystem → S3-class is
-  editing the storages assignment in one file (D8: "filesystem via
-  Shrine config day one, S3-class later = config swap").
-- **What kquest specializes**: the FETCH path writes through it. A
-  `web_fetch` tool call (the only ingestion door — I05) fetches, saves
-  the snapshot blob (`Kquest::BlobUploader.store(io)` — the canonical
-  anchoring target, byte-pinned to `snapshot_char_count`), keeps the raw
-  response blob (provenance), and registers source + quest membership
-  in the SAME transaction (I05 §2 auto-indexing law); the sources row
-carries the uploader JSON. Report bodies are stored the same way
-  (D8's third blob class). Transcript blobs (`sessions/<uuid>/
-  transcript.jsonl`, I04 TranscriptLedger) are append-mode files under
-  the same store — appended, never truncated (L8).
-- **Storage layout** (one name per concept):
-  `storage/store/snapshots/<user>/<source-urn>`,
-  `storage/store/raw/<user>/<fetch-id>`,
-  `storage/store/reports/<report-version-id>`,
-  `storage/store/transcripts/<quest>/<session>/transcript.jsonl`.
-- **No upload UI exists**: there is no route that accepts a file for
-  the corpus. Sources enter only through fetch (a budgeted, audited
-tool call), which is the structural-containment point of §8 — the
-  fetch layer is the single door through which outside text enters the
-  system, and every byte of it is anchored, counted, and audited.
-
-## 8. Security posture (R-079) — the PoC's four pillars, translated
-
-The PoC's four pillars (kb-space BRIEF §2) were OS/harness invariants
-of the quest agent's world. A multi-user web app cannot ask the OS to
-contain a single trusted operator's process; it translates each pillar
-into a STRUCTURAL containment of the web app's own surfaces. The four
-pillars + the audit paragraph, translated one-for-one (consumers named
-in the surface index):
-
-| PoC pillar (kb BRIEF §2) | kquest translation | carrier |
+| part | dev | prod |
 |---|---|---|
-| **§2.1 No bash** — the agent's loadout has no shell, enforced at both layers | the LLM's tool surface contains no shell/exec tool, by the I05 inventory (the 24 frozen tools; nothing else registers); subprocesses the WORKER needs (none planned — the engine speaks HTTP wires) would run under FM-04's pgroup deadline law anyway | `process containment` (named surface): the tool registry is closed — a tool not in the frozen inventory is never instantiated, never declared on the wire (the substrate's own settings-gating idiom applied to the harness); unknown tools get the frozen in-band refusal (I05 DR-05) |
-| **§2.2 Egress: exactly two doors** — inference gateway + web API, for the process and every subprocess | the fetch layer egresses through exactly TWO doors: the configured provider gateway (OpenAI-wire, ProviderDesk — D1) and the configured web-search/fetch API; both live in config rows the worker reads at boot; per-user budget enforcement sits AT the fetch boundary: web calls are counted at the tool (`web_search`/`web_fetch` — exact counting, no rollup lag, I05 §7.1), the frozen `web_calls=<used>/<cap>` echo teaches, hard lines refuse BEFORE the wire (the frozen `budget-exceeded` refusal), advisory lines report (I04 DR-09 as ruled; the read_slice cap is the one hard line by default — I05 DR-04/A) | `fetch-layer budget boundary` (named surface) |
-| **§2.3 Allowlisted reads/writes, not denylisted** — the space and nothing else under $HOME | TENANCY AS THE ALLOWLIST: every domain row carries `user_id` (I01 DR-01), every tool is tenancy-scoped by construction (no tool takes a user parameter — the session binds it), every UI read passes `v_resource_visibility`, snapshots/spans read ONLY through `source_read`'s sliced, offset-checked path against the pinned blob (L1 — no filesystem reads of arbitrary paths exist at all), writes confined to PG + the four storage roots (§7) | the slices' visibility gate + the closed tool surface |
-| **§2.4 Key hygiene** — injected env, never in files, never in output/logs | credentials live in EXACTLY two places: the hanami-credentials encrypted store (app-level: OAuth, DB URLs, session secret — `bin/credentials`, inert in prod per the Containerfile) and `api_key_ref` REFERENCES in the registry/config rows (`env:OPENROUTER_API_KEY` — I03 §3.1: "a credential REFERENCE, never a secret — resolution is app-side"). Resolution happens in ProviderDesk at wire-build time; the resolved value never enters PG, logs, prompts (E-NOECHO — I04 DR-11), tool output, error text, or the transcript. A missing/expired ref fails the call LOUDLY (FM-26: final 401/403/404 classes, never retried) and the failure names the REF, not the key | `credentials boundary` (named surface) |
-| **Audit paragraph** — the transcript IS the audit log | unchanged in kind, extended in scope: every tool call verbatim in `tool_calls` + the transcript blob (L8); every mutation + its audit row + transcript append in ONE transaction (I05 DR-10); every LLM/embedding call a `usage_events` row (D10) with the exactly-one-terminal-hook contract (FM-25) — and `tw_missing_spend` plus `tw_repetition` make the ledger's own completeness watchable; sessions/phases/lifecycle rows give every row its return address (which span, which fetch, which session, which phase) | `audit completeness` (named surface) |
+| web app | `bin/dev` (Vite beside falcon) | `bin/serve` → `falcon.rb` service `kquest.web`, fronted by a TLS-terminating gateway |
+| quest workers | the launcher under the same falcon controller (`KQUEST_SUPERVISED_WORKERS` on) | the same service and the same gate, supervised |
+| job worker | the same service, supervised | the same |
+| PostgreSQL + pgvector | local, `DATABASE_URL` | managed or container, the same migrations and seeds |
+| Redis | local, `REDIS_URL` | managed or container, the same key families |
+| object storage | `storage/{cache,store}` under the app root | the same layout on a volume, or an S3-class store by config |
+| gateway | none | the TLS reverse proxy, with force-ssl and host authorization ON |
 
-**Web-app additions the PoC never needed** (multi-user day one, D6): the
-substrate's own transport security is adopted — cookie sessions
-(`SESSION_EXPIRE_AFTER` 30-day sliding window), OmniAuth sign-in, the
-`authorize_user` policy point, force-ssl + host authorization in prod,
-CSRF token discipline (the `X-XSRF-TOKEN` fetch idiom the ticker pair
-exercises), and SSE stream gating in `#handle` before headers (§3.1).
-Per-user isolation is the four-pillar allowlist at web scale: a user
-sees only their quests/sources/grants — enforced at the query layer
-(`v_resource_visibility`), not by UI hiding.
+**The Containerfile** is a three-stage build — frontend assets, gems with the toolchain left behind,
+the runtime image — and "no secrets are baked in": everything arrives by environment at runtime and
+the credentials store stays inert in production. **Dev/prod parity** is the substrate's own switches:
+in-memory storages and the Inline job processor in test, filesystem and the redis processor otherwise,
+plus the gateway and force-ssl pair — the same schema, the same key families, the same worker
+binaries. `falcon.rb` is the one supervision configuration: `kquest.web` always, plus the launcher and
+the job worker under `KQUEST_SUPERVISED_WORKERS`, which the suite leaves off so no test ever boots a
+worker.
 
-## 9. PoC fixtures plan (R-080, D7)
+**The README's structural census** (`script/readme_census.sh`) is a CI gate: the front page's figures
+— registered tools, frozen refusal texts, phase kinds, transition rows, stop rules, migrations and
+frontend test files — are generated from the source, and `--check` fails on drift.
 
-D7's law: NO migration path — PoC data is fixtures/examples, AD HOC, OUT
-OF BAND: copied by hand into kquest's `db/seeds.rb` fixtures /
-`test/fixtures/` / `examples/` when a specific test or demo needs them;
-never imported by any automated job; never load-bearing for the app's
-own behavior. The in-tree frozen fixtures (I05 `artifacts/fixtures/`)
-are already kquest law — they seed the tool-surface tests directly and
-are NOT PoC data. The PoC artifacts below are the out-of-band source
-material, each named for the ONE thing it is uniquely good for:
+**Sources:** v1 §6; DR-07, DR-08; BRIEF §6 L14, §11; `AGENTS.md`; `Containerfile`, `falcon.rb`,
+`bin/dev`, `script/readme_census.sh`.
 
-| kb-space artifact (real path) | uniquely good for | lands as |
-|---|---|---|
-| `build/quest-arc-investing-bolt2/` (report.md + sessions/ + build/corpus/) | the finished-quest shape: 84/84 urn-bound footnotes, the self-caught C47→C48 citation fix, a complete verification-clean arc | `examples/bolt2-quest/` (read-only example quest: report + binding manifest for the report view) + report_citations binding-pass test seed |
-| `build/quest-arc-llm-trading-v3/` (driver.log, ledger.json, sessions/) | the ceiling-band + failure-storm transcripts: the phase-105 empty-completion cluster, 496 KB ceiling deaths, SLOWSTALL windows, the v3 phase-87 wall kills | watcher + tripwire test fixtures (synthetic sessions seeded to reproduce the same signatures the real transcripts show) |
-| `build/quest-arc-llm-trading-v2/` + `notes/arc-run-20261121T-quest2-failure-taxonomy.md` | the refusal/error taxonomy: 789 errored / 6,683 tool results, the class census, burst widths | `refusal_class_census` fixture values + alerting-surface demo data |
-| `build/quest-medical-acurasys-2/`, `build/quest-medical-acurasys-3/` | the 78%-context full-file-read storm + the teaching-stack before/after (330+ → 24 turns) | context-budget test values (FM-22 fixture numbers) |
-| `build/quest-arc-llm-trading-v4/` (+ v4-astra-20261123) | the drained-exit arc (86 → 0 open, mass 1199 → 0), astra re-synthesis, in-verification correction | descent-exit + re-synthesis test data; mass_curve example |
-| `build/fleet-ladder/`, `build/glimmer-ladder/` | the qualification ladder's rung evidence (probe transcripts, the 12/12-vs-3/12 smoke discriminator, disqualified-candidate records) | `ladder_passes` example rows (§10) + ladder eval harness fixtures |
-| `build/staging-llm-trading/`, `build/quest-arc-investing-bolt/` | corpus-clone / graft provenance shapes (urns re-keyed, inherited facets) | `v_quest_lineage` + hub reuse-lookup test seeds |
-| `build/corpus/` (the investing corpus sources) | REAL source text for chunking/embedding pipeline tests (realistic lengths, headings, quote-density) | a handful of snapshots copied as blob fixtures for fetch→chunk→embed integration tests |
-| `repos/hermit-kb/quest/quest-watch` | the watch surface's rendering contract (what the operator actually watched) | quest view layout reference only (no code copy — the SSE event catalog is the successor) |
-| `repos/hermit-kb/quest/quest-driver` | the phase loop's behavioral reference (stop markers, RETRY_CAP handling, the WEB_BUDGET_RAISE precedent) | phase runner conformance-test scenarios (each transitions.tsv row gets a scenario trace modeled on a real driver incident) |
+### 2.15 The implementation arc, as it ran
 
-Every row above is: copied by hand when needed, cited by provenance in
-the test that uses it, never fetched at build time, never in CI
-network access (all tests hermetic — the PoC's own e2e-pillar rule).
-
-## 10. The `ladder_passes` durable carrier (the I07 judge-F8 deferral, DECIDED here)
-
-I07 deferred the rung-pass record's home to this entry with the shape
-named. Decision DR-06: **adopt the named shape as a schema patch
-proposal**, landing at implementation-arc entry 2 (this entry writes no
-SQL — Grounds: "no new SQL schema expected (exceptions = decision-record
-patch proposals)"). Proposed DDL (the arc's schema entry lands it
-verbatim or amends it by decision record):
-
-```sql
-CREATE TABLE ladder_passes (
-  id            uuid PRIMARY KEY,
-  model         text        NOT NULL,          -- provider wire_name (data, never query text)
-  rung          text        NOT NULL CHECK (rung IN ('probe','smoke','partial','full')),
-  serving_stack text        NOT NULL,          -- a rung is (model, stack, date), never a title (I07 §7)
-  passed_at     timestamptz NOT NULL,
-  evidence_ref  text        NOT NULL,          -- the rung's transcript dir / ledger ids
-  passed_by     text        NOT NULL           -- the operator who accepted the rung
-);
-CREATE UNIQUE INDEX uq_ladder_passes_rung ON ladder_passes (model, rung, serving_stack, passed_at);
-```
-
-The enforcement rule I07 recorded rides with it: **day one the rule is
-REVIEWABLE, not machine-checked** — the quest view's routing-map editor
-cites `ladder_passes` ids per model per phase kind (human-checked at
-config time, recorded in the config row's provenance); a
-`quests.model_config` row MAY carry the ladder_passes id as a column,
-with the FK optional and OFF day one (an eval framework, never binding
-policy — I07 DR-06 as ruled: the operator may override at runtime, the
-override recorded, never blocked). The ladder's rung harness itself
-(probe/smoke/partial/full scripts) is arc entry 4 work (the
-orchestrator); its evidence feeds this table. A kill/revoke of a rung
-(a model update invalidating a pass — the longcat/ tf-qwen
-serving-stack precedents) is a DELETE + config re-review, visible in the
-routing editor's evidence panel.
-
-## 11. Traceability R-073–R-081
-
-| R | Status | Carrier |
-|---|---|---|
-| R-073 | DESIGNED | §1 the slice map (six slices + root app; subsystem → slice; Engine placement DR-01; adopt-vs-specialize citing hanami-base files) |
-| R-074 | DESIGNED | §2 job topology (phase runner consuming I06 transitions/stop-rules; fetch→chunk→embed + re-chunk/re-embed consuming I03 embed_jobs incl. J-SPEND both directions; worker processes + the worker registry I04 DR-05's launch gate reads; reaper; watcher; cap telemetry; run registry) |
-| R-075 | DESIGNED | §3 SSE event design (10-event catalog with payload fields + emission triggers; adopted transport; resume semantics; the `assurance_alert` slot + DR-03 envelope) |
-| R-076 | DESIGNED | §4 the eight UI surfaces (data reads + actions each) + §5 the steering console flow (pause → interactive session → resume; the §5.1 menu catalog — every accumulated runtime-decision menu presented, never auto-enforced) + §5.3 the interactive briefing |
-| R-077 | DESIGNED | §6 deployment shape (app + quest worker + job worker + postgres(+pgvector) + redis + object storage + gateway; dev/prod parity table; DR-07 posture; DR-08 supervision) |
-| R-078 | DESIGNED | §7 Shrine specialization (storage configuration point = the adopted storages switch; fetched-not-uploaded — no upload route exists; four storage roots) |
-| R-079 | DESIGNED | §8 security posture (the four pillars + audit translated one-for-one; fetch-layer budget boundary at the tool; api_key_ref hygiene; audit completeness) |
-| R-080 | DESIGNED | §9 the PoC fixtures plan (D7: ad hoc, out of band; per-artifact uniquely-good-for table; the in-tree I05 fixtures are law, not PoC data) |
-| R-081 | DESIGNED | §12 the implementation-arc sequencing proposal (entry 0 → 5 with dependencies; the three ratified follow-up rulings folded in) |
-
-No owned requirement is deferred; no prior-law amendment is proposed
-(the ladder_passes table is NEW schema, not an amendment; DR-06 records
-it as the arc's patch).
-
-## 12. The implementation-arc sequencing proposal (R-081)
-
-Six entries, ordered by dependency. The entry labels used across this
-design and the consumption map: **arc entry 0** (gems), **arc entry 1**
-(hanami-base mint), **arc entry 2** (schema + corpus), **arc entry 3**
-(engine), **arc entry 4** (orchestrator), **arc entry 5** (UI). Every
-entry lands runnable and gated (BRIEF §6's gates-must-bite law carries
-into the arc: each entry ships its CI gates, and the prior entries'
-checkers are adopted as regression gates from arc entry 2 on).
+The first edition proposed six entries ordered by dependency. All six landed; the arc is history, not
+a plan. It is kept here because the consumption map's cells name the entry that first consumed an
+artifact, and because the order explains why some seams look the way they do.
 
 ```mermaid
 flowchart TD
-  E0["entry 0 — gems (fast-llm monorepo)"] --> E3["entry 3 — engine"]
-  E1["entry 1 — hanami-base mint"] --> E2["entry 2 — schema + corpus"]
+  E0["arc entry 0 — gems"] --> E3["arc entry 3 — engine"]
+  E1["arc entry 1 — hanami-base mint"] --> E2["arc entry 2 — schema + corpus"]
   E2 --> E3
-  E2 --> E4["entry 4 — orchestrator"]
+  E2 --> E4["arc entry 4 — orchestrator"]
   E3 --> E4
-  E4 --> E5["entry 5 — UI"]
+  E4 --> E5["arc entry 5 — UI"]
   E2 --> E5
 ```
 
-**Entry 0 — gems** (`repos/fast-llm`; no app dependency):
-- `fast-embeddings` (D9): pure OpenAI embeddings wire client; the
-  consumer contract is FROZEN by I03 §8/DR-07 (registry-row endpoint,
-  `batch_max_texts`/`input_max_chars` slicing, token+cost telemetry per
-  call — the J-SPEND call site).
-- the `fast-completions` **seed passthrough patch** (I04 DR-07's
-  recorded consequence: the gem ignores an unknown `seed:` kwarg today;
-  the narrow Client-level patch is the decision record's adopted
-  alternative, the widened Chat-level patch its recorded alternative).
-- any other gem change implementation surfaces, by decision record only.
+- **arc entry 0 — the gems**: the embedding client and the completions seed passthrough. Landed.
+- **arc entry 1 — the hanami-base mint**: the slice skeleton, the substrate's configuration points,
+  the deploy skeleton, the demo actions excised. Landed.
+- **arc entry 2 — schema and corpus**: the I01–I03 DDL as migrations, the `ladder_passes` patch, the
+  two I06 tables loaded as seeds, the blob store, the pipeline's first jobs, the first registered
+  model. Landed.
+- **arc entry 3 — the engine**: I04's ten components and I05's tool surface against the frozen
+  fixtures. Landed.
+- **arc entry 4 — the orchestrator**: the quest worker and the launcher, the launch gate and the
+  registry, the reaper, the watcher, the SSE producers, the poller, the ladder harness, `/metrics`.
+  Landed.
+- **arc entry 5 — the UI**: the slices' pages and the operator surfaces, the console last. Landed, then
+  rebuilt on the vendored shadcn family and extended by the loop iterations that followed — the map,
+  the report view and its graph tab, the re-open door, the repair session, the alerting page.
 
-**Entry 1 — hanami-base mint** (`repos/kquest`): `bin/bootstrap Kquest`,
-strip the demo actions (ticker pair, documents, example page) with the
-mint's own sweep, configure the two substrate configuration points
-(OAuth map, `authorize_user` — D6 posture day one), keep the five gems,
-lands the deploy skeleton (§6). Produces a booting, authenticated,
-SSE-capable shell with no domain.
+After the arc, the loop's own iterations changed the host without changing its shape: the frontend was
+rebuilt, the test topology became one gate plus the parallel and sweep cross-checks behind
+transactional isolation, and the README census became a CI gate. This document states the result.
 
-**Entry 2 — schema + corpus** (depends on entry 1): the I01+I02+I03 DDL
-as migrations VERBATIM (the SQL in `design/` is the contract), the
-`ladder_passes` patch (§10/DR-06), the two I06 TSVs loaded as the phase
-runner's config tables, ROM relations/repos per slice, the Shrine blob
-uploader (§7), the fetch→chunk→embed job worker over `embed_jobs`
-(idempotency/resumability/J-SPEND wired), first model registered (bge-m3
-via OpenRouter, D4), the seed files runnable against a scratch postgres.
-CI adopts the prior checkers as gates: every I01/I02/I03 checker, plus
-I04/I06/I07's (failure-modes, transitions, tripwires) once their
-consumers exist. The I01/I02/I03 `check-*.sh` suites are the regression
-law; a schema change that breaks a prior checker is a prior-law
-amendment and stops the line.
+**Sources:** v1 §11, §12; DR-01, DR-02, DR-06; BRIEF §11.
 
-**Entry 3 — engine** (depends on entries 0+2): the ten I04 components in
-`lib/kquest/engine/` (ProviderDesk, LoopDriver, RetryGovernor,
-ToolHarness, TranscriptLedger, SpendRecorder, SessionSupervisor,
-SubagentRunner, ContextBudgeter, StreamWatch); the I05 tool surface
-implemented against the frozen fixture files (each fixture file is its
-tool's acceptance test — the `check-fixtures.sh` 1:1 inventory carries
-over); the **I05 DR-07 recalibration task — BLOCKING**: the k=5/cosine
-≥0.6 dedup-surfacing defaults are provisional until calibrated against
-the real registry model (I03 DR-15's synthetic-fixture limitation), and
-the ruling recorded the calibration as a blocking arc step; refusal-
-locates, burst law, span-copy discipline all wired. The engine is
-exercisable headless (a session runs a scripted phase against the
-schema from entry 2) before any HTTP surface exists.
+## 3. Laws and invariants
 
-**Entry 4 — orchestrator** (depends on entry 3): the quest worker
-process + phase runner (both I06 TSVs as its config source — I06 §14),
-the launch gate + worker registry (I04 DR-05), the reaper sweep, the
-transcript watcher (the I07 DR-07 byte-accurate live half), the SSE
-producers + the watch slice (§3), the `assurance_alert` poller, the
-ladder rung harness (probe/smoke/partial/full) seeding `ladder_passes`,
-the `/metrics` endpoint (fast-prometheus shape, I07 §5). Verification
-machinery wired here: the I07 DR-01 cadence (every verification phase)
-and DR-02 sampling law (n=20, seeded, stratified) are the verification
-phase's runtime behavior, consumed as-is.
+### 3.1 The component's share of the laws
 
-**Entry 5 — UI** (depends on entries 2+4): the six slices' Inertia pages
-— the eight §4 surfaces with the steering console (§5) last (it needs
-the lifecycle ops + the event feed + the menus' triggers all live).
-Quest view + alerting first (they make the operator able to WATCH an
-arc run), steering console + cost views last.
+The host carries the whole law by hosting it; the rows below are the ones where a slice, a process, an
+event or a page is the enforcement point rather than the engine.
 
-**After entry 5, CONDITIONAL (off by default): the consequence layer** —
-I07 DR-08's re-pointed enforcement half (what repeated hard-line
-crossings cost: quotas, throttles, quest-level lockouts) is
-implementation-arc material with its reopen-condition recorded verbatim:
-any consequence machinery formally REOPENS I03 DR-06 attribution by
-decision record; day one ships signals, not consequences, and
-consequences never bind the operator.
+| law | how the host carries it |
+|---|---|
+| L9 Refusals that teach; fused atomic writes | a door's refusal is the tool's frozen text or the door's own never-raw line naming the next step, never a class name; the mutating tools' mutation, audit row and transcript append share one transaction |
+| L10 The prompt is the codebook | the task texts are data in `phase_task_text`, re-read per session; the host never inlines a task text, and a config edit is a recorded change |
+| L11 The graph is the product; the report is a view | the report view is read-only; a bound version is an append-only projection, and re-opening a quest never touches it |
+| L13 Durable state, audited calls | one transaction per mutating tool call, the transcript append riding it; every page that matters reads the ledger, and the stream is only the live view |
+| L14 Budgets enforce | the hard default on the three `quest.*` lines, the per-quest opt-out back to advisory, the specific-row-first routing and the console's crossing menu (§2.8 item 6) |
+| L15 Pull-based participation; steering through pause | the console's structural rejection of mid-run steering, and the launch gate's one-writer rule (§2.8, §2.9) |
+| L16 The context window is the bound | a work round that hits the wall ends at the turn boundary and the boundary routes; a finisher pauses — no route in the host raises the window instead |
+| L17 Derived-ness; no blind spots | every listing is capped through one implementation with a "showing N of M" line, and the cap ledger makes the unseen countable (§2.11) |
 
-Dependency notes: entry 2 does not depend on entry 0 (the corpus
-pipeline's wire client is the only entry-0 consumer and lands with entry
-2's job worker only if entry 0 has shipped; otherwise the pipeline runs
-its first jobs at entry 3 boot) — the dashed reality is that 0 is small
-and lands first anyway. Entry 5 depends on 2 for the read surfaces (a
-graph browser page can render seeded quests before the orchestrator
-exists) — the proposal sequences pages accordingly.
+Nothing in the host adds a twentieth law. Where a page or a job appears to make a policy call, the
+call is one of the above landing in a surface, or it is the operator's at a pause (§2.8).
 
-## Surface index
+**Sources:** v1 §4, §5.2, §8; BRIEF §5, §6 L9–L17.
 
-Every consumer surface this design names. `artifacts/consumption-map.tsv`
-consumes prior law through exactly these surfaces;
-`check-consumption.sh` verifies each map consumer names one of these and
-that each appears in the body of this document; `check-coverage.sh`
-verifies the reverse direction (every surface here is consumed by at
-least one map row).
+### 3.2 The consumption law — every inherited artifact has a named consumer
+
+This is the corpus's closing law and this component's own. **Every artifact inherited from I01–I07 has
+a named consumer in this design**, and the claim is machine-checked rather than asserted:
+`artifacts/consumption-map.tsv` maps each inherited artifact — a table, a view, a query object, a
+decision record, a fixture, a stop rule, a config key, a transition row, a tripwire predicate, a
+metric family, a blind spot, a checker — to the surface here that consumes it, and
+`artifacts/check-consumption.sh` derives the REQUIRED set from the prior artifacts themselves rather
+than from a hand-kept list:
+
+- the tables and views the three schema files create (I01, I02, I03);
+- I01's canonical query objects and its session-law decision records;
+- I02's query families and its view; I03's retrieval, dedup and registration law;
+- I04's failure-mode rows, its component registry and its session-law decision records;
+- I05's fixture basenames, its parity fields and its tool-law anchors;
+- I06's stop-rule ids and config keys, and its transition `(from_phase, event)` pairs — **read from
+  the seeds** (`config/db/seeds/transitions.tsv`), the law of record, not from the byte-pinned
+  November copy;
+- I07's thirteen `tw_*` predicates, and its metric families and blind spots — **read from the
+  component's own tables**, with a loud failure if either table yields fewer names than the machine
+  has.
+
+Every required name must appear in exactly one map row owned by its component (extended-boundary
+matching, so `status.claims` never satisfies `claims`), every consumer cell must name a surface in
+this document's surface index (§4.2), and every transition pair must be carried by exactly one I06
+row. The reverse direction is `artifacts/check-coverage.sh`: every surface in the index is consumed by
+at least one map row, every token appears in this document's body, and the document's own
+enumerations — the event catalog, the job catalog, the slice table and the surface table — are
+covered by the index, so there is no prose-only surface and no orphan surface.
+
+The law has a why. A corpus of eight documents that each restate their own subject would pass any
+review that reads one file at a time; the failure it invites is an artifact that six documents
+describe and no consumer reads — a design that cannot be built because nobody needs the piece. The
+derived minimum is the answer: the required set is read from the artifacts, so adding an artifact to a
+prior component without a consumer here turns this component's gate RED, and the fix is a consumer or
+a decision, never a quieter checker.
+
+**Sources:** v1 §0, §11; DR-01–DR-08; BRIEF §6 L10, L11, L13, L15, L17; I06 §4.1 (the seeds are the
+law of record).
+
+### 3.3 Deployment and dev/prod parity as invariants
+
+Parity is a law, not a convenience: the same schema, the same Redis key families, the same worker
+binaries, the same stream keys, and only the substrate's own switches between the two worlds. A
+prod-only code path is a defect; a dev-only one is a defect that ships. The second invariant is that
+**the suite never boots a worker**: `KQUEST_SUPERVISED_WORKERS` stays off under test, so the gate's
+behaviour is the library's and never a supervisor's.
+
+**Sources:** v1 §6; DR-07, DR-08; BRIEF §6 L13, §11.
+
+## 4. Artifacts and checkers
+
+### 4.1 What is machine-checked here, and how to run it
+
+```sh
+bash design/I08-app-architecture/artifacts/check-consumption.sh   # the map against the derived minimum
+bash design/I08-app-architecture/artifacts/check-coverage.sh      # traceability, decisions, surfaces, prior law
+```
+
+- `check-consumption.sh` is the derived-minimum gate of §3.2: structure and header, consumer cells
+  that name a real surface and its kind class, artifact basenames that resolve under their owning
+  component, one-row-per-required-name coverage, one-row-per-transition-pair coverage, and the loud
+  failure modes that make a broken derivation visible instead of silent.
+- `check-coverage.sh` is this component's own four groups: the traceability table covers R-073…R-081
+  exactly once with each row DESIGNED; `DECISIONS.md` is sequential from DR-01, every record carries
+  the house fields or the ruled two-line stub shape, and the seven required subjects are present by
+  title; the surface index is coherent in both directions with this document's enumerations; and
+  `design/I01…I07` are byte-identical to `HEAD` — prior law is immutable from here.
+- Everything else that bites on the corpus belongs to the components (see `design/README.md` §4): the
+  DDL and constraint gates, the fixture census, the transition and stop-rule checkers, the tripwire
+  checker, and the migration fidelity harness, which is judged by its **delta** — the mismatch-line
+  set before and after — never by a green word.
+
+**Sources:** v1 §11; DR-01; BRIEF §11; `design/README.md` §4.
+
+### 4.2 The surface index — the consumption vocabulary
+
+The map's consumer cells draw from this closed vocabulary, and the checker holds the block and its
+kind table identical. The names are stable: a surface whose form changed keeps its index name, and §5
+records the change, because the map is an index of consumers rather than a table of page titles.
 
 ```surfaces
 slices/corpus
@@ -841,6 +687,7 @@ quest.stop
 phase.state
 session.state
 tool.event
+tool.start
 spend.tick
 frontier.mass
 assurance_alert
@@ -869,3 +716,100 @@ arc entry 3
 arc entry 4
 arc entry 5
 ```
+
+Four names are worth reading twice. **`cap telemetry job`** is the index's name for the cap-record
+path that is now an in-transaction write plus a read-side roll-up (§2.11) — the name survives the
+job's retirement because the consumption it indexes does not. **`frontier inspector`** is the index's
+name for the map (§2.7). **`PoC fixtures plan`** is the index's name for the host's fixture posture:
+the PoC's corpora and transcripts were the source material for fixtures, copied by hand when a test
+needed one, never imported by a job (BRIEF D7) — the plan is law, the bulk copy never happened.
+**`arc entry 0` to `arc entry 5`** are the index's names for the six landed entries of §2.15.
+
+**Sources:** v1 §11, §12; DR-01, DR-02, DR-08; BRIEF §6 L17, §8 D7.
+
+### 4.3 The traceability table — R-073 to R-081
+
+| R | Status | Carrier |
+|---|---|---|
+| R-073 | DESIGNED | §2.1 the six slices and the root app (subsystem → slice, the Engine placement of DR-01, the adopted substrate per slice) |
+| R-074 | DESIGNED | §2.2 the process topology (the launcher, one quest worker per active quest, the job worker, the no-work and repair-hold laws); §2.9 the worker registry and the launch gate; §2.10 the corpus pipeline over I03's `embed_jobs` including J-SPEND both ways; §2.11 the poller, the watcher and the cap ledger |
+| R-075 | DESIGNED | §2.5 the SSE transport, the envelope (DR-03) and the two stream families; §2.6 the eleven-event catalog with payloads and emission triggers |
+| R-076 | DESIGNED | §2.7 the eight surfaces and the interactive briefing, with reads and doors each; §2.8 the steering console (pause → present → resume, the ten derived menus, the enforcing budget posture, the re-open door, the repair session) |
+| R-077 | DESIGNED | §2.14 deployment (the seven parts, the three-stage Containerfile, dev/prod parity by DR-07); §2.2 the supervised topology (DR-08 ruling A) |
+| R-078 | DESIGNED | §2.4 the store (the adopted storage half as the configuration point; fetched, not uploaded; the four storage roots; the append-only transcript) |
+| R-079 | DESIGNED | §2.12 the security posture (the four pillars translated, the audit paragraph widened, the four named carriers) |
+| R-080 | DESIGNED | §4.2 the `PoC fixtures plan` row of the index (the PoC's corpora and transcripts as fixture source material, hand-copied when a test needs one, never a migration path) |
+| R-081 | DESIGNED | §2.15 the implementation arc as it ran (arc entry 0 to arc entry 5, all landed, with the loop iterations that changed the host afterwards) |
+
+No owned requirement is deferred. The ladder's durable carrier (DR-06) is built and stated where it
+does its work: I07's table is the record, this host applied it at arc entry 2, and its rows are the
+routing map's cited evidence (§2.8 item 5, §4.2).
+
+**Sources:** v1 §11; DR-01 (the slices), DR-02 (the topology), DR-03 (the envelope), DR-04 (Redis),
+DR-05 (the console), DR-06 (the ladder carrier), DR-07 (parity), DR-08 (supervision); BRIEF §4, §6, §8.
+
+## 5. Retired / superseded
+
+What the first edition stated as law and no longer holds. Each row names the v1 claim in this
+document's words, the verdict, and the authority; the archived text is
+`design-archive/v1/I08-app-architecture/DESIGN.md`, and none of the retired claims is stated as law
+anywhere above.
+
+| v1 clause, in this document's words | Verdict | Authority |
+|---|---|---|
+| Budgets are "signals, advisory — toggleable per line to hard", and a crossing has no menu | **Superseded** | BRIEF §5 (amended 2026-12-06) and §6 L14: the three `quest.*` lines enforce by default for every quest and mode, the per-quest opt-out restores advisory, and a crossing presents a menu (§2.8 item 6) |
+| A budget crossing is handled only at a finisher phase; the build runs to its own exit | **Superseded** | The seeds' `decompose / budget_exhausted → paused` row at ordinal 54: the build pauses and presents (§2.8) |
+| The transcript ceilings as byte counts read by the watcher under `engine.*` keys | **Superseded** | I04 DR-14 and the 2026-11-28 token ruling: the wall is a fraction of the usable window (`llm_providers.ceiling_warn_tokens` / `ceiling_hard_tokens`), and a work phase ends and routes rather than pausing (§2.8, §2.11) |
+| The frontier inspector as a page named for inspection, reading the frontier's mass as a fuse | **Superseded** | The page is the map: the frontier is stored, unowed, and paired with the skeleton-derived queue (§2.7; BRIEF §6 L4) |
+| A periodic cap-telemetry job folding cap records into a blind-spot metric | **Retired** | The record is written inside the read's own transaction and rolled up by a read; the index keeps the name, the machine has no such job (§2.11, §4.2) |
+| Registry pages, embed-job launch actions and chunk-strategy config actions in the retrieval and corpus slices | **Retired** | Those slices carry relations and repos only; model and strategy work is data-layer plus the job worker, and the pages are unbuilt (§2.1) |
+| One terminal per active quest, started by hand, with the operator remembering to resume | **Superseded** | The launcher: registry-verified boot, reaping, the repair-hold set and the no-work law (§2.2) |
+| Supervision undecided, awaiting a ruling | **Superseded** | The DR-08 ruling landed as A: falcon service blocks under `KQUEST_SUPERVISED_WORKERS`, dev prod-shaped (§2.2, §2.14) |
+| The ticker demo pair as the SSE wiring exemplar and as adopted code | **Superseded** | The ticker was excised at the mint; the producer is `Kquest::Orchestrator::EventPublisher` and the transport is `app/stream_action.rb` with `lib/kquest/sse/` (§2.5) |
+| A nine- and eight-row surface map with the console's budget-advisory row | **Superseded** | Nine pages over eight catalog names; the advisory line's law is the absence of a menu (§2.7, §2.8) |
+| The interactive briefing reached through a separate staging UI with its own chat rendering | **Superseded** | One chat surface across the briefing, the console and the repair session (§2.7) |
+| The grant-authorization admin panel as the dashboard's shipped admin surface | **Superseded** | The seven workspace/grant write doors landed; the admin UI over them did not, and it is §6's open item rather than a shipped panel (§2.1, §6.2) |
+| The implementation arc as a sequencing proposal | **Superseded** | All six entries landed; §2.15 states the arc as it ran |
+| The PoC corpora and transcripts as the fixture source, to be copied per the plan's per-artifact table | **Retired as a plan** | The status quo is the index's `PoC fixtures plan`: hand-copied when a test needs one, never a bulk import, and the in-tree I05 fixtures are the law (§4.2) |
+| Shrine as an upload path for corpus documents, with a `documents` upload flow | **Retired** | The storage half only; no upload route exists, and sources enter by fetch (§2.4) |
+| Verification as report-view-only affordances — the surprise sample and its spot-check count | **Superseded** | The report view's graph tab renders the graded view and the trace-back pane is the audit affordance (§2.7) |
+
+**Sources:** v1 §1–§12, DR-01–DR-08; BRIEF §5, §6 L4, L14, §9; I04 DR-09, DR-14; I06 §2.5; I07 §2.2.
+
+## 6. Open
+
+### 6.1 The BRIEF's named-not-ruled items that touch this component
+
+- **The finisher's contract (D35).** A report-completeness term, a durable verification artifact, an
+  evidence-detach primitive and report-version carry-forward across sessions. The host's part is the
+  report view's affordances and the console's rework menu; both wait on the contract, which is the
+  engine's and I07's. BRIEF §10.
+- **The Retire entry.** The three legacy kinds' rows, codebook rows and SR-09…SR-14 leave the seeds;
+  the host's part is the job catalog and the console menus, which name fewer rule ids afterwards.
+  Precondition: export the two legacy quests. BRIEF §10.
+- **The briefing over-produces.** A codebook and skeleton question with a UI half: a thin skeleton
+  widened by proposal. BRIEF §10.
+- **Use-class on reports (STATEMENT versus TRACE), the K279 audit gate, independence elicitation, the
+  relatedness cross-check, saturation, and whether depth should also loop on unmined sources.** Each
+  is a page or a wiring item here once it is ruled. BRIEF §10.
+
+### 6.2 Recorded here, with the owner named
+
+- **Grant-admin UI.** The seven workspace/grant write doors exist and are owner-gated, but there is
+  no administration UI over them: workspaces, members and grants are administered at the data layer
+  today. The doors are the seam and the page is unbuilt; this is the front page's own "grant
+  administration is not yet surfaced in the UI", and it stays open.
+- **Deployment beyond the Containerfile.** The image is a three-stage build and the topology is
+  supervised, but nothing has run it against a managed PostgreSQL, a managed Redis, an object store or
+  a gateway. Until it has, deployment is a posture with a manifest, not a proven path (§2.14).
+- **The surface appends' confirm/countermand (BACKLOG D27 (5)).** Two tools joined the operator phase
+  surface by a one-name append in the phase runner — `frontier_list` and `chapter_build` — under the
+  operator's standing widen-the-touch-set ruling and the judge's within-bounds ruling for each. The
+  operator's confirm or countermand is still owed, and a countermand is a plan amendment rather than a
+  revert, because landed checkers and decision records assert the surface.
+- **The cap-telemetry header comment** in `lib/kquest/orchestrator/metrics.rb` still says the
+  tool-layer cap-telemetry family "does NOT land" while `cap_records` and the roll-up do. It is a
+  stale comment in code, on the operator's post-arc list, named here so that this document is not read
+  as endorsing it (§2.11).
+
+**Sources:** BRIEF §10; v1 §5.3, §6; DR-06, DR-08; I07 §6.

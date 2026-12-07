@@ -34,3 +34,11 @@ REFUSAL: PHASE-NOT-SYNTHESIS: report versions mint from a synthesis phase — th
 ```
 
 EVIDENCE: schema-law (fk_report_versions_phase + ck_report_versions_phase_kind)
+
+### refusal: version-not-draft
+
+```
+REFUSAL: VERSION-NOT-DRAFT: %{version} is not a draft of this session — report writes land on the session's DRAFT version (report_draft version:"draft", or no version); a bound version is frozen and a rework is a NEW draft version; the chain is the history
+```
+
+EVIDENCE: lib/kquest/tools/report_draft.rb § draft_version

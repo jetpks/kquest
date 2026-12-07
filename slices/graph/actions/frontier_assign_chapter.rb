@@ -1,0 +1,55 @@
+# frozen_string_literal: true
+
+module Graph
+  module Actions
+    # POST /quests/:quest_id/frontier/:entry_id/chapter — file an open
+    # question beside a chapter (or unfile it: an empty `chapter_id`). This is
+    # the map's one safe intervention (stage 1 step (3) of the quest
+    # restructure): it sets `frontier_entries.chapter_id` and nothing else —
+    # the entry stays on the map, still owed nothing; it just sits beside the
+    # chapter whose work it informs. Reversible by the same door. Sets operator
+    # provenance (chapter_set_by='operator', reason cleared). Owner-only
+    # (`OperatorWrite.owner_quest!`); the quest-scoped FK refuses a chapter in
+    # another quest before it lands.
+    class FrontierAssignChapter < Kquest::Action
+      include Kquest::Deps["db.gateway"]
+
+      def handle(req, res)
+        user = current_user(req)
+        require_login(req, res)
+        quest_id = req.params[:quest_id]
+        quest = Kquest::Ui::OperatorWrite.owner_quest!(conn, user_id: user.id, quest_id: quest_id)
+        return halt_not_found(res) unless quest
+
+        entry_id = req.params[:entry_id]
+        entry = conn[:frontier_entries].where(id: entry_id, quest_id: quest_id).first
+        return halt_not_found(res) unless entry
+
+        raw = req.params[:chapter_id].to_s.strip
+        chapter_id = raw.empty? ? nil : raw
+        if chapter_id
+          chapter = conn[:chapters].where(id: chapter_id, quest_id: quest_id).first
+          unless chapter
+            res.flash["alert"] = "no such chapter in this quest"
+            return halt_unprocessable(res, ["no such chapter in this quest"])
+          end
+        end
+
+        # Operator provenance: the override IS the reason, so a model's reason goes.
+        conn[:frontier_entries].where(id: entry_id).update(
+          chapter_id: chapter_id, chapter_set_by: chapter_id ? "operator" : nil, chapter_reason: nil
+        )
+        notice = if chapter_id
+                   "filed beside: #{chapter[:position]}. #{chapter[:title]}"
+                 else
+                   "unfiled — back on the map"
+                 end
+        redirect_back_with_flash(req, res, fallback: "/quests/#{quest_id}/frontier", notice: notice)
+      end
+
+      private
+
+      def conn = gateway.connection
+    end
+  end
+end

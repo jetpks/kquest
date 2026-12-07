@@ -62,12 +62,21 @@ const base: ConsoleProps = {
     web_calls_used: 3, web_call_budget: 16,
     tokens_used: 12000, token_budget: 1000000,
     spend_used_usd: '0.10', spend_budget_usd: '1.00',
-    claims: 5, evidence: 6, bare_claims: 1, unreferenced: 2,
+    token_legs: {
+      input_tokens: 9000, output_tokens: 2000, cache_read_tokens: 1000,
+      cache_write_tokens: 0, reasoning_tokens: 0, cost_usd: '0.10',
+    },
+    caps: { turns: 128, phases: 200, phases_used: 43 },
+    claims: 5, evidence: 6, bare_claims: 1, unreferenced: 2, dual_arm_claims: 0,
     frontier_open: 35, frontier_mass: 12.4, decompose_remaining: 3,
-    phase: { kind: 'decompose', round_no: 2, attempt_no: 1, state: 'complete' },
+    phase: {
+      kind: 'decompose', round_no: 2, attempt_no: 1, state: 'complete',
+      started_at: '2026-12-06T01:00:00Z', session_id: 's1',
+      session_started_at: '2026-12-06T01:20:00Z',
+      model: 'planner-x', turns: 9, tool_calls: 17,
+      context_tokens: 42000, context_window: 100000,
+    },
   },
-  parity_line:
-    'quest_status: quest=paused phase=- writer=- web_calls=3/16 tokens=12k/1.0M spend_usd=0.10/1.00',
   menus: [menu],
   alert_param: null,
   ladder_passes: {
@@ -78,6 +87,7 @@ const base: ConsoleProps = {
   stop_rules: [{ rule_id: 'SR-16', scope: 'quest', metric: 'transcript', default: '450000.0',
                  operator: '>=', action: 'pause-and-present',
                  config_key: 'engine.transcript_ceiling_hard_bytes' }],
+  reopen: { mode: 'report', kind: 'settle' },
   lifecycle: {
     rows: [{ id: 'e1', from_state: 'active', to_state: 'paused', actor: 'orchestrator',
              occurred_at: '', note: 'PROCESS_STOP: SR-16 …' }],
@@ -98,15 +108,17 @@ function renderPage(page: Partial<typeof base> = {}) {
 }
 
 describe('Quests/Console', () => {
-  it('renders the header (topic, state pill, parity line) and the live transcript on the frozen stream URL', () => {
+  it('renders the header (topic, state pill, stream status) and the live transcript', () => {
     const { container } = renderPage()
     const text = container.textContent ?? ''
     expect(text).toContain('the steered quest')
     expect(text).toContain('paused')
-    expect(text).toContain(base.parity_line)
-    // the transcript card is the main surface and names its stream
-    const liveView = container.querySelector('[data-testid="live-view"]')!
-    expect(liveView.textContent).toContain('/quests/q1/stream')
+    // U16(b): the `quest_status:` parity line is gone from the console; the
+    // State rail carries the same information labelled.
+    expect(text).not.toContain('quest_status:')
+    // the transcript card is the main surface (the old Ops feed box is gone)
+    expect(container.querySelector('[data-testid="agent-pane"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="live-view"]')).toBeNull()
   })
 
   // The reconciliation law (2026-11-28 #6): a quest.state transition on the
@@ -159,11 +171,15 @@ describe('Quests/Console', () => {
       })
       await waitFor(() => {
         expect(container.querySelector('[data-testid="agent-pane"]')?.textContent)
-          .toContain('← node_get (error): REFUSAL: UNKNOWN-NODE: E1 does not exist')
+          .toContain('Failed node_get')
+        expect(container.querySelector('[data-testid="agent-pane"]')?.textContent)
+          .toContain('REFUSAL: UNKNOWN-NODE: E1 does not exist')
       })
-      const paneText = container.querySelector('[data-testid="agent-pane"]')!.textContent!
-      expect(paneText.indexOf('→ node_get(')).toBeLessThan(paneText.indexOf('← node_get (error):')),
-        'the call renders BEFORE its result — conversation order'
+      // the call and its result are ONE tool row: the input block before
+      // the output block — conversation order (2026-12-01 trace family)
+      const row = container.querySelector('[data-testid="agent-pane"]')!
+      expect(row.querySelectorAll('[data-slot="code-block"]')).toHaveLength(2)
+      expect(row.querySelector('[data-slot="code-block"][data-variant="destructive"]')?.textContent).toContain('REFUSAL: UNKNOWN-NODE')
 
       // the canonical marker: phase.state(running) draws the divider
       emitAll('phase.state', {
@@ -184,7 +200,7 @@ describe('Quests/Console', () => {
       })
       const pane = container.querySelector('[data-testid="agent-pane"]')!
       expect(pane.textContent).toContain('the streamed reply')
-      expect(pane.textContent).toContain('→ web_search(')
+      expect(pane.textContent).toContain('Ran web_search')
       expect(pane.textContent).toContain('fresh context window')
 
       // agent.turn NEVER draws a divider — canonical markers only
@@ -217,14 +233,30 @@ describe('Quests/Console', () => {
         expect(container.querySelectorAll('[data-testid="session-boundary"]')[1]?.textContent)
           .toContain('decompose r3 · attempt 2')
       })
-      emitAll('agent.live', { session_id: 's1', body: 'mid-decode ' })
-      emitAll('agent.live', { session_id: 's1', body: 'thinking…' })
+      // agent.live frames are PER-DELTA INCREMENTS (2026-12-01: every
+      // engine event passes straight through — no ~1/s coalescing): the
+      // pane ACCUMULATES them into the live blocks — two text deltas land
+      // in ONE block, in order, token by token
+      emitAll('agent.live', { session_id: 's1', kind: 'live', delta: [{ type: 'text', text: 'mid-decode ' }] })
+      emitAll('agent.live', { session_id: 's1', kind: 'live', delta: [{ type: 'text', text: 'thinking…' }] })
       await waitFor(() => {
-        // chunks are INCREMENTS (the server's buffer clears per publish):
-        // the tail accumulates both, never replaces with the last chunk
-        expect(container.querySelector('[data-testid="live-tail"]')?.textContent)
-          .toContain('mid-decode thinking…')
+        const tail = container.querySelector('[data-testid="live-tail"]')?.textContent ?? ''
+        expect(tail).toContain('mid-decode thinking…')
+        expect(tail.split('mid-decode')).toHaveLength(2) // once, not twice
       })
+      // a LONG thinking block never expires off the top: 6,000 chars in
+      // deltas, the first word still there at the end (the operator,
+      // 2026-12-01 — the old 4,000-char tail clamp dropped it)
+      const words = Array.from({ length: 600 }, (_, i) => `w${i}`)
+      for (const w of words) {
+        emitAll('agent.live', { session_id: 's1', kind: 'live', delta: [{ type: 'thinking', text: `${w} ` }] })
+      }
+      await waitFor(() => {
+        const rows = container.querySelectorAll('[data-testid="live-tail"]')
+        expect(rows[rows.length - 1]?.textContent ?? '').toContain('w599')
+      })
+      const last = container.querySelectorAll('[data-testid="live-tail"]')
+      expect(last[last.length - 1]?.textContent ?? '').toContain('w0 ')
     } finally {
       vi.unstubAllGlobals()
     }
@@ -236,11 +268,101 @@ describe('Quests/Console', () => {
     expect(budget.textContent).toContain('3 / 16')
     expect(budget.textContent).toContain('12.0k / 1.0M')
     expect(budget.textContent).toContain('$0.1000 / $1.00')
+    // the four token legs (U16) + the hidden caps
+    expect(budget.textContent).toContain('input cached')
+    expect(budget.textContent).toContain('cache %')
+    expect(budget.textContent).toContain('43 / 200')
     const knowledge = container.querySelector('[data-testid="knowledge-card"]')!
+    expect(knowledge.textContent).toContain('the three zeros')
     expect(knowledge.textContent).toContain('frontier open')
     expect(knowledge.textContent).toContain('35')
+    // the zeros are owed at BOUNDARIES, not during a run: the fixture's phase
+    // is complete, so the boundary caption renders.
+    expect(knowledge.textContent).toContain('the phase is at a boundary')
     const state = container.querySelector('[data-testid="state-card"]')!
     expect(state.textContent).toContain('decompose')
+    expect(state.textContent).toContain('17')
+    // the turn bound is a PHASE bound — its count/cap bar lives in the State
+    // card, never the quest-lifetime Budgets box (operator, 2026-12-06)
+    expect(state.textContent).toContain('turns')
+    expect(state.textContent).toContain('9 / 128')
+    // the started stamp carries the YEAR (operator, 2026-12-06)
+    expect(state.textContent).toContain('2026')
+    // the context ratio is a bar (the Budgets rows' shape), not a text field
+    expect(state.textContent).toContain('context window')
+    expect(state.textContent).toContain('42.0k / 100.0k')
+    // the deleted lines (U16(c)): no "writer model", no "operator session"
+    expect(state.textContent).not.toContain('writer model')
+    expect(state.textContent).not.toContain('operator session')
+  })
+
+  it('updates the phase rail from a phase.state event (turns, context, started)', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    try {
+      const { container } = renderPage()
+      for (const source of FakeEventSource.instances) {
+        source.emit('phase.state', {
+          phase_kind: 'survey', round_no: 25, attempt_no: 1, phase_state: 'running',
+          started_at: '2026-12-06T20:40:00Z', model: 'planner-y', turns: 7,
+          tool_calls: 22, context_tokens: 88000, context_window: 229376,
+          web_calls_used: 40, claims: 9, evidence: 11, bare_claims: 0,
+          unreferenced: 1, dual_arm_claims: 0, decompose_remaining: 2,
+          frontier_open: 12, frontier_mass: 30,
+        })
+      }
+      await waitFor(() => {
+        const state = container.querySelector('[data-testid="state-card"]')!
+        expect(state.textContent).toContain('25')
+        expect(state.textContent).toContain('7 / 128')
+        expect(state.textContent).toContain('88.0k / 229.4k')
+        expect(state.textContent).toContain('planner-y')
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  // U16 (2026-12-06): the rail counts a call when the model MAKES it. The audit
+  // row lands on completion, so a slow source_read left the number still — and
+  // "completed" read as "successful". `tool.start` carries the session's
+  // cumulative invocation count; the audit count stays the floor.
+  it('counts tool calls at dispatch: tool.start raises the rail, another session is ignored', async () => {
+    FakeEventSource.instances = []
+    vi.stubGlobal('EventSource', FakeEventSource)
+    try {
+      const { container } = renderPage()
+      const dd = (label: string) => {
+        const dt = Array.from(container.querySelectorAll('dt')).find((n) => n.textContent === label)
+        return dt?.nextElementSibling?.textContent ?? ''
+      }
+      const emit = (payload: Record<string, unknown>) => {
+        for (const s of FakeEventSource.instances) s.emit('tool.start', payload)
+      }
+
+      expect(dd('tool calls')).toBe('17') // the audit-derived load state
+      emit({ session_id: 's1', tool: 'source_read', calls: 8423 })
+      await waitFor(() => expect(dd('tool calls')).toBe('8423'))
+
+      // a start from ANOTHER session (an operator session, an earlier one)
+      emit({ session_id: 'other', tool: 'source_grep', calls: 9977 })
+      await waitFor(() => expect(dd('tool calls')).toBe('8423'))
+
+      // the audit-derived count is the FLOOR: a lower/older start never regresses it
+      emit({ session_id: 's1', tool: 'status', calls: 5 })
+      await waitFor(() => expect(dd('tool calls')).toBe('17'))
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('does not present mid-run zeros as a fault: a running phase says they fluctuate', () => {
+    const { container } = renderPage({
+      snapshot: { ...base.snapshot, phase: { ...base.snapshot.phase!, state: 'running' } },
+    })
+    const knowledge = container.querySelector('[data-testid="knowledge-card"]')!
+    expect(knowledge.textContent).toContain('zero is owed at each boundary')
+    expect(knowledge.textContent).not.toContain('the phase is at a boundary')
   })
 
   it('renders the signal banner empty state (no fabricated pathologies)', () => {

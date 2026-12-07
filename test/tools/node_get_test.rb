@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require "json"
 
 # node_get — one node by K-alias or urn, with in/out edges.

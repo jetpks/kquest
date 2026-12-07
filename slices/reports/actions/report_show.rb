@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require_relative "../../../lib/kquest/queries/claim_grade"
+require_relative "../../../lib/kquest/queries/surprise_sample"
+require_relative "../../../lib/kquest/ui/claim_grades"
+
 module Reports
   module Actions
     # GET /quests/:quest_id/report — the REPORT VIEW (I08 §4 row 5 / I16
@@ -10,6 +14,17 @@ module Reports
     # provenance (CUT AT MASS / DRAINED / STOPPED-LOUD — distinguishable
     # forever, I06 §5 item 4). Draft/bind/flip are I17's session-bearing
     # writes. ONE action of our own here: the body-blob download (ReportBody).
+    #
+    # The VIEW (quest restructure stage 2, I22 `report-view`; parent plan
+    # §9): the report as a grade view BESIDE the prose report — the
+    # quest-wide grade distribution, the per-chapter grade counts, and the
+    # surprise sample (K36's confirmability check) with each sampled
+    # claim's warrant spans. Computed from the graph at the instant of the
+    # read (Kquest::Queries::ClaimGrade / SurpriseSample — the ONE readers;
+    # nothing stored), so it renders for a quest at ANY state — a quest
+    # with no report version opens on the view (the server declares the
+    # default tab; the page never detects it). Additive: the landed props
+    # ride unchanged.
     class ReportShow < Kquest::Action
       include Kquest::Deps["db.gateway"]
 
@@ -44,7 +59,28 @@ module Reports
           citations: citations(user, quest_id, standing),
           binding_index: binding(user, quest_id, standing),
           staleness: staleness(quest_id, standing),
-          stop_markers: stop_markers(quest_id)
+          stop_markers: stop_markers(quest_id),
+          view: grade_view(quest_id, has_report: !versions[:rows].empty?)
+        }
+      end
+
+      # The grade view's props: the vocabulary (the server's words — the page
+      # renders what is declared), the voice, the quest-wide totals, the
+      # per-chapter sample (each chapter carrying its grade counts, so the
+      # view is one coherent surface), and the default tab — the prose
+      # report when a version exists, the view when none does.
+      def grade_view(quest_id, has_report:)
+        grades = Kquest::Queries::ClaimGrade.new(conn: conn)
+        rows = grades.rows(quest_id: quest_id)
+        chapters = Kquest::Queries::SurpriseSample.new(conn: conn).sample(quest_id: quest_id, rows: rows)
+        by_chapter = grades.by_chapter(quest_id: quest_id, rows: rows)
+        {
+          vocabulary: Kquest::Ui::ClaimGrades.props,
+          voice: Kquest::Ui::ClaimGrades::VOICE,
+          totals: grades.distribution(quest_id: quest_id, rows: rows),
+          claims: rows.size,
+          chapters: chapters.map { |ch| ch.merge(grades: by_chapter.fetch(ch[:id], Kquest::Queries::ClaimGrade::EMPTY)) },
+          default_tab: has_report ? "report" : "view"
         }
       end
 

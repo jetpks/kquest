@@ -1,8 +1,6 @@
 import { Head, usePage, router } from '@inertiajs/react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import {
   Card,
   CardContent,
@@ -10,17 +8,19 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
-import { Textarea } from '@/components/ui/textarea'
+import { InputGroup } from '@/components/ui/input-group'
+import { InputGroupAddon } from '@/components/ui/input-group'
+import { InputGroupButton } from '@/components/ui/input-group'
+import { InputGroupTextarea } from '@/components/ui/input-group'
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
-import TranscriptChat from '@/components/TranscriptChat'
+import TranscriptChat, { MarkdownText } from '@/components/TranscriptChat'
 import { AgendaRow, BriefingProps, SharedProps } from '@/types'
 
 // THE CHAT (I06 §8 + the §8 amendment / I18 Spec Part 2.5): ONE chat surface
@@ -75,11 +75,7 @@ function AgendaDoc({ questId, doc }: { questId: string; doc: AgendaRow }) {
         <div className="max-h-[28rem] overflow-y-auto rounded-lg border border-border/40 bg-muted/60 p-3 text-sm">
           {content === null && error === null && <p className="text-muted-foreground">reading the snapshot…</p>}
           {error && <p className="text-destructive">{error}</p>}
-          {content !== null && (
-            <div className="prose prose-sm dark:prose-invert max-w-none">
-              <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>
-            </div>
-          )}
+          {content !== null && <MarkdownText body={content} />}
         </div>
       </CollapsibleContent>
     </Collapsible>
@@ -97,22 +93,12 @@ export default function Briefing() {
   const p = usePage<BriefingProps>().props
   const live = !!p.session
 
-  // The chat pane: bottom-anchored. A new batch of lines (the SSE reload,
-  // the send) scrolls to the newest ONLY when the operator is already at
-  // (or near) the bottom — never yanks someone reading older turns. Mount
-  // always lands at the newest.
-  const paneRef = useRef<HTMLDivElement>(null)
-  const stickRef = useRef(true)
-  const lineCount = p.transcript.lines.length
-  useEffect(() => {
-    const el = paneRef.current
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight
-  }, [lineCount])
-
   // The draft + the Inertia send: preserveScroll keeps the page where it
   // was (the old native full-page POST landed at the top — the 2026-11-27
-  // complaint), the pane's own bottom-anchor handles the "show me the new
-  // messages" half. Inertia carries the XSRF cookie as the CSRF header.
+  // complaint); the shared box owns the show-me-the-newest half now (the
+  // scroller's live-edge anchor — the pane ref and the stick effect are
+  // the box's, not the page's). Inertia carries the XSRF cookie as the
+  // CSRF header.
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
 
@@ -246,14 +232,6 @@ export default function Briefing() {
           <TranscriptChat
             lines={p.transcript.lines}
             omitted={p.transcript.omitted}
-            paneRef={paneRef}
-            onScroll={() => {
-              const el = paneRef.current
-              if (el) {
-                stickRef.current =
-                  el.scrollHeight - el.scrollTop - el.clientHeight < 80
-              }
-            }}
             emptyText="nothing said yet — say what the quest should answer."
           />
         </section>
@@ -295,16 +273,20 @@ export default function Briefing() {
 
         <section data-testid="send-turn" className="space-y-2">
           <form onSubmit={send} className="space-y-2">
-            <Textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={live ? 'steer the agent — it searches, stages, and writes the questions' : 'open a briefing session first'}
-              disabled={!live}
-              rows={3}
-            />
-            <Button type="submit" size="sm" disabled={!live || !draft.trim() || sending}>
-              Send (enqueues the turn — the worker replies in the transcript)
-            </Button>
+            <InputGroup>
+              <InputGroupTextarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={live ? 'steer the agent — it searches, stages, and writes the questions' : 'open a briefing session first'}
+                disabled={!live}
+                rows={3}
+              />
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton type="submit" disabled={!live || !draft.trim() || sending}>
+                  Send (enqueues the turn — the worker replies in the transcript)
+                </InputGroupButton>
+              </InputGroupAddon>
+            </InputGroup>
           </form>
         </section>
 

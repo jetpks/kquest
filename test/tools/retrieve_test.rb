@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require_relative "../support/mock_embeddings_server"
 
 # retrieve — hybrid dense+FTS, RRF fusion; NO model parameter EVER.
@@ -28,6 +28,16 @@ class RetrieveTest < Minitest::Test
     assert_refusal("retrieve", "model-name-refused", slots: {}, planted: []) do
       execute_tool(@tool, query: "q", model: "some-model")
     end
+  end
+
+  def test_the_retired_fields_are_not_advertised
+    # I05 DR-14 (the stage-2 live observation): `model` and `quest` are
+    # refused for ANY value — advertising them invited the synthesis model to
+    # pass model:"local" and be refused. The refusals stay as the catch.
+    props = @tool.parameters.fetch("properties")
+    refute_includes props, "model"
+    refute_includes props, "quest"
+    assert_equal %w[cross_quest kinds limit query], props.keys.sort
   end
 
   def test_retrieval_runs_keyless_through_the_mock_registry_row

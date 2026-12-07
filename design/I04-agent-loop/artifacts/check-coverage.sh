@@ -7,12 +7,16 @@
 #   1. Traceability (AC1): DESIGN.md's traceability table covers
 #      R-038..R-046 exactly once each, status DESIGNED or DEFERRED; a DEFERRED
 #      row names a destination ENTRY (5..8).
-#   2. DECISIONS.md structure (AC6): DR-01.. sequential and unique; every
-#      record has non-empty Decision / Rationale / Alternatives considered;
-#      OPERATOR-RULING-NEEDED records carry Options + Recommendation; the six
-#      REQUIRED records are present (pause mechanics, one-writer enforcement
-#      point, transcript-ceiling policy, seed default, subagent tool-surface
-#      restriction, context budget advisory by default).
+#   2. DECISIONS.md structure (AC6 — the R-2 stub shape; amended 2026-12-06
+#      under R-12, the I06 precedent): DR-01.. sequential and unique; every
+#      record is either a TWO-LINE STUB (the archived record's header line with
+#      " → v2 §<section>" appended, then ONE pointer line carrying Decision /
+#      Rationale / Alternatives considered — each a pointer to the v2 and the
+#      archive) or a FULL record with non-empty Status / Decision / Rationale /
+#      Alternatives considered; OPERATOR-RULING-NEEDED records carry Options +
+#      Recommendation; the six REQUIRED records are present (pause mechanics,
+#      one-writer enforcement point, transcript-ceiling policy, seed default,
+#      subagent tool-surface restriction, context budget advisory by default).
 #   3. Architecture <-> handling-table parity (AC4): every component named in
 #      DESIGN.md's component registry (the fenced `components` block in the
 #      architecture section) appears in failure-modes.tsv's `destination`
@@ -102,6 +106,18 @@ else
     dr=$(printf 'DR-%02d' $k)
     hdr=$(sed -n "${k}p" "$WORK/headers")
     blk="$WORK/blk_$(printf '%02d' $k)"
+    # A STUB is exactly ONE non-blank line — the ruled pointer line — under a
+    # header that carries " → v2 §<section>": the archived header + the v2
+    # section, then the three pointer fields. Anything else is a FULL record.
+    nonblank=$(grep -c . "$blk")
+    if [ "$nonblank" = 1 ] \
+       && printf '%s' "$hdr" | grep -q ' → v2 §[0-9]' \
+       && grep -q '^\*\*Decision:\*\* stated at v2 §' "$blk" \
+       && grep -q '^\*\*Decision:\*\* stated at v2 §.* \*\*Rationale:\*\* archived with the record (design-archive/v1/I04-agent-loop/DECISIONS\.md)\. \*\*Alternatives considered:\*\* archived with the record\.$' "$blk"; then
+      pass "$dr is a two-line stub: the archived header → v2 §… + the pointer line (Decision / Rationale / Alternatives considered)"
+      k=$((k+1))
+      continue
+    fi
     ok=1
     for field in "Decision" "Rationale" "Alternatives considered"; do
       marker_line=$(grep -n "\*\*${field}" "$blk" | head -1 | cut -d: -f1)
@@ -132,7 +148,7 @@ else
         fi
         ;;
       "")
-        fail "$dr has no '**Status:**' line"
+        fail "$dr has no '**Status:**' line (a full record carries one; a stub is exactly two lines)"
         ;;
       *)
         fail "$dr has unrecognized Status '$status_line' (want DECIDED or OPERATOR-RULING-NEEDED)"

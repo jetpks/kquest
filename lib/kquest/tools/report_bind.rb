@@ -19,6 +19,21 @@ module Kquest
 
       def mutates? = true
 
+      # The %{corpus} slot of the two ordinal refusals: the staged count.
+      # NON-EMPTY is the landed shape byte-for-byte ("holds N sources
+      # (ordinals 1..N)" — the one-source plural included: the declared
+      # amendment law freezes every non-place slot; the plural is a backlog
+      # item). ZERO names the cause and the next step — an empty corpus is
+      # WHY nothing resolves; the landed "ordinals 1..0" pointed at a range
+      # that did not exist (I02 DR-19, I05 DR-15). It sits ABOVE execute so
+      # everything from the binding writes to the end of the file stays
+      # byte-identical to the base (the I23 tail pin).
+      private def corpus_locate(size)
+        return "holds #{size} sources (ordinals 1..#{size})" if size.positive?
+
+        "holds 0 sources (none staged in this quest yet — stage or fetch a source before citing)"
+      end
+
       def execute(**_args)
         version = conn[:report_versions]
                   .where(quest_id: quest_id, created_session_id: session.fetch(:id))
@@ -37,6 +52,20 @@ module Kquest
         index = binder.citation_index(user_id: user_id, quest_id: quest_id)
         manifest = binder.import_manifest(version)
 
+        # A graph ALIAS in citation position ([^E37], [^K12], [^C3]) is a
+        # marker the pass cannot bind — the numeric grammar would SKIP it
+        # and the numeric tokens would bind standing beside it. Never-silent
+        # (R-027; I02 DR-19): refused BEFORE the pass, in the class that
+        # says what is true — the marker does not resolve. The hash scan
+        # above stays first (its own law).
+        if (alias_id = Kquest::Queries::ReportBinding.alias_marker(body))
+          refuse("report_bind", "ordinal-unbound",
+                 ordinal: "[^#{alias_id}]",
+                 section: Kquest::Queries::ReportBinding.located(body, "[^#{alias_id}]"),
+                 corpus: corpus_locate(index.size),
+                 imports: "holds #{manifest.size} more")
+        end
+
         begin
           result = binder.bind(user_id: user_id, quest_id: quest_id, version_row: version, body: body)
         rescue Kquest::Engine::Error => e
@@ -44,17 +73,25 @@ module Kquest
             ordinal = e.message.match(/\[\^(\d+)\]/)[1].to_i
             # An unmarked OUT-OF-CORPUS citation: the ordinal names a source
             # the user's tenancy stages in ANOTHER quest — the import
-            # manifest (tooling-minted) is the only legal route.
-            outside = ordinal > index.size && manifest.find { |m| m[:ordinal] == ordinal }.nil? &&
+            # manifest (tooling-minted) is the only legal route. The
+            # heuristic's PREMISE (I02 DR-19): this quest's own index is
+            # NON-EMPTY. Against an empty index every ordinal is "outside",
+            # the user's other quests make the test trivially true, and the
+            # refusal came back mislabeled IMPORT-UNMARKED with neither the
+            # section nor the cause — two fresh quests' syntheses died on
+            # it. Empty corpus → the honest class below.
+            outside = index.size.positive? && ordinal > index.size &&
+                      manifest.find { |m| m[:ordinal] == ordinal }.nil? &&
                       conn[:quest_sources].join(:sources, Sequel[:sources][:id] => Sequel[:quest_sources][:source_id])
                                           .where(Sequel[:sources][:user_id] => user_id)
                                           .exclude(Sequel[:quest_sources][:quest_id] => quest_id).count.positive?
+            located = Kquest::Queries::ReportBinding.located(body, "[^#{ordinal}]")
             if outside
-              refuse("report_bind", "import-unmarked", ordinal: "[^#{ordinal}]")
+              refuse("report_bind", "import-unmarked", ordinal: "[^#{ordinal}]", section: located)
             end
             refuse("report_bind", "ordinal-unbound",
-                   ordinal: "[^#{ordinal}]",
-                   corpus: "holds #{index.size} sources (ordinals 1..#{index.size})",
+                   ordinal: "[^#{ordinal}]", section: located,
+                   corpus: corpus_locate(index.size),
                    imports: "holds #{manifest.size} more")
           end
           raise

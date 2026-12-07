@@ -13,6 +13,7 @@ require_relative "../engine/retry_governor"
 require_relative "../engine/tool_harness"
 require_relative "../tools"
 require_relative "../queries/status_snapshot"
+require_relative "../queries/report_binding"
 require_relative "phase_contract"
 require_relative "briefing_executor"
 require_relative "verification_phase"
@@ -49,12 +50,30 @@ module Kquest
       # `descent-drain` (I06 §4.3 ENDGAME DRAIN, I12) is a first-class work
       # phase: the any-phase/any-work-phase rows (budget/cap/retry/stall/
       # ceiling) fire from it identically to descent; any-finisher-phase
-      # does NOT (drain is a work phase, never a finisher).
+      # does NOT (drain is a work phase, never a finisher). The work kinds
+      # settle / corroborate / explore / survey join both work lists the
+      # same way (I19, I20, I21) — and since I21 the any-* ROWS sit at the
+      # BOTTOM of the transition table, so a kind-specific row (the
+      # budget-done rows) is evaluated before the wildcard it competes with
+      # (first applicable row fires — evaluate_transition).
+      #
+      # I30 `remediate` (I01 DR-32): the eleventh kind joins BOTH work lists —
+      # the zeros-refused boundary routes through the any-phase graph_invalid
+      # row to a fresh remediate round, a refused remediate round routes the
+      # same way (the consecutive-round chain), and the work backstops (budget,
+      # phase cap, retry) fire from it like any work phase. It is never a
+      # finisher (any-finisher-phase does not list it).
       WILDCARDS = {
-        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain synthesis verification],
-        "any-work-phase" => %w[decompose frontier-build descent descent-drain],
+        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain settle corroborate explore survey synthesis verification remediate],
+        "any-work-phase" => %w[decompose frontier-build descent descent-drain settle corroborate explore survey remediate],
         "any-finisher-phase" => %w[synthesis verification]
       }.freeze
+
+      # Every phase kind the wildcards cover — the LITERAL vocabulary a
+      # transition guard's right-hand side may name (`resumes_kind = <kind>`,
+      # I01 DR-32 — the `quest_mode = <mode>` precedent, GuardValues::QUEST_MODES).
+      # Derived from the wildcards, never a second literal list.
+      PHASE_KIND_LITERALS = (WILDCARDS.fetch("any-phase") + WILDCARDS.fetch("any-finisher-phase")).uniq.freeze
 
       # The drain loud law (I06 §4.3 ENDGAME DRAIN, I12 — the dead loud-exits
       # constant superseded at its own site): the drain firings are LOUD
@@ -252,12 +271,20 @@ module Kquest
         begin
           contract = @contract_factory.call(conn: @conn, quest: quest, phase: phase,
                                             session: session, config: config)
-          _ledger, raw_verdict = drive_session(session:, provider_row:, contract:, config:)
+          # The wall's law is stated by the CALLER (I04 DR-14, I31): the driver
+          # knows no phase kind — a finisher's session pauses at the hard
+          # ceiling (pause-and-present, byte-identical), a work phase's ends
+          # at the turn boundary and routes.
+          _ledger, raw_verdict, result_notes = drive_session(
+            session:, provider_row:, contract:, config:,
+            pause_at_ceiling: finisher_phase?(phase.fetch(:kind))
+          )
           # The classification runs HERE — where the attempt's phase kind is
           # known (P-CLASS): the raw loop verdict reaches classify_verdict
           # unmodified, so a seam double returning :turn_cap flows through
           # the REAL classifier. Zero delta outside finishers: a work phase's
-          # :turn_cap still classifies :completed (the E-zero-delta law).
+          # :turn_cap still classifies :completed (the E-zero-delta law), and
+          # so does its :ceiling_ended (I04 DR-14 — end-and-route).
           verdict = classify_verdict(raw_verdict, kind: phase.fetch(:kind))
         ensure
           @supervisor.bank_session!(session_id: session_id)
@@ -270,12 +297,18 @@ module Kquest
           if phase.fetch(:kind) == "verification"
             run_verification_machinery!(quest, phase)
           end
-          mark_phase!(phase, state: "complete")
+          # I04 DR-14 (I31): a work phase's context wall is a COMPLETE round —
+          # the turn cap's own classification — with the wall recorded on the
+          # row as provenance (`result.ceiling` + `result.note`); every other
+          # completed attempt marks exactly as before (note nil).
+          mark_phase!(phase, state: "complete",
+                      note: record_ceiling_wall!(phase, raw_verdict, result_notes))
           evaluate_boundary(quest: quest, phase: fresh_phase(phase), config: config,
                             event: "phase_complete", session_id: session_id)
         when :budget_paused, :paused, :ceiling_ended
-          # The engine's own turn-boundary stop (FM-17/FM-19/FM-02 hard —
-          # warn is pressure and never returns here) already
+          # The engine's own turn-boundary stop (FM-17/FM-19/FM-02 hard on a
+          # FINISHER — warn is pressure and never returns here; a work
+          # phase's wall classifies :completed above, I04 DR-14) already
           # performed the ledgered pause/bank — pause-and-present IS the
           # outcome; the operator disposes (ENTRY 5's menus). The attempt
           # ends loudly-but-unrouted; resume is a fresh attempt.
@@ -417,14 +450,31 @@ module Kquest
       # never enter the published hash (the doors consume exactly the
       # REQUIRED-KEY shape). `values:` lets the boundary pass its own
       # post-snapshot instance in (one GuardValues, one status read).
+      # The per-kind boundary contract (quest restructure stage 2, I19
+      # `settle`; I01 DR-24): the three zeros are COMPUTED and REPORTED for
+      # every kind and refuse the boundary for every kind outside this set.
+      # A work kind bounded by a derived queue reads the queue as what is
+      # owed; what it cannot close honestly stays open and the next round
+      # sees it — the zeros never halt it (K150: authentication must not
+      # consume the content-criticism budget; K36: the audit trail is where
+      # integrity lives). boundary_read is the ONE reader, so the boundary,
+      # the dry-run and the turn-end guard cannot drift. I21 explore-survey:
+      # explore and survey share the same contract — a light pass files
+      # grades, a survey closes entries; neither is a graph-integrity sweep.
+      ZEROS_EXEMPT_KINDS = %w[settle corroborate explore survey].freeze
+
+      def zeros_exempt?(phase)
+        phase && ZEROS_EXEMPT_KINDS.include?(phase.fetch(:kind))
+      end
+
       def boundary_read(quest:, phase:, config:, event:, session_id: nil, values: nil)
         values ||= GuardValues.new(conn: @conn, quest: quest, phase: phase,
                                    config: config, session_id: session_id,
                                    watcher: @watcher)
         zeros = %w[bare_claims unreferenced dual_arm_claims]
                 .to_h { |m| [m.to_sym, values.value(m)] }
-        zeros_ok = zeros.values.all?(&:zero?)
-        crossed = collect_stop_crossings(config, values)
+        zeros_ok = zeros.values.all?(&:zero?) || zeros_exempt?(phase)
+        crossed = collect_stop_crossings(config, values, phase: phase)
         firing = crossed.find { |c| c.fetch(:routeable) }
         from_phase = phase ? phase.fetch(:kind) : "briefing-init"
         matched = nil
@@ -580,7 +630,7 @@ module Kquest
         target = row.fetch(:to_phase)
         case target
         when "quest-done"
-          complete_quest!(quest, phase)
+          complete_quest!(quest, phase, row: row, rule_id: rule_id)
           :quest_done
         when "paused"
           perform_pause!(quest, phase, rule_id, reason, row)
@@ -589,7 +639,7 @@ module Kquest
           perform_stop!(quest, phase, rule_id, reason, row)
           :stopped
         else
-          enter_phase!(quest, row, config)
+          enter_phase!(quest, row, config, refused_phase: phase)
           :entered
         end
       end
@@ -670,8 +720,20 @@ module Kquest
       end
 
       # The ledgered completion (I02): quests.state → complete + the
-      # lifecycle event (the `verification → quest-done` row's target).
-      def complete_quest!(quest, phase)
+      # lifecycle event (the `verification → quest-done` row's target). The
+      # budget-terminated kinds' row (exit `budget-done`, I21 explore-survey;
+      # I01 DR-26) completes the SAME way with a different note: the budget
+      # IS the declared terminus of the breadth and library questions, so
+      # the note says done (budget) and carries the map's remaining counts —
+      # never `paused`, never the verification note (no verification ran).
+      def complete_quest!(quest, phase, row: nil, rule_id: nil)
+        budget_done = row && row.fetch(:phase_kind_exit) == "budget-done"
+        note = if budget_done
+                 budget_done_note(quest, phase, rule_id)
+               else
+                 "the verification phase completed clean — the never-reportless finisher " \
+                 "holds: the quest completes with a bound report"
+               end
         @conn.transaction do
           quest_row = @conn[:quests].where(id: quest.fetch(:id)).for_update.first
           raise Kquest::Engine::Error, "quest #{quest.fetch(:id)} vanished mid-boundary" unless quest_row
@@ -680,20 +742,43 @@ module Kquest
           @conn[:quest_lifecycle_events].insert(
             user_id: quest.fetch(:user_id), quest_id: quest.fetch(:id),
             from_state: quest_row.fetch(:state), to_state: "complete",
-            actor: "orchestrator", occurred_at: Time.now,
-            note: "the verification phase completed clean — the never-reportless finisher " \
-                  "holds: the quest completes with a bound report"
+            actor: "orchestrator", occurred_at: Time.now, note: note
           )
         end
         nil
       end
 
-      def enter_phase!(quest, row, config)
+      # The budget-done lifecycle note (I21): the stop's rule, the kind, and
+      # the map's remaining counts read through the SAME GuardValues the
+      # guards read (v_frontier_open, v_explore_queue, v_survey_queue — the
+      # one reader per count; never a second SQL copy).
+      def budget_done_note(quest, phase, rule_id)
+        values = GuardValues.new(conn: @conn, quest: quest, phase: phase,
+                                 config: read_config(quest), session_id: nil, watcher: @watcher)
+        kind = phase ? phase.fetch(:kind) : "briefing-init"
+        "done (budget) — #{rule_id || 'budget_exhausted'} at phase #{phase ? phase.fetch(:round_no) : 0} " \
+          "(#{kind}): the budget is the declared terminus of the #{kind} question; the map remains " \
+          "unturned — open frontier entries=#{values.value('v_frontier_open')}, " \
+          "posed-but-untouched=#{values.value('v_explore_queue')}, " \
+          "never-worked=#{values.value('v_survey_queue')} (I01 DR-26)"
+      end
+
+      # `refused_phase:` is the boundary phase whose refusal routed here (I01
+      # DR-32, I30 `remediate`): when the target is `remediate`, the refused
+      # kind rides the mint as `result.resumes_kind` — the return row's guard
+      # reads it (`resumes_kind = <kind> → <kind>`), so the return is DATA
+      # and the runner encodes no kind. Through a remediate chain (a refused
+      # remediate row) the ORIGINAL refused kind is carried, never
+      # `remediate` itself. Every other target mints exactly as before.
+      def enter_phase!(quest, row, config, refused_phase: nil)
         kind = row.fetch(:to_phase)
         round = @conn[:phases].where(quest_id: quest.fetch(:id), kind: kind).count + 1
-        phase_id = @conn[:phases].insert(user_id: quest.fetch(:user_id),
-                                         quest_id: quest.fetch(:id), kind: kind,
-                                         round_no: round, state: "pending")
+        mint = {user_id: quest.fetch(:user_id), quest_id: quest.fetch(:id), kind: kind,
+                round_no: round, state: "pending"}
+        if kind == "remediate"
+          mint[:result] = Sequel.lit("?::jsonb", JSON.generate("resumes_kind" => resumes_kind_for(quest, config, refused_phase)))
+        end
+        phase_id = @conn[:phases].insert(**mint)
         if row.fetch(:phase_kind_exit) == "mass-floor-gate"
           values = GuardValues.new(conn: @conn, quest: quest, phase: nil, config: config,
                                    session_id: nil, watcher: @watcher)
@@ -704,6 +789,21 @@ module Kquest
                        "floor #{fmt(floor)})"
         end
         phase_id
+      end
+
+      # The refused kind a minted remediate round resumes (I01 DR-32): the
+      # SAME guard value the return rows read — `GuardValues#resumes_kind`
+      # over the boundary phase — so the mint and the gate cannot disagree:
+      # the boundary phase's kind, or (when it is itself a remediate row) the
+      # `result.resumes_kind` it carries (the chain keeps the ORIGINAL refused
+      # kind). nil when there is no boundary phase: the row is unreachable
+      # from briefing-init, and a nil is a value the return rows never match
+      # (the loud fallback, never a silent route).
+      def resumes_kind_for(quest, config, refused_phase)
+        return nil unless refused_phase
+
+        GuardValues.new(conn: @conn, quest: quest, phase: refused_phase, config: config,
+                        session_id: nil, watcher: @watcher).value("resumes_kind")
       end
 
       def fire_unmatched_pause(quest, phase, event, reason: nil)
@@ -745,14 +845,20 @@ module Kquest
       #
       # The landed semantics are preserved verbatim: SR-15's adjust is the
       # warn band — it signals and NEVER routes (the 2026-11-28 ruling: warn
-      # is PRESSURE, not a stop); SR-09..SR-14 are consumed through the
+      # is PRESSURE, not a stop); SR-16 — the hard wall's BOUNDARY half — is
+      # kind-conditional (I04 DR-14, I31 end-and-route: on a work phase the
+      # driver already ended the session at the wall and the boundary
+      # evaluates `phase_complete` normally, so the crossing is REPORTED and
+      # signals but never routes; on a finisher — and every phase-less
+      # boundary — it routes `transcript_ceiling → paused` exactly as
+      # before); SR-09..SR-14 are consumed through the
       # transition guards / the fb gate (firing them here would double-route
       # — the descent exit rows own these); the SR-17/18/19 composite crosses
       # only when ALL THREE arms hold; routeable = HARD_BY_NATURE or a hard
       # mode, AND the rule's event is in ROUTE_EVENTS (a hard rule without a
       # route event — SR-05/06/07 — signals, exactly as the landed sweep
       # did).
-      def collect_stop_crossings(config, values)
+      def collect_stop_crossings(config, values, phase: nil)
         slow_stall = {growth_ok: nil, window_ok: nil, unattended_ok: nil}
         crossings = []
         config.fetch(:stop_rules).each do |rule|
@@ -764,6 +870,11 @@ module Kquest
           case rule_id
           when "SR-15"
             crossings << crossing_for(rule, value, threshold, config, routeable: false)
+          when "SR-16"
+            routeable = (HARD_BY_NATURE.include?(rule_id) || rule_mode(rule, config) == "hard") &&
+                        wall_pauses?(phase)
+            crossings << crossing_for(rule, value, threshold, config, routeable: routeable,
+                                      event: routeable ? ROUTE_EVENTS.fetch(rule_id) : nil)
           when "SR-09", "SR-10", "SR-11", "SR-12", "SR-13", "SR-14"
             # Consumed through the transition guards / the fb gate — firing
             # them here would double-route (the descent exit rows own these).
@@ -866,16 +977,22 @@ module Kquest
         end
       end
 
-      # The budget-line mode (DR-09): quest.* lines read the quest-local
-      # `process_config["modes"]` toggle (advisory default); engine.* lines
-      # read the engine_config row's mode; the structural backstops are hard
-      # by nature (I06 §6.1's ledger).
+      # The budget-line mode: the three quest.* budget lines ENFORCE by
+      # default — every quest, every mode (BRIEF §6 L14, R-13 2026-12-06;
+      # landed by ENTRY 4b `budget-enforcement`) — and the per-quest
+      # `process_config["modes"]` toggle is the operator's opt-out to
+      # advisory. Every OTHER quest.* line keeps the landed advisory default
+      # (DR-09's shape, unchanged); engine.* lines read the engine_config
+      # row's mode; the structural backstops are hard by nature (I06 §6.1's
+      # ledger). The three budget keys are exactly QUEST_BUDGET_COLUMNS' keys
+      # (the column IS the line — GuardValues, one naming, no second list).
       def rule_mode(rule, config)
         key = rule.fetch(:config_key)
         if key.start_with?("engine.")
           config.fetch(:engine).fetch(key, {}).fetch(:mode, "advisory")
         else
-          config.fetch(:process).fetch("modes", {}).fetch(key, "advisory")
+          default_mode = GuardValues::QUEST_BUDGET_COLUMNS.key?(key) ? "hard" : "advisory"
+          config.fetch(:process).fetch("modes", {}).fetch(key, default_mode)
         end
       end
 
@@ -942,6 +1059,7 @@ module Kquest
 
       def compare(lhs, op, rhs)
         return false if lhs.nil? || rhs.nil?
+        return lhs == rhs if lhs.is_a?(String) && rhs.is_a?(String)
 
         l = lhs.is_a?(BigDecimal) ? lhs : Float(lhs)
         r = rhs.is_a?(BigDecimal) ? rhs : Float(rhs)
@@ -976,7 +1094,7 @@ module Kquest
 
       # ── the phase attempt machinery ─────────────────────────────────────
 
-      def drive_session(session:, provider_row:, contract:, config:)
+      def drive_session(session:, provider_row:, contract:, config:, pause_at_ceiling: true)
         desk = Kquest::Engine::ProviderDesk.new(conn: @conn, provider_row: provider_row,
                                                 session: session)
         ledger = Kquest::Engine::TranscriptLedger.new(conn: @conn, session: session)
@@ -990,10 +1108,25 @@ module Kquest
                                                      sleeper: ->(s) { sleep s })
         tools = Kquest::Tools.registry(OPERATOR_SURFACE, conn: @conn, session: session,
                                        ledger: ledger, config: config.fetch(:tools))
-        harness = Kquest::Engine::ToolHarness.new(conn: @conn, session: session, ledger: ledger,
-                                                  config: config.fetch(:engine),
-                                                  write_guard: @supervisor.write_guard_for(session),
-                                                  budgeter: budgeter)
+        harness = Kquest::Engine::ToolHarness.new(
+          conn: @conn, session: session, ledger: ledger,
+          config: config.fetch(:engine),
+          write_guard: @supervisor.write_guard_for(session),
+          budgeter: budgeter,
+          # The console's `tool.start` event (2026-12-06): published at
+          # DISPATCH with the session's cumulative invocation count, so the
+          # rail counts the call when the model makes it — not when the audit
+          # row lands (a slow source_read left the count still).
+          on_start: lambda do |tool, calls|
+            @publisher&.publish_quest(
+              session.fetch(:quest_id), "tool.start",
+              {"quest_id" => session.fetch(:quest_id).to_s,
+               "session_id" => session.fetch(:id).to_s,
+               "phase_id" => session.fetch(:phase_id).to_s,
+               "tool" => tool, "calls" => calls}
+            )
+          end
+        )
                                                   # No on_result wiring (the 2026-11-28 ordering fix): tool
                                                   # results ride agent.turn IN ORDER — the blocks, then the
                                                   # turn's results, the blob's own shape. A mid-turn
@@ -1003,18 +1136,53 @@ module Kquest
                                                 governor: governor, supervisor: @supervisor,
                                                 contract: contract, config: config.fetch(:engine),
                                                 tools: tools, chat: build_chat(desk, contract),
-                                                publisher: @publisher)
+                                                publisher: @publisher,
+                                                pause_at_ceiling: pause_at_ceiling)
         verdict = driver.run
         # The RAW loop verdict (the classification is the caller's —
-        # run_phase_attempt classifies with the attempt's phase kind).
-        [ledger, verdict]
+        # run_phase_attempt classifies with the attempt's phase kind) and the
+        # driver's observability notes (the wall's record rides them to the
+        # work phase's result — I04 DR-14; the turn cap and the terminal
+        # carry none).
+        [ledger, verdict, driver.result_notes]
+      end
+
+      # I04 DR-14 (I31): the context wall's provenance on a WORK phase's
+      # completed round. Called ONLY from the completed arm when the raw
+      # verdict is :ceiling_ended (a work phase — a finisher's wall never
+      # classifies :completed). The driver's hard-band note IS the record —
+      # never a second rendering: `result.ceiling` = the note verbatim (the
+      # measured context tokens, the usable window, the percent, the ceiling
+      # menu record the finisher path presents and this path records as
+      # provenance). Returns the `result.note` text (tokens, window, percent
+      # when the record rode the notes — a seam double may carry none); every
+      # other completed attempt passes nil and writes no note, exactly as
+      # before.
+      def record_ceiling_wall!(phase, raw_verdict, result_notes)
+        return nil unless raw_verdict == :ceiling_ended
+
+        wall = Array(result_notes).find { |n| n.is_a?(Hash) && n[:ceiling] == "hard" }
+        if wall
+          @conn[:phases].where(id: phase.fetch(:id))
+                        .update(result: Sequel.lit("coalesce(result, '{}'::jsonb) || ?::jsonb",
+                                                   JSON.generate("ceiling" => wall)))
+        end
+        note = "the session ended at the context wall (ceiling_ended)"
+        if wall
+          note += " — #{wall[:context_tokens]} of #{wall[:window_tokens]} usable tokens " \
+                  "(#{wall[:percent]}%)"
+        end
+        "#{note} at the turn boundary — the round is complete and the boundary routes " \
+         "(end-and-route; the quest is not paused)"
       end
 
       # The day-one registered surface: the operator profile's full 24 tools
       # (I05 §8 — the profile IS the registration; the subagent surface is
       # I04's, unchanged).
       OPERATOR_SURFACE = %w[
-        claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
+        claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close frontier_file
+        frontier_list
+        chapter_build
         status search list paths mass neighbors
         source_read source_grep source_list
         web_search web_fetch
@@ -1045,7 +1213,12 @@ module Kquest
       # exhausted, and a complete-but-unbound finisher is the wedge this
       # mapping closes; on a work phase it maps :completed (the
       # byte-for-byte zero-delta law: today's cap-and-continue behavior is
-      # unchanged). :terminal maps :completed for EVERY kind — the
+      # unchanged). A :ceiling_ended — the context wall — is kind-conditional
+      # the same way (I04 DR-14, I31 end-and-route): a work phase's wall maps
+      # :completed (the round ends at the turn boundary and the boundary
+      # routes; the wall is recorded as provenance), a finisher's passes
+      # through to the pause-and-present arm byte-identically.
+      # :terminal maps :completed for EVERY kind — the
       # artifact law is the mark_phase! guard's, not the classifier's. The
       # engine's own pause verdicts pass through; anything else is
       # :completed exactly as today.
@@ -1054,9 +1227,24 @@ module Kquest
         when :terminal then :completed
         when :turn_cap
           finisher_phase?(kind) ? :failed : :completed
-        when :budget_paused, :paused, :ceiling_ended then verdict
+        when :ceiling_ended
+          finisher_phase?(kind) ? :ceiling_ended : :completed
+        when :budget_paused, :paused then verdict
         else :completed
         end
+      end
+
+      # I04 DR-14 (I31): the context wall's law at the BOUNDARY. The driver
+      # is the wall's firing site; SR-16's crossing here is the backstop that
+      # routes a session that ended over the band. On a work phase the wall
+      # ended the session and the boundary evaluates `phase_complete` — the
+      # crossing reports and signals, never routes (a fresh round cold-boots
+      # a fresh context; the operator's ruling: "the bounding shouldn't be
+      # turns, it should be the context window" / "4. should be
+      # end-and-route"). On a finisher, and at every phase-less boundary,
+      # pause-and-present holds exactly as before.
+      def wall_pauses?(phase)
+        phase.nil? || finisher_phase?(phase.fetch(:kind))
       end
 
       # "Finisher" is the code's own wildcard vocabulary (I06 §2.2's
@@ -1207,6 +1395,20 @@ module Kquest
         "quest.spend_budget_usd" => :spend_budget_usd
       }.freeze
 
+      # The quest mode vocabulary (I01 DR-24 — the `quests.mode` CHECK): an
+      # entry row's `quest_mode = <mode>` clause resolves its literal RHS to
+      # itself, so the guard reads the mode with no Ruby list per row.
+      QUEST_MODES = %w[report depth breadth library].freeze
+
+      # The consecutive-remediate cap's code fallback (I01 DR-32 — the
+      # `phase.repair_teach_cap` / `descent.drain_rounds_max` precedent): the
+      # seeded `quest.remediate_max_rounds` tool_config row is the operator's
+      # handle and a quest's process_config override wins over both; when
+      # neither exists (an unseeded database, the suite's config teardowns)
+      # the boundary still carries the ruled cap. Operator ruling 2026-12-05:
+      # "cap before stop-loud should be 4 consecutive remediate rounds".
+      REMEDIATE_MAX_ROUNDS_DEFAULT = 4
+
       def initialize(conn:, quest:, phase:, config:, session_id:, watcher:)
         @conn = conn
         @quest = quest
@@ -1228,6 +1430,20 @@ module Kquest
       # the three budget lines), else the landed stop-rule default, else the
       # engine/tool lines.
       def config_value(key)
+        value = resolved_config_value(key)
+        # 0 = OFF for the three budget lines (SR-02/SR-03/SR-04 — the
+        # SR-05/SR-13 "0 = off" convention, ruled with ENTRY 4b
+        # `budget-enforcement`): an accepted 0 budget is NO CAP. Left as a 0
+        # threshold it would fire on the first token or cent (`tokens_used >
+        # 0`) and route an accepted quest at its first boundary; as nil the
+        # line has no threshold, so it cannot cross — and the transition
+        # guards' RHS resolves nil too (compare → false).
+        return nil if value && QUEST_BUDGET_COLUMNS.key?(key) && value.zero?
+
+        value
+      end
+
+      def resolved_config_value(key)
         process = @config.fetch(:process)
         return BigDecimal(process.fetch(key).to_s) if process.key?(key)
 
@@ -1250,7 +1466,16 @@ module Kquest
         when "bare_claims" then status[:bare_claims]
         when "unreferenced" then status[:unreferenced]
         when "dual_arm_claims" then status[:dual_arm_claims]
+        when "quest_mode" then @quest.fetch(:mode)
+        when "v_settle_queue" then settle_queue
+        when "v_corroborate_queue" then corroborate_queue
+        when "v_explore_queue" then explore_queue
+        when "v_survey_queue" then survey_queue
         when "v_decompose_remaining" then status[:decompose_remaining]
+        when "v_unbuilt_chapters" then unbuilt_chapters
+        when "v_remediate_streak" then remediate_streak
+        when "resumes_kind" then resumes_kind
+        when "quest.remediate_max_rounds" then config_key("quest.remediate_max_rounds") || REMEDIATE_MAX_ROUNDS_DEFAULT
         when "v_frontier_open" then status[:frontier_open]
         when "v_frontier_mass" then status[:frontier_mass]
         when "fb_eligible" then fb_eligible?
@@ -1278,15 +1503,101 @@ module Kquest
         when "session_inactivity_s" then session_inactivity_s
         when "phase_elapsed_s" then phase_elapsed_s
         when /\A(quest|phase|descent|engine|tools|assurance)\.[a-z_]+\z/ then config_key(name)
+        when *QUEST_MODES then name # an entry row's `quest_mode = <mode>` literal
+        when *PhaseRunner::PHASE_KIND_LITERALS then name # a return row's `resumes_kind = <kind>` literal (I01 DR-32)
         else raise Kquest::Engine::Error,
                   "unresolvable guard identifier #{name.inspect} — the I06 §3 vocabulary, a " \
                   "config key, or a law view are the legal resolutions"
         end
       end
 
+      # The derived queue's size (Kquest::Queries::SettleQueue — the ONE
+      # reader of the two counts; the map and the prompt never re-derive).
+      def settle_queue
+        @settle_queue ||= Kquest::Queries::SettleQueue.new(conn: @conn)
+                                           .count(quest_id: @quest.fetch(:id))
+      end
+
+      # The depth queue's size (Kquest::Queries::CorroborateQueue — the ONE
+      # reader; the settle count plus the owed lines; the prompt never
+      # re-derives).
+      def corroborate_queue
+        @corroborate_queue ||= Kquest::Queries::CorroborateQueue.new(conn: @conn)
+                                               .count(quest_id: @quest.fetch(:id))
+      end
+
+      # The breadth queue's size (Kquest::Queries::ExploreQueue — the ONE
+      # reader: posed-but-untouched questions filed beside a chapter).
+      def explore_queue
+        @explore_queue ||= Kquest::Queries::ExploreQueue.new(conn: @conn)
+                                               .count(quest_id: @quest.fetch(:id))
+      end
+
+      # The library queue's size (Kquest::Queries::SurveyQueue — the ONE
+      # reader: every never-worked open entry on the map).
+      def survey_queue
+        @survey_queue ||= Kquest::Queries::SurveyQueue.new(conn: @conn)
+                                              .count(quest_id: @quest.fetch(:id))
+      end
+
+      # The citation index's ONE reader (Kquest::Queries::ReportBinding — the
+      # binding pass's own index, I02 DR-19: every quest_sources row of the
+      # quest, NO role predicate). The citation-coverage guard reads it and
+      # never re-derives it (I06 DR-15 — the composed-constants law).
+      def report_binding
+        @report_binding ||= Kquest::Queries::ReportBinding.new(conn: @conn)
+      end
+
+      # The coverage count (Kquest::Queries::ChapterCoverage — the ONE
+      # reader of the skeleton's built/unbuilt predicate, I01 DR-31; the
+      # prompt's UNBUILT CHAPTERS line reads the same object — never a
+      # second definition).
+      def unbuilt_chapters
+        @unbuilt_chapters ||= Kquest::Queries::ChapterCoverage.new(conn: @conn)
+                                                     .count(quest_id: @quest.fetch(:id))
+      end
+
       def status
         @status ||= @snapshot.status_fields(user_id: @quest.fetch(:user_id),
                                             quest_id: @quest.fetch(:id))
+      end
+
+      # The consecutive-remediate ledger (I01 DR-32): the number of TRAILING
+      # `remediate` rows in the quest's phase sequence — the runner's own
+      # latest_phase order (created_at, round_no) walked from the newest row.
+      # 0 right after a refused work phase; n while n remediate rounds in a
+      # row have been refused; any non-remediate row resets it. The fifth
+      # consecutive refusal reads the cap and falls to the stop-loud row.
+      def remediate_streak
+        @remediate_streak ||= @conn[:phases].where(quest_id: @quest.fetch(:id))
+                                            .order(Sequel.desc(:created_at), Sequel.desc(:round_no))
+                                            .select_map(:kind)
+                                            .take_while { |kind| kind == "remediate" }.size
+      end
+
+      # The refused kind a remediate round returns to (I01 DR-32) — read at
+      # the boundary phase: a refused WORK phase names its own kind (the
+      # value the mint writes); a remediate row names the `result.resumes_kind`
+      # its mint wrote (the chain keeps the ORIGINAL refused kind). nil when
+      # there is no boundary phase or the remediate row carries none (an
+      # operator-minted row) — every `resumes_kind = <kind>` clause compares
+      # false and the boundary takes the loud fallback pause.
+      def resumes_kind
+        return nil unless @phase
+
+        kind = @phase.fetch(:kind)
+        return kind unless kind == "remediate"
+
+        # The jsonb→ruby typing varies by extension load order across
+        # connections (a JSONBHash is NOT a Hash) — the TEXT form is the
+        # honest constant (the terminal_artifact? / verification_clean?
+        # precedent).
+        text = @conn[:phases].where(id: @phase.fetch(:id)).get(Sequel.lit("result::text"))
+        return nil unless text
+
+        JSON.parse(text)["resumes_kind"]
+      rescue JSON::ParserError
+        nil
       end
 
       def agenda_staged?
@@ -1391,19 +1702,20 @@ module Kquest
       end
 
       # The citation gate (see PHASE 0 note 5): the standing version is bound
-      # and every citation row resolves to a corpus source or an explicit
-      # import.
+      # and every citation row resolves to a STAGED source of the quest — ANY
+      # role — or an explicit import. The index is the binding pass's own
+      # (`report_binding.citation_index`, I02 DR-19: `role` is provenance, never
+      # a citation permission). The pre-DR-19 `role = 'citable'` filter that
+      # lived here refused the very reports `report_bind` accepted — the live
+      # crypto quest's P-NOREPORT pause of 2026-12-05 (I06 DR-15).
       def citation_coverage?
         standing = @conn[:report_versions].where(quest_id: @quest.fetch(:id), standing: true)
                                           .order(Sequel.desc(:version_seq)).first
         return false unless standing&.fetch(:bound_at)
 
-        index_ids = @conn[:quest_sources]
-                     .join(:sources, Sequel[:sources][:id] => Sequel[:quest_sources][:source_id])
-                     .where(Sequel[:quest_sources][:quest_id] => @quest.fetch(:id),
-                            Sequel[:quest_sources][:user_id] => @quest.fetch(:user_id),
-                            Sequel[:sources][:role] => "citable")
-                     .select_map(Sequel[:sources][:id])
+        index_ids = report_binding.citation_index(user_id: @quest.fetch(:user_id),
+                                                  quest_id: @quest.fetch(:id))
+                                   .map { |row| row.fetch(:id) }
         @conn[:report_citations].where(report_version_id: standing.fetch(:id)).each do |c|
           return false unless c.fetch(:imported) || index_ids.include?(c.fetch(:source_id))
         end

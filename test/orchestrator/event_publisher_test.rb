@@ -11,6 +11,9 @@ require_relative "../../lib/kquest/engine/subagent_runner"
 # catalog coverage (all TEN types flow, projection-only). Real local redis,
 # test-prefixed keys + cleanup.
 class EventPublisherTest < Minitest::Test
+  # event_publisher — the projector's cursor resumed on another connection
+  non_transactional! "the projector's cursor resumed on another connection"
+
   def setup
     @tenancy = OrchestratorFixtures.mint_tenancy(conn)
     @user_id = @tenancy[:user_id]

@@ -3,7 +3,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
+import { InputGroup } from '@/components/ui/input-group'
+import { InputGroupAddon } from '@/components/ui/input-group'
+import { InputGroupButton } from '@/components/ui/input-group'
+import { InputGroupTextarea } from '@/components/ui/input-group'
 import { router } from '@inertiajs/react'
 import { csrfToken } from '@/lib/csrf'
 import TranscriptChat from '@/components/TranscriptChat'
@@ -161,17 +164,22 @@ export default function RepairSessionPanel({
           testId="repair-chat"
         />
 
-        {/* The send box: textarea + submit underneath the transcript. */}
+        {/* The send box: textarea + submit underneath the transcript (the
+            vendored input-group shape — the Inertia POST is untouched). */}
         <form onSubmit={send} className="space-y-2" data-testid="repair-send">
-          <Textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="direct the repair — the agent executes it through the full audited tool surface"
-            rows={3}
-          />
-          <Button type="submit" size="sm" disabled={!draft.trim() || sending}>
-            Send repair turn (enqueues it — the repair worker replies in the transcript)
-          </Button>
+          <InputGroup>
+            <InputGroupTextarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="direct the repair — the agent executes it through the full audited tool surface"
+              rows={3}
+            />
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton type="submit" disabled={!draft.trim() || sending}>
+                Send repair turn (enqueues it — the repair worker replies in the transcript)
+              </InputGroupButton>
+            </InputGroupAddon>
+          </InputGroup>
         </form>
 
         {/* The end-and-resume door: the audit result inline above gates the
@@ -183,11 +191,11 @@ export default function RepairSessionPanel({
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-1">
               <Label htmlFor="repair-web" className="text-xs">web_call_budget (only-raise)</Label>
-              <Input id="repair-web" name="web_call_budget" type="number" min={0} />
+              <Input id="repair-web" name="web_call_budget" type="number" min={0} max="2147483647" />
             </div>
             <div className="space-y-1">
               <Label htmlFor="repair-tokens" className="text-xs">token_budget (only-raise)</Label>
-              <Input id="repair-tokens" name="token_budget" type="number" min={0} />
+              <Input id="repair-tokens" name="token_budget" type="number" min={0} max="9223372036854775807" />
             </div>
             <div className="space-y-1">
               <Label htmlFor="repair-spend" className="text-xs">spend_budget_usd (only-raise)</Label>

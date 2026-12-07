@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # edge_add — ordered typed edge derives_from claim→claim.
 class EdgeAddTest < Minitest::Test
@@ -21,10 +21,12 @@ class EdgeAddTest < Minitest::Test
     a = execute_tool(@tool, from: "K1", to: "K2")
     assert_includes a, "position 1"
 
-    # second edge position = max+1
+    # second edge position = max+1 (I20 corroborate, I01 DR-25: a second
+    # parent declares the derivation kind — an unkinded second parent is
+    # the restatement-one-parent refusal)
     PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id, seq: 3,
                                 text: "a third claim")
-    execute_tool(@tool, from: "K1", to: "K3")
+    execute_tool(@tool, from: "K1", to: "K3", kind: "accumulation")
     positions = conn[:claim_derivations].where(claim_id: @from).map { |r| r[:position] }
     assert_equal [1, 2], positions.sort
   end

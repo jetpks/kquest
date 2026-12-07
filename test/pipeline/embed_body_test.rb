@@ -6,6 +6,9 @@ require_relative "../support/pipeline_fixtures"
 # The embed body — the iteration's core, one named property per frozen law.
 # All keyless: the hermetic mock IS the wire.
 class EmbedBodyTest < Minitest::Test
+  # embed_body — a killed job resumed from a second connection
+  non_transactional! "a killed job resumed from a second connection"
+
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def setup
@@ -207,7 +210,7 @@ class EmbedBodyTest < Minitest::Test
         row = conn[:embed_jobs].where(id: job_id).first
         break if row[:done_items] == 2 || Time.now > deadline
 
-        sleep 0.05
+        sleep 0.05 # the poll interval of a bounded wait (15 s) on a REAL child process's writes — the event is `done_items`, never the clock
       end
     ensure
       begin

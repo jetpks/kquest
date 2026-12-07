@@ -1,305 +1,151 @@
-# I08 — app-architecture: DECISIONS
+# I08 — app-architecture: DECISIONS (second edition)
 
-> Decision records for the hosting entry. Prior-law decisions are cited,
-> never re-ruled; the records below decide only what this entry owns.
-> Judgment calls that belong to the operator are flagged
-> OPERATOR-RULING-NEEDED with Options + Recommendation.
+The DR numbering CONTINUES. The records DR-01…DR-08 were decided under the first edition and are
+archived byte-identical at `design-archive/v1/I08-app-architecture/DECISIONS.md`; below, each is a
+two-line stub — the archived `## DR-nn` header line with the section of the second-edition
+[DESIGN.md](DESIGN.md) that now states it appended, then one pointer line back to the archive. New
+records append to this file from DR-09 on, in the house form (`**Status:**`, `**Decision:**`,
+`**Rationale:**`, `**Alternatives considered:**`). A citation `I08 DR-nn` resolves here: the stub
+says where the law lives now, and the archive holds the record's reasoning. No archived title
+wraps: all eight headers are single physical lines in the archive, so no joined-header note is
+needed. The structure is machine-checked by `artifacts/check-coverage.sh` (step 2) and by the design
+census in the serial suite.
 
-## DR-01 — Slice boundaries: six domain slices + root app; the Engine is not a slice
+## DR-01 — Slice boundaries: six domain slices + root app; the Engine is not a slice → v2 §2.1
+**Decision:** stated at v2 §2.1. **Rationale:** archived with the record (design-archive/v1/I08-app-architecture/DECISIONS.md). **Alternatives considered:** archived with the record.
 
-**Status:** DECIDED (derived from BRIEF §2/§6 + D8; the mapping itself has
-no judgment residue)
-**Decision:** Six slices, one per HTTP-serving subsystem —
-`slices/corpus` (Corpus), `slices/retrieval` (Retrieval), `slices/graph`
-(Graph), `slices/quest` (Process), `slices/reports` (Product),
-`slices/watch` (Assurance surfaces). Root `app/` keeps the substrate
-shell (auth, home/dashboard mount, healthcheck). The Engine — I04's ten
-components — lives in `lib/kquest/engine/`, NOT a slice: it has no HTTP
-surface, its only host process is the quest worker, and slices only read
-its durable output and drive its lifecycle through quest/steering
-actions. Retrieval is a slice of its own (not folded into corpus)
-because the registry/embed-job/hybrid-query surface is operator-facing
-(register/retire/A-B pages) and independently consumed by the retrieve
-tool; Assurance is a slice (`slices/watch`) because the SSE transport +
-alert queries are a coherent non-domain surface adopting a coherent
-substrate.
-**Rationale:** D8 adopt-don't-rebuild pins the root-app half; the
-subsystem list in BRIEF §2 is ratified, so the slice map is a projection,
-not a new cut. Keeping the engine out of the slices preserves the I04
-§5.4 rule that operator and orchestrator launches compete for ONE gate
-in ONE process class — a slice that could host a loop would re-create
-the steer-while-running race D5 killed.
-**Alternatives considered:** (a) one slice per BRIEF layer (§6) — rejected:
-the six app/UIS layers don't map 1:1 to HTTP surfaces and would strand
-Engine and tool surface; (b) engine-as-slice with actions for
-pause/spawn — rejected: HTTP-hosted loop control is exactly the racing
-surface D5 forbids; (c) no slices (everything in root app) — rejected:
-the substrate's own structure scales by slices, and R-073 asks for the
-map.
+## DR-02 — Worker process model: one quest worker per ACTIVE quest + one job worker → v2 §2.2
+**Decision:** stated at v2 §2.2. **Rationale:** archived with the record (design-archive/v1/I08-app-architecture/DECISIONS.md). **Alternatives considered:** archived with the record.
 
-## DR-02 — Worker process model: one quest worker per ACTIVE quest + one job worker
+## DR-03 — SSE event envelope: the substrate's shape, adopted unchanged → v2 §2.5, §2.6
+**Decision:** stated at v2 §2.5, §2.6. **Rationale:** archived with the record (design-archive/v1/I08-app-architecture/DECISIONS.md). **Alternatives considered:** archived with the record.
 
-**Status:** DECIDED (operator ruling 2026-11-23: **A — for now, with a
-recorded REVISIT TRIGGER**)
-**Ruling (operator, recorded verbatim):** "A for now, but i want to
-revisit this later." → The per-active-quest worker model ships day one;
-the process-model question REOPENS at the operator's discretion (the
-natural trigger: enough concurrent active quests that process count or
-memory pressure becomes measurable — the record's option B/C tradeoffs
-stay live).
-**Decision:** TWO worker process classes. (1) The **job
-worker** — the adopted substrate shape (`bin/worker.rb`; async-job redis
-processor) — one process, dequeueing corpus pipeline jobs
-(fetch/chunk/embed) across all users. (2) The **quest worker** — one OS
-process per ACTIVE quest, booted on `active`, exited on leaving `active`
-— hosting the engine (phase runner, launch gate, watcher, reaper, run
-registry). Concurrency across quests is process-level (N active quests =
-N processes); concurrency within a quest is the engine's own
-single-writer discipline (D5: one active writer per quest, so a pool
-inside a quest is meaningless).
-**Rationale:** The launch gate makes the quest worker's identity the
-liveness signal (I04 DR-05: worker liveness from the registry; a dead
-worker's entry disappears with it). One process per active quest gives
-the crash blast radius the reaper expects (a killed worker orphans
-exactly one quest's sessions), makes the transcript watcher's in-process
-byte tail honest (it tails the same process's blobs), and matches the
-PoC's per-quest driver process. A shared worker pool would make worker
-death multi-quest and the run registry multi-tenant in-process — more
-state, worse blast radius, no benefit while the one-writer law holds.
-The substrate explicitly ships no managed worker topology and defers
-the hosting decision to each project — this record is kquest's answer
-for the operator to rule on.
-**Options:**
-- **(A) One quest worker per active quest + one job worker (proposed).**
-  Blast radius = one quest; registry/liveness simplest; process count
-  scales with active quests (fine: quests are operator-initiated and
-  few); the PoC precedent is exactly this shape.
-- **(B) A fixed pool of K quest workers, each holding several quests.**
-  Cheaper processes, but worker death orphans several quests at once,
-  the in-process run registry/watcher tail spans quests, and D5's
-  one-writer law forces cross-quest serialization inside each worker
-  anyway.
-- **(C) A single global quest worker (async concurrency inside).**
-  Simplest ops, worst blast radius; the transcript watcher tails
-  transcripts it does not own; the PoC's own tender-race lesson argues
-  against one process mixing quests.
-**Recommendation:** (A).
-**Alternatives considered:** embedded loop in the web app (falcon
-action spawns phases) — rejected outright: the web process must never
-host writer sessions (D5 + the deploy shape's process separation);
-advisory-lock-based multi-quest workers — rejected: I01 DR-12 already
-rejected advisory locks as an enforcement home.
+## DR-04 — Redis's exact role: job queues + SSE streams + worker-registry liveness → v2 §2.3, §2.9
+**Decision:** stated at v2 §2.3, §2.9. **Rationale:** archived with the record (design-archive/v1/I08-app-architecture/DECISIONS.md). **Alternatives considered:** archived with the record.
 
-## DR-03 — SSE event envelope: the substrate's shape, adopted unchanged
+## DR-05 — Steering console interaction law: pause → interactive session → resume; menus present, never enforce → v2 §2.8
+**Decision:** stated at v2 §2.8. **Rationale:** archived with the record (design-archive/v1/I08-app-architecture/DECISIONS.md). **Alternatives considered:** archived with the record.
 
-**Status:** DECIDED (D8: the transport is exactly what the substrate is
-for)
-**Decision:** One redis stream per quest
-(`kquest:sse:quest:<uuid>`, `XADD … MAXLEN ~ 5000`) + one per-user
-global stream (`kquest:sse:user:<uuid>`) for cross-quest alerts. Entry
-fields exactly two: `type` (event name from the DESIGN §3.2 catalog) and
-`data` (single JSON object) — the ticker pair's idiom
-(`app/actions/ticker/publish.rb`). The redis `ms-seq` entry id rides the
-SSE `id:` line; `Last-Event-ID` resume via `Template::SSE.entry_bound`
-(exclusive start bound), backlog-then-live-tail with the
-subscribe-first/backlog race discipline and 15 s heartbeats —
-`app/stream_action.rb` + `lib/template/sse/fanout.rb` adopted wholesale.
-Gating in `#handle` before `render_stream` (substrate law) against
-`v_resource_visibility`.
-**Rationale:** The transport is production-proven in the substrate with
-exactly the properties the quest-watch successor needs (resume, replay,
-fan-out, heartbeats). A new envelope would buy nothing and forfeit D8.
-MAXLEN 5000 (vs the ticker's 1000) is the only tuning: quests run for
-days and the boundary-event volume (a phase per ~45 min plus per-tool
-events) needs a reconnect window measured in hours, while the PG
-ledgers remain the history — the stream is a tail, not a store.
-**Alternatives considered:** (a) one global stream with per-quest
-filtering — rejected: every client pays every quest's traffic and the
-MAXLEN window shrinks per-quest; (b) PostgreSQL LISTEN/NOTIFY — rejected:
-redis is already required (job queues) and the substrate's fan-out
-(Async::Queue per subscriber) exists; (c) richer envelope (per-field
-redis stream entries, no JSON) — rejected: the substrate frames
-`data` as one JSON field and SSE payloads are heterogeneous by event
-type; JSON carries the shapes the catalog pins per event.
+## DR-06 — The `ladder_passes` durable carrier: adopt the I07-named table as a schema patch at arc entry 2 → v2 §2.8, §4.3
+**Decision:** stated at v2 §2.8, §4.3. **Rationale:** archived with the record (design-archive/v1/I08-app-architecture/DECISIONS.md). **Alternatives considered:** archived with the record.
 
-## DR-04 — Redis's exact role: job queues + SSE streams + worker-registry liveness
+## DR-07 — Dev/prod parity posture: same seven parts; the substrate's environment switches are the only differences → v2 §2.14, §3.3
+**Decision:** stated at v2 §2.14, §3.3. **Rationale:** archived with the record (design-archive/v1/I08-app-architecture/DECISIONS.md). **Alternatives considered:** archived with the record.
 
-**Status:** DECIDED (two-thirds is substrate law; the third is pinned to
-prior rulings)
-**Decision:** Redis carries exactly three uses. (1) **Job queues**: the
-async-job redis processor (`config/providers/job_queue.rb`; Inline in
-test) with the shared Delegate construction — the corpus pipeline's
-queue. (2) **SSE streams**: per-quest and per-user streams as XADD/XREAD
-fan-out (DR-03) — pub/sub semantics via redis STREAMS and blocking XREAD
-(the substrate's dedicated-connection pattern), not PUB/SUB channels.
-(3) **Worker-registry liveness**: heartbeat keys
-`kquest:worker:<uuid>` with TTL 3× the 10 s heartbeat (value JSON
-`{pid, kind, host, boot_at, quest_id?}`) — read by the launch gate
-inside its gate transaction (I04 DR-05). Redis holds NO durable domain
-state: nothing a redis flush loses is anything the system cannot
-reconstruct from PG (L7); liveness is runtime state by the I01 DR-12
-posture, which is exactly why it lives here and not in a schema column.
-**Rationale:** The substrate requires redis for the SSE transport and
-the job processor; I04 DR-05 requires a worker registry whose entries
-disappear with dead workers — a TTL key IS that semantic, with no
-reaper-of-the-reaper to build and no pidfile class of staleness bugs
-(the PoC's repeatedly-broken artifact). Tenancy of the liveness keys is
-per-worker, not per-quest, so the gate's check answers "is the worker
-that holds this session alive" directly.
-**Alternatives considered:** (a) worker liveness in PG (a heartbeat
-column) — rejected twice over: I04 DR-05 rejected new schema for
-liveness, and a column can go stale exactly like a pidfile; (b) PG
-advisory locks as liveness — rejected: I01 DR-12's ruling (runtime state
-is not durable law; invisible to ops); (c) redis PUB/SUB for events —
-rejected: no replay, no Last-Event-ID resume; streams are the
-substrate's proven shape.
+## DR-08 — Production process supervision: falcon service blocks vs containers vs OS-level units → v2 §2.2, §2.14
+**Decision:** stated at v2 §2.2, §2.14. **Rationale:** archived with the record (design-archive/v1/I08-app-architecture/DECISIONS.md). **Alternatives considered:** archived with the record.
 
-## DR-05 — Steering console interaction law: pause → interactive session → resume; menus present, never enforce
+## DR-09 — The component is re-baselined under BRIEF v2: the second edition, the byte-identical archive, the record index, and the two instruments re-pointed at the live records
 
-**Status:** DECIDED (this is ratified law wired, not a new ruling: D5,
-I04 DR-04/DR-05/DR-06, I06 SR-16, I07 DR-06/DR-08, the standing lesson)
-**Decision:** The steering console implements I04 DR-04 exactly: pause
-request → ledgered `active → paused` → delivery at the next turn
-boundary (bank, else `Chat#cancel` — FM-19) → steering payload lands as
-durable config (`process_config`, `model_config`, budget columns,
-law overlays — re-read at session start + every phase boundary, I06
-§6.2) → `paused → active` → fresh worker, cold-boot session, attempt
-numbering continues. Every runtime-decision menu the design accumulated
-(DESIGN §5.1: the transcript-ceiling menu A/B/C exactly as I04 DR-06
-was ruled, retry-cap, finisher-phase budget, slow-stall-unattended,
-verification-failed rework, graph_invalid stop-loud, briefing caps,
-divergence findings, model-qualification overrides) is PRESENTED with its
-evidence; the operator picks; the choice is recorded in the existing
-ledgers (lifecycle events, config provenance); NOTHING auto-enforces —
-no menu pre-selects, no timeout chooses, the unattended window PAUSES
-(SR-19), it never decides. Config controls are structurally disabled
-while a quest is `active` — the console cannot express
-steer-while-running (D5's rejection, enforced by the UI's own shape).
-**Rationale:** The standing lesson (third occurrence, now design-phase
-law): when a policy call is really a runtime operator call, design the
-evaluation/pause surface, not binding policy. The PoC evidence chain —
-the tender race (why steer-while-running is unsafe), the executed
-ceiling ruling (what the operator actually chose when the menu opened),
-the WEB_BUDGET_RAISE precedent (what a recorded raise looks like) — all
-lands in this one surface.
-**Alternatives considered:** (a) queued steering read at turn
-boundaries without pause — rejected by I04 DR-04 as
-steer-while-running with extra steps; (b) auto-resume after a
-presented menu times out — rejected: it would be the system choosing
-(against the DR-06 ruling verbatim: "the operator decides"); (c) a
-separate admin-only API bypassing the console — rejected: one writer
-per quest means one door for steering, and the console is it (L13:
-same tools, same constraints, same audit).
+**Status:** DECIDED (the re-baseline is the operator's ruling (c), 2026-12-05; this file's shape is
+the driver's ruling R-2, 2026-12-05; the two instrument re-points are the driver's ruling R-24,
+2026-12-06; the coverage checker's widening and this component's index/README duties are the
+driver's ruling R-25, 2026-12-06)
 
-## DR-06 — The `ladder_passes` durable carrier: adopt the I07-named table as a schema patch at arc entry 2
+**Decision:** I08 app-architecture is re-baselined under BRIEF v2 (ratified 2026-12-05, §5's
+judgment-call bullet amended 2026-12-06 by R-19), and the corpus this component closes is closed
+with three instrument-and-index changes.
 
-**Status:** DECIDED (I07 judge-F8 deferred the shape here with the
-enforcement posture already ruled — this record adopts, it does not
-re-rule)
-**Decision:** Adopt the named shape (DESIGN §10 DDL): `ladder_passes
-(id, model, rung ∈ {probe,smoke,partial,full}, serving_stack, passed_at,
-evidence_ref, passed_by)`, UNIQUE (model, rung, serving_stack,
-passed_at). It is NEW schema, not a prior-law amendment, and this entry
-writes no SQL (Grounds): the DDL is a decision-record patch proposal
-landing at implementation-arc entry 2 with the I06 TSVs. The enforcement
-half stays exactly as I07 ruled: day one the rule is REVIEWABLE — the
-routing-map editor cites `ladder_passes` ids per model per phase kind,
-human-checked at config time, the override recorded (who/why), never
-blocked; a `quests.model_config` → `ladder_passes` FK is OPTIONAL and
-OFF day one (the ladder is an eval framework, not binding policy — I07
-DR-06 as ruled).
-**Rationale:** I07 §7's law: a model's rung is a property of (model,
-serving stack, date), never a permanent title — the table's uniqueness
-key IS that sentence; `evidence_ref` + `passed_by` keep the record a
-citable artifact (the routing config cites evidence, I06 §7). The
-operator-override-recording posture is the ratified DR-06 ruling, so
-the carrier is a citation surface, not an admission gate.
-**Alternatives considered:** (a) store rung passes in
-`process_config`/`model_config` JSON — rejected: unqueryable, unciteable
-per (model, rung, stack, date), and config rows are quest-scoped while
-qualification is user/global-scoped; (b) files/dirs per candidate (the
-PoC fleet-ladder shape) — rejected as the PRIMARY carrier (PoC data is
-D7 fixtures-only) though `evidence_ref` may point at preserved rung
-transcripts; (c) defer the carrier to the arc with no shape — rejected:
-I07 judge-F8 named this entry as the decider; deciding the shape now is
-what was deferred HERE.
+1. **The second edition.** [DESIGN.md](DESIGN.md) now states the host as the machine runs it: the
+   six slices and the root app (§2.1), the process topology (§2.2), Redis's exact role (§2.3), the
+   store (§2.4), the SSE transport and the two stream families (§2.5), the ten events (§2.6), the
+   nine operator surfaces (§2.7), the steering console with its ten derived menus and the enforcing
+   budget posture (§2.8), the worker registry and the launch gate (§2.9), the corpus pipeline
+   (§2.10), the assurance wiring (§2.11), the security posture (§2.12), the test topology (§2.13),
+   deployment (§2.14) and the implementation arc as it ran (§2.15). §5 retires sixteen
+   first-edition claims; §6 carries the open items with their owners named. No byte target of any
+   kind governed the text (R-22): what the document states is what the machine warrants.
+2. **The archive.** The first edition's two prose files are archived byte-identical at
+   `design-archive/v1/I08-app-architecture/` — `DESIGN.md` sha256
+   `1477ce9627d561253d48b3069984d19a946ee9b219d3e77f1662e5eb7b096d06` (62,986 bytes) and
+   `DECISIONS.md` sha256 `f1fb1fb4a89b8c6b13b399c6dd021b9006206085599d75ad7fb85dade3ae870d`
+   (18,565 bytes), copied from the base's committed bytes, never retyped — and the archive index's
+   I08 row is filled in the I01 row's form. `artifacts/` does NOT move: the checkers, the fidelity
+   harness and CI resolve them under `design/I08-app-architecture/artifacts/`.
+3. **The record index.** DR-01…DR-08 are the two-line stubs above, each carrying the archived header
+   line byte-identical through the title plus the v2 section that now states it. Nothing else of the
+   v1 records is copied here; the reasoning stays in the archive.
+4. **The pair derivation moves to the seeds.** `artifacts/check-consumption.sh` derived I06's
+   transition `(from_phase, event)` minimum from the byte-pinned November copy
+   (`design/I06-quest-process/artifacts/transitions.tsv`, **16** distinct pairs). It now reads
+   `config/db/seeds/transitions.tsv` — the law of record (I06 §4.1, R-7/R-13) — which carries
+   **25**. The nine the relic lacks are `settle / phase_complete`, `corroborate / phase_complete`,
+   `explore / phase_complete`, `explore / budget_exhausted`, `survey / phase_complete`,
+   `survey / budget_exhausted`, `remediate / phase_complete`, `descent-drain / phase_complete` and
+   `decompose / budget_exhausted`; every one of the relic's sixteen is in the seeds (measured, no
+   pair in the other direction). `consumption-map.tsv` gained the rows that carry them, and the
+   derivation now fails loudly when the seeds yield fewer than 25 pairs.
+5. **The I07 derivation moves to the component's tables.** It derived I07's metric-family and
+   blind-spot names from two first-edition section headings (`## 5. Metric definitions`,
+   `## 6. Blind-spot metrics`); the second edition's six-section skeleton has no such headings, so
+   fifteen names silently left the derived minimum (223 → 208) without a single gate turning red. It
+   now reads the tables themselves, selected by each table's own first header cell (`Family`,
+   `Blind spot`) — 11 families and 5 blind spots at this base — and **fails loudly** when either
+   table yields fewer rows than the machine has, so a renamed header is a broken derivation rather
+   than a quieter minimum. With both re-points the derived minimum is **224** over **25** pairs.
+6. **The coverage checker reads the stub shape.** `artifacts/check-coverage.sh` required
+   `**Status:**` and anchored Decision/Rationale/Alternatives lines from every record, which R-2's
+   one-line stub cannot carry; the widened step 2b accepts the ruled two-line stub (the archived
+   header with ` → v2 §…`, then exactly one non-blank pointer line) and leaves the full-record law
+   intact for every other record — the R-12 precedent, sha256-pinned, with mutation probes.
+7. **Why the derivation, and not the map alone.** A minimum that shrinks when a document is
+   re-baselined is the defect class this arc removes: the instrument's job is to derive the consumed
+   set from the live records, so a prior component's growth turns this gate RED until a host
+   consumes it. The re-point was deferred at every earlier lane because the instrument is this
+   component's; the closing entry owns it (R-24).
+8. **What this record does not do.** No law is changed. The SR-id and config-key derivation still
+   reads I06's design record (`artifacts/stop-rules.tsv`), which is the byte-pinned November record
+   the map's SR rows cite; its SR-15/SR-16 keys are the retired byte names and the machine's live
+   keys are `llm_providers.ceiling_warn_tokens` / `llm_providers.ceiling_hard_tokens` (I04 DR-14).
+   The map's SR-15/SR-16 row names the record's two byte keys and nothing else — the derivation
+   requires exactly those names — so the machine's token keys appear in no map row; the corpus
+   states them instead (I06 §2.7's catalog rows and this document's §5). The surface vocabulary, the
+   kind classes and the prior-law immutability group are untouched.
 
-## DR-07 — Dev/prod parity posture: same seven parts; the substrate's environment switches are the only differences
+**Rationale:** An instrument that reads a superseded record reports a smaller truth than the corpus
+holds, and a derivation that fails silently is worse than one that fails loudly. The two re-points
+make the closing corpus's central claim — every inherited artifact has a named consumer — true of
+the machine rather than of the November text. The archive and the stub index are R-2's shape, which
+three readers demand: this component's `check-coverage.sh`, the design census inside the serial
+suite, and the earlier components' `check-consumption.sh` anchors.
 
-**Status:** DECIDED (the substrate's own switches define the posture)
-**Decision:** Dev and prod run the same seven moving parts (app, quest
-worker, job worker, postgres+pgvector, redis, object storage, gateway —
-the gateway being the one part dev may omit, direct :3000). The ONLY
-behavioral switches are the substrate's own `Hanami.env?` gates —
-Shrine memory storages in test/filesystem otherwise
-(`app/attachment_uploader.rb`), Inline job processor in test/redis
-otherwise (`config/providers/job_queue.rb`) — plus credentials source
-(local master.key vs env master key, inert credentials in prod per the
-Containerfile) and force-ssl/host-authorization (on in prod,
-`config/settings.rb` defaults off in dev). Same schema (`hanami db
-prepare`), same redis keys, same stream keys, same worker binaries, same
-falcon topology. The object storage is a filesystem in BOTH dev and
-prod day one (D8: S3-class later = editing one storages assignment).
-**Rationale:** The PoC's files→Postgres and bash→jobs replacement was
-predicated on parity being achievable at all (BRIEF §1: the web app
-replaces the substrate, never the discipline). Every prod-only code
-path is a place where "it worked in dev" stops being evidence; the
-substrate was distilled to keep exactly this set of switches small and
-named. Supervision (how prod KEEPS the processes running) is the one
-genuine judgment call, split out to DR-08.
-**Alternatives considered:** (a) docker-compose dev (all services
-containerized) — recorded as an operator option, not the default: the
-substrate's `bin/dev` + local services is the fastest inner loop and
-the Containerfile already proves the prod image builds; (b) staging
-environment as a third posture — deferred: nothing in the design needs
-a third environment; a staging deploy is a hosting choice, not an
-architecture difference.
+**Alternatives considered:** (a) leave the derivation on the relic and declare the delta — rejected:
+the corpus would close with its one coverage instrument reading a record its own §5 retires. (b)
+Rewrite the minimum as a hand-kept list — rejected: that is the hand-kept-list failure the derived
+minimum exists to prevent. (c) Have the checker read the metric names from
+`lib/kquest/orchestrator/metrics.rb` — rejected: a design checker reads the design artifacts, and the
+Ruby module is the machine's own record, not the corpus's. (d) Repair the map only, leaving the
+derivation where it was — rejected: the fifteen names would stay outside the minimum, so the map
+could quietly drop them again.
 
-## DR-08 — Production process supervision: falcon service blocks vs containers vs OS-level units
+## DR-10 — The event catalog gains `tool.start`; the state events carry the console rail's live counters
 
-**Status:** DECIDED (operator ruling 2026-11-23: **A**)
-**Ruling (operator, recorded verbatim):** "A but we should already have
-a job system bundled in hanami-base." → Confirmed A. The job half is
-NOT new machinery: the job worker IS the bundled hanami-base job
-system (config/providers/job_queue.rb + the async-job redis processor
-+ bin/worker.rb) adopted as-is per D8. The operator's note is recorded
-as a SUBSTRATE expectation: if hanami-base is to carry a fuller
-managed job topology (supervision, retries, scheduling), that is
-hanami-base-space work, flagged to the build phase — kquest's design
-adopts what is bundled and adds no job machinery of its own.
-**Decision:** Supervise BOTH worker classes as falcon
-`service` blocks in `falcon.rb`, alongside the web service: the same
-supervisor, the same config file, restart semantics for free, and the
-`Async` reactor both workers already run on is falcon's native
-runtime. The quest worker's supervisor block boots a launcher loop that
-keeps exactly one worker process per ACTIVE quest (a tiny loop over the
-lifecycle ledger — the same query that boots workers on `active`),
-rather than one static service per quest (falcon services are static
-config; quest workers are dynamic).
-**Rationale:** One supervisor to operate, one file that names the whole
-topology, and the Containerfile image already runs under falcon's
-world. The launcher-loop sub-decision keeps quest-worker churn (boot on
-active, exit on pause) out of the supervisor's config surface.
-**Options:**
-- **(A) falcon service blocks + a quest-worker launcher loop
-  (proposed).** Matches the substrate's topology idiom; no new
-  supervisor software; `falcon host` restart semantics for all three
-  process classes.
-- **(B) Full containerization (Containerfile per process class under an
-  orchestrator).** Strongest isolation and the most standard ops story;
-  adds an orchestrator to the required-parts list (R-077 lists none) and
-  a second way to run things (parity cost).
-- **(C) OS-level units (launchd/systemd).** Familiar; splits the
-  topology definition across supervisor config + falcon.rb; macOS-local
-  (launchd) mismatches a likely linux prod host.
-**Recommendation:** (A), with (B) explicitly left open — the
-Containerfile pattern is in-tree and a container move later is a deploy
-change, not an architecture change (the binaries are identical).
-**Alternatives considered:** no supervision at all (manual restarts) —
-rejected: the reaper story presumes worker death is *eventual and
-noticed*, and unattended multi-day quests cannot rely on an operator
-restarting a crashed job worker; a supervisor is the minimum ops the
-never-reportless law implies.
+**Status:** DECIDED (operator ruling 2026-12-06, inline: *"tool.start would be better —
+'completed' gives the illusion of 'successful' … it's better to do it at start"*).
 
-<!-- Decision-record index: DR-01..DR-08. OPERATOR-RULING-NEEDED: DR-02,
-     DR-08. -->
+**Decision:** §2.6's catalog grows to eleven names. `tool.start` (`quest_id, session_id,
+phase_id, tool, calls`) is published by the tool harness at DISPATCH, before the tool runs, with
+the session's CUMULATIVE invocation count; it is not an audit projection — `tool.event` keeps
+that role and still lands on completion. The same amendment records two payload deltas the
+console work forced on existing events: `phase.state` carries the running phase's `started_at`,
+`ended_at`, `model`, `session_id`, `session_started_at`, `turns`, `tool_calls`,
+`context_tokens`, `context_window`, `web_calls_used`, `claims` and `evidence` beside the frozen
+parity fields, and re-publishes at tool-call cadence (its change-tuple carries the session's
+tool count and context peak); `spend.tick` carries `cum`, the cumulative per-leg mirror. No
+event carries a delta a client must sum.
+
+**Rationale:** A call is an act of the model, not of the tool. Counting on completion
+mis-reports the rail twice: the number sits still for the length of a slow call (a first-touch
+`source_read` constructs the source's chunks through the serve door), and "completed" invites
+the reading "successful", which the audit's `ok` is for. A session-cumulative count rather than
+a delta keeps the client idempotent under the stream's backlog replay (§2.5), and leaving
+`tool.event` untouched keeps the audit projection — and its never-raw census — exactly as it
+was.
+
+**Alternatives considered:** (a) Count at completion and label it "completed" — rejected: the
+label was the operator's objection. (b) A per-event delta plus a client-side sum — rejected:
+reconnect replays would double-count, the same bug `spend.tick`'s `cum` closed. (c) A second
+catalog or stream family for progress — rejected: one catalog, additive names. (d) Pre-insert
+the audit row at dispatch and update it on completion — rejected: the audit row is
+completion-time and same-transaction with the tool's writes (E-AUDIT); splitting it would let a
+crash leave a phantom call in the census.

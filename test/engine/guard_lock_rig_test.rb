@@ -30,11 +30,13 @@ require_relative "../support/pipeline_fixtures"
 # real PG waits are the contention; the rig never sleeps to force
 # interleaving and never asserts lock-free-ness by absence of blocking.
 #
-# SERIAL-ONLY by the KQUEST_TEST_WORKER marking (lib/tasks/parallel_tests.rake):
-# the rig's four fibers each hold a pooled connection under forced contention
-# (the DB_POOL=5 budget) — a parallel worker skips it, and the skip still
-# counts as a run, so the parallel == serial census parity holds.
+# The rig opts out of the transactional default (the class-level
+# non_transactional! below): four fibers each hold a pooled connection under
+# forced contention (the DB_POOL=5 budget).
 class GuardLockRigTest < Minitest::Test
+  # guard_lock_rig — the lock holder and waiter on separate connections (nfields/cmd_tuples for nil)
+  non_transactional! "the lock holder and waiter on separate connections (nfields/cmd_tuples for nil)"
+
   N_FIBERS = 4 # DB_POOL=5 under fiber_concurrency: 4 fibers + the test fiber
 
   # The rig's mutating tool: real writes against the shared staged source,
@@ -98,13 +100,6 @@ class GuardLockRigTest < Minitest::Test
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def setup
-    # SERIAL-ONLY marking — the FIRST statement, before any fixture minting:
-    # a parallel worker runs this file as N skips (skips count as runs, so
-    # the parallel == serial census parity holds; minitest prints the skips).
-    skip "the guard-lock rig is SERIAL-ONLY: its four fibers each hold a pooled " \
-         "connection under forced contention (the DB_POOL=5 connection budget — " \
-         "KQUEST_TEST_WORKER marks the parallel workers that must not run it)" if ENV["KQUEST_TEST_WORKER"]
-
     tenancy = PipelineFixtures.mint_tenancy(conn)
     @user_id = tenancy[:user_id]
     @quest_id = tenancy[:quest_id]

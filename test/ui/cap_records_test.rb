@@ -42,16 +42,22 @@ class CapRecordsTest < Minitest::Test
 
   def test_check_law_rejects_nonpositive_cap_and_negative_counts
     assert_raises(Sequel::CheckConstraintViolation) do
-      Kquest::Ui::CapRecords.record!(conn, user_id: @tenancy[:user_id], surface: "quest",
-                                     requested: 1, cap: 0, existed: 1)
+      conn.transaction do
+        Kquest::Ui::CapRecords.record!(conn, user_id: @tenancy[:user_id], surface: "quest",
+                                       requested: 1, cap: 0, existed: 1)
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      Kquest::Ui::CapRecords.record!(conn, user_id: @tenancy[:user_id], surface: "quest",
-                                     requested: -1, cap: 5, existed: 1)
+      conn.transaction do
+        Kquest::Ui::CapRecords.record!(conn, user_id: @tenancy[:user_id], surface: "quest",
+                                       requested: -1, cap: 5, existed: 1)
+      end
     end
     assert_raises(Sequel::CheckConstraintViolation) do
-      Kquest::Ui::CapRecords.record!(conn, user_id: @tenancy[:user_id], surface: "quest",
-                                     requested: 1, cap: 5, existed: -1)
+      conn.transaction do
+        Kquest::Ui::CapRecords.record!(conn, user_id: @tenancy[:user_id], surface: "quest",
+                                       requested: 1, cap: 5, existed: -1)
+      end
     end
   end
 

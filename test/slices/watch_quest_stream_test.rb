@@ -126,15 +126,26 @@ class WatchQuestStreamTest < Minitest::Test
       @redis.call("XADD", stream_key, "*", "type", "phase.state", "data",
                   %({"type":"phase.state"}))
 
+      # Pre-registered through the public constructor seam with a client
+      # factory that SIGNALS when the fanout's XREAD BLOCK is registered —
+      # the live-tail XADD fires only then (deterministic live delivery,
+      # never a sleep, never a backlog replay masquerading as the tail).
+      signalled = Queue.new
+      Kquest::SSE::Fanout.for(stream_key, @redis, client_factory: lambda {
+        XreadSignal.new(Async::Redis::Client.new(@redis.endpoint, protocol: @redis.protocol), signalled)
+      })
+
       status, headers, body = get_stream("/quests/#{@tenancy[:quest_id]}/stream")
       assert_equal 200, status
       assert_equal "text/event-stream", headers["content-type"]
 
       task = Async do
+        signalled.pop # the fanout is blocked in XREAD — the XADD can only arrive live
         @redis.call("XADD", stream_key, "*", "type", "tool.event", "data", %({"tool":"status"}))
       end
 
-      chunks = collect_sse_chunks(body, timeout: 5)
+      # Sentinel: the live tail frame is present → the body stops at once.
+      chunks = collect_sse_chunks(body, timeout: 5, stop_when: ->(c) { c.join.include?('"tool":"status"') })
       task.wait
 
       text = chunks.join
@@ -157,7 +168,7 @@ class WatchQuestStreamTest < Minitest::Test
       env["HTTP_LAST_EVENT_ID"] = first
       _, _, body = app.call(env)
 
-      chunks = collect_sse_chunks(body, timeout: 3)
+      chunks = collect_sse_chunks(body, timeout: 3, stop_when: ->(c) { c.size >= 1 })
       text = chunks.join
       refute_includes text, '"quest.state"',
                       "the cursor is exclusive — earlier entries do not replay"
@@ -167,22 +178,48 @@ class WatchQuestStreamTest < Minitest::Test
 
   def test_heartbeat_pings_between_events
     sign_in_as_owner
-    fanout_class = Kquest::SSE::Fanout
-    original = fanout_class::HEARTBEAT_SECONDS
-    fanout_class.send(:remove_const, :HEARTBEAT_SECONDS)
-    fanout_class.const_set(:HEARTBEAT_SECONDS, 0.1)
+    # The heartbeat interval comes from the FANOUT'S constructor seam, never a
+    # swapped constant: the fanout is pre-registered with a short heartbeat
+    # BEFORE the request (the action's own Fanout.for memoizes it); the
+    # production default (Fanout::HEARTBEAT_SECONDS = 15) is untouched.
+    Kquest::SSE::Fanout.for(stream_key, @redis, heartbeat_seconds: 0.05)
     _, _, body = get_stream("/quests/#{@tenancy[:quest_id]}/stream")
-    chunks = collect_sse_chunks(body, timeout: 3)
+    # Sentinel: the first ping — the pop timed out after the injected
+    # interval — stops the body (the 3 s bound is the upper bound only).
+    chunks = collect_sse_chunks(body, timeout: 3, stop_when: ->(c) { c.join.include?(": ping") })
     assert_includes chunks.join, ": ping", "the heartbeat idiom pings on idle"
   ensure
-    # GUARDED (the carry-forward ledger's masking-bug half): if the body
-    # raised BEFORE the fanout_class assignment (the old order-dependent
-    # NameError), the unguarded local was nil and converted the REAL error
-    # into the masking `NoMethodError: undefined method 'remove_const' for
-    # nil` — the ensure restores only what it actually mutated.
-    if defined?(fanout_class) && fanout_class && defined?(original)
-      fanout_class.send(:remove_const, :HEARTBEAT_SECONDS) if fanout_class.const_defined?(:HEARTBEAT_SECONDS, false)
-      fanout_class.const_set(:HEARTBEAT_SECONDS, original)
+    Kquest::SSE::Fanout.stop(stream_key)
+  end
+
+  # The ONE real-timer smoke (I28): the PRODUCTION constants end to end
+  # through the REAL route — no injection of any kind. The action builds its
+  # own fanout (Fanout.for(key, redis) — the defaults ARE the constants);
+  # the sentinel captures THAT instance mid-stream and the backlog frames
+  # stop the body at once. Runs in milliseconds; the bound is 3 s.
+  def test_the_production_constants_smoke_backlog_then_live_through_the_real_route
+    sign_in_as_owner
+    Sync do
+      @redis.call("XADD", stream_key, "*", "type", "quest.state", "data",
+                  %({"type":"quest.state","to_state":"active"}))
+      @redis.call("XADD", stream_key, "*", "type", "phase.state", "data", %({"type":"phase.state"}))
+
+      action_fanout = nil
+      _, _, body = get_stream("/quests/#{@tenancy[:quest_id]}/stream")
+      chunks = collect_sse_chunks(body, timeout: 3, stop_when: lambda { |c|
+        action_fanout ||= Kquest::SSE::Fanout.instance_variable_get(:@registry)[stream_key]
+        c.size >= 2
+      })
+      text = chunks.join
+      assert_includes text, '"quest.state"'
+      assert_includes text, '"phase.state"'
+      refute_includes text, ": ping", "no heartbeat inside the 15 s production interval"
+
+      assert_equal 15, Kquest::SSE::Fanout::HEARTBEAT_SECONDS, "the production heartbeat default"
+      assert_equal 10, Kquest::SSE::Fanout::FAILURE_CAP, "the production failure cap"
+      refute_nil action_fanout, "the action built its own fanout for this key"
+      assert_equal Kquest::SSE::Fanout::HEARTBEAT_SECONDS, action_fanout.heartbeat_seconds,
+                   "the app's fanout runs the production heartbeat"
     end
   end
 end

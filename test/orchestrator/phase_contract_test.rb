@@ -25,6 +25,8 @@ class PhaseContractTest < Minitest::Test
     conn[:tool_config].where(key: "phase_task_text.frontier-build").delete
     conn[:tool_config].insert(key: "phase_task_text.frontier-build", num_value: nil,
                               text_value: "Enumerate the topic's clusters.", provenance: "test")
+    # The shared preamble row (I19) — every kind's text carries it.
+    OrchestratorFixtures.seed_preamble(conn)
   end
 
   def teardown

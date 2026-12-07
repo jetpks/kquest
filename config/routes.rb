@@ -19,8 +19,15 @@ module Kquest
     # retires; its chassis coverage carries to Dashboard/Index.
     root to: "dashboard.index"
 
-    # Create quest (I16 Part 3): the pre-briefing form — the ROW ONLY (no
-    # session, no worker, no briefing; the interactive briefing is I17's).
+    # New quest (U17, 2026-12-06): the create form's OWN page — reached from
+    # the sidebar; the Fleet page no longer carries the form. MUST precede the
+    # quest slice's `GET /quests/:quest_id` (a literal segment wins only when
+    # it is registered first).
+    get  "/quests/new", to: "dashboard.new_quest"
+
+    # Create quest (U18): the composed one-submit door — the quest ROW + the
+    # briefing session open in ONE request, then the operator lands in the
+    # live briefing (`OperatorWrite.open_session!` is the launch gate).
     post "/quests", to: "dashboard.create_quest"
 
     # The workspace-admin doors (I19 Part 2): create/rename workspaces,

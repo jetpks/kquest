@@ -7,7 +7,13 @@ module Kquest
     # on every leg; cross_quest: true is the explicit opt-in whose foreign
     # hits name their quest of origin (the uuid-shaped `quest` parameter is
     # refused — H8); NO model parameter EVER — a call supplying a model
-    # field is refused (T-NOMODEL / I03 G-REG at the tool). The dense leg embeds the query text ONCE via
+    # field is refused (T-NOMODEL / I03 G-REG at the tool). Neither retired
+    # field is ADVERTISED in the schema (I05 DR-14, the stage-2 live
+    # observation on quest 58020251): both are refused for ANY value, and
+    # advertising them invited the synthesis model to pass model:"local"
+    # and be refused — a trap parameter. The refusals stay as the catch for
+    # a hallucinated field; `fields.rb` RESERVED still lists both so the
+    # keys reach `execute` to be refused. The dense leg embeds the query text ONCE via
     # Queries::EmbedBridge; the FTS leg exists where the generated tsvector
     # exists (chunks — claims/needs ride the dense leg only).
     #
@@ -32,9 +38,7 @@ module Kquest
                                       "items" => {"type" => "string",
                                                   "enum" => %w[chunk claim frontier_need]}},
                           "limit" => {"type" => "integer"},
-                          "quest" => {"type" => "string"},
-                          "cross_quest" => {"type" => "boolean"},
-                          "model" => {"type" => "string"}},
+                          "cross_quest" => {"type" => "boolean"}},
          "required" => ["query"]}
       end
 
@@ -71,6 +75,14 @@ module Kquest
                                                       cross_quest: cross,
                                                       query: args[:query], kinds: kinds,
                                                       limit: args[:limit] || 10)
+        # The zero-match answer (I05 DR-16): an empty result rendered as ""
+        # read as a broken tool — two fresh quests' sessions were shown the
+        # empty string for `kinds: ["frontier_need"]` (needs ride the dense
+        # leg only and were never embedded). The frozen `### answer:`
+        # segment (the source_grep zero-matches precedent, I15), the call's
+        # own kinds located — never the silent "".
+        return Texts.answer("retrieve", "no-matches", kinds: kinds.join(", ")) if hits.empty?
+
         record_receipts!(hits)
         hits.map do |h|
           scope = h.urn ? " [#{h.urn}]" : ""

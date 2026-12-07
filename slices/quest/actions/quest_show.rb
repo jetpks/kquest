@@ -61,6 +61,10 @@ module Quest
           web_call_budget: quest.fetch(:web_call_budget),
           token_budget: quest.fetch(:token_budget),
           spend_budget_usd: quest.fetch(:spend_budget_usd).to_s("F"),
+          # the quest's mode — the question it asks (quest restructure stage
+          # 2, I21 `explore-survey`; I01 DR-26) — a server prop, rendered on
+          # the header line beside the state
+          mode: quest.fetch(:mode),
           process_config: quest.fetch(:process_config),
           model_config: quest.fetch(:model_config)
         }

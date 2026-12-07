@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require_relative "../../../lib/kquest/queries/chapter_map"
+require_relative "../../../lib/kquest/queries/claim_grade"
+require_relative "../../../lib/kquest/ui/claim_grades"
+
 module Graph
   module Actions
     # GET /quests/:quest_id/frontier — the FRONTIER INSPECTOR (I08 §4 row 3 /
@@ -30,13 +34,23 @@ module Graph
 
       def props(user, quest_id, params)
         listing = capped_entries(user, quest_id, params)
+        map = Kquest::Queries::ChapterMap.new(conn: conn).map(quest_id: quest_id)
+        # the grades (stage 2, I22 `report-view`): each chapter's grade
+        # counts over its linked claims (the map's own rollup scope) —
+        # read from the ONE grade reader; additive, the rollup line stays.
+        grades = Kquest::Queries::ClaimGrade.new(conn: conn).by_chapter(quest_id: quest_id)
         {
           listing: listing,
           mass: mass_fuse(quest_id),
           closure_classes: closure_classes(quest_id),
           aging_bands: aging_bands(quest_id),
           overhang: overhang_badge(user),
-          filters: filters(params)
+          filters: filters(params),
+          # the map (stage 1 step 3): the skeleton with its rollups + the
+          # on-path / filed split — additive; the landed inspector props ride.
+          chapters: map[:chapters].map { |ch| ch.merge(grades: grades.fetch(ch[:id], Kquest::Queries::ClaimGrade::EMPTY)) },
+          split: map[:split],
+          grade_labels: Kquest::Ui::ClaimGrades.labels
         }
       end
 
@@ -45,14 +59,16 @@ module Graph
       # shared helper.
       def capped_entries(user, quest_id, params)
         dataset = entries_dataset(quest_id, params)
-        # The mass fuse is the default order; it exists only on the open view
-        # (v_frontier_open carries mass = uncertainty * relevance).
-        default_order = params[:state]&.to_s == "closed" ? :opened_at : :mass
+        # The open map is a JOIN (the law view × its chapter_id), so its order
+        # columns are qualified; the closed set selects from the table direct.
+        open = params[:state]&.to_s != "closed"
+        q = ->(col) { open ? Sequel[:v_frontier_open][col] : Sequel[col] }
+        default_order = open ? :mass : :opened_at
         order = case params[:sort]&.to_s
-                when "age" then [Sequel.desc(:opened_at), :entry_id]
-                when "uncertainty" then [Sequel.desc(:uncertainty), :entry_id]
-                when "relevance" then [Sequel.desc(:relevance), :entry_id]
-                else [Sequel.desc(default_order), :entry_id]
+                when "age" then [Sequel.desc(q[:opened_at]), q[:entry_id]]
+                when "uncertainty" then [Sequel.desc(q[:uncertainty]), q[:entry_id]]
+                when "relevance" then [Sequel.desc(q[:relevance]), q[:entry_id]]
+                else [Sequel.desc(q[default_order]), q[:entry_id]]
                 end
         Kquest::Ui::CappedListing.call(conn, dataset, surface: "frontier",
                                        user_id: user.id, quest_id: quest_id, order: order)
@@ -61,15 +77,32 @@ module Graph
       def entries_dataset(quest_id, params)
         state = params[:state]&.to_s == "closed" ? "closed" : "open"
         dataset = if state == "open"
-                    conn[:v_frontier_open].where(quest_id: quest_id)
+                    open_dataset(quest_id, params)
                   else
                     conn[:frontier_entries].where(quest_id: quest_id, state: "closed")
                                            .select(Sequel.lit("id AS entry_id"), :claim_id,
                                                    :need, :uncertainty, :relevance,
-                                                   :opened_at, :closed_at, :closure_type)
+                                                   :opened_at, :closed_at, :closure_type, :chapter_id)
                   end
         dataset = apply_mass_decile(dataset, quest_id, params) if state == "open"
-        apply_age_filter(dataset, params)
+        apply_age_filter(dataset, params, open: state == "open")
+      end
+
+      # The open MAP: the law view × its row, carrying each entry's ADJACENCY
+      # (chapter_id; NULL = filed), narrowed by `where` — filed / on-path /
+      # all (default). Stage 1 step (3) of the quest restructure.
+      def open_dataset(quest_id, params)
+        ds = conn[:v_frontier_open]
+               .where(Sequel[:v_frontier_open][:quest_id] => quest_id)
+               .left_join(:frontier_entries, id: :entry_id)
+               .select_all(:v_frontier_open)
+               .select_more(Sequel[:frontier_entries][:chapter_id], Sequel[:frontier_entries][:chapter_set_by],
+                            Sequel[:frontier_entries][:chapter_reason])
+        case params[:where]&.to_s
+        when "filed" then ds.where(Sequel[:frontier_entries][:chapter_id] => nil)
+        when "onpath" then ds.where { Sequel[:frontier_entries][:chapter_id] !~ nil }
+        else ds
+        end
       end
 
       # Mass decile (server-side): the d-th decile of the quest's mass range —
@@ -85,11 +118,12 @@ module Graph
         dataset
       end
 
-      def apply_age_filter(dataset, params)
+      def apply_age_filter(dataset, params, open:)
         days = Integer(params[:age_days].to_s, 10)
         return dataset unless days.positive?
 
-        dataset.where(Sequel.lit("opened_at < now() - (? || ' days')::interval", days))
+        col = open ? Sequel[:v_frontier_open][:opened_at] : Sequel[:opened_at]
+        dataset.where(Sequel.lit("? < now() - (? || ' days')::interval", col, days))
       rescue ArgumentError, TypeError
         dataset
       end
@@ -130,7 +164,7 @@ module Graph
       end
 
       def filters(params)
-        {sort: params[:sort], state: params[:state],
+        {sort: params[:sort], state: params[:state], where: params[:where],
          mass_decile: params[:mass_decile], age_days: params[:age_days]}
       end
     end

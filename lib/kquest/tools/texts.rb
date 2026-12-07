@@ -10,7 +10,7 @@ module Kquest
     # byte source of record). `check-fixtures.sh` parses the same strict
     # format; this loader parses it in Ruby.
     #
-    #   Texts.tool_names                  → the 25 frozen fixture names (order = I05's tools block)
+    #   Texts.tool_names                  → the 26 frozen fixture names (order = I05's tools block)
     #   Texts.canonical_calls(tool)       → every `### canonical` fenced JSON block (T-CALL)
     #   Texts.answer_block(tool)          → the canonical section's ```text block (the frozen answer shape)
     #   Texts.refusal(tool, class, **slots) → the frozen REFUSAL: line, slot-substituted
@@ -31,18 +31,21 @@ module Kquest
     #
     # `harness.md`'s texts keep their landed I13/I15 producers (the
     # ToolHarness constants); the loader reads that file too so the census
-    # (25 tools / 59 refusal sections + 1 answer segment) parses 1:1 with
+    # (26 tools / 65 refusal sections + 1 answer segment) parses 1:1 with
     # check-fixtures.sh.
     module Texts
       FIXTURES_DIR = File.expand_path("../../../design/I05-tool-surface/artifacts/fixtures", __dir__)
 
       module_function
 
-      # The ordered 25-name inventory (I05 §2's `tools` block verbatim — the
+      # The ordered 28-name inventory (I05 §2's `tools` block verbatim — the
       # census order; the domain split opened the list with the three write
-      # names).
+      # names; I05 DR-16 added `frontier_list` and I05 DR-17 `chapter_build`
+    # beside their families).
       TOOL_NAMES = %w[
         claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
+        frontier_file frontier_list
+        chapter_build
         status search list paths mass neighbors
         source_read source_grep source_list
         web_search web_fetch

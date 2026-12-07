@@ -16,6 +16,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # the I05 parity fields. All keyless (the transition table is mutated and
 # restored inside the tests — it is config data, the seeds re-heal).
 class PhaseRunnerTest < Minitest::Test
+  # phase_runner — the boundary reads a phase row the runner wrote from another connection
+  non_transactional! "the boundary reads a phase row the runner wrote from another connection"
+
   def setup
     @tenancy = OrchestratorFixtures.mint_tenancy(conn)
     @user_id = @tenancy[:user_id]
@@ -117,25 +120,71 @@ class PhaseRunnerTest < Minitest::Test
 
   # ── the per-phase-boundary gates (the I06 §3 vocabulary, by name) ─────
 
-  def test_decompose_boundary_exits_to_frontier_build_through_the_mass_floor_gate
-    phase_id = complete_phase("decompose")
+  # I21 explore-survey: the post-agenda hand-off covers EVERY mode, so the
+  # legacy `decompose → frontier-build` row is unreachable from any quest's
+  # agenda round. The mass-floor gate's LOUD entry (enter_phase!'s
+  # FRONTIER_BUILD line — the machinery this test pins) is still live from a
+  # DESCENT phase (row `descent → frontier-build`, the same exit label; a
+  # re-open onto descent reaches it), so the proof moved there. The legacy
+  # decompose row itself stays in the table (stage 4 retires the old rows).
+  def test_a_descent_boundary_exits_to_frontier_build_through_the_mass_floor_gate
+    source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: "an anchored claim's source")
+    claim_id = conn[:claims].insert(user_id: @user_id, quest_id: @quest_id, quest_seq: 1,
+                                    text: "a frontiered, referenced claim",
+                                    urn: "kb:claim:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10])
+    evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                                         source_id: source[:id], reading: "a reading",
+                                         byte_start: 0, byte_end: 8,
+                                         snapshot_byte_count: "an anchored claim's source".bytesize)
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: claim_id, position: 1)
+    phase_id = complete_phase("descent")
+    conn[:frontier_entries].insert(user_id: @user_id, quest_id: @quest_id, claim_id: claim_id,
+                                   need: "an open need — v_frontier_open > 0", uncertainty: 3,
+                                   relevance: 3, state: "open", spawned_by_phase_id: phase_id)
     verdict = boundary(phase_id)
 
     assert_equal :entered, verdict
     next_phase = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:created_at)).first
-    assert_equal "frontier-build", next_phase[:kind]
+    assert_equal "frontier-build", next_phase[:kind], "the mass-floor gate opened from descent"
     assert_match(/FRONTIER_BUILD/, @stderr.string, "the entry event is loud (I06 §2.2)")
   end
 
-  def test_decompose_boundary_repeats_while_sources_remain_unmined
-    OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
-                                     snapshot: "unmined fixture text")
+  # I21 explore-survey: the hand-off covers every mode. I01 DR-29
+  # (2026-12-04 — the second fresh quest's premature synthesis,
+  # note-20261204T0855Z §3.3/§9(d)): in REPORT mode the hand-off is reached
+  # only at v_decompose_remaining = 0 — while any staged source is unmined
+  # the decompose round REPEATS (the build loops before `settle`; one
+  # "one or two directions" round cannot build a six-question skeleton).
+  # The counter-exit's own machinery is still proven from the drain
+  # (drain_phase_test (6)).
+  def test_decompose_boundary_repeats_while_sources_remain_unmined_and_hands_off_at_zero
+    source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: "unmined fixture text")
     phase_id = complete_phase("decompose")
     verdict = boundary(phase_id)
 
     assert_equal :entered, verdict
     next_phase = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:created_at)).first
-    assert_equal "decompose", next_phase[:kind], "the counter-exit re-enters decompose"
+    assert_equal "decompose", next_phase[:kind],
+                 "the report quest BUILDS first — the DR-29 repeat row re-entered decompose"
+    assert_equal "pending", next_phase[:state]
+    assert_equal 2, conn[:phases].where(quest_id: @quest_id, kind: "decompose").count,
+                 "r1 complete + the minted r2 pending"
+
+    # Mine the staged source: the counter reads 0 and the same boundary hands off.
+    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                           source_id: source[:id], reading: "a reading",
+                           byte_start: 0, byte_end: 8,
+                           snapshot_byte_count: "unmined fixture text".bytesize)
+    phase_id = complete_phase("decompose")
+    verdict = boundary(phase_id)
+
+    assert_equal :entered, verdict
+    next_phase = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:created_at)).first
+    assert_equal "settle", next_phase[:kind],
+                 "v_decompose_remaining = 0 — the report hand-off fires; the counter-exit never re-entered decompose"
   end
 
   def test_descent_boundary_exits_through_mass_decay_primary
@@ -156,10 +205,13 @@ class PhaseRunnerTest < Minitest::Test
     assert_equal "synthesis", next_phase[:kind], "mass-decay-primary routes to synthesis"
   end
 
-  def test_three_zeros_violation_stops_loud_graph_invalid
+  def test_three_zeros_violation_routes_to_a_fresh_remediate_round_loud_but_routed
     # A bare claim (no terminal, no derivation, no open frontier entry)
-    # refuses the boundary: graph_invalid → stopped (the ONE stop that
-    # cannot route to synthesis).
+    # refuses the boundary: graph_invalid — and since I30 (I01 DR-32) the
+    # table routes the refusal to a fresh `remediate` round LOUDLY (the four
+    # parts of the stop shape fire; the quest stays active; the refused kind
+    # rides the mint). The stop-loud `stopped` outcome is the cap's (four
+    # consecutive remediate rounds) — remediate_phase_test owns that proof.
     conn[:claims].insert(user_id: @user_id, quest_id: @quest_id, quest_seq: 1,
                          text: "a bare fixture claim",
                          urn: "kb:claim:" + Kquest::Pipeline::Base58.encode(
@@ -167,12 +219,19 @@ class PhaseRunnerTest < Minitest::Test
     phase_id = complete_phase("decompose")
     verdict = boundary(phase_id)
 
-    assert_equal :stopped, verdict
-    assert_equal "stopped", conn[:quests].where(id: @quest_id).get(:state)
-    lifecycle = conn[:quest_lifecycle_events].where(quest_id: @quest_id)
-                                             .order(Sequel.desc(:occurred_at)).first
-    assert_equal %w[active stopped], [lifecycle[:from_state], lifecycle[:to_state]]
+    assert_equal :entered, verdict
+    assert_equal "active", conn[:quests].where(id: @quest_id).get(:state)
+    minted = conn[:phases].where(quest_id: @quest_id, kind: "remediate").first
+    refute_nil minted, "the remediate round"
+    assert_equal "pending", minted[:state]
+    assert_equal "decompose", (minted[:result].is_a?(String) ? JSON.parse(minted[:result]) : minted[:result])["resumes_kind"]
+    assert_empty conn[:quest_lifecycle_events].where(quest_id: @quest_id), "nothing stopped or paused"
     assert_includes @stderr.string, "PROCESS_STOP:", "the loud line is on the stderr channel"
+    assert_includes @stderr.string, "route: graph-remediate"
+    refused = conn[:phases].where(id: phase_id).first
+    assert_equal "complete", refused[:state]
+    marker = (refused[:result].is_a?(String) ? JSON.parse(refused[:result]) : refused[:result])["stop"]
+    assert_equal "graph-remediate", marker["route"]
   end
 
   # ── the stop-rule sweep: modes, signals, routes ───────────────────────
@@ -192,10 +251,16 @@ class PhaseRunnerTest < Minitest::Test
     end
   end
 
+  # ENTRY 4b `budget-enforcement`: the three budget lines are HARD by default
+  # (BRIEF §6 L14, R-13); the per-quest `process_config["modes"]` opt-out is
+  # the operator's escape hatch and is the ONLY way back to the advisory
+  # shape. This test used to carry the shipped default; it now carries the
+  # explicit opt-out — every assertion is byte-unchanged.
   def test_advisory_crossing_signals_never_routes
     conn[:quests].where(id: @quest_id).update(web_call_budget: 1)
     web_calls(2) # 2 ok web calls > the 1-call budget line
-    phase_id = complete_phase("descent")
+    phase_id = complete_phase("descent", process_config:
+      {"modes" => {"quest.web_call_budget" => "advisory"}})
 
     verdict = boundary(phase_id)
 
@@ -263,6 +328,8 @@ class PhaseRunnerTest < Minitest::Test
     conn[:tool_config].insert(key: "phase_task_text.synthesis",
                               text_value: "Write the report FROM THE GRAPH.",
                               provenance: "I06 §9.4 (test-minted)")
+    # The shared preamble row (I19) — every kind's text carries it.
+    OrchestratorFixtures.seed_preamble(conn)
     synthesis = conn[:phases].where(quest_id: @quest_id, kind: "synthesis").first
     contract = Kquest::Orchestrator::PhaseContract.new(
       conn: conn, quest: quest_row, phase: synthesis,

@@ -1,5 +1,5 @@
 import { Head, usePage } from '@inertiajs/react'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { PauseIcon } from 'lucide-react'
 
 import {
@@ -19,13 +19,11 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
-import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { csrfToken } from '@/lib/csrf'
 import {
   deriveConsoleState,
-  eventSummary,
-  eventTypeClass,
+  fmtDuration,
   fmtTokens,
   fmtUsd,
 } from '@/lib/quest-signals'
@@ -33,7 +31,9 @@ import { useQuestStream } from '@/lib/use-quest-stream'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
 import RepairSessionPanel from '@/components/RepairSessionPanel'
-import { ConsoleProps, MenuRow } from '@/types'
+import ReopenQuest from '@/components/ReopenQuest'
+import { AgentTranscript } from '@/components/TranscriptChat'
+import { AgentLine, AgentLive, applyLiveOps, ConsoleProps, LiveBlock, LiveOp, MenuRow } from '@/types'
 
 // THE STEERING CONSOLE (I08 §4 row 6 / I08 §5 / I17 Part 1 / 2026-11-27 UI
 // revamp) — mission control, not a listing page. The operator's glance, top
@@ -52,20 +52,10 @@ import { ConsoleProps, MenuRow } from '@/types'
 // door while the quest runs. The UI never spawns workers and never runs LLM
 // turns.
 
-// The agent pane's line shape (lib/kquest/ui/console_agent_log.rb): every
-// line carries a stable global seq — the pane's identity, its scroll-up
-// cursor, and its GC boundary.
-type AgentLine =
-  | { kind: 'session'; label: string; started_at: string; seq: number }
-  | { kind: 'thinking'; body: string; seq: number }
-  | { kind: 'assistant'; body: string; seq: number }
-  | { kind: 'tool_call'; tool: string; excerpt: string; seq: number }
-  | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; seq: number }
-  | { kind: 'teaching'; body: string; seq: number }
-
-// The in-flight turn's aggregated deltas — the streaming tail.
-type AgentLive = { kind: 'live'; body: string }
-
+// The agent pane's line shape (lib/kquest/ui/console_agent_log.rb) and the
+// in-flight tail ride the shared vocabulary in types/index.ts — ONE
+// definition, the chat module's agent entry consumes the same shape. The
+// page-local fetch envelope stays here (only the pane reads it).
 type AgentPage = {
   lines?: AgentLine[]
   live?: AgentLive | null
@@ -92,7 +82,10 @@ const WINDOW_MAX = 128 // 2x the server window: pinned mode GCs past this
 // reconciliation is the safety net for any missed event. Local seqs extend
 // the server's (its global assignment is a stable prefix — the orders
 // agree, so reconciliation dedupes by seq cleanly).
-function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string }) {
+// U12 (2026-12-06): MEMOIZED. The pane owns its own EventSource and state,
+// so a Console re-render (its own stream hook fires on every quest event)
+// has no reason to touch the transcript. Props are two strings — shallow.
+const AgentPane = memo(function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string }) {
   const [lines, setLines] = useState<AgentLine[]>([])
   const [live, setLive] = useState<AgentLive | null>(null)
   const [total, setTotal] = useState(0)
@@ -101,14 +94,16 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
   const [loadingUp, setLoadingUp] = useState(false)
   const [failed, setFailed] = useState(false)
   const [streamed, setStreamed] = useState(false)
-  const paneRef = useRef<HTMLDivElement>(null)
-  const stickRef = useRef(true)
+  // The four-states law (I16): an initial-loading flag — true until the
+  // FIRST read settles, so the empty line never renders while the initial
+  // read is in flight. The shared box renders the state lines outside the
+  // scroller; the pane hands the state it owns, never a client-side guess.
+  const [loading, setLoading] = useState(true)
   const seqRef = useRef(0)
   // the last-drawn launch identity (phase_id:attempt_no) — the projector
   // re-publishes phase.state(running) on frontier changes while a phase
   // runs; a marker draws once per LAUNCH, deduped by its own identity
   const lastLaunchRef = useRef<string | null>(null)
-  const anchorRef = useRef<{ top: number; height: number } | null>(null)
 
   // ── the stream: the pane's own EventSource, the agent cadence only ──
   useEffect(() => {
@@ -139,16 +134,21 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
         }
         if (!parsed.type.startsWith('agent.')) return
         if (parsed.type === 'agent.live') {
-          // Each agent.live carries only the deltas SINCE the last publish
-          // (the server's buffer clears per publish — increments, never
-          // snapshots): ACCUMULATE into the in-flight tail, never replace.
-          // The displayed tail caps like the server's own clamp; agent.turn
-          // resets it (the persisted turn supersedes the stream).
-          const chunk = String(parsed.body ?? '')
-          setLive((prev) => ({
-            kind: 'live',
-            body: ((prev?.body ?? '') + chunk).slice(-4_000),
-          }))
+          // Each agent.live is a PER-DELTA INCREMENT (2026-12-01: every
+          // engine event passes straight through — no ~1/s coalescing):
+          // ACCUMULATE its op(s) into the live blocks, never replace
+          // (AGENTS.md: increments accumulate). A `blocks` frame is a
+          // snapshot and may replace; a legacy single-body frame reads as
+          // one text op. agent.turn resets the live state (the persisted
+          // turn supersedes the stream).
+          const delta = Array.isArray(parsed.delta) ? (parsed.delta as LiveOp[]) : []
+          if (delta.length > 0) {
+            setLive((prev) => applyLiveOps(prev, delta))
+          } else if (Array.isArray(parsed.blocks)) {
+            setLive({ kind: 'live', blocks: parsed.blocks as LiveBlock[] })
+          } else if (typeof parsed.body === 'string' && parsed.body.length > 0) {
+            setLive((prev) => applyLiveOps(prev, [{ type: 'text', text: String(parsed.body) }]))
+          }
         } else if (parsed.type === 'agent.turn') {
           setLive(null)
           const nextSeq = () => ++seqRef.current
@@ -190,6 +190,7 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`fetch ${r.status}`))))
         .then((d: AgentPage) => {
           if (!alive) return
+          setLoading(false)
           setLive(d.live ?? null)
           setFailed(false)
           const fresh = d.lines ?? []
@@ -211,7 +212,10 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
           setHasMore(d.has_more ?? false)
         })
         .catch(() => {
-          if (alive) setFailed(true)
+          if (alive) {
+            setFailed(true)
+            setLoading(false)
+          }
         })
     load()
     // The safety net (the 2026-11-28 streaming law): no 4s polling — the
@@ -225,10 +229,8 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
   }, [questId, expandedUp])
 
   const loadUp = () => {
-    const el = paneRef.current
     const oldest = lines[0]?.seq
-    if (!el || oldest === undefined || loadingUp || !hasMore) return
-    anchorRef.current = { top: el.scrollTop, height: el.scrollHeight }
+    if (oldest === undefined || loadingUp || !hasMore) return
     setLoadingUp(true)
     fetch(`/quests/${questId}/console/agent-log?before=${oldest}`)
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`fetch ${r.status}`))))
@@ -247,21 +249,6 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
       .finally(() => setLoadingUp(false))
   }
 
-  // Scroll-anchor: after a prepend, keep the viewport where it was — the
-  // content grew above it.
-  const lineCount = lines.length
-  const liveLength = live ? live.body.length : 0
-  const wasLoadingUp = loadingUp
-  useEffect(() => {
-    const el = paneRef.current
-    const anchor = anchorRef.current
-    if (el && anchor && wasLoadingUp) {
-      el.scrollTop = el.scrollHeight - anchor.height + anchor.top
-      anchorRef.current = null
-    }
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight
-  }, [lineCount, liveLength, wasLoadingUp])
-
   return (
     <Card data-testid="agent-pane">
       <CardHeader>
@@ -277,80 +264,22 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <div
-          ref={paneRef}
-          onScroll={() => {
-            const el = paneRef.current
-            if (el) {
-              stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-              if (el.scrollTop < 60) loadUp()
-            }
+        {loadingUp && (
+          <p className="pb-2 text-xs text-muted-foreground">loading earlier turns…</p>
+        )}
+        <AgentTranscript
+          lines={lines}
+          live={live}
+          loadingText={loading ? 'reading the agent log…' : undefined}
+          errorText={failed ? 'the agent log could not be read — reload the page to try again' : undefined}
+          emptyText="no turns yet — the orchestrator has not run a session."
+          className="max-h-[36rem]"
+          testId="agent-transcript"
+          onScroll={(e) => {
+            const el = e.currentTarget
+            if (el.scrollTop < 60) loadUp()
           }}
-          className="max-h-[36rem] space-y-2 overflow-y-auto rounded-lg p-1"
-        >
-          {loadingUp && (
-            <p className="text-xs text-muted-foreground">loading earlier turns…</p>
-          )}
-          {failed && lines.length === 0 && (
-            <p className="text-sm text-destructive">the agent log could not be read</p>
-          )}
-          {!failed && lines.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              no turns yet — the orchestrator has not run a session.
-            </p>
-          )}
-          {lines.map((line) => {
-            if (line.kind === 'session') {
-              return (
-                <p key={line.seq} data-testid="session-boundary"
-                   className="flex items-baseline gap-2 pt-2 font-mono text-[11px] text-primary/80">
-                  <span className="h-px flex-1 bg-primary/20" />
-                  {line.label} · {line.started_at} — fresh context window
-                  <span className="h-px flex-1 bg-primary/20" />
-                </p>
-              )
-            }
-            if (line.kind === 'thinking') {
-              return (
-                <p key={line.seq} className="rounded-lg border border-border/40 bg-muted/30 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
-                  {line.body}
-                </p>
-              )
-            }
-            if (line.kind === 'assistant') {
-              return (
-                <p key={line.seq} className="text-sm whitespace-pre-wrap">{line.body}</p>
-              )
-            }
-            if (line.kind === 'tool_call') {
-              return (
-                <p key={line.seq} className="font-mono text-xs text-muted-foreground">
-                  → {line.tool}({line.excerpt})
-                </p>
-              )
-            }
-            if (line.kind === 'teaching') {
-              return (
-                <p key={line.seq} data-testid="teaching-line"
-                   className="rounded-lg border border-chart-3/30 bg-muted/20 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
-                  <span className="font-mono text-[10px] uppercase tracking-wide text-chart-3">taught</span>{' '}
-                  {line.body}
-                </p>
-              )
-            }
-            return (
-              <p key={line.seq} className={`font-mono text-xs ${line.is_error ? 'text-destructive' : 'text-muted-foreground'}`}>
-                ← {line.tool}{line.is_error ? ' (error)' : ''}: {line.excerpt}
-              </p>
-            )
-          })}
-          {live && (
-            <p data-testid="live-tail" className="rounded-lg border border-dashed border-border/60 bg-muted/20 p-2 text-xs text-muted-foreground whitespace-pre-wrap">
-              <span className="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-chart-3 align-middle" />
-              {live.body}
-            </p>
-          )}
-        </div>
+        />
         {total > 0 && (
           <p className="pt-2 text-xs text-muted-foreground">
             showing the last {lines.length} of {total} lines.
@@ -362,7 +291,7 @@ function AgentPane({ questId, streamUrl }: { questId: string; streamUrl: string 
       </CardContent>
     </Card>
   )
-}
+})
 
 // A firing rule's definition, shown CONTEXTUALLY (the 2026-11-28 ruling
 // that retired the stop-rules wall): when a signal's detail names SR-XX,
@@ -408,25 +337,16 @@ export default function Console() {
   const questState = live.questState ?? p.quest.state
   const active = questState === 'active'
   const STATE_BADGE = STATE_VARIANT[questState] ?? 'outline'
+  // The three zeros are owed at phase BOUNDARIES only (operator, 2026-12-06):
+  // a running phase legitimately carries non-zero zeros. `atBoundary` gates
+  // the amber highlight so the card does not cry wolf mid-run.
+  const atBoundary = live.phase?.state === 'complete' || live.phase?.state === 'failed'
 
-  // The ops cadence filter (2026-11-27): spend.tick and watcher.bytes are
-  // the heartbeat, not the story — every few seconds while a session runs,
-  // they drowned the state changes and tool events the operator actually
-  // reads. Hidden by default; the toggle (with the hidden count) shows all.
-  // The SIGNALS still see every event (budgets sum the ticks regardless).
-  const [showOps, setShowOps] = useState(false)
-  const OPS_CADENCE = new Set(['spend.tick', 'watcher.bytes',
-    'agent.turn', 'agent.live'])
-  const shownEvents = showOps
-    ? stream.events
-    : stream.events.filter((e) => !OPS_CADENCE.has(e.type))
-  const hiddenOps = stream.events.length - shownEvents.length
-
-  // The RepairSession panel's live refresh key (I06 Lane B): a repair
-  // exchange lands as an agent.turn stream event — the NEWEST one's id
-  // (events arrive newest-first) is the panel's trigger to re-read the
-  // boundary audit through the preview door. Null until one arrives.
-  const lastAgentTurnId = stream.events.find((e) => e.type === 'agent.turn')?.id ?? null
+  // The SIGNALS still see every event (budgets, state, knowledge); the Ops
+  // feed box itself is GONE (U16(a), 2026-12-06 — the operator's ruling: it
+  // rarely showed anything because the ops cadence was filtered, and the
+  // Audit trail is where quest history is actually read).
+  const lastAgentTurnId = stream.latest['agent.turn']?.id ?? null
 
   return (
     <AppLayout mainClassName="max-w-7xl">
@@ -448,6 +368,12 @@ export default function Console() {
               <Badge variant={STATE_BADGE} data-testid="quest-state-pill">
                 {questState}
               </Badge>
+              {/* The live-feed connection status (the UI law: feeds show it) —
+                  it lived in the Ops feed box until U16(a) deleted that box. */}
+              <span data-testid="stream-status" className="flex items-center gap-1.5">
+                <span className={`size-2 rounded-full ${CONNECTION[stream.connection].dot}`} />
+                <span className="font-mono text-xs">{CONNECTION[stream.connection].label}</span>
+              </span>
               {p.session && (
                 <span>
                   operator session {p.session.id.slice(0, 8)} live ({p.session.model})
@@ -457,12 +383,9 @@ export default function Console() {
                 <span>the console is the live view + the pause door while the quest runs</span>
               )}
             </div>
-            <p
-              data-testid="parity-block"
-              className="font-mono text-xs text-muted-foreground"
-            >
-              {p.parity_line}
-            </p>
+            {/* The `quest_status:` parity line is GONE from this page (U16(b),
+                2026-12-06, operator amendment): the State rail carries the same
+                information labelled. Quest View still renders the shared line. */}
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2" data-testid="surface-links">
@@ -502,111 +425,101 @@ export default function Console() {
           )}
         </section>
 
-        {/* The main grid: transcript dominates; the snapshot rail sits beside. */}
-        <div className="grid gap-4 lg:grid-cols-3">
-          <div className="space-y-4 lg:col-span-2">
+        {/* The main grid: transcript dominates; the snapshot rail sits beside.
+            `min-w-0` on BOTH children: a grid item's default min-width is its
+            min-content, so one long mono value would widen the page and scroll
+            horizontally on a narrow viewport (the operator's 2026-12-06 find). */}
+        <div className="grid min-w-0 gap-4 lg:grid-cols-3">
+          <div className="min-w-0 space-y-4 lg:col-span-2">
             <AgentPane questId={questId} streamUrl={p.stream_url} />
-            <Card data-testid="live-view">
-            <CardHeader>
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle className="text-base">Ops feed</CardTitle>
-                <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span
-                    className={`size-2 rounded-full ${CONNECTION[stream.connection].dot}`}
-                  />
-                  {CONNECTION[stream.connection].label}
-                  <Separator orientation="vertical" className="h-3" />
-                  <span className="font-mono">{p.stream_url}</span>
-                  <Separator orientation="vertical" className="h-3" />
-                  <button
-                    type="button"
-                    onClick={() => setShowOps(!showOps)}
-                    className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted/60"
-                  >
-                    {showOps ? 'hide ops cadence' : `ops cadence${hiddenOps ? ` (+${hiddenOps})` : ''}`}
-                  </button>
-                </span>
-              </div>
-              <CardDescription className="text-xs">
-                newest first · the I15 event stream: state changes, alerts, budgets — the machine cadence
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="max-h-[18rem] space-y-2 overflow-y-auto rounded-lg bg-muted/50 p-3 font-mono text-xs">
-                {stream.events.length === 0 ? (
-                  <p className="text-muted-foreground">
-                    {stream.connection === 'unavailable'
-                      ? 'live feed unavailable in this environment'
-                      : 'waiting for events…'}
-                  </p>
-                ) : shownEvents.length === 0 ? (
-                  // The 2026-11-28 affordance: during a long decode the ONLY
-                  // events are cadence ticks — a filtered-blank feed is
-                  // indistinguishable from a dead one (the morning's "quiet
-                  // feed" while the transcript visibly worked). Never render
-                  // ambiguity: say the stream is alive and where the events
-                  // went.
-                  <p className="text-muted-foreground">
-                    stream is alive — {hiddenOps} ops-cadence event
-                    {hiddenOps === 1 ? '' : 's'} hidden by the filter (toggle
-                    above to show); a long decode ticks quietly, state changes
-                    and tool events still land here
-                  </p>
-                ) : (
-                  shownEvents.map((e, i) => (
-                    <div key={e.id || i} className="space-y-0.5">
-                      {/* The operator's line law (2026-11-27 ruling): time and
-                          event type on one muted line ABOVE the message — the
-                          message gets the full width, untruncated. */}
-                      <p className="text-muted-foreground/70">
-                        {new Date(e.at).toLocaleString()} —{' '}
-                        <span className={eventTypeClass(e.type)}>{e.type}</span>
-                      </p>
-                      <p className="break-words text-foreground/80">
-                        {eventSummary(e)}
-                      </p>
-                    </div>
-                  ))
-                )}
-              </div>
-            </CardContent>
-            </Card>
           </div>
 
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
+            {/* PHASE STATE (U16(c), 2026-12-06): the old box rendered an
+                opaque `kind r15/1 · running` sentence, a "writer model" line
+                that came and went (it reads the newest spend.tick, so it is
+                absent until a session's first tick), and an `operator
+                session none` line that was never useful — DELETED. Every
+                field is labelled now: the attempt identity, the model, the
+                context window vs the provider's usable window, the phase's
+                clock, and its tool calls (all streamed: phase.state carries
+                them; see LedgerProjector + Queries::PhaseLiveCounts). */}
             <Card data-testid="state-card">
               <CardHeader>
-                <CardTitle className="text-sm">State</CardTitle>
+                <CardTitle className="text-sm">Phase state</CardTitle>
+                <CardDescription className="text-xs">
+                  the phase attempt · this session's context and clock · streamed
+                </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-1.5 text-sm">
-                <p>
-                  phase{' '}
-                  <span className="font-medium text-foreground">
-                    {live.phase
-                      ? `${live.phase.kind} r${live.phase.round_no}/${live.phase.attempt_no} · ${live.phase.state}`
-                      : '—'}
-                  </span>
-                </p>
-                <p className="text-muted-foreground">
-                  writer model{' '}
-                  <span className="font-medium text-foreground">
-                    {live.budgets.lastModel ?? '—'}
-                  </span>
-                </p>
-                <p className="text-muted-foreground">
-                  operator session{' '}
-                  <span className="font-medium text-foreground">
-                    {p.session ? `${p.session.id.slice(0, 8)} (${p.session.model})` : 'none'}
-                  </span>
-                </p>
+              <CardContent className="text-sm">
+                {live.phase ? (
+                  <div className="space-y-2">
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                      <Field label="kind" value={live.phase.kind} />
+                      <Field label="status" value={live.phase.state} />
+                      <Field label="round" value={String(live.phase.round_no)} />
+                      <Field label="attempt" value={String(live.phase.attempt_no)} />
+                    </dl>
+                    <dl className="space-y-1 text-xs">
+                      <Field label="model" value={live.phase.model ?? live.budgets.lastModel ?? '—'} />
+                      {/* The clock is the SESSION's (operator, 2026-12-06): a
+                          phase attempt can bank and relaunch a session — the
+                          transcript draws a "fresh context window" line — and
+                          the context/turns below are that session's, so the
+                          clock resets with them. */}
+                      <Field label="started" value={startedLabel(live.phase.session_started_at)} />
+                      <Field
+                        label="elapsed"
+                        value={<PhaseClock startedAt={live.phase.session_started_at} />}
+                      />
+                      <Field label="tool calls" value={String(live.phase.tool_calls)} />
+                    </dl>
+                    {/* The turn cap is a PHASE bound (the LoopDriver's
+                        per-session backstop), so its counter lives here, not
+                        in the quest-lifetime Budgets box (operator,
+                        2026-12-06). The numerator is the latest session's llm
+                        calls — one per loop turn, failures included. */}
+                    <div className="text-xs">
+                      <BudgetRow
+                        label="turns"
+                        used={live.phase.turns}
+                        cap={p.snapshot.caps.turns}
+                        fmt={(n) => String(n)}
+                      />
+                    </div>
+                    {live.phase.context_tokens !== null && live.phase.context_window ? (
+                      // text-xs: the State card's body is text-sm for the empty
+                      // state, but every FIELD here is text-xs — the bar must
+                      // match its siblings, not the card (operator, 2026-12-06).
+                      <div className="text-xs">
+                        <BudgetRow
+                          label="context window"
+                          used={live.phase.context_tokens}
+                          cap={live.phase.context_window}
+                          fmt={fmtTokens}
+                        />
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">context window — not measured yet</p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    no phase yet — the orchestrator has not launched one.
+                  </p>
+                )}
               </CardContent>
             </Card>
 
+            {/* BUDGETS (U16(d)): the four token legs are named separately (the
+                aggregate is the cap, but it is not the story), and the hidden
+                caps that bound a quest ride below — SR-01's phase cap with the
+                phases launched, and the per-session turn backstop. */}
             <Card data-testid="budget-card">
               <CardHeader>
                 <CardTitle className="text-sm">Budgets</CardTitle>
                 <CardDescription className="text-xs">
-                  server truth at load + live spend ticks
+                  server truth + the stream's cumulative mirror
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
@@ -617,35 +530,76 @@ export default function Console() {
                   fmt={(n) => String(n)}
                 />
                 <BudgetRow
-                  label="tokens"
-                  used={live.budgets.tokensUsed}
-                  cap={p.snapshot.token_budget}
-                  fmt={fmtTokens}
-                />
-                <BudgetRow
                   label="spend"
                   used={live.budgets.usdUsed}
                   cap={Number(p.snapshot.spend_budget_usd)}
                   fmt={fmtUsd}
                 />
+                <div className="space-y-1">
+                  <BudgetRow
+                    label="tokens (all legs)"
+                    used={live.budgets.tokensUsed}
+                    cap={p.snapshot.token_budget}
+                    fmt={fmtTokens}
+                  />
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5 pl-1 text-[11px] text-muted-foreground">
+                    <Field label="input" value={fmtTokens(live.budgets.legs.input)} />
+                    <Field label="input cached" value={fmtTokens(live.budgets.legs.cacheRead)} />
+                    <Field label="cache %" value={cachePct(live.budgets.legs)} />
+                    <Field label="output" value={fmtTokens(live.budgets.legs.output)} />
+                  </dl>
+                </div>
+                {/* SR-01's phase cap gets the same bar shape as the budgets
+                    above (operator, 2026-12-06) — it IS a quest-lifetime
+                    bound; the turn cap (a phase bound) lives in Phase state. */}
+                <div className="border-t border-border/40 pt-2">
+                  <BudgetRow
+                    label="phases launched"
+                    used={p.snapshot.caps.phases_used}
+                    cap={p.snapshot.caps.phases}
+                    fmt={(n) => String(n)}
+                  />
+                </div>
               </CardContent>
             </Card>
 
+            {/* KNOWLEDGE (U16(e)): three sections — the three zeros, the growth
+                items, and the queues. Live at tool cadence: phase.state
+                republishes when its tool count moves. The zeros are NOT a
+                running invariant (operator, 2026-12-06): a working phase
+                legitimately creates bare/unreferenced/dual-arm claims and
+                clears them before it ends — ZERO IS OWED AT EACH PHASE
+                BOUNDARY, so the amber highlight only applies when the phase
+                sits at one (complete / failed). */}
             <Card data-testid="knowledge-card">
               <CardHeader>
                 <CardTitle className="text-sm">Knowledge</CardTitle>
                 <CardDescription className="text-xs">
-                  frontier + claim hygiene; live at phase boundaries
+                  the three zeros · growth · queues — live
                 </CardDescription>
               </CardHeader>
-              <CardContent className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                <Stat label="frontier open" value={live.knowledge.frontierOpen} />
-                <Stat label="frontier mass" value={live.knowledge.frontierMass} />
-                <Stat label="claims" value={live.knowledge.claims} />
-                <Stat label="evidence" value={live.knowledge.evidence} />
-                <Stat label="bare" value={live.knowledge.bareClaims} />
-                <Stat label="unreferenced" value={live.knowledge.unreferenced} />
-                <Stat label="decompose left" value={live.knowledge.decomposeRemaining} />
+              <CardContent className="space-y-3 text-xs">
+                <KnowledgeGroup
+                  title="the three zeros"
+                  note={
+                    atBoundary
+                      ? 'the phase is at a boundary — these should be zero'
+                      : 'they fluctuate while a phase works; zero is owed at each boundary'
+                  }
+                >
+                  <Stat label="bare claims" value={live.knowledge.bareClaims} warn={atBoundary} />
+                  <Stat label="unreferenced" value={live.knowledge.unreferenced} warn={atBoundary} />
+                  <Stat label="dual-arm" value={live.knowledge.dualArm} warn={atBoundary} />
+                </KnowledgeGroup>
+                <KnowledgeGroup title="growth">
+                  <Stat label="claims" value={live.knowledge.claims} />
+                  <Stat label="evidence" value={live.knowledge.evidence} />
+                </KnowledgeGroup>
+                <KnowledgeGroup title="queues">
+                  <Stat label="frontier open" value={live.knowledge.frontierOpen} />
+                  <Stat label="frontier mass" value={live.knowledge.frontierMass} />
+                  <Stat label="decompose left" value={live.knowledge.decomposeRemaining} />
+                </KnowledgeGroup>
               </CardContent>
             </Card>
           </div>
@@ -673,7 +627,7 @@ export default function Console() {
             tabs and the contracts (testids, the disabled law) stay
             machine-checkable. */}
         <Tabs defaultValue="doors" data-testid="steering">
-          <TabsList>
+          <TabsList className="h-auto w-full flex-wrap justify-start">
             <TabsTrigger value="doors">Steering doors</TabsTrigger>
             <TabsTrigger value="menus">Runtime menus</TabsTrigger>
             <TabsTrigger value="routing">Routing & ladder</TabsTrigger>
@@ -687,7 +641,7 @@ export default function Console() {
                 changed key from→to with who/why. Budgets may only RAISE, and only on
                 resume/restart. A live operator session holds the write gate — end it first.
               </p>
-              <DoorForms questId={questId} state={p.quest.state} sessionOpen={!!p.session} muted={p.mutes.rows} />
+              <DoorForms questId={questId} state={p.quest.state} sessionOpen={!!p.session} muted={p.mutes.rows} reopen={p.reopen} />
             </section>
           </TabsContent>
 
@@ -816,10 +770,11 @@ function BudgetRow({
   const pressure = cap > 0 && used >= cap ? 100 : ratio >= 0.9 ? 90 : 0
   return (
     <div className="space-y-1">
-      <div className="flex items-baseline justify-between">
-        <span className="text-muted-foreground">{label}</span>
-        <span className="font-mono">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="shrink-0 text-muted-foreground">{label}</span>
+        <span className="truncate font-mono">
           {fmt(used)} / {fmt(cap)}
+          {cap > 0 && <span className="text-muted-foreground"> · {Math.round((100 * used) / cap)}%</span>}
         </span>
       </div>
       <Progress
@@ -830,13 +785,89 @@ function BudgetRow({
   )
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({ label, value, warn = false }: { label: string; value: number; warn?: boolean }) {
   return (
     <p className="flex items-baseline justify-between gap-2">
       <span className="text-muted-foreground">{label}</span>
-      <span className="font-mono font-medium text-foreground">{value}</span>
+      <span
+        className={`font-mono font-medium ${
+          warn && value > 0 ? 'text-chart-3' : 'text-foreground'
+        }`}
+      >
+        {value}
+      </span>
     </p>
   )
+}
+
+// One labelled field (the State/Budgets rail's unit): the label is muted, the
+// value is mono — the eye reads the value, never the sentence.
+function Field({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-baseline justify-between gap-2">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 truncate text-right font-mono text-foreground">{value}</dd>
+    </div>
+  )
+}
+
+// The phase clock (U16(c)): derived from the published started_at, ticking in
+// its OWN 1s state so the rail's elapsed value advances without re-rendering
+// the page (the page-level now-tick is the 15s signal-aging clock).
+function PhaseClock({ startedAt }: { startedAt: string | null }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1_000)
+    return () => clearInterval(t)
+  }, [])
+  if (!startedAt) return '—'
+  const ms = Date.parse(startedAt)
+  if (!Number.isFinite(ms)) return '—'
+  return <>{fmtDuration(Math.max(0, now - ms))}</>
+}
+
+// One Knowledge section (the three zeros | growth | queues), with an optional
+// caption — the zeros' caption carries the boundary law so a mid-run non-zero
+// never reads as a fault.
+function KnowledgeGroup({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section className="space-y-1">
+      <h3 className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+        {title}
+      </h3>
+      {note && <p className="text-[11px] text-muted-foreground">{note}</p>}
+      <div className="space-y-0.5">{children}</div>
+    </section>
+  )
+}
+
+// A phase's start: DATE (with the year) + 24-hour time + the local time zone
+// (operator, 2026-12-06 — a bare clock time neither dates the phase nor says
+// which zone the reader is in; a date without the year is ambiguous across a
+// long-lived quest or a stale tab). The wire carries ISO/UTC; this renders in
+// the browser's zone and names it.
+const STARTED_FORMAT = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric',
+  month: 'short',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
+  timeZoneName: 'short',
+})
+
+function startedLabel(iso: string | null): string {
+  if (!iso) return '—'
+  const ms = Date.parse(iso)
+  return Number.isFinite(ms) ? STARTED_FORMAT.format(new Date(ms)) : '—'
+}
+
+// cache read / (input + cache read) — the share of prompt tokens served from
+// cache; the four legs are honest numbers, this ratio is the useful one.
+function cachePct(legs: { input: number; cacheRead: number }): string {
+  const denom = legs.input + legs.cacheRead
+  return denom > 0 ? `${Math.round((100 * legs.cacheRead) / denom)}%` : '—'
 }
 
 // The steering doors (I17 Part 2), rebuilt on the ui primitives: resume
@@ -847,11 +878,12 @@ function Stat({ label, value }: { label: string; value: number }) {
 // NATIVE <select> deliberately: the doors submit named native fields over a
 // full-page POST, and a radix Select is not a form control — when a
 // ui/select with form semantics is vendored, these move to it.
-function DoorForms({ questId, state, sessionOpen, muted }: {
+function DoorForms({ questId, state, sessionOpen, muted, reopen }: {
   questId: string
   state: string
   sessionOpen: boolean
   muted: { key: string }[]
+  reopen: { mode: string; kind: string | null }
 }) {
   const mutedPairs = muted.map((m) => m.key.split('.').slice(-2).join('.'))
   // The 2026-11-28 visibility law: show only what is CURRENTLY actionable.
@@ -874,12 +906,12 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
   const showRepairOpen = !sessionOpen && ['active', 'paused', 'stopped'].includes(state)
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      {!showResume && !showStop && !showRestart && !showRepairOpen && !sessionOpen && (
+      {!showResume && !showStop && !showRestart && !showRepairOpen && !sessionOpen && state !== 'complete' && (
         <p className="text-sm text-muted-foreground md:col-span-2">
-          nothing to steer — the quest is complete or archived; a finished
-          quest has no doors.
+          nothing to steer — the quest is archived; an archived quest has no doors.
         </p>
       )}
+      {state === 'complete' && <ReopenQuest questId={questId} mode={reopen.mode} reopenKind={reopen.kind} />}
       {showRepairOpen && (
       <Card data-testid="repair-open-card">
         <CardHeader>
@@ -913,11 +945,11 @@ function DoorForms({ questId, state, sessionOpen, muted }: {
             <div className="grid gap-3 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label htmlFor="resume-web" className="text-xs">web_call_budget (only-raise)</Label>
-                <Input id="resume-web" name="web_call_budget" type="number" min={0} />
+                <Input id="resume-web" name="web_call_budget" type="number" min={0} max="2147483647" />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="resume-tokens" className="text-xs">token_budget (only-raise)</Label>
-                <Input id="resume-tokens" name="token_budget" type="number" min={0} />
+                <Input id="resume-tokens" name="token_budget" type="number" min={0} max="9223372036854775807" />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="resume-spend" className="text-xs">spend_budget_usd (only-raise)</Label>

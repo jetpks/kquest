@@ -31,18 +31,27 @@ const TOOL_STREAK_WARN = 8
 const BUDGET_WARN = 0.9
 
 // The live overlay: snapshot (server truth at load) + stream deltas.
+export type TokenLegs = {
+  input: number
+  output: number
+  cacheRead: number
+  cacheWrite: number
+  reasoning: number
+}
+
 export type LiveConsoleState = {
   // The reconciled quest state (the 2026-11-28 #6 fix): quest.state
   // transitions arrive on the stream — a page loaded mid-flip renders the
   // flip instead of lying with its load-time snapshot until refresh.
   questState: string | null
   signals: Signal[]
-  phase: ConsoleSnapshot['phase'] & { state?: string } | null
+  phase: NonNullable<ConsoleSnapshot['phase']> | null
   knowledge: {
     frontierOpen: number
     frontierMass: number
     bareClaims: number
     unreferenced: number
+    dualArm: number
     decomposeRemaining: number
     claims: number
     evidence: number
@@ -52,6 +61,7 @@ export type LiveConsoleState = {
     tokensUsed: number
     usdUsed: number
     lastModel: string | null
+    legs: TokenLegs
   }
 }
 
@@ -60,11 +70,13 @@ export function deriveConsoleState(
   snapshot: ConsoleSnapshot,
   questActive: boolean
 ): LiveConsoleState {
-  const { events, now, connection } = stream
+  const { events, latest: latestByType, now, connection } = stream
 
-  // --- the live overlay: newest-first events, latest wins ------------------
-  const last = (type: string): ConsoleEvent | undefined =>
-    events.find((e) => e.type === type)
+  // --- the live overlay: the newest event PER TYPE, latest wins ------------
+  // `latest` never ages out (the flood below would evict phase.state from the
+  // 300-entry window within seconds — the 2026-12-06 rail that snapped back
+  // to its load snapshot between publications).
+  const last = (type: string): ConsoleEvent | undefined => latestByType[type]
 
   // The reconciled quest state (the 2026-11-28 #6 fix): quest.state
   // transitions arrive on the stream — a page loaded mid-flip renders the
@@ -73,20 +85,47 @@ export function deriveConsoleState(
   const questState = questEvent ? str(questEvent.payload.to_state) : null
 
   const phaseEvent = last('phase.state')
-  const phaseState =
-    phaseEvent && str(phaseEvent.payload.phase_state)
-      ? (str(phaseEvent.payload.phase_state) as string)
-      : null
-  const phase = snapshot.phase
-    ? { ...snapshot.phase, ...(phaseState ? { state: phaseState } : {}) }
-    : phaseEvent
-      ? {
-          kind: str(phaseEvent.payload.phase_kind) ?? '—',
-          round_no: num(phaseEvent.payload.attempt_no),
-          attempt_no: num(phaseEvent.payload.attempt_no),
-          state: str(phaseEvent.payload.phase_state) ?? '—',
-        }
-      : null
+  const nullableNum = (v: unknown): number | null => {
+    const n = num(v, -1)
+    return n >= 0 ? n : null
+  }
+  // The newest phase.state IS the live phase (U16): its payload carries the
+  // attempt identity plus the phase's timing, its tool calls, and the
+  // session's peak context vs the provider's usable window. A phase with no
+  // event yet falls back to the load snapshot.
+  const phase: NonNullable<ConsoleSnapshot['phase']> | null = phaseEvent
+    ? {
+        kind: str(phaseEvent.payload.phase_kind) ?? '—',
+        round_no: num(phaseEvent.payload.round_no),
+        attempt_no: num(phaseEvent.payload.attempt_no),
+        state: str(phaseEvent.payload.phase_state) ?? '—',
+        started_at: str(phaseEvent.payload.started_at),
+        session_id: str(phaseEvent.payload.session_id),
+        session_started_at: str(phaseEvent.payload.session_started_at),
+        model: str(phaseEvent.payload.model),
+        turns: num(phaseEvent.payload.turns),
+        tool_calls: num(phaseEvent.payload.tool_calls),
+        context_tokens: nullableNum(phaseEvent.payload.context_tokens),
+        context_window: nullableNum(phaseEvent.payload.context_window),
+      }
+    : (snapshot.phase ? { ...snapshot.phase } : null)
+
+  // The INVOCATION count (2026-12-06): the harness publishes `tool.start` at
+  // DISPATCH with the session's cumulative call count, so the rail moves when
+  // the model CALLS — not when a slow call finishes and audits (a first-touch
+  // source_read constructs its source's chunks first; the audit-derived count
+  // sat still, and "completed" read as "successful"). The audit count is the
+  // FLOOR, so a replayed or stale start can never undercount calls already
+  // recorded; a start from another session (an operator session, an earlier
+  // one) is ignored.
+  const startEvent = latestByType['tool.start']
+  if (phase) {
+    const startCalls =
+      startEvent && (!phase.session_id || startEvent.payload.session_id === phase.session_id)
+        ? num(startEvent.payload.calls)
+        : 0
+    phase.tool_calls = Math.max(phase.tool_calls, startCalls)
+  }
 
   // The overlay law: the newest positive reading wins — a wire 0 that means
   // "no reading" can't exist because the load snapshot fills the gap.
@@ -114,32 +153,42 @@ export function deriveConsoleState(
     frontierMass: latest(massSource, 'frontier_mass', snapshot.frontier_mass),
     bareClaims: latest(phaseEvent, 'bare_claims', snapshot.bare_claims),
     unreferenced: latest(phaseEvent, 'unreferenced', snapshot.unreferenced),
+    dualArm: latest(phaseEvent, 'dual_arm_claims', snapshot.dual_arm_claims),
     decomposeRemaining: latest(
       phaseEvent,
       'decompose_remaining',
       snapshot.decompose_remaining
     ),
-    claims: snapshot.claims,
-    evidence: snapshot.evidence,
+    claims: latest(phaseEvent, 'claims', snapshot.claims),
+    evidence: latest(phaseEvent, 'evidence', snapshot.evidence),
   }
 
-  // --- budget deltas: every spend.tick since load adds to the snapshot ----
-  const spends = events.filter((e) => e.type === 'spend.tick')
-  const tokensDelta = spends.reduce(
-    (sum, e) =>
-      sum +
-      num(e.payload.input_tokens) +
-      num(e.payload.output_tokens) +
-      num(e.payload.cache_read_tokens) +
-      num(e.payload.cache_write_tokens),
-    0
-  )
-  const usdDelta = spends.reduce((sum, e) => sum + num(e.payload.cost_usd), 0)
+  // --- budgets: the projector's CUMULATIVE mirror, newest reading wins -----
+  // spend.tick carries `cum` (all usage rows through this event). The client
+  // never SUMS ticks: a reconnect's backlog replay would double-count (the
+  // pre-U16 bug), and the 300-event ring would silently undercount. The
+  // snapshot is the load-time fallback when no tick has arrived yet.
+  const newestSpend = last('spend.tick')
+  const cum = (newestSpend?.payload.cum ?? null) as Record<string, unknown> | null
+  const leg = (key: string, fallback: number) => (cum ? num(cum[key], fallback) : fallback)
+  const legs: TokenLegs = {
+    input: leg('input_tokens', snapshot.token_legs.input_tokens),
+    output: leg('output_tokens', snapshot.token_legs.output_tokens),
+    cacheRead: leg('cache_read_tokens', snapshot.token_legs.cache_read_tokens),
+    cacheWrite: leg('cache_write_tokens', snapshot.token_legs.cache_write_tokens),
+    reasoning: leg('reasoning_tokens', snapshot.token_legs.reasoning_tokens),
+  }
+  // The SR-03 budget line sums the four billed legs (reasoning is inside
+  // output at the provider, so it is display-only here).
+  const legSum = legs.input + legs.output + legs.cacheRead + legs.cacheWrite
   const budgets = {
-    webCallsUsed: snapshot.web_calls_used,
-    tokensUsed: snapshot.tokens_used + tokensDelta,
-    usdUsed: num(snapshot.spend_used_usd) + usdDelta,
-    lastModel: spends.length > 0 ? str(spends[0].payload.model) : null,
+    webCallsUsed: latest(phaseEvent, 'web_calls_used', snapshot.web_calls_used),
+    tokensUsed: cum || legSum > 0 ? legSum : snapshot.tokens_used,
+    usdUsed: cum
+      ? num(cum.cost_usd, num(snapshot.spend_used_usd))
+      : num(snapshot.spend_used_usd),
+    lastModel: newestSpend ? str(newestSpend.payload.model) : null,
+    legs,
   }
 
   // --- the signals ---------------------------------------------------------
@@ -243,12 +292,17 @@ export function fmtBytes(n: number): string {
   return `${n}B`
 }
 
+// Zero-padded seconds/minutes (U16 feedback, 2026-12-06): an elapsed clock
+// whose width shifts as it crosses 9s -> 10s (and 9m -> 10m) reads as a
+// jittering field. Seconds are always two digits; the hours form pads its
+// minutes the same way.
 export function fmtDuration(ms: number): string {
-  const s = Math.floor(ms / 1_000)
-  if (s < 60) return `${s}s`
+  const s = Math.max(0, Math.floor(ms / 1_000))
+  const ss = String(s % 60).padStart(2, '0')
+  if (s < 60) return `${ss}s`
   const m = Math.floor(s / 60)
-  if (m < 60) return `${m}m${s % 60 ? `${s % 60}s` : ''}`
-  return `${Math.floor(m / 60)}h${m % 60 ? `${m % 60}m` : ''}`
+  if (m < 60) return `${m}m${ss}s`
+  return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
 }
 
 // One terminal line per event: the type chip's text + the humanized payload.

@@ -69,21 +69,57 @@ class SeedContractTest < Minitest::Test
                     "the provenance names the registry-only model path law"
   end
 
-  def test_32_transition_rows_in_file_order
+  # 34 → 39 (I20 corroborate) → 47 (quest restructure stage 2, I21
+  # `explore-survey`): the eight explore/survey rows — and every any-* row
+  # now sits BELOW every specific row (the reorder law, I01 DR-26; the
+  # transition_reorder_census_test proves the move behavior-preserving) →
+  # 48 (I01 DR-29, 2026-12-04): the report-mode decompose repeat row above
+  # the report hand-off — the build loops while staged sources remain unmined
+  # → 50 (I01 DR-31, 2026-12-05, I26 coverage-gate): the coverage repeat rows
+  # above the report and the depth hand-offs — the build loops while an
+  # ACTIVE chapter is unbuilt (none of the four coverage signals stands)
+  # → 57 (I01 DR-32, 2026-12-05, I30 `remediate`): the six return rows close the
+  # specific block (ordinals 44..49) and the zeros-refusal ROUTE row leads the
+  # wildcard block (ordinal 50), directly above the stop-loud row (now 51,
+  # byte-unchanged).
+  # → 58 (ENTRY 4b `budget-enforcement`, 2026-12-06, R-13/BRIEF §6 L14): the
+  # build's budget-pause row joins the specific block at ordinal 50 (above the
+  # any-* block by the reorder law), so the block runs 51..58 and the route
+  # row leads it at 51.
+  # → 62 (I01 DR-34, 2026-12-06, ENTRY `library-builds-the-queue`): the two
+  # map-building kinds gain a BUILD row (each directly below its `> 0` repeat
+  # row) and their own `phase_cap → paused` row, so the specific block runs
+  # 1..54 and the wildcard block 55..62 (the route row still leads it at 55).
+  def test_62_transition_rows_in_file_order
     rows = conn[:phase_transitions].order(:ordinal).to_a
-    assert_equal 32, rows.size
+    assert_equal 62, rows.size
     rows.each_with_index do |row, i|
-      assert_equal i + 1, row[:ordinal], "ordinal is not the file order at row #{i}"
+        assert_equal i + 1, row[:ordinal], "ordinal is not the file order at row #{i}"
     end
+    assert_equal 54, rows.first(54).count { |r| !r[:from_phase].start_with?("any-") },
+                "ordinals 1..54 are specific rows"
+    assert rows.last(8).all? { |r| r[:from_phase].start_with?("any-") },
+           "ordinals 55..62 are the wildcard block"
   end
 
-  def test_first_transition_is_the_graph_invalid_stop_row
-    row = conn[:phase_transitions].where(ordinal: 1).first
-    refute_nil row
-    assert_equal "any-phase", row[:from_phase]
-    assert_equal "graph_invalid", row[:event]
-    assert_equal "stopped", row[:to_phase]
-  end
+  def test_the_graph_invalid_pair_leads_the_wildcard_block
+    # I21: the wildcard rows moved to the bottom of the table (first
+    # applicable row fires — a kind-specific budget row must sit above the
+    # wildcard it competes with). I30 (I01 DR-32): the zeros-refusal route
+    # row now leads the block and graph_invalid still leads it — the route
+    # sits directly ABOVE the byte-unchanged stop-loud row. ENTRY 4b put the
+    # build's budget-pause row at ordinal 50, one above the block; I01 DR-34
+    # (2026-12-06) puts the map-building rows above it, so the block is 55..62.
+    route = conn[:phase_transitions].where(ordinal: 55).first
+    refute_nil route
+    assert_equal %w[any-phase graph_invalid remediate graph-remediate],
+                 [route[:from_phase], route[:event], route[:to_phase], route[:phase_kind_exit]]
+    stop = conn[:phase_transitions].where(ordinal: 56).first
+    refute_nil stop
+    assert_equal "any-phase", stop[:from_phase]
+    assert_equal "graph_invalid", stop[:event]
+    assert_equal "stopped", stop[:to_phase]
+end
 
   def test_19_stop_rule_rows
     assert_equal 19, conn[:stop_rules].count

@@ -1,464 +1,207 @@
-# I01 — core-model: DECISIONS
+# I01 — core-model: DECISIONS (second edition)
 
-Numbered decision records for the core-model design. Status is DECIDED or
-OPERATOR-RULING-NEEDED (options + recommendation attached; the artifact
-ships the recommendation as working default until ruled). Every record names
-alternatives considered. Structure is machine-checked by
-`artifacts/check-coverage.sh`.
+The DR numbering CONTINUES. The records DR-01…DR-32 were decided under the first edition and
+are archived byte-identical at
+[design-archive/v1/I01-core-model/DECISIONS.md](../../design-archive/v1/I01-core-model/DECISIONS.md);
+below, each is a two-line stub — the archived header, then a pointer to the section of the
+second-edition [DESIGN.md](DESIGN.md) that now states it. New records append to this file from
+DR-33 on, in the house form (`**Status:**`, `**Decision:**`, `**Rationale:**`,
+`**Alternatives considered:**`). The structure is machine-checked by
+`artifacts/check-coverage.sh`. A citation `I01 DR-nn` resolves here: the stub says where the law
+lives now, and the archive holds the record's reasoning.
 
-Grounds-mandated records: URL canonicalization rules (DR-03), URN scheme
-parameters (DR-02, DR-06), canonical_text normalization (DR-05), frontier
-mass persistence shape (DR-10), usage-ledger granularity (DR-14) — plus
-records discovered mid-design (DR-07, DR-08, DR-12, DR-17, DR-18, DR-20).
+## DR-01 — Tenancy: explicit user_id on every domain row, coherence by composite FK → v2 §2.10, §3.2
+**Decision:** stated at v2 §2.10, §3.2. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-02 — Source URN: preimage construction and truncation pinned → v2 §2.10
+**Decision:** stated at v2 §2.10. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-03 — URL canonicalization rules for canonical_url → v2 §2.10
+**Decision:** stated at v2 §2.10. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-04 — Blob keys: stored columns, GENERATED from the content hash → v2 §2.1, §2.10
+**Decision:** stated at v2 §2.1, §2.10. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-05 — canonical_text: PoC normalization as a GENERATED column → v2 §2.2
+**Decision:** stated at v2 §2.2. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-06 — Claim URN: quest-salted content hash → v2 §2.2, §2.10
+**Decision:** stated at v2 §2.2, §2.10. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-07 — Citable-only anchoring via the anchorable discriminator FK → v2 §2.3, §5
+**Decision:** stated at v2 §2.3, §5. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-08 — Pinned snapshot_char_count makes offset bounds write-time law → v2 §2.1, §2.3
+**Decision:** stated at v2 §2.1, §2.3. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-09 — Cross-table laws stay out of the DDL: tool-time + phase-gate → v2 §3.3
+**Decision:** stated at v2 §3.3. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-10 — Frontier persistence: one table + retained history; mass snapshotted on phases → v2 §2.5, §5
+**Decision:** stated at v2 §2.5, §5. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-11 — Frontier ordering: the PoC order, owned by a view, matched by an index → v2 §2.5
+**Decision:** stated at v2 §2.5. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-12 — One OPEN frontier entry per claim (schema); one ACTIVE WRITER per quest (deferred to ENTRY 4) → v2 §2.5, §2.9
+**Decision:** stated at v2 §2.5, §2.9. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-13 — Sessions always belong to a phase attempt (phase_id NOT NULL) → v2 §2.9
+**Decision:** stated at v2 §2.9. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-14 — Usage ledger granularity: one row per API call → v2 §2.9
+**Decision:** stated at v2 §2.9. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-15 — UUID primary keys + per-quest claim ordinal (quest_seq) → v2 §2.2
+**Decision:** stated at v2 §2.2. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-16 — Edges as two typed tables with position ordering → v2 §2.3
+**Decision:** stated at v2 §2.3. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-17 — Conflicts: junction table for sources; ≥2 floor at tool-time → v2 §2.10, §3.3
+**Decision:** stated at v2 §2.10, §3.3. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-18 — quest_sources: quest corpus membership is an explicit junction → v2 §2.1
+**Decision:** stated at v2 §2.1. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-19 — Enumerations as text + CHECK IN (…) → v2 §2.6, §3.2
+**Decision:** stated at v2 §2.6, §3.2. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-20 — Metabolism constants as config defaults, carried by quests.process_config → v2 §2.8, §5
+**Decision:** stated at v2 §2.8, §5. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-21 — Source timestamps: fetched_at is fetch completion; published_at is page-claimed → v2 §2.1
+**Decision:** stated at v2 §2.1. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-22 — usage_events provider-token detail columns (AMENDMENT, ruled by operator 2026-11-22) → v2 §2.9
+**Decision:** stated at v2 §2.9. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-23 — ck_phases_kind catches up with the migrations: descent-drain (AMENDMENT — the I12 omission repaired, stage 2 I-0) → v2 §2.6
+**Decision:** stated at v2 §2.6. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-24 — The first work kind `settle` and the quest-level question `quests.mode` (quest restructure stage 2, I19 `settle`) → v2 §2.6, §2.8
+**Decision:** stated at v2 §2.6, §2.8. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-25 — The depth question's substrate: the typed independence field, the derivation-kind enum, the non-support edge relations, and the work kind `corroborate` (quest restructure stage 2, I20 `corroborate`) → v2 §2.3, §2.6, §2.7
+**Decision:** stated at v2 §2.3, §2.6, §2.7. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-26 — The budget-terminated kinds `explore` and `survey`, the three-valued filed note, and the transition-table reorder law (quest restructure stage 2, I21 `explore-survey`) → v2 §2.5, §2.6
+**Decision:** stated at v2 §2.5, §2.6. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-27 — `quests.token_budget` widened to bigint; the budget ceilings are the columns' own types (operator ruling 2026-12-03, post stage-2 shakedown) → v2 §2.8
+**Decision:** stated at v2 §2.8. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-28 — The skeleton is seeded when the briefing records its questions → v2 §2.4
+**Decision:** stated at v2 §2.4. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-29 — The decompose gate counts every staged source, and the report-mode build loops before the hand-off (the second fresh quest's premature synthesis, operator ruling 2026-12-04) → v2 §2.1, §2.4
+**Decision:** stated at v2 §2.1, §2.4. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-30 — Ruling B amended (B′): the builder records two production-time facts — `claims.built_for_chapter_id` (β) and `chapter_builds` (γ); the design DDL gains the stage-1 chapter objects (operator ruling 2026-12-04) → v2 §2.4
+**Decision:** stated at v2 §2.4. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-31 — The coverage-gated hand-off: the build loops until every question has been worked (`v_unbuilt_chapters`, the skeleton's own predicate, OR over the four signals) — DR-29's proxy superseded, the row kept (operator rulings (2) and (3), 2026-12-04) → v2 §2.4, §2.6
+**Decision:** stated at v2 §2.4, §2.6. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
+## DR-32 — The `remediate` phase kind: the three-zeros refusal routes to a bounded remediate round and returns to a NEW round of the refused kind (the stop-loud becomes the cap's fallback) — I30 `remediate`, operator rulings 2026-12-05 → v2 §2.6, §3.1
+**Decision:** stated at v2 §2.6, §3.1. **Rationale:** archived with the record (design-archive/v1/I01-core-model/DECISIONS.md). **Alternatives considered:** archived with the record.
 
----
+## DR-33 — The core model re-baselined under BRIEF v2: a second-edition DESIGN.md, the byte-identical archive and the stub index
 
-## DR-01 — Tenancy: explicit user_id on every domain row, coherence by composite FK
+**Status:** DECIDED (the re-baseline is the operator's ruling (c), 2026-12-05; this file's
+shape is the driver's ruling R-2, 2026-12-05, recorded at
+`notes/escalation-20261205T2023Z-design-v2-core-model-live-decisions-shape.md` in the space
+root)
 
-**Status:** DECIDED
-**Decision:** Every domain table carries `user_id NOT NULL`. Coherence
-(the row's user equals its owner's user) is enforced by composite FKs to
-`(id, user_id)` unique keys: quest-scoped tables pin `(quest_id, user_id) →
-quests(id, user_id)`; evidence additionally pins the source; tool_calls pin
-the session; usage_events pin session→phase→quest→user. Config/registry
-tables (`chunk_strategies`, later the embedding registry) are global and
-carry no user_id — they are code-versioned config, not tenant domain data.
-**Rationale:** R-001 phrases tenancy as a LAW on every domain row; making
-it a real schema law (not a convention) means cross-tenant wiring is
-structurally impossible (probe C14) and the future access/visibility layer
-(R-025) has one column to key on everywhere. Composite FKs are the only
-pure-schema mechanism.
-**Alternatives considered:** (a) derive user via join through quest, no
-user_id column — rejected: the law becomes unenforceable at write time and
-row-level scoping needs joins everywhere; (b) PostgreSQL RLS policies —
-rejected for the core model: policies are runtime configuration, not
-portable DDL law, and hide the tenancy from the schema reader; (c)
-user_id only on top-level tables with trigger checks — rejected: triggers
-are the DR-09-rejected mechanism class.
+**Decision:** I01 core-model is re-baselined under BRIEF v2 (ratified 2026-12-05).
 
-## DR-02 — Source URN: preimage construction and truncation pinned
+1. **The second edition.** [DESIGN.md](DESIGN.md) now states the design as it stands — the
+   machine's columns, enumerations and derived sets (byte-denominated evidence and chunks,
+   every staged source citable, four evidence relations, five closure types, the typed
+   independence field, the skeleton and its coverage predicate, eleven phase kinds with three
+   named retired) — with the thirty-two earlier records folded in and every section naming
+   its sources. Where v1 and the BRIEF disagree, the BRIEF wins and the v1 clause is recorded
+   under "Retired / superseded"; where prose and machine disagree, the machine wins.
+2. **The archive.** The first edition is archived byte-identical at
+   `design-archive/v1/I01-core-model/`: `DESIGN.md` sha256
+   `8d3308d67319331795fd71cdd6efa19f49bc9cbf05fe533f93c33194976ca6ca` (44,542 bytes) and
+   `DECISIONS.md` sha256
+   `360a9fe0ed62708eb8e3b211652ff60c7112272d3e8a5452acadaf7e4abd37da` (101,778 bytes) —
+   preserved, never required reading. The artifacts stay live under
+   `design/I01-core-model/artifacts/`.
+3. **The index.** Every v1 decision record is indexed above, in order DR-01…DR-32: a two-line
+   stub per record — the archived header with the v2 section that now states it appended,
+   then one pointer line back to the archive. Each stub's section names that record in its
+   own sources line (the cross-check is two-way).
+4. **The numbering continues.** Records append to THIS file from DR-33 on, in the house form —
+   never a restart: the 607 `DR-nn` citations under `config/`, `lib/`, `test/`, `script/`,
+   `app/` and `slices/` at the base keep resolving.
+5. **The stub shape's authority** is the driver's ruling R-2 (2026-12-05),
+   `notes/escalation-20261205T2023Z-design-v2-core-model-live-decisions-shape.md`: the plan's
+   first shape for this file (a one-line index with DR-33 as its first record) failed three
+   existing readers — `artifacts/check-coverage.sh` and the design census's
+   `coverage_census_test.rb` want the records sequential from DR-01, and I08's
+   `check-consumption.sh` pins the `## DR-12 ` header — and the readers' law stands: the
+   document adapts.
+6. **One deliberate anchor carry, stated as such.** I04's failure-mode catalog (FM-16,
+   `design/I04-agent-loop/artifacts/failure-modes.tsv`) cited this file by the section marker
+   `launch path + reaper`. Since I39 the row's evidence cell points at
+   `design/I01-core-model/DESIGN.md §launch path and reaper` — §2.9 of the second edition — and
+   the design census's `failure_modes_census_test.rb` asserts that anchor in the file the cell
+   names, so nothing resolves through this file. The phrase stays here, in this record only, as
+   the record's own words: it names the enforcement home of one active writer per quest — the
+   orchestrator's launch path + reaper — which DR-12's stub points at (v2 §2.5, §2.9) and whose
+   law is I04's to state ([I04 DR-05](../I04-agent-loop/DECISIONS.md)). No other v1 record body
+   is carried anywhere in this file.
 
-**Status:** DECIDED
-**Decision:** `kb:src:` + first 10 base58 (Bitcoin alphabet) characters of
-`sha256( utf8(canonical_url) || utf8(lowercase-hex(sha256(snapshot_bytes))) )`.
-No separator between the parts; the digest suffix is fixed-length (64 hex
-chars), so preimage ambiguity would require a canonical_url ending in hex
-of matching shape — harmless under SHA-256 (distinct preimages map to
-distinct pseudorandom digests; a contrived collision is an identity, not a
-confusion). Truncation at 10 base58 chars ≈ 58 bits — collision-safe at any
-realistic corpus scale. Format enforced by `ck_sources_urn_format`; per-user
-dedup by `uq_sources_user_urn`. Not parameterized: constants live in code;
-a scheme change is a new namespace, not a config knob.
-**Rationale:** the URN note's open question "hash/truncation specifics"
-answered with one construction the whole system can re-derive; the seed
-re-derives every URN through this exact algorithm in SQL (pure-SQL base58,
-verified against a python reference) and fails the load on mismatch.
-**Worked test vector** (normative):
-`canonical_url = "https://example.org/a"`, snapshot text `"hello\n"` →
-`snapshot_sha256 = 5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03`,
-preimage `"https://example.org/a5891b5…6fbe03"` →
-`kb:src:HQVXDAv8PP`.
-**Alternatives considered:** (a) separator byte between URL and digest —
-no separator is safe given fixed suffix length, and no separator char is
-illegal everywhere in URLs; (b) Crockford base32 (case-insensitive
-ergonomics) — +2 chars, no consumer needs it; (c) full digest (no
-truncation) — unusable in prose; (d) parameterized length — configuration
-surface for zero benefit.
+**Rationale:** The operator's ruling (c) of 2026-12-05: re-baseline is the preference — the
+result should be an entirely new and coherent set of design documents, with the priors kept
+as an archive and not required reading for future agents. A stub per archived record
+satisfies all three readers without touching a checker or a test, and it keeps what the
+citations in code, seeds and tests need — the record's number, its title and a path to its
+reasoning — while the second-edition `DESIGN.md` carries the law.
 
-## DR-03 — URL canonicalization rules for canonical_url
+**Alternatives considered:** (a) a one-line index per record with DR-33 as the first record —
+the plan's first shape: fails the three readers, since the numbering would start at 33.
+(b) amending the readers to accept a numbering that starts at the re-baseline record —
+rejected: a checker-law change under a documentation re-baseline, against the entry's
+constraints. (c) restarting the numbering at DR-01 in a fresh file — rejected: it breaks
+every existing `DR-nn` citation. (d) copying the v1 records' bodies into the live file —
+rejected: the v1 text is not required reading, and the re-baseline exists to replace it.
 
-**Status:** DECIDED — operator ratified Option A (2026-11-22). Ratification
-record: `notes/ratification-20261122T1457-core-model.md` in the space.
-Caveat folded into the ruling: Option A sorts query parameters, which can
-itself merge pages where parameter order is semantic (rare; some APIs) —
-accepted; the tracking-param config list is the escape hatch if such a
-domain appears (drop sorting for that host rather than weaken the default).
-**Decision:** ship Option A (conservative + tracking-param strip) as the
-working default; `sources.url` preserves the URL as fetched so no
-information is lost and any later rule can re-derive from the row.
-**Options:**
-- **A — conservative + tracking strip (recommended).** Lowercase scheme and
-  host; drop default port (:80/:443); drop fragment; percent-encoding
-  normalization (decode unreserved, uppercase hex for reserved); remove
-  dot-segments; sort query parameters; strip a fixed tracking-param list
-  (`utm_*`, `fbclid`, `gclid`, `msclkid`, `mc_cid`, `mc_eid`, `ref`,
-  `ref_src` — list is config, not code). NO www-stripping, NO http→https
-  rewriting, NO wholesale query removal.
-- **B — aggressive identity normalization.** A plus www→apex and http→https
-  folding. More dedup (same page fetched via both schemes collapses) at the
-  cost of false merges when a site actually serves different content per
-  scheme/host-form.
-- **C — no normalization.** url = canonical_url; URNs differ per fetch URL
-  variant; dedup burden moves entirely to retrieval.
-**Recommendation:** A. The failure mode of B (silent identity merge of
-distinct content) violates the anchoring discipline for a dedup win that
-matters mostly for crawl-scale corpora, not user-scale; C gives up the
-"same snapshot ⇒ same ID everywhere" property the hub depends on. The seed
-demonstrates A (url carries `?utm_source=newsletter`, canonical_url does
-not).
-**Rationale:** canonical_url feeds the content-addressed URN (DR-02), so
-its rules decide when two fetches collapse to one source identity; that is
-an operator-visible policy choice about false-merge risk versus dedup
-yield, not an implementation detail — hence the ruling request. Shipping a
-working default keeps every later artifact buildable while the question is
-open.
-**Alternatives considered:** the options above ARE the considered
-alternatives; ruled dimensions are www/scheme folding and tracking-list
-contents.
+## DR-34 — The drained map is a build order, not a terminus: `survey-build` and `explore-build`, and the phase cap pauses for the two map-building kinds (the operator's ruling 2026-12-06; the live latch on quest `5730d954`) → v2 §2.6
 
-## DR-04 — Blob keys: stored columns, GENERATED from the content hash
+**Status:** DECIDED (the operator's ruling of 2026-12-06, in session, verbatim: "the library
+concept means we keep digging until i say stop. if we run out of things to dig, we build the
+queue. that's the raison d'etre of library mode."; the plan
+`notes/plan-20261206T0721Z-library-keeps-digging.md` §2 R-A…R-E, binding on the lane; ENTRY
+`library-builds-the-queue`)
 
-**Status:** DECIDED
-**Decision:** `sources.snapshot_blob_key`/`raw_blob_key` are STORED
-generated columns: `'blobs/sha256/' || substr(sha256_hex, 1, 2) || '/' ||
-sha256_hex` (content-addressed, sharded prefix; filesystem via Shrine day
-one, S3-class later = config swap, D8). L10 satisfied by construction: the
-key is a pure function of the hash the row already carries, so keys can
-never drift and are rebuildable. Session transcripts use positional keys
-(`sessions/<uuid>/transcript.jsonl`) — they are append-only logs, not
-content-addressed evidence.
-**Rationale:** R-002/AC7 name blob keys on sources; deriving them in DDL
-keeps the stored explicit key AND the derived-ness law — no separate
-"key template" state to keep in sync.
-**Alternatives considered:** (a) no key column, resolve via a template at
-the storage seam — rejected: AC7 wants keys on sources, and a template is
-hidden state; (b) fully random keys — loses content addressing and
-rebuildability; (c) sha-prefixed flat keys without sharding — fine at
-fixture scale, directory-entry limits at S3/filesystem scale.
+**Decision:** the two map-building phase kinds (`survey`, `explore`) gain a BUILD exit and
+their own phase-cap row, and the two task texts state the law:
 
-## DR-05 — canonical_text: PoC normalization as a GENERATED column
+1. **The drained map is a build order, not a terminus.** When `v_survey_queue = 0` (or
+   `v_explore_queue = 0`) and the budget stands, the boundary mints **another round of the
+   SAME kind** — `survey phase_complete v_survey_queue = 0 → survey` (`survey-build`), the
+   breadth twin `explore / v_explore_queue = 0 → explore` (`explore-build`). The empty queue is
+   the round's work instruction: widen the map. The budget stays the only terminus
+   (`budget-done`, unchanged); the operator's stop is a pause.
+2. **The kind builds its own queue, never a second `decompose` round.** BRIEF §4.2 gives
+   breadth and library one `decompose` round; re-entering the build would amend the BRIEF,
+   which is the operator's. The kind already holds the full tool surface and already mints
+   claims, so its task text carries the mining duty.
+3. **Breadth gets the same law.** BRIEF §6 L6 names breadth and library in one sentence, and
+   the latch, the retracted prompt clause and the pinned pause test are the same defect:
+   `explore` mirrors the library cycle exactly.
+4. **The phase cap pauses for the two map-building kinds, and no catalog cell moves.**
+   `survey`/`explore` each carry a specific `phase_cap → paused` row (`pause-and-present`)
+   above the `any-work-phase` wildcard, so a quest that reaches `quest.max_phases` keeps
+   digging until the operator says stop — the cap is a horizon, raisable only on resume. The
+   `stop_rules.action` cell stays byte-identical: the column is the rule's DEFAULT route (a
+   closed four-token vocabulary, `ck_stop_rules_action`), a specific transition row IS the law
+   for the kind it names, and the table wins; I06 §2.7 states the pair and the column's
+   convention for every reader.
+5. **The two task texts are amended as logged instrument changes.** `phase_task_text.survey`
+   and `phase_task_text.explore` lose the "it does not build the queue / never generate
+   questions" clause and the "queue empty → the phase ends and the quest pauses" clause, and
+   gain the build-the-queue law (read the staged sources the chapters have not used, search
+   the field for what they still lack, pose the questions the reading raises on the claim each
+   bears on, then work the queue you built), the budget as the declared terminus and the cap's
+   pause. Every other clause keeps its bytes; the shared `phase_task_text.system-preamble` is
+   **byte-identical** (it already teaches the hinge-posing law). Each provenance cell carries
+   the amendment note naming the live observation.
+6. **Nothing else moves.** No new config key, stop rule, tool, budget line, mode or kind; no
+   `lib/` change (the rows are DATA and the runner encodes no transition); one CHECK widening
+   (`ck_phase_transitions_phase_kind_exit` admits the two labels) and no other DDL; four new
+   rows in `config/db/seeds/transitions.tsv` (62 rows, 54 specific then 8 wildcards); BRIEF
+   v2 read-only; the two v1 record files byte-pinned.
 
-**Status:** DECIDED
-**Decision:** `claims.canonical_text` = `btrim(regexp_replace(normalize(
-text, NFC), '[ \t\n\r\f\v]+', ' ', 'g'), ' \t\n\r\f\v')` — exactly the PoC
-schema's `normalize: nfc, collapse_ascii_ws_runs: true, strip: true`
-(bracket class is ASCII-only: verified that NBSP U+00A0 does NOT match in
-this database, so only ASCII whitespace collapses). Uniqueness
-(`uq_claims_quest_canonical`) is enforced on the generated value, so raw
-whitespace variants collide at write time.
-**Rationale:** normalization is law, and law lives in the schema where
-expressible — an app-side normalizer can drift or be bypassed; a generated
-column cannot.
-**Alternatives considered:** (a) app-computed canonical_text stored as a
-plain column — bypassable, two writers can disagree; (b) normalization at
-query time (functional index) — can't enforce uniqueness on read paths
-cleanly and hides the rule; (c) full Unicode whitespace folding — would
-DEVIATE from the proven PoC semantics (NBSP-sensitivity retained).
+**Rationale:** the live observation is the warrant. Quest `5730d954-f6b7-4457-83a3-2f4a621e8496`
+(`mode = library`, 2026-12-05) briefed ten chapters, staged 47 sources (52 by the end),
+decomposed one round (15 claims, 60 evidence spans, 7 open entries) and surveyed twice: round 1
+closed 5 entries and posed 1, round 2 closed the last 2. At `v_survey_queue = 0` the boundary
+matched no row and the loud fallback paused the quest; every resume re-fired the identical
+boundary two seconds later — a latch. Seven chapters sat at zero claims, most staged sources
+were unmined, the budgets were untouched, and the session had flagged a chapter-owed question
+in prose because the task text forbade posing it. The machine implemented the BRIEF's terminus
+row and not its prohibition: L6 forbids the frontier's shape from ending a quest, and the shape
+was the only reachable terminus. The drained queue is now the work instruction — library mode
+keeps digging, the budget is its honest end, and the cap is the operator's horizon.
 
-## DR-06 — Claim URN: quest-salted content hash
-
-**Status:** DECIDED
-**Decision:** `kb:claim:` + first 10 base58 chars of
-`sha256( utf8(quest_uuid_string) || utf8(canonical_text) )`. Deterministic,
-cold-boot stable, no coordination; the same canonical claim in two quests
-gets two distinct URNs until the hub merge (which mints/re-addresses —
-ENTRY 2). Claim-to-claim citation RENDERING is ENTRY 2 (R-026) territory.
-**Rationale:** D3 makes the quest the hermetic build unit pre-merge;
-quest-salting makes the quest-scope of claim identity explicit in the URN
-itself instead of relying on the referencing context.
-**Worked test vector (normative):** quest
-`b0000000-0000-4000-8000-000000000001`, canonical text "A t-statistic is
-the ratio of an estimated coefficient to its standard error." →
-`kb:claim:J9KJrkkdQj`. The seed re-derives every claim URN through this
-algorithm and fails on mismatch.
-**Alternatives considered:** (a) unsalted global content hash — pre-wires
-the hub's global identity before merge semantics exist and would collide
-two quests' identical claims into a shared URN while rows remain
-quest-scoped; (b) PoC-style human slugs (`urn:kb:<quest>:claim:<slug>`) —
-readable but unstable under text edits and locale-limited; aliasing is a
-tool-layer concern (ENTRY 5), not an identity concern.
-
-## DR-07 — Citable-only anchoring via the anchorable discriminator FK
-
-**Status:** DECIDED
-**Decision:** `sources.anchorable` is a generated boolean
-(`role = 'citable'`) participating in composite UNIQUE keys; `evidence`
-carries `source_anchorable` CHECK-forced TRUE and references sources
-through `(source_id, user_id, source_anchorable, snapshot_char_count)` —
-so an agenda source simply has no matching unique key row and the FK
-refuses (probes C02, C24). `conflict_sources` uses the 3-column variant.
-The decompose-gate exclusion lives in `v_unmined_sources` SQL
-(`role = 'citable'`).
-**Rationale:** R-003 demands agenda exclusion "by schema, not surgery"
-(the C43 lesson, bitten twice). The discriminator-FK pattern is the
-standard pure-SQL conditional foreign key: write-time, zero triggers,
-zero runtime policy.
-**Alternatives considered:** (a) partial unique index + FK to it —
-PostgreSQL does not allow FKs to partial indexes; (b) inheritance/partition
-per role — splits one concept across two tables; (c) BEFORE INSERT
-trigger — rejected mechanism class (see DR-09); (d) tool-time only —
-precisely the "surgery" R-003 forbids.
-
-## DR-08 — Pinned snapshot_char_count makes offset bounds write-time law
-
-**Status:** DECIDED
-**Decision:** `evidence` and `chunks` carry `snapshot_char_count`, pinned
-by composite FK to the source's value; CHECKs then enforce
-`span_end ≤ snapshot_char_count` (and chunk equivalents) at write time
-(probes C03, C17). Byte-exact substring equality stays tool-time (blob
-bytes live in object storage).
-**Rationale:** L1's offsets law has a cheap schema half (bounds) and an
-expensive half (byte proof against blob bytes). Pushing the cheap half
-into DDL means out-of-range offsets can never exist even briefly; the
-pinned copy cannot drift because the FK rejects mismatched values.
-**Alternatives considered:** (a) plain FK + no pinned copy, bounds checked
-tool-time — offsets could exceed the snapshot with the schema watching;
-(b) storing snapshot text in PG for CHECK-able equality — violates D8
-(unbounded content → blobs); (c) triggers re-reading sources — rejected
-mechanism class.
-
-## DR-09 — Cross-table laws stay out of the DDL: tool-time + phase-gate
-
-**Status:** DECIDED
-**Decision:** The PoC laws that need to see OTHER rows — closure
-satisfy_one (terminal ∨ derives_from ∨ open frontier), terminal XOR
-derives_from, evidence edge_min (≥1 edge), conflicts ≥2 floor — are NOT
-expressed as triggers/constraint triggers. They live in the constraint
-catalog with two enforcement points: tool-time (the fused atomic graph ops
-refuse at the call — L5) and phase-gate (boundary sweeps over
-`v_claim_closure` and Q1V).
-**Rationale:** PostgreSQL CHECKs cannot contain subqueries; constraint
-triggers CAN but reintroduce hidden write-path magic the PoC deliberately
-moved away from (write-time refusal at a named tool surface, refusal text
-as spec). The catalog keeps every law visible with a named enforcement
-point and destination artifact; the DDL keeps only laws a single row can
-prove about itself (plus FK/UNIQUE across rows).
-**Alternatives considered:** (a) DEFERRABLE constraint triggers for each
-law — works mechanically, rejected for transparency and refusal-quality
-(a trigger error is not a refusal that teaches); (b) app-level sweep only,
-no tool-time refusal — the PoC's I08 lesson: boundary-only discovery is
-the failure mode, not the fix.
-
-## DR-10 — Frontier persistence: one table + retained history; mass snapshotted on phases
-
-**Status:** DECIDED
-**Decision:** Single `frontier_entries` table; closed rows never deleted
-(they carry `closed_at` + `closure_type`); per-phase mass is persisted as
-`phases.frontier_open`/`phases.frontier_mass` boundary snapshot columns
-(paired by `ck_phases_mass_pair`), not as a separate history table. Live
-mass reads from `v_frontier_mass`.
-**Rationale:** phase rows are already an append-only, per-round timeline —
-attaching the boundary snapshot to them gives mass history, decay queries,
-and floor checks with zero new tables and zero deletion paths; a separate
-`frontier_mass_history` table would duplicate the phase timeline's key
-space. (I20's shadow instrumentation becomes structural.)
-**Alternatives considered:** (a) separate mass-history table — rejected as
-duplicate timeline; (b) recompute mass from frontier history at query time
-only — leaves no durable per-phase record of what the transition law
-actually saw (mass floors must be auditable against the state that drove
-them); (c) mass on the frontier rows themselves (entry-level snapshotting)
-— wrong grain, mass is a queue property.
-
-## DR-11 — Frontier ordering: the PoC order, owned by a view, matched by an index
-
-**Status:** DECIDED
-**Decision:** The one listing order is `uncertainty*relevance DESC,
-claim_seq ASC, entry_id ASC` (PoC `order: uncertainty*relevance DESC,
-claim ASC`, tiebreak made total). `v_frontier_open` owns it; partial index
-`idx_frontier_open_order` covers its leading keys (quest_id, u×r DESC); the
-`quest_seq`/id tiebreaks resolve in the view's per-quest sort (the index's
-third key is `claim_id`, a random uuid — prefix match, not a full match).
-Callers (tool layer) apply caps.
-**Rationale:** L15 demands principled ordering on every listing surface —
-principled means defined once; a view + a prefix-covering index keeps every reader
-consistent and the order explainable in one place.
-**Alternatives considered:** (a) order in each caller's query — drift
-factory; (b) rank column maintained on write — derived data (L10 violation)
-plus write-path contention; (c) float mass — u,r are integers 1..5; integer
-mass is exact, ordered, and sum-safe.
-
-## DR-12 — One OPEN frontier entry per claim (schema); one ACTIVE WRITER per quest (deferred to ENTRY 4)
-
-**Status:** DECIDED
-**Decision:** Two different uniqueness laws, two different homes. (1)
-Re-posing a currently-open claim is refused by partial unique index
-`uq_frontier_open_per_claim` (`WHERE state = 'open'`) — kills the PoC
-class-f re-add storm at the storage layer while leaving closed history and
-future re-entry rounds free. (2) One-active-writer-per-quest (D5) is NOT a
-schema constraint here: a partial unique on unfinished sessions would also
-refuse the cold-boot successor session (killed sessions leave unfinished
-rows until reaped — L7 conflict). It is enforced by the orchestrator's
-launch path + reaper, specified in ENTRY 4 (R-043).
-**Rationale:** the two laws look symmetric but fail differently under kill
-semantics; the schema takes the one that cannot be violated legitimately.
-**Alternatives considered:** (a) partial unique index on sessions
-`WHERE ended_at IS NULL` — blocks cold-boot resume (L7 violation, the
-whole reason it is rejected); (b) advisory locks — runtime state, not
-durable law; invisible to ops.
-
-## DR-13 — Sessions always belong to a phase attempt (phase_id NOT NULL)
-
-**Status:** DECIDED
-**Decision:** `sessions.phase_id` is NOT NULL and pinned to the quest by
-composite FK. Work that precedes the first "real" phase (interactive
-briefing, topic decomposition) runs as decompose round 1, attempt 1.
-**Rationale:** D10's ledger chain session→phase→quest→user must be TOTAL —
-a nullable phase would punch a hole in cost attribution exactly for the
-human-in-the-loop sessions that are most interesting to attribute.
-**Alternatives considered:** (a) nullable phase_id with NULL-propagating
-ledger rows — cost rollups silently lose the briefing; (b) a synthetic
-"phase 0" kind — more enum surface for the same effect; decompose round 1
-already is the initiation phase in the ENTRY 6 shape.
-
-## DR-14 — Usage ledger granularity: one row per API call
-
-**Status:** DECIDED
-**Decision:** `usage_events` gets exactly one row per LLM/embedding API
-call (not per request batch, not per token bucket, not per session): kind,
-model, input_tokens, output_tokens, cost_usd nullable (NULL = local/free;
-seeded example present). Retries and failed-but-billed attempts each get
-their own row. The chain columns (session, phase, quest, user) are pinned
-by composite FKs; budget checks are rollups over this table (L10: used
-counters are never stored).
-**Rationale:** the call is the atomic billing event every provider reports;
-any coarser grain loses the retry/failure economics ENTRY 7's closure-cost
-metrics need; any finer grain (per-chunk) is provider-invisible.
-**Alternatives considered:** (a) per-session aggregates — loses retry
-economics and model swaps mid-session; (b) per-request rows with token
-arrays — nested data nobody queries without unnesting anyway; (c) also
-storing cumulative spend on quests — derived (L10) and racy under
-concurrent sessions.
-
-## DR-15 — UUID primary keys + per-quest claim ordinal (quest_seq)
-
-**Status:** DECIDED
-**Decision:** uuid PKs (`gen_random_uuid()`) everywhere; claims additionally
-carry `quest_seq` (dense per-quest ordinal, UNIQUE) — the K-alias source
-and the frontier ordering's `claim ASC` key. Alias minting and any
-model-facing "K12" rendering are tool-layer concerns (ENTRY 5).
-**Rationale:** uuids are graft/merge-safe (no renumbering when ENTRY 2
-copies or merges across quests — the PoC's per-store integer ids forced
-re-keying on `--from-corpus`) and insertable without coordination;
-quest_seq keeps the human/agent-facing ordering stable and cheap.
-**Alternatives considered:** (a) bigserial ids — global sequence contention
-and renumbering pain at graft time; (b) random base58 short ids as PK —
-same graft benefits as uuid with worse index locality and no native type;
-(c) urn AS primary key — hashes make terrible clustered keys and identity
-would then be mutable if the scheme ever versions.
-
-## DR-16 — Edges as two typed tables with position ordering
-
-**Status:** DECIDED
-**Decision:** `evidence_edges` (evidence→claim, relation
-supports/contradicts, ordered by position) and `claim_derivations`
-(claim→claim, ordered by position) — separate tables, no polymorphic edge
-table. Positions are unique per (source node, relation) —
-`uq_evidence_edges_positions`, `uq_claim_derivations_positions` — mirroring
-the PoC's ordered `edge_out` arrays.
-**Rationale:** the two edge classes have different endpoints, different
-laws (edge_min applies to evidence only; exclusion applies to derivations
-only), and different canonical queries; one table would need nullable
-endpoints + CHECK labyrinths and still couldn't express either law cleanly.
-**Alternatives considered:** (a) single `edges` table with kind + nullable
-from/to — weaker typing, laws become CHECK soup; (b) adjacency arrays on
-the node rows (PoC shape) — set semantics awkward in SQL, position
-updates rewrite rows, and cross-row FK integrity disappears; (c) JSONB
-edge lists — unqueryable by the canonical queries without unnesting
-everything.
-
-## DR-17 — Conflicts: junction table for sources; ≥2 floor at tool-time
-
-**Status:** DECIDED
-**Decision:** `conflict_sources` junction (PK `(conflict_id, source_id)`
-gives distinctness + FK integrity; agenda sources refused via the
-citable-only discriminator FK). The ≥2 floor is enforced by the
-conflict-creation path (detector-owned tool code), because SQL cannot
-count children in a CHECK, and sweep-checked at phase boundaries.
-**Rationale:** R-010 says "≥2 distinct by construction" — the construction
-is code; the schema keeps what rows exist honest (FKs, uniqueness, roles)
-and the floor lives where the construction lives.
-**Alternatives considered:** (a) `source_ids uuid[]` array with a
-cardinality CHECK — loses referential integrity (no array FKs) and
-distinctness needs non-CHECK-able logic anyway; (b) constraint trigger
-counting children — rejected mechanism class (DR-09); (c) denormalized
-source_count column + CHECK ≥2 — drifts, and CHECK can't prove it equals
-the junction.
-
-## DR-18 — quest_sources: quest corpus membership is an explicit junction
-
-**Status:** DECIDED (discovered mid-design)
-**Decision:** A quest's corpus is the explicit `quest_sources` set (staged
-seeds, agenda docs, quest fetches, from_corpus inheritance). The decompose
-gate (`v_unmined_sources`/`v_decompose_remaining`) is defined over it.
-**Rationale:** D3/D6 make sources per-USER, not per-quest — without
-membership, "unmined sources" is undefined (a user's whole library?) and
-corpus inheritance (R-021) has nothing to copy. The C43 agenda-exclusion
-lesson also lands here: the gate filters role inside the view.
-**Alternatives considered:** (a) quest-scoped sources (PoC shape) —
-contradicts D3 fetch-once-per-user sharing; (b) derive membership from
-evidence citations — unmined sources would be invisible to the gate that
-exists to mine them; (c) a jsonb source list on quests — no FK integrity.
-
-## DR-19 — Enumerations as text + CHECK IN (…)
-
-**Status:** DECIDED
-**Decision:** Every enum (source role, terminal type, frontier state,
-closure type, phase kind/state, session mode/driver, quest
-state/provenance, usage kind, edge relation) is `text` with a named CHECK
-constraint, not a PostgreSQL enum type.
-**Rationale:** adding a value later (e.g. the I21 pooled-estimate terminal
-type) is a one-line constraint swap instead of ALTER TYPE choreography;
-CHECK names appear verbatim in refusal messages (probe C13 greps them);
-text dumps/loads across PG versions without enum_oid hazards.
-**Alternatives considered:** (a) native enum types — type changes are
-painful, and labels-in-refusals are worse; (b) lookup tables with FKs —
-real overhead (join per read) for closed vocabularies that change with
-design iterations, not data.
-
-## DR-20 — Metabolism constants as config defaults, carried by quests.process_config
-
-**Status:** DECIDED
-**Decision:** The measured constants (DESIGN §9) are CONFIG DEFAULTS
-(implementation reads them from app config; quests may override via
-`process_config` jsonb), never hard-coded thresholds in drivers. This
-iteration fixes the names, values, and provenance; ENTRY 6's stop-rule
-catalog (R-059) consumes them.
-**Rationale:** R-018 asks for the constants as config defaults — the
-measured numbers are defaults with provenance, overridable per quest as
-live-rereadable steering (R-060), and the core model's job is to name and
-carry them, not to enforce them.
-**Alternatives considered:** (a) a `config_entries` key-value table now —
-scaffolding with no consumer until ENTRY 6; (b) constants baked into DDL
-(CHECKs on ratios) — metabolism is steering, not law; wrong layer.
-
-## DR-21 — Source timestamps: fetched_at is fetch completion; published_at is page-claimed
-
-**Status:** DECIDED
-**Decision:** `fetched_at` = when the fetch completed server-side (NOT the
-Exa-serve/proxy time); `published_at` = what the page claims (nullable —
-often unknowable). Whether `fetched_at` (and which timestamp) rides the
-human-facing footnote line is a rendering decision deferred to ENTRY 2
-(R-026), which owns footnote format.
-**Rationale:** two different facts that the PoC conflated in one open
-question; separating them now costs nothing and prevents the ledger from
-inheriting a proxy artifact as provenance.
-**Alternatives considered:** (a) also store proxy-served-at — provider
-detail, add when a consumer exists (ENTRY 3 pipeline); (b) published_at
-NOT NULL — most pages do not state it honestly or at all; forcing it
-invites fabrication.
-
-## DR-22 — usage_events provider-token detail columns (AMENDMENT, ruled by operator 2026-11-22)
-
-**Status:** DECIDED (I04 DR-12 proposal; operator ruling 2026-11-22:
-"a amend as proposed")
-**Decision:** (the applied patch) usage_events gains four additive
-columns — `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`
-(integer NOT NULL DEFAULT 0, CHECK ≥ 0) and `seed` (integer NULL, CHECK
-≥ 0). The fast-completions gem's Usage object already carries all of
-these values at the call site that writes the row (I04 R-046 spend
-recording); without them, cache-wall measurability (I04 FM-24) and
-L14 seed audit depend on fragile derivations.
-**Rationale:** the columns make the ledger honest about what providers
-actually charge for (cache reads/writes, reasoning) and make every
-served seed mechanically auditable per call.
-**Operator caveat, recorded verbatim:** "just know that not all
-providers are going to return exactly those keys. they all differ which
-is why we had to make a whole dialect system in fast-completions." →
-All four columns default 0/NULL; the dialect layer fills what the
-provider returns; absent keys stay default (the columns record FACTS,
-not obligations).
-**Alternatives considered:** deriving cache/reasoning splits
-post-hoc from raw wire logs — rejected: the gem discards unused keys
-at parse time, so the values are either recorded at the call site or
-lost; a separate usage_detail table — rejected: four scalars do not
-justify a join.
+**Alternatives considered:** (a) route the drained map back into `decompose` — rejected: BRIEF
+§4.2 gives breadth and library exactly one agenda round (R-B; amending it is the operator's).
+(b) a self-invented stop rule for a round that widens nothing — rejected: R-F (no new rule) and
+BRIEF L6 (never by the frontier's shape); the nets are the three budgets, SR-01 now pausing for
+these kinds, the 128-turn cap and the slow-stall rules. (c) leave breadth alone and fix only
+library — not taken: BRIEF L6 names both modes in one sentence and the breadth latch is the
+same defect (R-C). (d) a new phase kind for the build — rejected: R-F and R-B; the row is DATA
+and the kind already holds the surface.

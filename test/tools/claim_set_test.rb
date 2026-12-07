@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # claim_set — field updates on one claim (the fixture IS the acceptance
 # test). The renamed field-update tool: same `node` argument, same classes.

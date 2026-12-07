@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 require_relative "../support/mock_embeddings_server"
 
 # dedup_candidates — I03 family (d), transcribed (exact + near + hub seam).

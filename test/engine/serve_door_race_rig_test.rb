@@ -3,7 +3,7 @@
 require_relative "../test_helper"
 require "fast/completions"
 require_relative "../support/pipeline_fixtures"
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # The serve-door single-flight rig (I15 G3, BACKLOG H5): the TRULY-PARALLEL
 # regression gate for the chunk-ordinal construction race (the incident: two
@@ -24,6 +24,9 @@ require_relative "../tools/texts_test"
 # never-raw law rides the ToolRig teardown sweep; this rig also pins the
 # audit rows and outcomes directly.
 class ServeDoorRaceRigTest < Minitest::Test
+  # serve_door_race_rig — racing serve doors on separate connections (nfields/cmd_tuples for nil)
+  non_transactional! "racing serve doors on separate connections (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   N_FIBERS = 4 # DB_POOL=5 under fiber_concurrency: 4 fibers + the test fiber

@@ -427,9 +427,10 @@ class DrainPhaseTest < Minitest::Test
     instructions = contract.assemble_context(0)[:instructions]
 
     # The kind-keyed task text (a drain phase's prompt carries the frozen
-    # drain TASK line).
+    # drain line behind the SHARED PREAMBLE every kind's TASK: carries first
+    # since I19; the preamble-first order is pinned in settle_phase_test).
     assert_includes instructions,
-                    "TASK: ENDGAME DRAIN — the frontier plateaued with open entries " \
+                    "ENDGAME DRAIN — the frontier plateaued with open entries " \
                     "remaining: this phase closes the queue, it does not grow it."
     assert_includes instructions,
                     "Reseed restraint: frontier_add ONLY for a load-bearing need " \

@@ -5,52 +5,47 @@ require "fileutils"
 require "pathname"
 require "rbconfig"
 require "shellwords"
+require "tmpdir"
 require "uri"
 
-# The parallel test gate (the 2026-11-29 ask): `rake test` runs the suite in
-# N worker PROCESSES, each against its OWN database — a fresh clone of the
-# prepared test DB — and its OWN redis database. The suite's shared-state
-# seams make thread-level parallelism unsafe inside one process (config
-# tables are delete+insert re-seeded per test; census tests assert whole-
-# table state), so the isolation unit is the worker process with a
-# per-worker DATABASE_URL — the same law live_receipt.sh uses for scratch
-# receipts, and the reason `createdb -T` (kquest_test must be prepared and
-# connection-free for the template clone) is the provisioning step.
+# The SECOND Ruby command (I29 `suite-isolation`) — workers, never a gate.
+# `rake test` stays `test:serial` and THE gate; these two run the SAME suite in
+# N worker PROCESSES, each on its own database clone and Redis database:
 #
-#   rake test               # parallel (the AGENTS.md gate — same command)
-#   rake test:serial        # the single-process suite (CI/debug/one-file;
-#                           # the classic Rake::TestTask, defined in Rakefile)
-#   PARALLEL_WORKERS=1 ...  # parallel path, one worker (isolation, no split)
+#   rake test:parallel   the suite's FILES, sharded by measured cost across N workers
+#   rake test:sweep      every test METHOD alone in a fresh process on the fresh-prepare
+#                       state (BACKLOG D31's instrument), sharded across the same workers
 #
-# Balance: round-robin over files sorted by size (a runtime-free proxy —
-# the heavy files spread across workers first). Output is captured per
-# worker and printed whole as each worker lands, so a worker's summary and
-# failure details stay coherent lines, never interleaved mid-report.
+# The count equals the serial count BY CONSTRUCTION — the same files (a file that
+# `require_relative`s another test file is bound to it as ONE unit, so no class
+# runs twice), the same runnable methods — so no census compares anything; the
+# collector sums Minitest's own summary lines and prints ONE standard summary.
+#
+#   PARALLEL_WORKERS=N   override N (default min(nproc, 8), capped by the free Redis indexes)
+#   PARALLEL_WORKER...   (reserved; nothing reads a worker marker — a skip under a marker
+#                        would break agreement with the strict serial summary)
+#   SWEEP_FILTER=regex   run only the matching `Class#method` units (a shakedown, never a proof)
 
-desc "Run the test suite in parallel worker processes (per-worker isolated databases)"
-task :test do
-  ParallelTests.exec!
+%w[test:parallel test:sweep].each do |name|
+  desc name == "test:parallel" ? "The suite in N worker processes on per-worker DB clones (a second command — rake test stays test:serial, THE gate)" \
+                               : "Every test method ALONE in a fresh process on the fresh-prepare state, sharded across N workers (D31's sweep)"
+  task(name) { ParallelTests.launch(name) }
 end
 
 module ParallelTests
-  REDIS_DB_CAP = 8 # redis db 1..8 for workers (0 is dev's, never the suite's)
+  REDIS_DB_CAP = 8 # redis dbs 1..8 for workers (0 is dev's, never the suite's)
 
-  # The gate's seam against slow teardown (the 2026-11-29 hunt): a task
-  # running inline in the rake process burns 50-80s AFTER completion in
-  # rb_ec_exec_end_proc — END procs from the boot chain rake loads
-  # (measured with phase timing + process sampling; the identical
-  # orchestrator in a freshly-launched process exits the instant the
-  # clones drop). So the task EXECs a disposable orchestrator process in
-  # rake's place, and that process EXITS HARD past any teardown it might
-  # inherit: everything durable (worker logs, clone drops, the verdict)
-  # is flushed before run returns, so skipping END procs skips nothing.
-  def exec!
+  # The task EXECs a disposable orchestrator in rake's place (the proven shape:
+  # a task running inline in the rake process burns tens of seconds in END procs
+  # after the work is done). The orchestrator EXITS HARD past any teardown it
+  # might inherit; everything durable is flushed before run returns.
+  def self.launch(mode)
     boot = <<~RUBY
       require "rake"
       load #{File.expand_path(__FILE__).inspect}
       status = 0
       begin
-        ParallelTests.run
+        ParallelTests.run(#{mode.inspect})
       rescue SystemExit => e
         status = e.status.is_a?(Integer) ? e.status : 1
       rescue StandardError => e
@@ -64,218 +59,289 @@ module ParallelTests
 
   module_function
 
-  def run
+  # ── the orchestrator ───────────────────────────────────────────────────────
+
+  def run(mode)
     t0 = Time.now
-    workers = worker_count
-    template_db = db_name(env_value("DATABASE_URL", "postgres:///kquest_test"))
-    redis_url = env_value("REDIS_URL", "redis://localhost:6379/1")
-    redis_uri = URI.parse(redis_url)
-
     assert_tools!
+    # RULING 2026-12-05 (in-seat driver, notes/escalation-20261205T1130Z-i29-parallel-bytes-vs-gates.md):
+    # DATABASE_URL is read from ENV ONLY — no .env.test fallback — and an unset
+    # or empty URL aborts on the next line BEFORE any clone. .env.test names
+    # kquest_test (the CLI's own database), which must never be cloned.
+    template_url = ENV["DATABASE_URL"].to_s unless ENV["DATABASE_URL"].to_s.empty?
+    abort(REFUSE_UNSET_DB) unless template_url
+    template_db = db_name(template_url)
+    abort(REFUSE_DEV_DB) if template_db.end_with?("development") || ENV["DATABASE_URL"].to_s.include?("development")
     assert_template_db!(template_db)
-    @phase_t0 = Time.now
-
-    files = Dir.glob("test/**/*_test.rb").sort
-    raise "no test files found under test/**/*_test.rb" if files.empty?
-
-    groups = round_robin(files, workers)
+    redis_uri = URI.parse(env_value("REDIS_URL", "redis://localhost:6379/1"))
+    workers = worker_count(redis_uri)
     clones = (1..workers).map { |w| worker_db(template_db, w) }
+
+    units = mode == "test:sweep" ? sweep_units : file_units
+    abort("nothing to run — no test files found under test/**/*_test.rb") if units.empty?
+    groups = shard(units, workers)
+
     provision_clones!(template_db, clones)
-    provisioned = Time.now
+    t_workers = Time.now
+    results = run_workers!(mode, groups, clones, redis_uri)
 
-    results = run_workers!(groups, clones, redis_uri)
-    elapsed = Time.now.to_f - provisioned.to_f
-
-    puts format("\n%d workers · %d files · %.1fs wall (boot %.1fs · clones %.1fs · workers %.1fs)",
-                workers, files.size, elapsed,
-                @phase_t0 - t0, provisioned - @phase_t0, elapsed)
-    failures = results.select { |r| r[:status] != 0 }
-    if failures.empty?
-      puts "PASS — all #{workers} worker suites green"
-    else
-      failures.each { |r| puts "FAIL — worker #{r[:worker]} exited #{r[:status]} (log: #{r[:log]})" }
-      abort "parallel test run: #{failures.size} of #{workers} workers failed"
-    end
+    ok = collector(mode, results, workers: workers, units: units, t0: t0, t_workers: t_workers)
+    exit(ok ? 0 : 1)
   ensure
-    drop_started = Time.now
-    drop_clones!(clones || []) if clones
-    $stderr.puts format("(rake-test: clones dropped in %.1fs — task total %.1fs)",
-                        Time.now - drop_started, Time.now - t0)
+    drop_clones!(clones || [])
+    FileUtils.rm_rf(results.first[:scratch_dir]) if results&.first
   end
 
-  module_function :exec!
+  REFUSE_UNSET_DB = "DATABASE_URL must be exported (the prepared template the workers clone) — never kquest_test, never a development database"
+  REFUSE_DEV_DB = "refused: DATABASE_URL names a development database"
+  REDIS_DB_RANGE_REFUSED = "PARALLEL_WORKERS exceeds the free Redis indexes: workers take dbs 1..8 except REDIS_URL's own"
 
-  # ── provisioning ────────────────────────────────────────────────
-
-  # Worker databases end in `_test` BY LAW: hanami's test-env database_url
-  # hook (Hanami::DB::Testing.database_url) appends the suffix to any path
-  # not already carrying it — kquest_p1_test passes through unchanged,
-  # kquest_test_p1 would silently become kquest_test_p1_test and the
-  # worker would die on a missing database.
-  def worker_db(template_db, worker)
-    "#{template_db.sub(/_test\z/, '')}_p#{worker}_test"
-  end
-
-  # A fresh clone per run: schema drift is impossible (the clone is always
-  # the prepared template's exact image) and no worker DB accumulates cruft
-  # across runs. `createdb -T` requires zero live connections to the
-  # template — asserted by the clone succeeding. The TRUNCATE makes the
-  # clone HERMETIC regardless of the template's own leftovers: a killed
-  # serial run strands tenancy rows (users still referenced by quests),
-  # and the suite's own setup discipline — ReposTest wipes `users` blind —
-  # dies on the FK if a clone inherits them. `users` is the unified tenant
-  # root (G2), so one CASCADE covers every tenancy table; config tables
-  # (engine_config, tool_config) have no user FK and ride through
-  # untouched (the tests re-seed them anyway — the delete+insert law).
-  def provision_clones!(template_db, clones)
-    clones.each do |db|
-      sh!("dropdb --if-exists #{Shellwords.escape(db)}", "provisioning cleanup of #{db}")
-      sh!("createdb -T #{Shellwords.escape(template_db)} #{Shellwords.escape(db)}",
-          "cloning #{template_db} → #{db} (run `hanami db prepare` if this fails)")
-      sh!("psql -q -d #{Shellwords.escape(db)} -c 'TRUNCATE users CASCADE'",
-          "hermetic tenancy reset of #{db}")
-    end
-  end
-
-  def drop_clones!(clones)
-    clones.each do |db|
-      system("dropdb --if-exists #{Shellwords.escape(db)}", exception: false)
+  def assert_tools!
+    %w[createdb dropdb psql].each do |tool|
+      abort("missing #{tool} — the workers' clones are provisioned with it") unless system("command -v #{tool}", out: File::NULL)
     end
   end
 
   def assert_template_db!(template_db)
     out = `psql -lqt 2>/dev/null`.to_s
-    unless out.split("\n").any? { |l| l.split("|").first.to_s.strip == template_db }
-      abort "the test database #{template_db.inspect} does not exist — " \
-            "run `bundle exec hanami db prepare` first (the clone template)"
+    return if out.split("\n").any? { |l| l.split("|").first.to_s.strip == template_db }
+
+    abort("the prepared database #{template_db.inspect} does not exist — run `bundle exec hanami db prepare` first (the clone template)")
+  end
+
+  # Worker databases end in `_test` BY LAW: hanami's test-env database_url hook
+  # appends the suffix to any path not already carrying it.
+  def worker_db(template_db, worker)
+    "#{template_db.sub(/_test\z/, '')}_p#{worker}_test"
+  end
+
+  # SEQUENTIAL — createdb -T refuses a template another session is touching, so
+  # N concurrent clones off one template collide. dropdb first: a clone name
+  # left behind by a killed run never blocks the next run.
+  def provision_clones!(template_db, clones)
+    clones.each do |db|
+      sh!("dropdb --if-exists #{Shellwords.escape(db)}", "cleanup of #{db}")
+      sh!("createdb -T #{Shellwords.escape(template_db)} #{Shellwords.escape(db)}",
+          "cloning #{template_db} → #{db} (the template must be prepared and connection-free)")
     end
   end
 
-  def assert_tools!
-    %w[createdb dropdb psql].each do |tool|
-      abort "missing #{tool} — the parallel gate provisions per-worker clones with it" unless system("command -v #{tool}", out: File::NULL)
-    end
+  def drop_clones!(clones)
+    clones.each { |db| system("dropdb --if-exists #{Shellwords.escape(db)}", out: File::NULL, exception: false) }
   end
 
-  # ── the workers ──────────────────────────────────────────────────────
+  def worker_count(redis_uri)
+    free = (1..REDIS_DB_CAP).to_a - [redis_uri.path.to_s.delete_prefix("/").to_i]
+    requested = ENV["PARALLEL_WORKERS"]
+    n = requested ? [requested.to_i, 1].max : [Etc.nprocessors, REDIS_DB_CAP].min
+    abort(REDIS_DB_RANGE_REFUSED) if requested && n > free.size
 
-  # Threads spawn worker processes (IO.popen) and own their captured logs;
-  # every thread joins before the run reports. Each worker's whole output
-  # prints the moment it exits — coherent per-worker reports, never
-  # mid-line interleaving.
-  def run_workers!(groups, clones, redis_uri)
-    dir = File.expand_path("tmp/parallel_tests", Dir.pwd)
+    [[n, free.size].min, 1].max
+  end
+
+  # ── the workers ────────────────────────────────────────────────────────────
+
+  # One thread per worker owns its process(es) and log; every thread joins
+  # before the collector reads. A worker's whole output prints as it lands.
+  def run_workers!(mode, groups, clones, redis_uri)
+    dir = File.join(Dir.tmpdir, "kquest-parallel-#{Process.pid}")
     FileUtils.mkdir_p(dir)
-    groups.each_with_index.map do |files, index|
+    groups.each_with_index.map do |units, index|
       worker = index + 1
       log = File.join(dir, "worker-#{worker}.log")
       Thread.new do
-        env = {
-          "HANAMI_ENV" => "test",
-          "DATABASE_URL" => "postgres:///#{clones[index]}",
-          "REDIS_URL" => redis_url_with_db(redis_uri, worker),
-          "NOCOLOR" => "1",
-          # SERIAL-ONLY marking (the guard-lock rig): a test file whose setup
-          # `skip`s under KQUEST_TEST_WORKER runs ONLY in the serial suite —
-          # skipped runs still count in the census, so parallel == serial
-          # parity holds, and the skip is operator-visible (minitest prints it).
-          "KQUEST_TEST_WORKER" => worker.to_s
-        }
-        status = run_worker(env, files, log)
-        print_worker_report(worker, log, status)
-        {worker: worker, status: status, log: log}
+        env = worker_env(clones[index], redis_url_with_db(redis_uri, worker), worker)
+        statuses = run_worker(mode, env, units, log)
+        {worker: worker, log: log, statuses: statuses, scratch_dir: dir}
       end
     end.map(&:value)
   end
 
-  # `ruby f1 f2 f3` would run ONLY f1 (the rest ride as ARGV) — the files
-  # load explicitly through -e, one process per worker, minitest's autorun
-  # firing once at exit over everything loaded.
-  WORKER_BOOT = "ARGV.each { |f| require File.expand_path(f) }"
+  def worker_env(clone, redis_url, worker)
+    {
+      "HANAMI_ENV" => "test",
+      "DATABASE_URL" => "postgres:///#{clone}",
+      "REDIS_URL" => redis_url,
+      "NOCOLOR" => "1",
+      "PARALLEL_WORKER" => worker.to_s
+    }
+  end
 
-  def run_worker(env, files, log)
+  # `test:parallel`: ONE process per worker, its files loaded explicitly
+  # (`ruby f1 f2` would run ONLY f1 — the rest ride as ARGV).
+  PARALLEL_BOOT = "ARGV.each { |f| require File.expand_path(f) }"
+
+  # `test:sweep`: ONE process per METHOD (`-n /Klass#method/`), on the
+  # fresh-prepare state — the truncate + seeds reload below is exactly what
+  # `hanami db prepare` leaves on a migrated database, done AFTER the boot and
+  # BEFORE Minitest's autorun, so no earlier test can have registered anything.
+  # The reset is guarded (`defined?(Kquest::App)` — RULING 2026-12-05,
+  # notes/escalation-20261205T1150Z-i29-sweep-boot-guard.md): a test file that
+  # never boots the application cannot be reset and needs no reset — it touches
+  # neither the database nor Redis (test/middleware_integration_test.rb is the
+  # suite's only such file); such units run on their worker's clone as-is.
+  # Every file that boots the app keeps byte-for-byte the original behavior.
+  SWEEP_BOOT = <<~RUBY
+    file = ARGV.shift
+    require File.expand_path(file)
+    if defined?(Kquest::App)
+      conn = Kquest::App["db.gateway"].connection
+      tables = conn["select tablename from pg_tables where schemaname = 'public' and tablename <> 'schema_migrations' order by tablename"].map { |r| r[:tablename] }
+      conn.run("TRUNCATE \#{tables.join(', ')} RESTART IDENTITY CASCADE")
+      verbose, $VERBOSE = $VERBOSE, nil
+      load File.expand_path("config/db/seeds.rb")
+      $VERBOSE = verbose
+    end
+  RUBY
+
+  # Returns the per-unit exit statuses (parallel: one per worker; sweep: one per method).
+  def run_worker(mode, env, units, log)
     File.open(log, "w") do |io|
-      pid = spawn(env, RbConfig.ruby, "-Itest", "-e", WORKER_BOOT, *files, out: io, err: io)
-      Process.wait(pid)
-      $?.exitstatus
+      case mode
+      when "test:parallel"
+        [[boot(env, [RbConfig.ruby, "-Itest", "-Ilib", "-e", PARALLEL_BOOT, *units.map { |u| u.fetch(:files) }.flatten], io), "the worker's files"]]
+      when "test:sweep"
+        units.map do |unit|
+          io.puts "SWEEP_UNIT\t#{unit[:name]}"
+          # ANCHORED + escaped (I29 judge-applied ruled deviation, 2026-12-05 — notes/escalation-20261205T1600Z-i29-judge-sweep-anchor-and-stage-clones.md):
+          # Minitest's -n takes a REGEXP, so an unanchored /Klass#method/ also matched a
+          # longer sibling name in the same file and ran TWO methods in one process
+          # (ReposTest#test_users_by_github_uid ⊂ …_returns_nil_for_unknown). Every unit is
+          # exactly one method now.
+          [boot(env, [RbConfig.ruby, "-Itest", "-Ilib", "-e", SWEEP_BOOT, unit.fetch(:file), "-n", "/\\A#{Regexp.escape(unit.fetch(:name))}\\z/", "--seed", "1"], io),
+           "#{unit[:name]} (#{unit[:file]})"]
+        end
+      end
     end
   end
 
-  def print_worker_report(worker, log, status)
-    puts "\n════ worker #{worker}: #{status.zero? ? "PASS" : "FAIL"} " \
-         "(#{File.read(log).to_s[/\d+ runs?, \d+ assertions?[^,]*, \d+ failures?, \d+ errors?/i] || "no summary"}) ════"
-    puts File.read(log)
+  def boot(env, cmd, io)
+    pid = spawn(env, *cmd, out: io, err: io)
+    Process.wait(pid)
+    $?.exitstatus
   end
 
-  # ── grouping ─────────────────────────────────────────────────────────
+  # ── the units ──────────────────────────────────────────────────────────────
 
-  # Round-robin over size-sorted UNITS (the 921-vs-865 census catch): a
-  # test file that other test files require (texts_test — seven requirers)
-  # defines its Minitest class once per PROCESS, so spreading the cluster
-  # across workers re-ran the shared tests in every worker that loaded one.
-  # Union-find over require_relative *_test edges binds requirers to the
-  # shared file as one atomic unit; then the heavy units (phase_runner,
-  # loop_driver, operator_write) spread across workers first and the long
-  # tail fills in. The split is best-effort, never a correctness surface —
-  # the census (total runs == serial) is what the balance must not break.
-  def round_robin(files, workers)
-    units = file_units(files).sort_by { |unit| -unit.sum { |f| File.size(f) } }
-    groups = Array.new(workers) { [] }
-    units.each_with_index do |unit, index|
-      groups[index % workers].concat(unit)
-    end
-    groups
+  def test_files
+    Dir.glob("test/**/*_test.rb").sort
   end
 
-  def file_units(files)
-    parent = files.to_h { |f| [f, f] }
-    # walk to the root by REBINDING x — writing parent[x] = x instead would
-    # sever every walked node from its tree (the find that returned 157
-    # singletons: each union died at the group_by walk)
+  # A file that `require_relative`s another TEST file binds to it: the shared
+  # file's class is defined once per PROCESS, so splitting the cluster would
+  # re-run it in every worker that loads one. Union-find keeps each cluster
+  # whole; the unit's cost is the sum of its files'.
+  def file_units
+    parent = test_files.to_h { |f| [f, f] }
     find = ->(x) { x = parent[x] while parent[x] != x; x }
-    union = lambda { |a, b|
+    union = lambda do |a, b|
       ra = find.call(a)
       rb = find.call(b)
       parent[ra] = rb unless ra == rb
-    }
-    files.each do |f|
-      dir = File.dirname(f)
+    end
+    test_files.each do |f|
       File.readlines(f, chomp: true).each do |line|
         rel = line[/\s*require_relative\s+"([^"]+_test)"/, 1]
         next unless rel
 
-        # require_relative carries no extension and resolves relative to
-        # the requirer — normalize to the glob's relative form or the
-        # union never fires. Three census-round bugs live here: the missing
-        # .rb; the absolute-vs-relative key mismatch; and the un-normalized
-        # "../tools/texts_test" form (the queries requirers) that left
-        # texts_test running once per worker that held one — 905 runs to
-        # the serial 865, eight at a time.
-        target = Pathname.new(File.expand_path("#{rel}.rb", dir))
-                     .relative_path_from(Pathname.pwd).to_s
+        target = Pathname.new(File.expand_path("#{rel}.rb", File.dirname(f))).relative_path_from(Pathname.pwd).to_s
         union.call(f, target) if parent.key?(target)
       end
     end
-    files.group_by { |f| find.call(f) }.values
+    test_files.group_by { |f| find.call(f) }.values.map { |files| {files: files, cost: files.sum { |f| file_cost(f) }} }
   end
 
-  def worker_count
-    requested = ENV["PARALLEL_WORKERS"]
-    return [requested.to_i, 1].max if requested
-    [Etc.nprocessors, REDIS_DB_CAP].min
+  # Every runnable method, enumerated by Minitest itself in one boot (no
+  # autorun): exactly what `Minitest.run` would run, so the count equals the
+  # serial RUNS by construction.
+  def sweep_units
+    script = +<<~RUBY
+      require "minitest"
+      def Minitest.autorun; end # load the files, never run them (Minitest 6 autoruns unconditionally)
+      Minitest.seed = 1 # Minitest 6 seeds inside runnable_methods
+      ARGV.each { |f| require File.expand_path(f) }
+      Minitest::Runnable.runnables.each do |k|
+        k.runnable_methods.each do |m|
+          file = k.instance_method(m).source_location&.first
+          puts [file, "\#{k}\#\#{m}"].join("\t")
+        end
+      end
+    RUBY
+    out = IO.popen([RbConfig.ruby, "-Itest", "-Ilib", "-e", script, *test_files], &:read)
+    abort("SWEEP_ENUM_FAILED — the method enumerator exited #{$?.exitstatus}") unless $?.success?
+    filter = ENV["SWEEP_FILTER"] && Regexp.new(ENV["SWEEP_FILTER"])
+    @enumerated = out.lines.size
+    out.lines(chomp: true).map { |l| file, name = l.split("\t", 2); {file: file, name: name, cost: 1.1 + file_cost(file)} }
+             .reject { |u| filter && !filter.match?(u[:name]) }
+             .sort_by { |u| [-u[:cost], u[:file]] }
   end
 
-  # ── env plumbing ──────────────────────────────────────────────────────
+  # The measured per-file cost (Minitest's own `Finished in` for the file solo,
+  # refreshed by the operator; test/parallel_file_costs.tsv). An unknown
+  # file takes the table's median; no table → 1.0 each.
+  COSTS_TSV = "test/parallel_file_costs.tsv"
+  def file_cost(file)
+    costs = @costs ||= begin
+      path = File.expand_path(COSTS_TSV)
+      File.exist?(path) ? File.readlines(path, chomp: true).map { |l| l.split("\t") }.to_h { |f, c| [f, c.to_f] } : {}
+    end
+    @median ||= costs.values.sort[costs.size / 2] || 1.0
+    costs[file] || @median
+  end
 
-  # The DATABASE_URL's path segment is the database name (postgres URLs
-  # name the db after the leading slash: postgres:///kquest_test).
+  # Longest-processing-time-first onto the least-loaded worker.
+  def shard(units, workers)
+    groups = Array.new(workers) { [] }
+    loads = Array.new(workers, 0.0)
+    units.sort_by { |u| [-u[:cost], u[:files] ? u[:files].first : u[:name]] }.each do |u|
+      w = loads.each_with_index.min_by(&:first).last
+      groups[w] << u
+      loads[w] += u[:cost]
+    end
+    groups
+  end
+
+  # ── the collector ──────────────────────────────────────────────────────────
+
+  SUMMARY = /^(\d+) runs?, (\d+) assertions?, (\d+) failures?, (\d+) errors?, (\d+) skips?/
+
+  def collector(mode, results, workers:, units:, t0:, t_workers:)
+    totals = Hash.new(0)
+    failed_units = []
+    results.each do |r|
+      text = File.read(r[:log])
+      text.scan(SUMMARY).each { |runs, asserts, fails, errs, skips| %i[runs assertions failures errors skips].each_with_index { |k, i| totals[k] += [runs, asserts, fails, errs, skips][i].to_i } }
+      r[:statuses].each { |status, name| failed_units << "#{r[:worker]}\t#{status}\t#{name}" unless status.zero? }
+    end
+    puts format("PARALLEL %s workers=%d units=%d%s wall=%.1fs (clones %.1fs · workers %.1fs)", mode, workers, units.size,
+                mode == "test:sweep" ? " enumerated=#{@enumerated || units.size}#{ENV['SWEEP_FILTER'] ? ' FILTERED' : ''}" : "",
+                Time.now - t0, t_workers - t0, Time.now - t_workers)
+    results.each { |r| puts "worker #{r[:worker]}: #{r[:statuses].count { |s, _| s.zero? }}/#{r[:statuses].size} processes green (#{r[:log]})" }
+    puts "#{totals[:runs]} runs, #{totals[:assertions]} assertions, #{totals[:failures]} failures, #{totals[:errors]} errors, #{totals[:skips]} skips"
+    unless failed_units.empty?
+      puts "FAILED PROCESSES (worker, exit, unit/log):"
+      failed_units.each { |line| puts "  #{line}" }
+      results.each { |r| puts(File.read(r[:log])[/^  1\) (?:Failure|Error):.*\z/m] || File.readlines(r[:log]).last(40).join) if r[:statuses].any? { |s, _| !s.zero? } }
+    end
+    totals[:failures].zero? && totals[:errors].zero? && totals[:skips].zero? && failed_units.empty?
+  end
+
+  # ── env plumbing ───────────────────────────────────────────────────────────
+
+  # The DATABASE_URL's path segment names the database (postgres:///kquest_test).
   def db_name(url)
-    URI.parse(url).path.to_s.delete_prefix("/").then { |n| n.empty? ? "kquest_test" : n }
+    name = URI.parse(url).path.to_s.delete_prefix("/")
+    name.empty? ? abort(REFUSE_UNSET_DB) : name
   end
 
-  # .env.test is the config of record; a shell override (CI secrets, a
-  # scratch DB) wins over it, matching hanami/prepare's dotenv precedence.
+  # An EXPORTED value wins (the law: every Ruby command runs under the caller's
+  # own exported REDIS_URL); .env.test is the fallback, matching dotenv's
+  # no-override precedence. DATABASE_URL never passes through here — `run`
+  # reads it from ENV only (the ruling above): .env.test names kquest_test,
+  # the CLI's own database, which is never a clone template.
   def env_value(key, fallback)
+    return ENV[key].to_s if ENV.key?(key) && !ENV[key].to_s.empty?
+
     line = File.readlines(".env.test").find { |l| l.start_with?("#{key}=") } if File.exist?(".env.test")
     return fallback unless line
 
@@ -284,10 +350,11 @@ module ParallelTests
   end
 
   def redis_url_with_db(uri, worker)
-    uri.dup.tap { |u| u.path = "/#{worker}" }.to_s
+    free = (1..REDIS_DB_CAP).to_a - [uri.path.to_s.delete_prefix("/").to_i]
+    uri.dup.tap { |u| u.path = "/#{free[worker - 1]}" }.to_s
   end
 
   def sh!(cmd, what)
-    system(cmd, out: File::NULL) || abort("parallel test provisioning failed (#{what}): #{cmd}")
+    system(cmd, out: File::NULL) || abort("parallel provisioning failed (#{what}): #{cmd}")
   end
 end

@@ -10,7 +10,12 @@ evidence node in ONE call — exact and overlapping ranges attach the same
 way, never a cloned row (byte-shaving gains nothing: a shaved range attaches
 to the node it overlaps); an overlapping-but-distinct citation with nothing
 to attach is independently citable (an overlap note teaches); an exact
-duplicate with nothing to attach is refused.
+duplicate with nothing to attach is refused. The optional `independence`
+(independent | derives-from | same-sphere | unknown — the two referencing
+kinds name their source with `independence_of`) declares how the cited
+source could err, on its own row; the optional `relation` (supports |
+contradicts | undercuts | explains-away, default supports) is written on
+every edge the call lands.
 
 ### canonical
 
@@ -53,3 +58,43 @@ REFUSAL: FUSED-SHAPE: supports_new must be a non-empty array of field objects, e
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-20261121T-quest2-failure-taxonomy.md §1 class a
+
+### refusal: independence-unknown
+
+```
+REFUSAL: INDEPENDENCE-UNKNOWN: %{got} is not an independence kind — independence is one of independent, derives-from, same-sphere, unknown (a claim about how the cited source could err, declared on the cited source's own row); re-issue with independence:"independent", "derives-from", "same-sphere", or "unknown", naming the referenced source with independence_of:"<C-id>" for derives-from and same-sphere only
+```
+
+EVIDENCE: schema-law (ck_sources_independence_kind)
+
+### refusal: independence-of-required
+
+```
+REFUSAL: INDEPENDENCE-OF-REQUIRED: independence %{kind} NAMES the source it references, and the call carries no independence_of — %{src}'s declaration must say what it derives from or shares a sphere with; re-issue with independence:"%{kind}" AND independence_of:"<C-id>" (the referenced source's C-id or kb:src: urn — a source of this quest, never %{src} itself)
+```
+
+EVIDENCE: schema-law (ck_sources_independence_of)
+
+### refusal: independence-of-forbidden
+
+```
+REFUSAL: INDEPENDENCE-OF-FORBIDDEN: independence_of was given, but the call's independence names no source — %{src}'s declaration carries a reference ONLY for derives-from and same-sphere; drop independence_of when declaring independence:"independent" or "unknown", or pass independence:"derives-from" / "same-sphere" with independence_of:"<C-id>" naming what %{src} references
+```
+
+EVIDENCE: schema-law (ck_sources_independence_of)
+
+### refusal: independence-of-self
+
+```
+REFUSAL: INDEPENDENCE-OF-SELF: a source never references itself — %{src}'s declaration must name ANOTHER source of this quest (what it derives from or shares a sphere with); re-issue with independence_of:"<C-id>" naming that other source, or declare independence:"independent" with no independence_of
+```
+
+EVIDENCE: schema-law (ck_sources_independence_not_self)
+
+### refusal: relation-unknown
+
+```
+REFUSAL: RELATION-UNKNOWN: %{got} is not an evidence relation — relation is one of supports, contradicts, undercuts, explains-away (what the cited evidence does to every claim this call wires); re-issue with relation:"supports", "contradicts", "undercuts", or "explains-away", or omit relation for the default supports
+```
+
+EVIDENCE: schema-law (ck_evidence_edges_relation)

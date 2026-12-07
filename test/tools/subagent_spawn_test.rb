@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require "kernel/sync"
 
 # subagent_spawn — profile gate + band check + immediate return (the frozen

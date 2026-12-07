@@ -67,7 +67,7 @@ jobs:
           echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
       - run: bundle install
       - run: bundle exec hanami db prepare
-      - run: bundle exec rake test 2>&1 | tee /tmp/rake-test.log
+      - run: bundle exec rake test:serial 2>&1 | tee /tmp/rake-test.log
       - if: always()
         name: Summary
         run: |
@@ -76,6 +76,66 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           grep -E '^\d+ runs,' /tmp/rake-test.log >> "$GITHUB_STEP_SUMMARY" 2>&1 || true
           echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  # The SECOND command (I29 suite-isolation): the same suite in N worker
+  # processes, each on its own `createdb -T` clone of the prepared test database
+  # and its own Redis database. A cross-check of the serial gate, never the
+  # gate itself — `continue-on-error` keeps this job advisory; `ruby-tests`
+  # above (rake test:serial) is the gate, and this job's summary must AGREE
+  # with the serial summary's runs/assertions.
+  parallel-second-command:
+    needs: ruby-tests
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      HANAMI_ENV: test
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/kquest_test
+      REDIS_URL: redis://localhost:6379/1
+      SESSION_SECRET: test-secret-change-in-production-must-be-at-least-64-chars-min-padding-ok
+      BUNDLE_PATH: vendor/bundle
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
+        with:
+          path: vendor/bundle
+          key: bundle-ruby-${{ hashFiles('Gemfile.lock') }}
+          restore-keys: bundle-ruby-
+      - name: Install PostgreSQL 18 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+      - run: bundle install
+      - run: bundle exec hanami db prepare
+      - run: bundle exec rake test:parallel
 
   # The prior design checkers as regression law (I12 AC4; I15 additive),
   # scoped EXACTLY to I01–I03 + I07 + the migration fidelity harness: the I06
@@ -112,6 +172,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
+      - name: README census (the README's figures match the source)
+        run: script/readme_census.sh --check
       - name: Install PostgreSQL 18 client
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg

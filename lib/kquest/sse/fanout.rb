@@ -16,8 +16,11 @@ module Kquest
 
       @registry = {}
 
-      def self.for(key, redis)
-        @registry[key] ||= new(key, redis)
+      # `**options` are the constructor's timing seams (tests pre-register a
+      # fanout with a short heartbeat BEFORE the request; the action's own
+      # call passes none and memoizes the production default).
+      def self.for(key, redis, **options)
+        @registry[key] ||= new(key, redis, **options)
       end
 
       def self.stop(key)
@@ -27,15 +30,28 @@ module Kquest
       # client_factory: the constructor seam for the resilient loop's
       # dedicated clients (tests inject scripted flaky clients; production
       # gets the real Async::Redis one).
-      def initialize(key, redis, client_factory: nil)
+      # The timing seams (I28): every clock value the loop reads is a
+      # constructor keyword whose DEFAULT is the production constant above —
+      # the app constructs through `for(key, redis)` alone, so production
+      # runs exactly these defaults. Tests inject a short heartbeat, a fake
+      # `sleeper` and a recording `backoff` and assert the SCHEDULE instead
+      # of sleeping through it.
+      def initialize(key, redis, client_factory: nil, heartbeat_seconds: HEARTBEAT_SECONDS,
+                     failure_cap: FAILURE_CAP, backoff: nil, sleeper: nil)
         @key = key
         @redis = redis
         @client_factory = client_factory || -> {
           Async::Redis::Client.new(@redis.endpoint, protocol: @redis.protocol)
         }
+        @heartbeat_seconds = heartbeat_seconds
+        @failure_cap = failure_cap
+        @backoff = backoff || DEFAULT_BACKOFF
+        @sleeper = sleeper || ->(seconds) { Async::Task.current.sleep(seconds) }
         @subscribers = []
         @task = nil
       end
+
+      attr_reader :heartbeat_seconds
 
       def subscribe
         queue = Async::Queue.new
@@ -81,6 +97,12 @@ module Kquest
       # `release`).
       FAILURE_CAP = 10
 
+      # The backoff SCHEDULE: failure n waits n × BACKOFF_STEP_SECONDS, capped
+      # at BACKOFF_MAX_SECONDS (the 0.25 s / 2.0 s the loop always used).
+      BACKOFF_STEP_SECONDS = 0.25
+      BACKOFF_MAX_SECONDS = 2.0
+      DEFAULT_BACKOFF = ->(failures) { [failures * BACKOFF_STEP_SECONDS, BACKOFF_MAX_SECONDS].min }
+
       def start
         return if @task&.alive?
         @task = Async do
@@ -103,13 +125,13 @@ module Kquest
                 end
               rescue StandardError
                 failures += 1
-                break if failures > FAILURE_CAP
+                break if failures > @failure_cap
                 begin
                   dedicated&.close
                 ensure
                   dedicated = nil
                 end
-                Async::Task.current.sleep([failures * 0.25, 2.0].min)
+                @sleeper.call(@backoff.call(failures))
               end
             end
           ensure

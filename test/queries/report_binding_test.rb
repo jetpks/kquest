@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # report_binding — I02 §9/B1, transcribed.
 class ReportBindingQueryTest < Minitest::Test

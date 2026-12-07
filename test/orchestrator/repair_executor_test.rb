@@ -16,6 +16,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # class, the frozen 50th fixture) returns in-band teaching and audits
 # ok: false. Keyless (the mock rigs ARE the wires).
 class RepairExecutorTest < Minitest::Test
+  # repair_executor — the mutating repair call's audit row lands on another connection
+  non_transactional! "the mutating repair call's audit row lands on another connection"
+
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def setup

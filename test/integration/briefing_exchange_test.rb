@@ -26,6 +26,9 @@ require_relative "../../lib/kquest/ui/operator_write"
 # The I13 injected-sink pattern reads the transcript back (the MemorySink is
 # per-instance in test — Grounds §4.3).
 class BriefingExchangeTest < Minitest::Test
+  # briefing_exchange — the runner's load_quest beside the worker's own queries (nfields/cmd_tuples for nil)
+  non_transactional! "the runner's load_quest beside the worker's own queries (nfields/cmd_tuples for nil)"
+
   PAGE = {"url" => "https://example.test/briefing-primer",
           "title" => "The briefing primer",
           "text" => "The momentum decay horizon is measurable out of sample."}.freeze
@@ -89,6 +92,14 @@ class BriefingExchangeTest < Minitest::Test
         "byte-range evidence and claim nodes and seed the frontier.",
       "phase_task_text.synthesis" =>
         "Write the report FROM THE GRAPH.",
+      # I21 explore-survey: the breadth hand-off is set aside for this rig's
+      # duration (see the test), so no work-kind text is minted here.
+      # The SHARED PREAMBLE (quest restructure stage 2, I19): every kind's
+      # task text carries it at the ONE load site, so this mint carries it
+      # like the kind rows. The arc is unchanged — open_session! mints the
+      # decompose round, so the hand-off never consults briefing-init.
+      "phase_task_text.system-preamble" =>
+        "THE SYSTEM (every work phase carries this preamble — read it first).",
       "tools.web_provider" => nil
     }.each do |key, text|
       conn[:tool_config].where(key: key).delete
@@ -150,7 +161,7 @@ class BriefingExchangeTest < Minitest::Test
       deadline -= 1
       raise Minitest::Assertion, "timed out waiting for #{what}" if deadline.zero?
 
-      sleep 0.05
+      Async::Task.current.sleep(0.05) # the poll interval of a bounded wait on a REAL child process (the signoff tails) — the event is the condition, never the clock
     end
   end
 
@@ -158,6 +169,39 @@ class BriefingExchangeTest < Minitest::Test
 
   def test_the_keyless_exchange_and_both_signoff_tails
     quest_id = mint_quest_with_machinery
+    # I20 corroborate (I01 DR-25) ran this rig under a mode whose kind had
+    # not landed. I21 explore-survey: EVERY mode hands off from decompose, and
+    # this rig's scripted completions spy cannot drive a work-kind round (I20
+    # measured a settle round at 317 s; the I21 explore round never reaches
+    # its first completions call) — so the rig keeps the LEGACY arc by
+    # setting the four post-agenda hand-off rows aside for its duration
+    # (restored in ensure; the table is config data and the seeds re-heal).
+    # It proves the PRE-HAND-OFF machinery: the exchange, the sign-off, the
+    # worker's loop taking the autonomy hand-off, the loud pause. The
+    # hand-off itself is proven on the real runner for all four modes
+    # (explore_phase_test) and for the legacy-arc machinery
+    # (phase_runner_test / preview_boundary_test under breadth). I01 DR-29
+    # (2026-12-04) added a FIFTH row to the family — the report-mode decompose
+    # repeat that sits above the report hand-off — and it is set aside with
+    # them (report-only, so it could not fire under this rig's breadth mode
+    # anyway; the family is one unit). I01 DR-31 (2026-12-05, I26
+    # coverage-gate) added the SIXTH and SEVENTH — the report and the depth
+    # coverage repeats (`v_unbuilt_chapters > 0`), each above its hand-off —
+    # set aside with them by the same selector (report/depth-only, so
+    # neither could fire under breadth anyway). The COUNT below is the
+    # five-minute-hang tripwire: a new `quest_mode = …` decompose row that
+    # the selector caught silently would loop the scripted round forever —
+    # here it fails the count, loudly, before the worker starts.
+    handoff = conn[:phase_transitions]
+                       .where(from_phase: "decompose", event: "phase_complete")
+                       .where { guard.like("quest_mode =%") }
+                       .select(:ordinal, :from_phase, :event, :guard, :to_phase,
+                               :phase_kind_exit, :evidence).to_a
+    assert_equal 7, handoff.size,
+                 "the four mode hand-off rows (I19 report, I20 depth, I21 breadth/library) + the DR-29 report " \
+                 "repeat + the two DR-31 coverage repeats"
+    conn[:phase_transitions].where(ordinal: handoff.map { |r| r[:ordinal] }).delete
+    conn[:quests].where(id: quest_id).update(mode: "breadth")
     user = conn[:users].where(id: @user_id).first
 
     Sync do
@@ -225,6 +269,20 @@ class BriefingExchangeTest < Minitest::Test
       assert source.fetch(:urn).start_with?("kb:src:")
       assert_equal conn[:quests].where(id: quest_id).get(:topic), "Momentum decay"
 
+      # I01 DR-29 (2026-12-04): the staged agenda source now COUNTS toward
+      # v_decompose_remaining (role is provenance, never a citation
+      # permission — R-003). The scripted decompose round mines nothing, so
+      # under the legacy arc the counter-exit row would loop decompose
+      # forever; the rig mines the staged primer on the round's behalf so the
+      # arc advances exactly as this test documents (frontier rounds
+      # exhausted → synthesis → the loud pause).
+      conn[:evidence].insert(user_id: @user_id, quest_id: quest_id, source_id: source[:id],
+                             reading: "the primer's opening claim", byte_start: 0,
+                             byte_end: [8, source[:snapshot_byte_count]].min,
+                             snapshot_byte_count: source[:snapshot_byte_count])
+      assert_equal 0, (conn[:v_decompose_remaining].where(quest_id: quest_id).get(:unmined_citable) || 0),
+                     "the staged primer is mined — the legacy arc's counter reads 0"
+
       # The spend rows are AWAITED, never raced (the 2026-11-29 flake,
       # surfaced by the parallel suite's load): the carrier-landed await
       # gates on phases.result, and the last turn's usage row commits in
@@ -262,10 +320,11 @@ class BriefingExchangeTest < Minitest::Test
         conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1)
                      .get(:state) == "complete"
       end
-      # The arc's honest end: decompose's boundary advances per the table
-      # (the frontier rounds exhausted → not fb_eligible, nothing open →
-      # synthesis); the synthesis boundary with no standing report is the
-      # loud fallback pause — the worker exits on its own law.
+      # The arc's honest end (the LEGACY arc, hand-off rows set aside):
+      # decompose's boundary advances per the table (the frontier rounds
+      # exhausted → not fb_eligible, nothing open → synthesis); the synthesis
+      # boundary with no standing report is the loud fallback pause — the
+      # worker exits on its own law.
       verdict = worker_task.wait
       assert_equal :paused, verdict
       assert_equal "paused", conn[:quests].where(id: quest_id).get(:state)
@@ -279,7 +338,15 @@ class BriefingExchangeTest < Minitest::Test
       refute_nil decompose.fetch(:started_at), "the autonomous attempt STARTED the phase"
       refute_nil conn[:phases].where(quest_id: quest_id, kind: "synthesis").first,
                  "the boundary advanced per the transition table"
+    ensure
+      # the hand-off rows return (config data; the seeds re-heal regardless)
+      handoff&.reverse_each do |r|
+        conn[:phase_transitions].insert(r)
+      end
     end
+    assert_equal 7, conn[:phase_transitions].where(from_phase: "decompose", event: "phase_complete")
+                                         .where { guard.like("quest_mode =%") }.count,
+                 "the hand-off rows are restored (the four mode rows + the DR-29 repeat + the two DR-31 repeats)"
   end
 
   # ── the no-agenda twin (the honest sign-off tail) ──────────────────────

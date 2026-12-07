@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # frontier_close — close an OPEN entry; refuses closure regressions.
 class FrontierCloseTest < Minitest::Test

@@ -19,7 +19,7 @@ K2 [urn:claim:ff-net-poor] claim Firefighter pension plans …
 ### refusal: unknown-label
 
 ```
-REFUSAL: %{named} is not a graph label — legal labels: claim, evidence; label is a TOP-LEVEL key of the call, never a field value
+REFUSAL: %{named} is not a graph label — legal labels: claim, evidence; label is a TOP-LEVEL key of the call, never a field value; open questions are not a graph label — list them with frontier_list (filed=true beside a chapter, filed=false the unfiled map)
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-20261121T-quest2-teaching-patch.md §preflight 2 hunk 3

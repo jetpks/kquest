@@ -21,7 +21,14 @@ module Kquest
     # assembled prompt is a pure function of durable state + then-current
     # config (L13: config reads live at boundaries).
     class PhaseContract
-      DEFAULT_MAX_TURNS = 64
+      # The per-session turn cap — a BACKSTOP, never the bound (I04 DR-14, I31
+      # `turn-cap-and-wall`; operator ruling 2026-12-05: "we should raise the
+      # turn cap to 128 as well. the bounding shouldn't be turns, it should be
+      # the context window" / "finishers cap riding to 128 yes"). 64 ended four
+      # of 28 live sessions before any reached the wall; the context wall
+      # (FM-02 hard) is the bound for EVERY kind — the finishers ride the same
+      # cap. The quest-local `phase.max_turns` override keeps its shape.
+      DEFAULT_MAX_TURNS = 128
 
       # The THREE-ZERO DEFINITIONS (I06-RS A4 — defined ONCE here;
       # RepairContract and the turn-end remediation message reference this
@@ -160,7 +167,50 @@ module Kquest
           lines << "TOPIC_QUESTIONS (the briefing's decomposition — your anchors):"
           questions.each_with_index { |q, i| lines << "#{i + 1}. #{q}" }
         end
+        lines.concat(chapter_lines)
         lines.join("\n")
+      end
+
+      # THE SKELETON (I05 DR-16): the chapter list from the `chapters` TABLE
+      # (the source of truth — Kquest::Queries::ChapterSeed#plan's
+      # `position` is the chapter's position), rendered under the topic
+      # questions for EVERY kind, because every prompt is assembled through
+      # this one method: `chapter N answers question N`. Before this the
+      # prompt carried TOPIC_QUESTIONS 1..N and never said a skeleton
+      # existed — decompose r1 believed "no chapters yet" nineteen minutes
+      # after they were seeded. A chapter that is not `active` says so; a
+      # quest with no chapter rows says that too — never silence.
+      def chapter_lines
+        chapters = @conn[:chapters].where(quest_id: quest_id).order(:position).to_a
+        return ["CHAPTERS: none seeded"] if chapters.empty?
+
+        ["CHAPTERS (the skeleton — chapter N answers question N above):"] +
+          chapters.map do |c|
+            state = c.fetch(:state) == "active" ? "" : " (#{c.fetch(:state)})"
+            "CHAPTER #{c.fetch(:position)} — \"#{c.fetch(:title)}\"#{state}"
+          end
+      end
+
+      # THE COVERAGE LINE (I01 DR-31 — the operator's coverage ruling (2),
+      # 2026-12-04: OR over the four signals): the ACTIVE chapters no round
+      # has worked, read through the ONE reader the guard variable
+      # `v_unbuilt_chapters` reads (Kquest::Queries::ChapterCoverage — the
+      # prompt and the gate cannot disagree), position order, capped with
+      # the honest (+N more); zero renders `none` — never silence. Decompose
+      # ONLY: the one kind whose boundary repeats while the count is
+      # positive. A fixed cap, like FRONTIER TOP's 5 — never a config
+      # dependency the decompose prompt's assembly would newly require.
+      UNBUILT_CHAPTERS_CAP = 12
+
+      def unbuilt_chapters_line
+        unbuilt = Kquest::Queries::ChapterCoverage.new(conn: @conn).unbuilt(quest_id: quest_id)
+        return "UNBUILT CHAPTERS: none" if unbuilt.empty?
+
+        shown = unbuilt.first(UNBUILT_CHAPTERS_CAP)
+        line = "UNBUILT CHAPTERS (#{unbuilt.size}): " \
+               "#{shown.map { |c| "#{c.fetch(:position)} \"#{c.fetch(:title)}\"" }.join(', ')}"
+        line += " (+#{unbuilt.size - shown.size} more)" if unbuilt.size > shown.size
+        line
       end
 
       def topic_questions
@@ -187,7 +237,27 @@ module Kquest
                 "first part cannot assemble; seed the row (config/db/seeds.rb) — a config " \
                 "defect is caught loud at assembly, never silently"
         end
-        "TASK: #{text}"
+        "TASK: #{preamble_text}\n\n#{text}"
+      end
+
+      # The SHARED PREAMBLE (quest restructure stage 2, I19 `settle`; I01
+      # DR-24): ONE seeded, versioned row rides EVERY kind's task text,
+      # prepended here at the ONE load site. The prompt is the codebook
+      # (K69; truth-report §7.7) — every edit to the row is a logged
+      # instrument change. A missing row is a config defect caught loud at
+      # assembly, exactly like a missing kind text.
+      PREAMBLE_KEY = "phase_task_text.system-preamble".freeze
+
+      def preamble_text
+        line = tool_config[PREAMBLE_KEY]
+        text = line && Kquest::Tools.config_value(tool_config, PREAMBLE_KEY)
+        unless text
+          raise Kquest::Engine::Error,
+                "the system preamble row `#{PREAMBLE_KEY}` is missing (tool_config) — every " \
+                "kind's task text carries it (I19); seed the row (config/db/seeds.rb) — a " \
+                "config defect is caught loud at assembly, never silently"
+        end
+        text
       end
 
       # ── part 2: quest-local law overlays (R-064) ────────────────────────
@@ -207,6 +277,27 @@ module Kquest
 
       # ── part 3: the status/gate surface (the parity fields, exactly) ────
 
+      # The zero-laws block is KIND-AWARE (quest restructure stage 2, I19;
+      # the per-kind boundary contract — PhaseRunner::ZEROS_EXEMPT_KINDS): a
+      # kind the sweep does not halt is TAUGHT the contract it runs under,
+      # never the refusal — the dry-run, the boundary and the prompt read
+      # ONE list. Every other kind's text is byte-identical to the landed
+      # line.
+      def zero_laws_text
+        exempt = @phase &&
+                 PhaseRunner::ZEROS_EXEMPT_KINDS.include?(@phase.fetch(:kind))
+        if exempt
+          "GRAPH ZERO LAWS: the boundary's three-zeros sweep does NOT halt this " \
+          "phase kind — bare_claims / unreferenced / dual_arm_claims on the STATUS " \
+          "line are reported, and the queue below is what is owed: close what you " \
+          "can; what you cannot close honestly stays open and the next round " \
+          "sees it."
+        else
+          "GRAPH ZERO LAWS: the boundary's three-zeros sweep demands bare_claims=0, " \
+          "unreferenced=0, dual_arm_claims=0 before a phase may end."
+        end
+      end
+
       def status_surface
         snapshot = Kquest::Queries::StatusSnapshot.new(conn: @conn)
         status = snapshot.status_fields(user_id: @session.fetch(:user_id),
@@ -216,8 +307,7 @@ module Kquest
                                              session_id: @session.fetch(:id))
         "STATUS: #{status.map { |k, v| "#{k}=#{v}" }.join(' ')}\n" \
           "QUEST_STATUS: #{quest_status.map { |k, v| "#{k}=#{v}" }.join(' ')}\n" \
-          "GRAPH ZERO LAWS: the boundary's three-zeros sweep demands bare_claims=0, " \
-          "unreferenced=0, dual_arm_claims=0 before a phase may end. DEFINITIONS: " \
+          "#{zero_laws_text} DEFINITIONS: " \
           "#{THREE_ZERO_DEFINITIONS}. The STATUS line above carries all three " \
           "values — read them, do not guess them.\n" \
           "BUDGETS: the quest's web_calls=/tokens=/spend_usd= lines are the QUEST's " \
@@ -239,6 +329,7 @@ module Kquest
         if kind == "decompose"
           unmined = @conn[:v_unmined_sources].where(quest_id: quest_id).to_a
           parts << "UNMINED: #{unmined.map { |r| "#{r.fetch(:urn)} #{r.fetch(:title)}" }.join('; ')}"
+          parts << unbuilt_chapters_line
         end
         if kind == "descent"
           top = @conn[:v_frontier_open].where(quest_id: quest_id).limit(5).to_a
@@ -271,9 +362,148 @@ module Kquest
           line += " (+#{open.size - shown.size} more)" if open.size > shown.size
           parts << line
         end
+        if %w[settle corroborate].include?(kind)
+          # The SETTLE QUEUE (quest restructure stage 2, I19): the derived
+          # queue — the TWO counts v_settle_queue sums — listed the way the
+          # drain block lists its open needs (mass order, capped at
+          # ui.listing_cap.frontier with the honest (+N more) — never silent
+          # truncation). Needs first (owed questions filed beside a chapter),
+          # then claims (claims under active chapters that neither terminate
+          # nor close by derivation). Read through the ONE query the guard
+          # reads (SettleQueue): the prompt and v_settle_queue cannot
+          # disagree.
+          cap = Kquest::Tools.config_value(tool_config, "ui.listing_cap.frontier")
+          queue = Kquest::Queries::SettleQueue.new(conn: @conn).list(quest_id: quest_id, cap: cap)
+          needs = queue.fetch(:needs).map do |r|
+            "K#{r.fetch(:claim_seq)} #{r.fetch(:need)} (beside ch.#{r.fetch(:position)} " \
+            "\"#{r.fetch(:title)}\")"
+          end
+          needs << "(+#{queue.fetch(:needs_more)} more)" if queue.fetch(:needs_more).positive?
+          needs = ["none open"] if needs.empty?
+          parts << "SETTLE QUEUE (#{queue.fetch(:count)} owed): NEEDS: #{needs.join('; ')}"
+          claims = queue.fetch(:claims).map do |r|
+            "K#{r.fetch(:claim_seq)} #{r.fetch(:text)} (under ch.#{r.fetch(:position)} " \
+            "\"#{r.fetch(:title)}\")"
+          end
+          claims << "(+#{queue.fetch(:claims_more)} more)" if queue.fetch(:claims_more).positive?
+          claims = ["none open"] if claims.empty?
+          parts << "SETTLE QUEUE CLAIMS: #{claims.join('; ')}"
+        end
+        if kind == "settle"
+          # THE MAP (quest restructure stage 2, ENTRY 1 `map-visibility`;
+          # I05 DR-16 — the operator's ruling: settle may file; it's the
+          # honest shape): the UNFILED open questions beside the SETTLE
+          # QUEUE — the SAME reader's complement (SettleQueue#unfiled reads
+          # the one view filtered `chapter_id IS NULL`), mass order, the
+          # same cap and the honest (+N more). The unfiled are NOT owed
+          # (v_settle_queue never counts them); they become owed when the
+          # phase files one beside a chapter. `none unfiled` when empty.
+          cap = Kquest::Tools.config_value(tool_config, "ui.listing_cap.frontier")
+          map = Kquest::Queries::SettleQueue.new(conn: @conn).unfiled(quest_id: quest_id, cap: cap)
+          unfiled = map.fetch(:entries).map do |r|
+            "K#{r.fetch(:claim_seq)} #{r.fetch(:need)} (u#{r.fetch(:uncertainty)} " \
+              "r#{r.fetch(:relevance)} mass#{r.fetch(:mass)})"
+          end
+          unfiled << "(+#{map.fetch(:more)} more)" if map.fetch(:more).positive?
+          unfiled = ["none unfiled"] if unfiled.empty?
+          parts << "MAP (unfiled, #{map.fetch(:count)}): #{unfiled.join('; ')}"
+        end
+        if kind == "corroborate"
+          # The CORROBORATE LINES (quest restructure stage 2, I20 `corroborate`;
+          # I01 DR-25): the depth queue's LINES side — the closed accumulations
+          # and syntheses under active chapters whose terminal leaves reach
+          # fewer than two channels (K140: lines, not links; K60: a copy adds
+          # nothing) — in quest_seq then chapter order, each with its kind and
+          # its channel count, capped and overflowed like the settle listing.
+          # Read through the ONE query the guard reads (CorroborateQueue): the
+          # prompt and v_corroborate_queue cannot disagree.
+          cap = Kquest::Tools.config_value(tool_config, "ui.listing_cap.frontier")
+          queue = Kquest::Queries::CorroborateQueue.new(conn: @conn)
+                                                .list(quest_id: quest_id, cap: cap)
+          lines = queue.fetch(:lines).map do |r|
+            channels = r.fetch(:channels)
+            "K#{r.fetch(:quest_seq)} #{r.fetch(:text)} (#{r.fetch(:kind)}, #{channels} " \
+              "channel#{channels == 1 ? '' : 's'}, under ch.#{r.fetch(:position)} " \
+              "\"#{r.fetch(:title)}\")"
+          end
+          lines << "(+#{queue.fetch(:lines_more)} more)" if queue.fetch(:lines_more).positive?
+          lines = ["none owed"] if lines.empty?
+          parts << "CORROBORATE LINES (#{queue.fetch(:lines_count)} owed): #{lines.join('; ')}"
+        end
+        if %w[explore survey].include?(kind)
+          # The BREADTH / LIBRARY QUEUE (quest restructure stage 2, I21
+          # `explore-survey`; I01 DR-26): the map's never-worked entries in
+          # production order (the archive's order), bounded to the entries
+          # filed beside a chapter for `explore` (posed-but-untouched) and
+          # unbounded for `survey` (the whole map) — capped at
+          # ui.listing_cap.frontier with the honest (+N more), never silent
+          # truncation. Read through the ONE query the guard reads
+          # (ExploreQueue / SurveyQueue — one "untouched" predicate): the
+          # prompt and v_explore_queue / v_survey_queue cannot disagree.
+          # Each entry names the chapter it sits beside when it has one.
+          cap = Kquest::Tools.config_value(tool_config, "ui.listing_cap.frontier")
+          queue = if kind == "explore"
+                    Kquest::Queries::ExploreQueue.new(conn: @conn).list(quest_id: quest_id, cap: cap)
+                  else
+                    Kquest::Queries::SurveyQueue.new(conn: @conn).list(quest_id: quest_id, cap: cap)
+                  end
+          label = kind == "explore" ? "EXPLORE QUEUE" : "SURVEY QUEUE"
+          entries = queue.fetch(:entries).map do |r|
+            beside = r.fetch(:chapter_id) ? " (filed beside a chapter)" : ""
+            "K#{r.fetch(:claim_seq)} #{r.fetch(:need)}#{beside}"
+          end
+          entries << "(+#{queue.fetch(:more)} more)" if queue.fetch(:more).positive?
+          entries = ["none owed"] if entries.empty?
+          parts << "#{label} (#{queue.fetch(:count)} owed, production order): #{entries.join('; ')}"
+        end
+        if kind == "remediate"
+          # THE VIOLATIONS (I30 `remediate`, I01 DR-32): the three zeros NAMED
+          # — each zero's claims by K-name (quest_seq), the counts the STATUS
+          # line's own (StatusSnapshot#zero_violations reads the same three
+          # datasets the counts read — the prompt and the gate cannot
+          # disagree), capped at a fixed 12 per zero with the honest
+          # (+N more) (the UNBUILT CHAPTERS shape); `none` at zero — never
+          # silence. Then the refused kind this round returns to when the
+          # zeros hold (the return row's own guard value, read through the
+          # SAME GuardValues the boundary reads), never a guessed kind.
+          parts.concat(violations_lines)
+        end
         markers = carried_stop_markers
         parts << "STOP MARKERS: #{markers.join(' | ')}" unless markers.empty?
         parts.join("\n")
+      end
+
+      VIOLATIONS_CAP = 12
+      VIOLATION_LABELS = {bare_claims: "BARE CLAIMS", unreferenced: "UNREFERENCED CLAIMS",
+                          dual_arm_claims: "DUAL-ARM CLAIMS"}.freeze
+
+      def violations_lines
+        violations = Kquest::Queries::StatusSnapshot.new(conn: @conn)
+                                                    .zero_violations(quest_id: quest_id, cap: VIOLATIONS_CAP)
+        lines = ["VIOLATIONS (the three zeros this round must clear — K<n> is the claim's quest_seq; " \
+                 "the counts are the STATUS line's own):"]
+        VIOLATION_LABELS.each do |zero, label|
+          set = violations.fetch(zero)
+          shown = set.fetch(:seqs).map { |seq| "K#{seq}" }
+          line = "#{label} (#{set.fetch(:count)}): "
+          line += if shown.empty?
+                    "none"
+                  else
+                    shown.join(" ") + (set.fetch(:count) > shown.size ? " (+#{set.fetch(:count) - shown.size} more)" : "")
+                  end
+          lines << line
+        end
+        values = Kquest::Orchestrator::GuardValues.new(conn: @conn, quest: @quest, phase: @phase,
+                                                       config: @config, session_id: nil, watcher: nil)
+        resumes = values.value("resumes_kind")
+        lines << if resumes
+                   "RESUMES: #{resumes} — when the zeros hold, the boundary returns to a NEW round of this kind; " \
+                     "while they are red it starts another remediate round, up to the cap."
+                 else
+                   "RESUMES: none — no refused kind is recorded on this row; when the zeros hold the " \
+                     "boundary pauses loudly for the operator."
+                 end
+        lines
       end
 
       # The stop markers carried as provenance (I06 §5 item 4): the quest's

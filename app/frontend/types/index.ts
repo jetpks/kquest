@@ -63,6 +63,13 @@ export type QuestRow = {
   state: string
   provenance_kind?: string
   created_at?: string
+  // The quest's MODE — the question it asks (report | depth | breadth |
+  // library; quests.mode, NOT NULL DEFAULT 'report' since I19). Optional
+  // here like provenance_kind: the quest page's action (quest_show) always
+  // sends it and its header line renders it (quest restructure stage 2, I21
+  // `explore-survey`); the capped listings (dashboard, alerts) do not
+  // select it.
+  mode?: string
   // The I11 standby marker (quests.awaiting_inference_since): the derived
   // "waiting for inference since X" signal — a MARKER, never a lifecycle
   // state. Absent/null for quests not parked behind the inference thread.
@@ -180,24 +187,51 @@ export type ConsoleSnapshot = {
   token_budget: number
   spend_used_usd: string
   spend_budget_usd: string
+  // The four token legs (U16) — cumulative display totals; the budget line
+  // above is the SR-03 sum of the four billed legs.
+  token_legs: {
+    input_tokens: number
+    output_tokens: number
+    cache_read_tokens: number
+    cache_write_tokens: number
+    reasoning_tokens: number
+    cost_usd: string
+  }
+  // The hidden caps that bound a quest (U16): the per-session turn backstop
+  // and SR-01's phase cap, with the phases launched so far.
+  caps: { turns: number; phases: number; phases_used: number }
   claims: number
   evidence: number
   bare_claims: number
   unreferenced: number
+  dual_arm_claims: number
   frontier_open: number
   frontier_mass: number
   decompose_remaining: number
-  phase: { kind: string; round_no: number; attempt_no: number; state: string } | null
+  phase: {
+    kind: string
+    round_no: number
+    attempt_no: number
+    state: string
+    started_at: string | null
+    session_id: string | null
+    session_started_at: string | null
+    model: string | null
+    turns: number
+    tool_calls: number
+    context_tokens: number | null
+    context_window: number | null
+  } | null
 }
 
 export type ConsoleProps = {
   quest: QuestRow
   snapshot: ConsoleSnapshot
-  parity_line: string
   menus: MenuRow[]
   alert_param?: string | null
   ladder_passes: CappedListing<LadderPassRow>
   stop_rules: StopRuleRow[]
+  reopen: { mode: string; kind: string | null }
   lifecycle: CappedListing<LifecycleEvent>
   mutes: CappedListing<MuteRow>
   session: OperatorSessionRow | null
@@ -221,11 +255,78 @@ export type TranscriptLine =
   | { kind: 'final'; body: string }
   // `body` rides ONLY when the payload exceeded the excerpt clamp
   // (server law: absent = excerpt IS the whole payload) — the chat renders
-  // a Collapsible expand for the clamped ones. The blob keeps verbatim
-  // bytes either way; the clamp notes itself when it fires.
+  // it as the tool row's input/output code block, expanded. The blob keeps
+  // verbatim bytes either way; the clamp notes itself when it fires.
   | { kind: 'tool_call'; tool: string; excerpt: string; body?: string }
   | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; body?: string }
   | { kind: 'salvage'; body: string; marked: boolean }
+
+// The agent pane's line shape (lib/kquest/ui/console_agent_log.rb): every
+// line carries a stable global seq — the pane's identity, its scroll-up
+// cursor, and its GC boundary. ONE definition, shared by the Console page
+// and the chat module's agent entry (the one-rendering-law's type half).
+export type AgentLine =
+  | { kind: 'session'; label: string; started_at: string; seq: number }
+  | { kind: 'thinking'; body: string; seq: number }
+  | { kind: 'assistant'; body: string; seq: number }
+  | { kind: 'tool_call'; tool: string; excerpt: string; seq: number }
+  | { kind: 'tool_result'; tool: string; excerpt: string; is_error: boolean; seq: number }
+  | { kind: 'teaching'; body: string; seq: number }
+
+// The in-flight turn's BLOCKS — the streaming edge (2026-12-01). The pane's
+// live STATE is the turn's blocks in order: thinking, text and tool calls
+// (name + the arguments as streamed) — so the pane streams thinking AS
+// THINKING (an open reasoning row) and a call AS A CALL (a running tool
+// row), never one jumbled tail.
+//
+// Each agent.live frame on the wire is a PER-DELTA INCREMENT (the
+// operator's ruling: pass every engine event straight through — the ~1/s
+// coalescing read as a jarring chunk per second): `delta` carries exactly
+// the op that event produced. The pane ACCUMULATES the ops into the blocks
+// (AGENTS.md: increments accumulate). A `tool_call` op with `append: true`
+// extends the last call's arguments; any other op appends to the last block
+// of its type or opens a new one. The windowed read's `live` is the same
+// state as a snapshot (`blocks`) — the truth layer, which may replace.
+export type LiveBlock =
+  | { type: 'thinking'; text: string }
+  | { type: 'text'; text: string }
+  | { type: 'tool_call'; tool: string; arguments: string }
+export type LiveOp =
+  | { type: 'thinking'; text: string }
+  | { type: 'text'; text: string }
+  | { type: 'tool_call'; tool: string; arguments: string; append?: boolean }
+export type AgentLive = { kind: 'live'; blocks: LiveBlock[] }
+
+// The live blocks' display bounds. Text blocks are NOT clamped: a long
+// thinking block keeps its whole text as it streams (the operator,
+// 2026-12-01: "text falls off the top of long thinking blocks, but it
+// should not expire off the top" — the old 4,000-char tail clamp did
+// exactly that). A call's arguments keep the head up to LIVE_ARGS_CAP — the
+// same bound the server applies to the persisted line.
+export const LIVE_ARGS_CAP = 4_000
+
+export function applyLiveOps(prev: AgentLive | null, ops: LiveOp[]): AgentLive {
+  const blocks: LiveBlock[] = prev ? prev.blocks.map((b) => ({ ...b })) : []
+  const last = () => blocks[blocks.length - 1]
+  for (const op of ops) {
+    if (op.type === 'tool_call') {
+      const l = last()
+      if (op.append && l && l.type === 'tool_call') {
+        l.arguments = (l.arguments + op.arguments).slice(0, LIVE_ARGS_CAP)
+      } else {
+        blocks.push({ type: 'tool_call', tool: op.tool, arguments: op.arguments.slice(0, LIVE_ARGS_CAP) })
+      }
+      continue
+    }
+    const l = last()
+    if (l && l.type !== 'tool_call' && l.type === op.type) {
+      l.text = l.text + op.text
+    } else {
+      blocks.push(op.type === 'thinking' ? { type: 'thinking', text: op.text } : { type: 'text', text: op.text })
+    }
+  }
+  return { kind: 'live', blocks }
+}
 
 // A still-`enqueued` operator turn (the open session's service order — the
 // worker consumes ORDER BY seq).
@@ -253,4 +354,98 @@ export type BriefingProps = {
   stream_url: string
   console_url: string
   view_url: string
+}
+
+// ── the grade view (quest restructure stage 2, I22 `report-view`) ──────────
+
+// A claim's GRADE — Kquest::Queries::ClaimGrade's vocabulary (the one reader
+// of the graph); the words themselves ride the server's vocabulary prop
+// (Kquest::Ui::ClaimGrades), never the page.
+export type ClaimGrade =
+  | 'established' | 'independent-attested' | 'single-source' | 'circular'
+  | 'synthesis' | 'residual' | 'open'
+
+export type GradeCounts = Record<ClaimGrade, number>
+
+export type GradeWord = { grade: ClaimGrade; label: string; reading: string }
+
+// A rival span: a non-`supports` edge on the claim (contradicts / undercuts /
+// explains-away) — the rival set, named where it exists.
+export type RivalSpan = {
+  relation: string
+  evidence_id: string
+  reading: string
+  source_id: string
+  byte_start: number
+  byte_end: number
+}
+
+// A warrant span: one evidence row bearing on the sampled claim — its own
+// (`via: 'own'`) or a terminal leaf's (`via: 'K<n>'`) — with the byte
+// coordinates the serve route slices.
+export type WarrantSpan = {
+  evidence_id: string
+  relation: string
+  reading: string
+  source_id: string
+  source_urn: string
+  byte_start: number
+  byte_end: number
+  snapshot_byte_count: number
+  via: string
+}
+
+export type SampledClaim = {
+  claim_id: string
+  quest_seq: number
+  text: string
+  grade: ClaimGrade
+  terminal_type: string | null
+  kind: string | null
+  channels: number
+  sources: number
+  leaf_channels: number
+  own_channels: number
+  rivals: number
+  rival_set: RivalSpan[]
+  path_closed: boolean
+  derived_arm: boolean
+  cosine: number | null
+  why: string
+  spans: WarrantSpan[]
+  spans_total: number
+  spans_more: number
+}
+
+export type ViewChapter = {
+  id: string
+  position: number
+  title: string
+  state: 'active' | 'further_work' | 'retired'
+  warranted: number
+  sampled: number
+  rows: SampledClaim[]
+  grades: GradeCounts
+}
+
+export type ReportView = {
+  vocabulary: GradeWord[]
+  voice: string
+  totals: GradeCounts
+  claims: number
+  chapters: ViewChapter[]
+  default_tab: 'report' | 'view'
+}
+
+// The serve route's JSON (GET /quests/:id/graph/evidence/:evidence_id/span —
+// Graph::Actions::EvidenceSpan): the cited snapshot byte range, byte-pinned.
+export type EvidenceSpan = {
+  evidence_id: string
+  source_urn: string
+  byte_start: number
+  byte_end: number
+  reading: string
+  snapshot_byte_count: number
+  cited_text: string
+  verified: boolean
 }

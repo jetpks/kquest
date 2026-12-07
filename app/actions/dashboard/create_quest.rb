@@ -3,12 +3,23 @@
 module Kquest
   module Actions
     module Dashboard
-      # POST /quests — CREATE QUEST (I16 Part 3): the pre-briefing form
-      # (topic + budgets + routing map) into a `quests` row — state `active`,
-      # provenance `fresh`, process_config/model_config from the form's
-      # routing map. It creates the ROW ONLY: no session, no worker, no
-      # briefing (the interactive briefing is I17's console half; the
-      # launcher owns worker boot and finds the quest on its own tick).
+      # POST /quests — CREATE QUEST (I16 Part 3; U18, 2026-12-06): the
+      # one-submit create door. The topic (a textarea on the new-quest page) +
+      # budgets + routing map + mode become a `quests` row — state `active`,
+      # provenance `fresh`, process_config/model_config from the form's routing
+      # map, `mode` = the question the quest asks (quest restructure stage 2,
+      # I21 `explore-survey`; I01 DR-26) — validated against the LIVE
+      # `ck_quests_mode` catalog, never a Ruby list; a blank mode is the
+      # column's own default, `report`.
+      #
+      # The operator's 2026-12-06 ruling (U18): ONE form submission must land
+      # in a LIVE briefing. After the row is inserted the composed half opens
+      # the briefing session through the LANDED launch gate
+      # (`OperatorWrite.open_session!` — the operator seizes the write gate,
+      # the decompose round-1 mint per I01 DR-13) and redirects into
+      # `/quests/:id/briefing`. A session that cannot open (a live holder, a
+      # missing model) never loses the row: it flashes the refusal and lands
+      # on the quest view, where the briefing door is.
       class CreateQuest < Kquest::Action
         include Kquest::Deps["db.gateway"]
 
@@ -25,18 +36,34 @@ module Kquest
           spend_budget_usd = spend_budget(req.params[:spend_budget_usd], errors)
           model_config = config_param(req.params[:model_config], "model_config", errors)
           process_config = config_param(req.params[:process_config], "process_config", errors)
+          mode = mode_param(req.params[:mode], errors)
 
           return halt_unprocessable(res, errors) unless errors.empty?
 
           quest_id = conn[:quests].insert(
             user_id: user.id, topic: topic, state: "active", provenance_kind: "fresh",
             web_call_budget: web_call_budget, token_budget: token_budget,
-            spend_budget_usd: spend_budget_usd,
+            spend_budget_usd: spend_budget_usd, mode: mode,
             model_config: Sequel.lit("?::jsonb", JSON.generate(model_config)),
             process_config: Sequel.lit("?::jsonb", JSON.generate(process_config))
           )
-          redirect_with_flash(res, "/quests/#{quest_id}",
-                              notice: "Quest created — next: run the interactive briefing to launch the worker.")
+          quest = conn[:quests].where(id: quest_id).first
+          begin
+            Kquest::Ui::OperatorWrite.open_session!(
+              conn, user: {id: user.id, username: user.username}, quest: quest
+            )
+          rescue Kquest::Engine::Error => e
+            # The row survives a refused session (the write gate may be held,
+            # or no model is configured for decompose). Name the failure and
+            # land on the quest view — never a bare 422 to a full-page POST.
+            return redirect_with_flash(
+              res, "/quests/#{quest_id}",
+              alert: "the quest was created, but the briefing session did not open — #{e.message}"
+            )
+          end
+
+          redirect_with_flash(res, "/quests/#{quest_id}/briefing",
+                              notice: "Quest created — the briefing session is open; tell the agent what you are after.")
         end
 
         private
@@ -49,6 +76,15 @@ module Kquest
           # teaching line, never a DB CHECK 500.
           if value.negative?
             errors << "#{name} must not be negative"
+            return 0
+          end
+          # I01 DR-27: the upper-bound twin — a budget past the column's own
+          # ceiling (read from the live catalog) is the teaching 422 too. The
+          # 2026-12-03 19:02:54 incident: a token budget past the int4 wall
+          # was `PG::NumericValueOutOfRange` at the INSERT, a 500.
+          ceiling = Kquest::Ui::BudgetCap.ceiling(conn, name)
+          if value > ceiling
+            errors << Kquest::Ui::BudgetCap.refusal(name, ceiling)
             return 0
           end
           value
@@ -67,6 +103,23 @@ module Kquest
         rescue ArgumentError, TypeError
           errors << "spend_budget_usd must be a decimal"
           BigDecimal("0")
+        end
+
+        # The quest's mode — the question it asks (report | depth | breadth |
+        # library) — validated against the LIVE `ck_quests_mode` catalog
+        # (OperatorWrite.quest_modes, the phase_kinds twin); a blank is the
+        # column's own default. The 422's teaching line names the admitted
+        # modes and what a mode is — never a DB CHECK 500.
+        def mode_param(raw, errors)
+          value = raw.to_s.strip
+          return "report" if value.empty?
+
+          admitted = Kquest::Ui::OperatorWrite.quest_modes(conn)
+          return value if admitted.include?(value)
+
+          errors << "mode must be one of #{admitted.join(', ')} — the question this quest asks " \
+                     "(its work kind); got \"#{value}\""
+          "report"
         end
 
         # The routing map rides the form as a JSON object string; a missing

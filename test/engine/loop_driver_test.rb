@@ -34,8 +34,12 @@ class LoopDriverTest < Minitest::Test
     def encode(_payload) = [0] * tokens
   end
 
+  # `pause_at_ceiling:` (I31 — the hard wall's law is the CALLER's statement):
+  # nil omits the keyword, so every other case proves the DEFAULT (true =
+  # pause-and-present, today's behavior) — only the end-and-route case passes
+  # false, the value PhaseRunner#drive_session states for a work phase.
   def build_engine(contract:, tools: [], config_overrides: {}, max_retries: 0, tenancy: nil,
-                   publisher: nil, sleeper: nil, context_tokens: nil)
+                   publisher: nil, sleeper: nil, context_tokens: nil, pause_at_ceiling: nil)
     tenancy ||= mint_user!(PipelineFixtures.mint_tenancy(conn))
     @user_id = tenancy[:user_id]
     conn[:llm_providers].where(name: "driver-test-provider").delete
@@ -81,6 +85,7 @@ class LoopDriverTest < Minitest::Test
                                             # = 8192−512 = 7680, warn = 6912
                                             tokenizer: context_tokens ? FakeTokenizer.new(context_tokens) : nil,
                                             publisher: publisher,
+                                            **(pause_at_ceiling.nil? ? {} : {pause_at_ceiling: pause_at_ceiling}),
                                             # the drain window's sleeper records like the
                                             # governor's — no test ever sleeps for real
                                             sleeper: sleeper || ->(s) { @sleeps << s })
@@ -101,6 +106,43 @@ class LoopDriverTest < Minitest::Test
     end
     contract.define_singleton_method(:max_turns) { max_turns }
     contract
+  end
+
+  # The 2026-12-06 console bug: `context_tokens_peak` measured the contract's
+  # turn-independent assembly (its message half is the INITIAL user message),
+  # so the peak froze at the first turn's ~5k while the provider saw 19.5k —
+  # the console's context bar never moved. The measure must read the REAL
+  # request body: the accrued conversation on `@chat.messages`.
+  def test_the_context_measure_reads_the_accrued_conversation_not_the_assembly
+    message = Struct.new(:body) do
+      def to_h = {role: "assistant", content: body}
+    end
+    driver = Kquest::Engine::LoopDriver.allocate
+    driver.instance_variable_set(
+      :@chat, Struct.new(:messages).new([message.new("the accrued reply")])
+    )
+    payload = driver.send(:context_payload, {instructions: "the system prompt", messages: []})
+    assert_includes payload, "the system prompt", "the system slot still counts"
+    assert_includes payload, "the accrued reply",
+                    "the measured payload is the request body (@chat.messages), never just the assembly"
+  end
+
+  # I28: the provider's tokenizer is loaded ONCE per encoding name and shared
+  # by every driver in the process (the packaged load is ~0.4 s of gunzip +
+  # parse and never varies — the driver is built per session, so the suite
+  # paid it on every construction). The injected `tokenizer:` seam bypasses
+  # the memo entirely (the band tests above depend on that).
+  def test_the_encoding_load_is_memoized_per_encoding_name_and_the_injected_tokenizer_bypasses_it
+    first = Kquest::Engine::LoopDriver.tokenizer_for("r50k_base")
+    assert_kind_of Gigatoken::Tokenizer, first
+    assert_same first, Kquest::Engine::LoopDriver.tokenizer_for("r50k_base"),
+                 "one tokenizer per encoding name — the second ask returns the loaded one"
+    refute_same first, Kquest::Engine::LoopDriver.tokenizer_for("cl100k_base"),
+                 "keyed by the encoding name"
+
+    driver, = build_engine(contract: text_contract(max_turns: 1), context_tokens: 12)
+    assert_instance_of FakeTokenizer, driver.instance_variable_get(:@tokenizer),
+                       "the injected tokenizer is the driver's own — it never consults the memo"
   end
 
   # FM-01 (reclassified 2026-11-28): an empty completion is TRANSPORT-CLASS —
@@ -162,10 +204,26 @@ class LoopDriverTest < Minitest::Test
                  "the persisted turn carries the pane's line mapping"
     refute_nil turn.fetch("phase_kind"), "the boundary fields ride the turn"
 
-    live = events.find { |t, _| t == "agent.live" }[1]
-    assert_match(/the streamed turn|tool/i, live.fetch("body").to_s,
-                 "the in-flight deltas streamed (throttled, the pane's live tail)")
-
+    # agent.live is a PER-DELTA PASS-THROUGH (2026-12-01): every gem event
+    # publishes its increment at once as a structured op — no ~1/s
+    # coalescing — so the pane streams thinking AS THINKING and a call AS A
+    # CALL, token by token; the pane accumulates the ops. (The publisher
+    # double records the Ruby hashes: the frame's top level is string-keyed
+    # like the agent.turn frame, the ops symbol-keyed like its lines; the
+    # wire JSON-round-trips both.)
+    lives = events.select { |t, _| t == "agent.live" }.map { |_, d| d }
+    assert lives.size >= 2, "one frame per engine event — the start, the argument delta(s), the text"
+    lives.each do |frame|
+      assert_equal "live", frame.fetch("kind")
+      refute frame.key?("body"), "the jumbled single-body live shape is gone"
+      assert_equal 1, frame.fetch("delta").size, "a delta frame carries exactly its own increment"
+    end
+    ops = lives.flat_map { |f| f.fetch("delta") }
+    start_op = ops.find { |o| o[:type] == "tool_call" && !o[:append] }
+    assert_equal "calc", start_op.fetch(:tool), "the call's START carries its name — it renders as a running tool row before the result"
+    assert(ops.any? { |o| o[:type] == "tool_call" && o[:append] && o[:arguments].include?("{") },
+           "its argument deltas stream as text")
+    assert_equal({type: "text", text: "the streamed turn"}, ops.last, "the text delta streams verbatim, in order")
     # THE ORDERING PIN (the 2026-11-28 live catch): the turn's tool result
     # rides the SAME agent.turn as the blocks, AFTER them — the blob's own
     # order (final, then its tool_result lines), the shape the windowed
@@ -229,6 +287,43 @@ class LoopDriverTest < Minitest::Test
                "the session is banked at the boundary"
     assert_equal 8000, conn[:sessions].where(id: @session_id).get(:context_tokens_peak),
                  "the real observed peak lands on the session row (the tripwire reads it)"
+  end
+
+  # I31 (I04 DR-14 — END-AND-ROUTE, operator ruling 2026-12-05: "4. should
+  # be end-and-route" / "the bounding shouldn't be turns, it should be the
+  # context window"): when the CALLER states the work-phase law
+  # (`pause_at_ceiling: false` — what PhaseRunner#drive_session passes for a
+  # work phase), the hard wall ends the session at the turn boundary with NO
+  # supervisor call — the quest is NOT paused, no lifecycle row, no DR-06
+  # menu record on the phase row (the runner banks the session and writes the
+  # wall as provenance on the COMPLETED round) — and the driver's hard-band
+  # note carries the record: the measured tokens, the usable window, the
+  # percent, the ceiling menu record. The default (omitted) stays
+  # pause-and-present — the case above.
+  def test_FM02_the_hard_wall_ends_the_session_without_a_pause_when_the_caller_states_end_and_route
+    @mock.script([{type: :text, content: "one turn is enough to cross the hard wall"}])
+    driver, = build_engine(contract: text_contract, context_tokens: 8000, pause_at_ceiling: false)
+
+    verdict = nil
+    Sync { verdict = driver.run }
+
+    assert_equal :ceiling_ended, verdict, "the same raw verdict — the classification is the runner's"
+    assert_equal "active", conn[:quests].where(id: @quest_id).get(:state),
+                 "end-and-route: NO pause — the quest never leaves active"
+    assert_empty conn[:quest_lifecycle_events].where(quest_id: @quest_id),
+                 "no lifecycle transition — nothing stopped or paused"
+    refute conn[:phases].where(id: @phase_id).first[:result].to_s.include?('"ceiling"'),
+           "no DR-06 menu record on the phase row — the wall's provenance is the runner's write"
+    assert_equal 8000, conn[:sessions].where(id: @session_id).get(:context_tokens_peak),
+                 "the real observed peak still lands on the session row (SR-16's measure)"
+    wall = driver.result_notes.find { |n| n[:ceiling] == "hard" }
+    refute_nil wall, "the hard-band note — the wall's evidence"
+    assert_equal 8000, wall[:context_tokens]
+    assert_equal 7680, wall[:window_tokens], "hard = 8192 − 512 for the test provider"
+    assert_equal 104, wall[:percent]
+    assert_equal "A swap-at-the-wall", wall[:menu][:options].first, "the ceiling menu record rides the note as provenance"
+    assert_equal "DR-06: the RUNTIME OPERATOR DECIDES — never truncate a live context mid-flight", wall[:menu][:rule]
+    assert_equal 1, driver.result_notes.count { |n| n[:ceiling] == "hard" }, "once"
   end
 
   # The 2026-11-28 ruling: WARN IS NOT A STOP. The warn band (6912-7679

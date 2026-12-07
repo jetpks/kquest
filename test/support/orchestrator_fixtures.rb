@@ -115,7 +115,11 @@ module OrchestratorFixtures
 
   # A full-table sweep (the substrate action tests' setup_db discipline,
   # extended): for the tests whose view is GLOBAL (the launcher, the slice
-  # routes) — the shared test db starts empty.
+  # routes) — the shared test db starts empty. The sweep's deletes roll back
+  # with each test under the transactional default (I29), so it can never
+  # clear another test's rows — and its callers' views are quest/graph-scoped,
+  # so no blind `users` delete (D23): a fresh-per-test database is the
+  # default's own law.
   def sweep_all(conn)
     conn[:report_citations].delete
     conn[:report_versions].delete
@@ -136,11 +140,14 @@ module OrchestratorFixtures
     conn[:quest_sources].delete
     conn[:sources].delete
     conn[:frontier_entries].delete
+    conn[:chapter_claims].delete
+    conn[:chapter_builds].delete # I01 DR-30 (I25): FKs onto chapters and phases
+    conn[:claims].update(built_for_chapter_id: nil) # I01 DR-30 (I25): FKs onto chapters
+    conn[:chapters].delete
     conn[:claims].delete
     conn[:sessions].delete
     conn[:phases].delete
     conn[:quests].delete
-    conn[:users].delete
     nil
   end
 
@@ -172,6 +179,10 @@ module OrchestratorFixtures
     conn[:quest_sources].where(user_id: user_id).delete
     conn[:sources].where(user_id: user_id).delete
     conn[:frontier_entries].where(user_id: user_id).delete
+    conn[:chapter_claims].where(user_id: user_id).delete
+    conn[:chapter_builds].where(user_id: user_id).delete # I01 DR-30 (I25): FKs onto chapters and phases
+    conn[:claims].where(user_id: user_id).update(built_for_chapter_id: nil) # I01 DR-30 (I25): FKs onto chapters
+    conn[:chapters].where(user_id: user_id).delete
     conn[:claims].where(user_id: user_id).delete
     conn[:sessions].where(user_id: user_id).delete
     conn[:phases].where(user_id: user_id).delete
@@ -186,5 +197,20 @@ module OrchestratorFixtures
     conn[:tool_config].delete
     conn[:web_providers].delete
     nil
+  end
+
+  # The SHARED PREAMBLE row (quest restructure stage 2, I19): every kind's
+  # task text carries it at the ONE load site (PhaseContract#task_text), so
+  # every contract-assembly setup that mints its own kind row mints this one
+  # too — the cleanup sweep above empties tool_config (the standing law).
+  PREAMBLE_ROW = "phase_task_text.system-preamble".freeze
+
+  def seed_preamble(conn)
+    conn[:tool_config].where(key: PREAMBLE_ROW).delete
+    conn[:tool_config].insert(key: PREAMBLE_ROW, num_value: nil,
+                              text_value: "THE SYSTEM (every work phase carries this preamble — " \
+                                          "read it first).",
+                              provenance: "test-minted config data")
+    PREAMBLE_ROW
   end
 end

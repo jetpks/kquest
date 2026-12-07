@@ -3,7 +3,7 @@
 require_relative "../test_helper"
 require "fast/completions"
 require_relative "../support/pipeline_fixtures"
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # The allocation-lock rig (the 2026-11-30 display-race fix): batch tool
 # calls run as CONCURRENT fibers, each in its own transaction on its own
@@ -34,21 +34,18 @@ require_relative "../tools/texts_test"
 #     rest in-band DUPLICATE-LABEL refusals — zero raw constraint blows
 #     (the check-then-insert guard is atomic under the lock).
 #
-# SERIAL-ONLY by the KQUEST_TEST_WORKER marking (the guard-lock rig's own
-# law): four fibers each hold a pooled connection under forced contention
-# (the DB_POOL=5 budget) — a parallel worker skips, skips count as runs,
-# and the parallel == serial census parity holds.
+# The rig opts out of the transactional default (the class-level
+# non_transactional! below): four fibers each hold a pooled connection under
+# forced contention (the DB_POOL=5 budget).
 class AllocationLockRigTest < Minitest::Test
+  # allocation_lock_rig — racing allocations on separate connections (nfields/cmd_tuples for nil)
+  non_transactional! "racing allocations on separate connections (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   N_FIBERS = 4 # DB_POOL=5 under fiber_concurrency: 4 fibers + the test fiber
 
   def setup
-    # SERIAL-ONLY marking — the FIRST statement, before any fixture minting.
-    skip "the allocation-lock rig is SERIAL-ONLY: its four fibers each hold a " \
-         "pooled connection under forced contention (the DB_POOL=5 budget — " \
-         "KQUEST_TEST_WORKER marks the parallel workers that must not run it)" if ENV["KQUEST_TEST_WORKER"]
-
     mint
     @supervisor = Kquest::Engine::SessionSupervisor.new(conn: conn)
     @supervisor.live_sessions.add(@session.fetch(:id))

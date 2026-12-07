@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # source_grep — pattern → the chunk windows containing the matches ± context
 # chunks; adjacent served chunks MERGE into windows; the parcels render with

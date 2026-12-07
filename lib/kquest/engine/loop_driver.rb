@@ -5,6 +5,7 @@ require "gigatoken"
 require "json"
 
 require_relative "inference_busy"
+require_relative "../ui/console_agent_log"
 
 module Kquest
   module Engine
@@ -25,12 +26,27 @@ module Kquest
     #   assemble_context(turn)  → {instructions: String, messages: [Message]}
     #   terminal?(turn:, chat:) → Boolean
     #   max_turns               → Integer
+    #
+    # `pause_at_ceiling:` — the hard wall's LAW for this session (I04 DR-14, I31
+    # `turn-cap-and-wall`; operator ruling 2026-12-05: "4. should be
+    # end-and-route"). The driver knows no phase kind (the engine layer never
+    # reads the transition vocabulary): the CALLER states the law. `true` (the
+    # default — every constructor that states nothing keeps today's behavior
+    # byte-identically: the finishers' phase sessions, the operator's briefing
+    # and repair exchanges, the ladder) is pause-and-present — the DR-06 menu
+    # recorded on the phase row, the session ended at the ceiling, the quest
+    # paused. `false` — PhaseRunner#drive_session passes it for a WORK phase —
+    # is end-and-route: the session ends at the turn boundary with NO supervisor
+    # call (no menu record, no pause); the runner banks the session, marks the
+    # round COMPLETE with the wall as provenance, and the boundary routes.
+    # The warn band is not this seam's (pressure, never a stop — unchanged).
     class LoopDriver
       attr_reader :chat, :turns
 
       def initialize(conn:, desk:, harness:, ledger:, budgeter:, watch:, governor:,
                      supervisor:, contract:, config:, tools: [], chat: nil,
-                     publisher: nil, sleeper: ->(s) { sleep s }, tokenizer: nil)
+                     publisher: nil, sleeper: ->(s) { sleep s }, tokenizer: nil,
+                     pause_at_ceiling: true)
         @conn = conn
         @config = config
         @desk = desk
@@ -48,7 +64,7 @@ module Kquest
         # tokenizer via gigatoken (packaged encodings load offline; the
         # row declares which). Tests inject a fixed-count double for
         # precise band placement.
-        @tokenizer = tokenizer || Gigatoken::Tokenizer.load(desk.tokenizer_encoding)
+        @tokenizer = tokenizer || self.class.tokenizer_for(desk.tokenizer_encoding)
         @harness.register!(@chat, tools: tools) # the registration IS the restriction (I05 §8)
         @turns = 0
         @result_notes = []
@@ -57,14 +73,11 @@ module Kquest
         @leak_teaches = 0
         @last_request_fingerprint = nil
         @last_served_seed = nil
-        # The 2026-11-28 streaming pane: the in-flight turn's deltas buffer
-        # (throttled onto the quest stream as agent.live) + its clock.
-        @live_buffer = +""
-        @live_last_publish = 0.0
         # FM-02 bookkeeping: the one-per-band ops signal + the one-per-session
         # warn note (warn is pressure, not a stop — it never ends anything)
         @ceiling_signal_band = nil
         @warn_noted = false
+        @pause_at_ceiling = pause_at_ceiling
         # The pane's tool-result cursor: results ride agent.turn (the same
         # event as the blocks, in the blob's own order — final, then its
         # tool_result lines; ConsoleAgentLog renders the same shape). The
@@ -72,6 +85,19 @@ module Kquest
         # landed above the thinking that produced them — publish order ≠
         # conversation order, the 2026-11-28 live catch).
         @published_tool_seq = 0
+      end
+
+      # The encoding load is ~0.4 s of gunzip + parse and NEVER varies within
+      # a process (the driver is built per session, so the serial suite paid
+      # the load on every construction — I28). One tokenizer per encoding
+      # name, memoized at the class: the driver only ever ENCODES with it
+      # (read-only), so a shared tokenizer is behaviorally the per-driver
+      # load it replaces. The injected `tokenizer:` test seam is unchanged
+      # and never touches the cache; a failed load raises every time (only
+      # a loaded tokenizer is memoized).
+      def self.tokenizer_for(encoding)
+        @tokenizers ||= {}
+        @tokenizers[encoding] ||= Gigatoken::Tokenizer.load(encoding)
       end
 
       # Observability notes (budget routes, ceiling exits, shrink records) —
@@ -200,23 +226,33 @@ module Kquest
       # E-NOECHO: the assembled context carries NO model/config identity
       # strings — identity lives in `sessions.model`/`usage_events.model`
       # only (I04 §5.5).
+      #
+      # Two scopes, deliberately different:
+      # - the E-NOECHO scan reads the contract's ASSEMBLY (what the contract
+      #   injects — the model's own utterances are not the contract's echo);
+      # - the token measure reads the REAL request body. The contract's
+      #   assembly is turn-independent (its message half is the initial user
+      #   message), so the accrued conversation lives on `@chat.messages`.
+      #   Reading only the assembly froze `context_tokens_peak` at the first
+      #   turn's ~5k while the provider saw 19.5k (the 2026-12-06 bug: the
+      #   console's context bar never moved).
       def apply_context!(context)
         identity_strings = [@desk.row[:model_id], @desk.row[:base_url], @desk.row[:name]]
         haystack = [context[:instructions].to_s,
                     *context[:messages].map { |m| m.to_h.to_s }].join("\n")
         leaked = identity_strings.compact.select { |s| !s.empty? && haystack.include?(s) }
+        payload = context_payload(context)
         raise Error, "prompt-echo prohibition (E-NOECHO): the assembled context carries model/config " \
                      "identity string(s) #{leaked.inspect} — identity lives in sessions.model/" \
                      "usage_events.model only; fix the phase contract's assembly" if leaked.any?
 
         # FM-02's honest measure (the 2026-11-28 token ruling): tokenize
-        # the ASSEMBLED CONTEXT — the actual payload the model is about to
-        # see — with the provider's own tokenizer. GB/s BPE makes the
-        # full-window count a per-turn non-event. The bands compare this
-        # count to the provider's window; the running peak lands on the
-        # sessions row (the tripwire view and the SR-15/SR-16 guard read
-        # it — token-accurate, never an estimate).
-        tokens = @tokenizer.encode(context_payload(context)).size
+        # the ACTUAL payload the model is about to see with the provider's
+        # own tokenizer. GB/s BPE makes the full-window count a per-turn
+        # non-event. The bands compare this count to the provider's window;
+        # the running peak lands on the sessions row (the tripwire view and
+        # the SR-15/SR-16 guard read it — token-accurate, never an estimate).
+        tokens = @tokenizer.encode(payload).size
         @budgeter.record_context_tokens!(tokens)
         @conn[:sessions].where(id: @desk.session.fetch(:id))
                         .update(context_tokens_peak: Sequel.lit(
@@ -225,13 +261,13 @@ module Kquest
         nil
       end
 
-      # The assembled request as text for tokenization: the instructions
-      # plus every message rendered as its wire JSON (≈ the provider's
+      # The request as text for tokenization/echo-scan: the system
+      # instructions plus the ACCRUED conversation (≈ the provider's
       # chat-template rendering within a few percent — deterministic and
       # slightly conservative, never a byte heuristic).
       def context_payload(context)
         [context[:instructions].to_s,
-         *context[:messages].map { |m| JSON.generate(m.to_h) }].join("\n")
+         *@chat.messages.map { |m| JSON.generate(m.to_h) }].join("\n")
       end
 
       def persist_turn(final:, turn:, stop_reason:)
@@ -254,53 +290,54 @@ module Kquest
       end
 
       # ── the streaming pane's events (the 2026-11-28 SSE ask: the pane
-      # rides the quest stream — agent.live carries the in-flight turn's
-      # thinking/text (throttled, ~1/s), agent.turn carries the persisted
-      # turn's blocks. Tool results ride agent.result (the harness's
-      # on_result seam, wired by the phase runner). Payload shapes are the
-      # pane's own line kinds; the pane assigns local seqs (the server's
-      # global seq assignment is a stable prefix, so the orders agree).
+      # rides the quest stream). agent.live is a PER-DELTA PASS-THROUGH
+      # (2026-12-01, the operator's ruling: "streaming straight through to
+      # the frontend exactly when and where we get it from the engine" —
+      # the old ~1/s throttle coalesced tokens into a jarring chunk per
+      # second): every gem event publishes its INCREMENT at once, as a
+      # structured op — a thinking delta, a text delta, a tool call's start
+      # (its name) and its argument deltas — so the pane streams thinking
+      # AS THINKING (an open reasoning row) and a call AS A CALL (running,
+      # arguments growing), and the reader follows token by token. The pane
+      # ACCUMULATES the ops (AGENTS.md: increments accumulate; the
+      # persisted turn and the windowed read are the truth layer). The
+      # transport is pass-through end to end (XADD per event → XREAD BLOCK 0
+      # fanout → per-entry SSE write), so nothing else buffers. agent.turn
+      # carries the persisted turn's blocks AND its tool results, in the
+      # conversation's own order, and clears the pane's live state.
       def tap_live!(event)
+        op = live_op(event)
+        return nil unless op
+        @publisher&.publish_quest(@desk.session.fetch(:quest_id), "agent.live",
+                                  {"quest_id" => @desk.session.fetch(:quest_id).to_s,
+                                   "session_id" => @desk.session.fetch(:id).to_s,
+                                   "phase_id" => @desk.session.fetch(:phase_id).to_s,
+                                   "kind" => "live",
+                                   "delta" => [op]})
+        nil
+      end
+
+      # One gem event → one live op (the pane's LiveOp shape), or nil for
+      # events the pane does not render. `append: true` extends the last
+      # block of that type; otherwise the pane opens a new block.
+      def live_op(event)
         case event.type
-        when :thinking_delta, :text_delta
-          @live_buffer << event.delta.to_s
-          maybe_publish_live!
+        when :thinking_delta
+          {type: "thinking", text: event.delta.to_s}
+        when :text_delta
+          {type: "text", text: event.delta.to_s}
+        when :tool_call_start
+          block = Array(event.partial&.content)[event.content_index.to_i] || {}
+          {type: "tool_call", tool: block[:name].to_s, arguments: ""}
+        when :tool_call_delta
+          {type: "tool_call", tool: "", arguments: event.delta.to_s, append: true}
         end
-        nil
-      end
-
-      LIVE_PUBLISH_MIN_S = 1.0
-      LIVE_BODY_CAP = 4_000
-
-      # The tail clamp: body[-CAP, CAP] is NIL for bodies shorter than the
-      # cap (a negative index past the start) — clamp, never slice blind.
-      def live_clamp(body)
-        body.length > LIVE_BODY_CAP ? body[-LIVE_BODY_CAP, LIVE_BODY_CAP] : body
-      end
-
-      def maybe_publish_live!
-        return unless @publisher && !@live_buffer.empty?
-
-        now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        return if now - @live_last_publish < LIVE_PUBLISH_MIN_S
-
-        @live_last_publish = now
-        session = @desk.session
-        body = @live_buffer.dup
-        @live_buffer.clear
-        @publisher.publish_quest(session.fetch(:quest_id), "agent.live",
-                                 {"quest_id" => session.fetch(:quest_id).to_s,
-                                  "session_id" => session.fetch(:id).to_s,
-                                  "phase_id" => session.fetch(:phase_id).to_s,
-                                  "body" => live_clamp(body)})
-        nil
       end
 
       def publish_agent_turn!(final:)
         return unless @publisher
 
         session = @desk.session
-        @live_buffer.clear
         phase = @conn[:phases].where(id: session.fetch(:phase_id)).first
         # append_turn's own coercion: the gem's live Message → to_h (symbol keys)
         content = final.respond_to?(:to_h) ? final.to_h[:content] : nil
@@ -309,13 +346,13 @@ module Kquest
         # (empty skipped), tool_call (name + capped arguments).
         lines = Array(content).filter_map do |block|
           case block[:type]
-          when :thinking then {kind: "thinking", body: block[:thinking].to_s[0, 4_000]}
+          when :thinking then {kind: "thinking", body: block[:thinking].to_s[0, Kquest::Ui::ConsoleAgentLog::THINKING_CLAMP]}
           when :text
             text = block[:text].to_s.strip
             {kind: "assistant", body: text} unless text.empty?
           when :tool_call
             args = block[:arguments].is_a?(Hash) ? JSON.generate(block[:arguments]) : block[:arguments].to_s
-            {kind: "tool_call", tool: block[:name].to_s, excerpt: args[0, 600]}
+            {kind: "tool_call", tool: block[:name].to_s, excerpt: args[0, Kquest::Ui::ConsoleAgentLog::ARGS_CLAMP]}
           end
         end
         # The turn's tool results ride the SAME event, after the blocks —
@@ -342,7 +379,7 @@ module Kquest
                         {}
                       end
           lines << {kind: "tool_result", tool: row[:tool].to_s,
-                    excerpt: rendered["content"].to_s[0, 600],
+                    excerpt: rendered["content"].to_s[0, Kquest::Ui::ConsoleAgentLog::RESULT_CLAMP],
                     is_error: row[:ok] == false || rendered["is_error"] == true}
         end
         @published_tool_seq = result_rows.last[:seq] if result_rows.any?
@@ -565,8 +602,20 @@ module Kquest
                                     "at 100% pauses for the operator)"}
           end
         when :hard
-          # THE WALL — and pause-and-present FOR REAL (the 2026-11-28 churn
-          # fix): the hard arm ends the session with the DR-06 menu AND
+          # THE WALL (I04 DR-14, I31 — end-and-route on a work phase):
+          # the session ends at the turn boundary, and the CALLER's law
+          # decides what the end means. `pause_at_ceiling: false` (a WORK
+          # phase): no supervisor call at all — the runner banks the session,
+          # marks the round complete with the wall as provenance and the
+          # boundary routes (the transition table decides: loop, hand-off, or
+          # graph_invalid → remediate); the quest is NOT paused. Raising the
+          # cap to 128 without this arm would have traded the cap stop for a
+          # wall pause — the operator's ruling: "the bounding shouldn't be
+          # turns, it should be the context window".
+          # `pause_at_ceiling: true` — pause-and-present FOR REAL (the
+          # 2026-11-28 churn fix, byte-identical): the finishers, and every
+          # session whose caller states nothing (the briefing/repair
+          # exchanges). The hard arm ends the session with the DR-06 menu AND
           # pauses the quest. Before the fix the ceiling arms returned
           # :ceiling_ended without pausing — the runner wrote a
           # pause-and-present note on an ACTIVE quest, the failed phase
@@ -575,17 +624,23 @@ module Kquest
           # every 4-9 minutes for two hours).
           tokens = @budgeter.context_tokens
           window = @desk.ceiling_hard_tokens
+          percent = (100.0 * tokens / window).round
           menu = @budgeter.ceiling_menu_record
-          @supervisor.end_at_ceiling!(session_id: @desk.session.fetch(:id),
-                                      phase_id: @desk.session.fetch(:phase_id), menu_record: menu)
-          @supervisor.pause_quest!(user_id: @desk.session.fetch(:user_id),
-                                   quest_id: @desk.session.fetch(:quest_id),
-                                   note: "FM-02: context window exhausted (#{tokens} of " \
-                                         "#{window} usable tokens, " \
-                                         "#{(100.0 * tokens / window).round}%) at the turn " \
-                                         "boundary — pause-and-present; the swap/compact routing " \
-                                         "rides the resume door's model_config merge")
-          @result_notes << {ceiling: "hard", menu: menu}
+          if @pause_at_ceiling
+            @supervisor.end_at_ceiling!(session_id: @desk.session.fetch(:id),
+                                        phase_id: @desk.session.fetch(:phase_id), menu_record: menu)
+            @supervisor.pause_quest!(user_id: @desk.session.fetch(:user_id),
+                                     quest_id: @desk.session.fetch(:quest_id),
+                                     note: "FM-02: context window exhausted (#{tokens} of " \
+                                           "#{window} usable tokens, #{percent}%) at the turn " \
+                                           "boundary — pause-and-present; the swap/compact routing " \
+                                           "rides the resume door's model_config merge")
+          end
+          # The wall's evidence — the returned record (the runner writes it
+          # to the work phase's result as provenance): the measured tokens,
+          # the usable window, the percent, and the ceiling menu record.
+          @result_notes << {ceiling: "hard", context_tokens: tokens, window_tokens: window,
+                            percent: percent, menu: menu}
           return :ceiling_ended
         end
 

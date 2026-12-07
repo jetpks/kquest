@@ -6,6 +6,9 @@ require_relative "../support/pipeline_fixtures"
 # The caller-side mint: the seed's example key forms, idempotency, the
 # failed-key exemption, and the full Inline round.
 class EnqueueTest < Minitest::Test
+  # enqueue — the concurrent mint race adopts winners on a second connection
+  non_transactional! "the concurrent mint race adopts winners on a second connection"
+
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def setup
@@ -159,6 +162,7 @@ class EnqueueTest < Minitest::Test
   def test_chunk_embed_keys_are_per_source_and_the_family_form_survives
     @tenancy = PipelineFixtures.mint_tenancy(conn)
     @user_id = @tenancy[:user_id]
+    PipelineFixtures.register_test_model(conn, @mock)
     strategy_id = PipelineFixtures.mint_strategy(conn)
     model = PipelineFixtures::MINILM_MODEL_ID
     source_id = stage_source_directly(quest_id: @tenancy[:quest_id],
@@ -192,6 +196,7 @@ class EnqueueTest < Minitest::Test
   def test_a_concurrent_mint_race_adopts_the_winners_row_instead_of_raising
     @tenancy = PipelineFixtures.mint_tenancy(conn)
     @user_id = @tenancy[:user_id]
+    PipelineFixtures.register_test_model(conn, @mock)
     strategy_id = PipelineFixtures.mint_strategy(conn)
     model = PipelineFixtures::MINILM_MODEL_ID
     source_id = stage_source_directly(quest_id: @tenancy[:quest_id],

@@ -11,22 +11,34 @@ workflow.
 Run all of these before calling work done — backend and frontend both gate:
 
 ```
-bundle exec rake test      # Ruby suite — PARALLEL workers, each against its
-                           # own fresh clone of kquest_test (25s wall ≈ 8 workers;
-                           # PARALLEL_WORKERS=1..8 to pin; needs `hanami db prepare`
-                           # once so the clone template exists)
-bundle exec rake test:serial  # the single-process suite (CI/debug/one-file)
+bundle exec rake test:serial  # THE Ruby gate (one process — `rake test` IS `test:serial`;
+                             # see "Two commands, one gate" below)
 npm run check              # tsc over both tsconfigs
 npm test                   # vitest (frontend component tests)
 npm run build              # production vite build sanity
+script/readme_census.sh --check  # README's structural census == source (registered tools, frozen refusal
+                                 # texts, phase kinds, transition rows, stop rules, migrations, frontend test
+                                 # files). After such a change: `script/readme_census.sh --write`, commit
+                                 # README.md with it. CI runs the check.
+bundle exec rake test:perf # MEASUREMENT, not a gate: the serial suite under the per-test timing
+                           # reporter (script/perf_plugin.rb) — the wall/CPU split + per-class and
+                           # per-test tables (PERF_OUT=<prefix>); the suite's budget is ≤ 60 s wall
+bundle exec rake test:parallel # SECOND command: the same suite in N worker processes on per-worker DB clones — must agree with the serial summary (runs/assertions/0/0/0)
+bundle exec rake test:sweep     # every test method ALONE in a fresh process (the order-independence proof; ~minutes, sharded)
 ```
 
-The parallel gate is hermetic per worker: worker DBs are `kquest_p<N>_test`
-clones (dropped after the run), each redis-db-isolated, and the run census
-must equal the serial suite's run count — a shared test file spread across
-workers re-runs its tests (the `texts_test` cluster binds as one unit), so
-any census drift means the grouping broke. Never `rake test` while another
-`rake test` runs — the clone names collide.
+**Two commands, one gate.** `bundle exec rake test` IS `test:serial` — THE Ruby gate (one strict run,
+`0 failures / 0 errors / 0 skips`, every failure real, never re-run past). `rake test:parallel` is a SECOND
+command, never the gate: the same files in N worker processes (`min(nproc, 8)`, capped by the free Redis
+indexes; `PARALLEL_WORKERS=` overrides), each on its own `createdb -T` clone of the exported `DATABASE_URL`'s
+prepared database and its own Redis database (`1..8` minus `REDIS_URL`'s own) — the collector's summary must
+AGREE with the serial summary; `rake test:sweep` runs every method alone in a fresh process on the
+fresh-prepare state (the order-independence proof). Laws: ONE database per process (a clone per worker),
+never two suites on ONE database, never `kquest_test` from a lane (export your own `DATABASE_URL`; the runner
+reads the EXPORTED value first), prepare the template before cloning (`hanami db prepare`), the clones are
+dropped after every run. Transactional isolation is the default (`test/support/test_isolation.rb`; a class
+opts out with `non_transactional! "<reason>"` and gets a per-test reset) — the 2026-12-02 ruling stands as to
+the GATE; the runner is resurrected only behind that isolation (I29).
 
 ## kquest is mission control, not CRUD
 
@@ -69,6 +81,10 @@ it is wrong regardless of how clean the code is.
   land in `app/frontend/components/ui/` — the `@/*` alias lives in the ROOT
   `tsconfig.json`; a literal `@/` directory at the repo root means alias
   resolution broke.
+- **When a control has a shadcn primitive, add it** (operator, 2026-12-02:
+  *"usually worth it, but not required"*). A hand-rolled substitute — a row of
+  buttons standing in for a `Select`, say — is the exception, not the default;
+  reach for it only when the primitive genuinely doesn't fit.
 - Flash surfaces as **toasts** (sonner, wired in `AppLayout`); pages never
   render `flash` themselves.
 - Interaction affordances tell the truth: click-only controls get

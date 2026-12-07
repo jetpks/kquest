@@ -3,8 +3,10 @@
 module Quest
   module Actions
     # POST /quests/:quest_id/archive — the lifecycle door's ARCHIVE half (I16
-    # Part 1): `complete|stopped → archived` ONLY (the frozen
-    # ck_quest_lifecycle_transition), carrying the MANDATORY archive payload —
+    # Part 1): `complete|stopped → archived` ONLY (the
+    # ck_quest_lifecycle_transition's ARCHIVE pairs — the constraint is a
+    # logged-amendment law, DR-18; the re-open door owns `complete → active`),
+    # carrying the MANDATORY archive payload —
     # the counts + graph_fingerprint (from v_quest_graph_fingerprint) + the
     # quest's complete verification phase — satisfying the
     # ck_quest_lifecycle_archive_* CHECKs at the DB. Illegal state → 422, no

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require_relative "../support/mock_completions_server"
 require "kernel/sync"
 
@@ -9,6 +9,9 @@ require "kernel/sync"
 # (a scripted :tool_use turn calling claim_add through the landed harness
 # lands the claims row + its audit row in the SAME transaction).
 class RegistryTest < Minitest::Test
+  # registry — the harness turn runs the tool beside its own audit write (nfields/cmd_tuples for nil)
+  non_transactional! "the harness turn runs the tool beside its own audit write (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/claim_add.md", __dir__)
@@ -26,6 +29,7 @@ class RegistryTest < Minitest::Test
 
   def test_inventory_is_the_ordered_25_name_list
     assert_equal %w[claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
+                    frontier_file frontier_list chapter_build
                     status search list paths mass neighbors
                     source_read source_grep source_list
                     web_search web_fetch

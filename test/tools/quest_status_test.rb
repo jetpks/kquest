@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # quest_status — the agent's self-orientation (the frozen answer shape; the
 # three DERIVED budget lines vs the quests budget columns).

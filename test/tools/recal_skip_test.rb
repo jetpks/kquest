@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # The recalibration's pinned loud-skip law (I14 Part 6 — the I12 pattern):
 # a keyless machine NEVER fails, a keyed machine NEVER silently passes.

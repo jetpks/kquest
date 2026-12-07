@@ -63,6 +63,20 @@ class RepairServeTest < Minitest::Test
                                 max_retries: 0)
   end
 
+  # The test's OWN engine config row (the standing law — every consumer
+  # upserts its own rows; OrchestratorFixtures.cleanup wipes engine_config
+  # after each test). The governor's backoff is a REAL sleep on this path
+  # (the runner constructs the governor with the production sleeper — no
+  # seam reaches it from here), so the cap row is where the test states its
+  # operating point: 0 = the first server error IS the exhausted cap, no
+  # backoff is ever slept. The retry-with-backoff law itself is pinned with
+  # an injected sleeper by RetryGovernorTest (FM-05/06/08).
+  def set_server_error_retry_cap(value)
+    conn[:engine_config].where(key: "engine.server_error_retry_cap").delete
+    conn[:engine_config].insert(key: "engine.server_error_retry_cap", value: value, mode: "advisory",
+                                provenance: "I28 test rig — the test's own operating point (no backoff slept)")
+  end
+
   # ── the state-aware branch ────────────────────────────────────────────
 
   def test_paused_quest_with_open_session_and_empty_queue_holds_with_zero_exchange_evidence
@@ -109,6 +123,7 @@ class RepairServeTest < Minitest::Test
 
   def test_repair_exchange_error_is_loud_and_the_row_stays_consumed
     mint_repair_rig
+    set_server_error_retry_cap(0)
     quest_id = mint_quest(state: "paused")
     phase_id = mint_phase(quest_id)
     session_id = open_session(quest_id, phase_id: phase_id)

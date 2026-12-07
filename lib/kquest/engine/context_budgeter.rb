@@ -119,6 +119,11 @@ module Kquest
 
       def budget_exhausted?
         return false if @quest_token_budget.nil?
+        # 0 = OFF for the three budget lines (ENTRY 4b `budget-enforcement`,
+        # T1.2 — the SR-05/SR-13 convention): an accepted 0 budget is NO CAP.
+        # `0 >= 0` would otherwise pause an accepted quest at its first turn
+        # boundary, mode-blind. A zero cap is not "exhausted", it is absent.
+        return false if @quest_token_budget.zero?
 
         token_rollup >= @quest_token_budget
       end

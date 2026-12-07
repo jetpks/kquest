@@ -6,8 +6,8 @@ require_relative "../../lib/kquest/orchestrator/event_publisher"
 require_relative "../../lib/kquest/orchestrator/ledger_projector"
 require_relative "../../lib/kquest/engine/subagent_runner"
 
-# The ledger projector's own census file (I15 Part 12, by-name law): ALL TEN
-# catalog types flow, the projection is PROJECTION-ONLY (no ledger writes,
+# The ledger projector's own census file (I15 Part 12, by-name law): EVERY
+# catalog type flows, the projection is PROJECTION-ONLY (no ledger writes,
 # no cursor loss), and the phase ledger's BOUNDARY AMENDMENT re-publishes —
 # the runner's parity snapshot lands by UPDATE after the row's insert was
 # already tailed, so the phase projection is a change projection (otherwise
@@ -107,6 +107,10 @@ class LedgerProjectorTest < Minitest::Test
       @publisher.publish_quest(@quest_id, "quest.stop", {"rule_id" => "SR-02"})
       @publisher.publish_quest(@quest_id, "assurance_alert", {"predicate" => "tw_wedge"})
       @publisher.publish_quest(@quest_id, "watcher.bytes", {"transcript_bytes" => 12})
+      # 2026-12-06: the harness's DISPATCH event (the console counts a call
+      # when the model makes it, not when its audit row lands).
+      @publisher.publish_quest(@quest_id, "tool.start",
+                               {"tool" => "status", "calls" => 1})
 
       Kquest::Orchestrator::LedgerProjector.new(conn: conn, publisher: @publisher,
                                                 subagent_registry: runner.registry)
@@ -114,7 +118,7 @@ class LedgerProjectorTest < Minitest::Test
 
       seen = types
       assert_equal @publisher.class.const_get(:EVENT_TYPES).sort, seen.uniq.sort,
-                   "ALL TEN catalog types flowed through the producers"
+                   "EVERY catalog type flowed through the producers"
       assert_equal 0, conn[:quest_lifecycle_events].where(quest_id: @quest_id)
                          .where(Sequel.lit("note = 'projection-write'")).count,
                    "the projector wrote nothing (projection-only)"

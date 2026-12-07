@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 require "kernel/sync"
 
 # subagent_status — poll a run by id; a missing result NEVER implies death.
@@ -37,7 +37,8 @@ class SubagentStatusTest < Minitest::Test
       run_id = @runner.spawn(parent_session: @session, profile: "survey",
                              tools: %w[status mass], runnable: ->(_run) { nil })
     end
-    sleep 0.05
+    # No wait: the detached child finished when the Sync block above waited
+    # for its children — the completion is a fact, not a clock reading.
     produced = Sync { execute_tool(@tool, run: run_id) }
     assert_match(/state=complete/, produced)
   end

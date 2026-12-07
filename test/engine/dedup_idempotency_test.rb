@@ -3,7 +3,7 @@
 require_relative "../test_helper"
 require "fast/completions"
 require_relative "../support/pipeline_fixtures"
-require_relative "../tools/texts_test"
+require_relative "../support/tool_rig"
 
 # The dedup-idempotency rig (I09): the conflict-path gate for the converted
 # check-then-insert dedup guards. The conversion made the five named guards
@@ -46,6 +46,9 @@ require_relative "../tools/texts_test"
 # a raw violation or loses a call is a rig FINDING about the conversion —
 # never a tolerance to loosen.
 class DedupIdempotencyTest < Minitest::Test
+  # dedup_idempotency — concurrent dedup writers on separate connections (nfields/cmd_tuples for nil)
+  non_transactional! "concurrent dedup writers on separate connections (nfields/cmd_tuples for nil)"
+
   include ToolRig
 
   def setup

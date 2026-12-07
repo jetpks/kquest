@@ -150,5 +150,31 @@ class ConsoleAgentLogTest < Minitest::Test
     assert page.fetch(:lines).first[:seq] > 0 || page.fetch(:lines).first[:kind] == "session",
                  "the page reaches back toward the session boundary"
   end
+
+  # The live tail is the in-flight turn's BLOCKS (2026-12-01, the operator's
+  # "thinking as it streams" ruling): rebuilt from the ledger's delta lines
+  # AFTER the last final, in the same shape the stream's agent.live carries
+  # — thinking, text and tool_call blocks, never one jumbled body. The pane
+  # renders a thinking block as an open reasoning row and a call as a call.
+  def test_the_live_tail_is_the_in_flight_turn_s_blocks
+    lines = [
+      {"type" => "final", "message" => {"content" => []}},
+      {"type" => "thinking_delta", "thinking" => "scoping "},
+      {"type" => "thinking_delta", "thinking" => "the sweep"},
+      {"type" => "text_delta", "text" => "reading first"},
+      {"type" => "tool_call_start", "tool_call" => nil},
+      {"type" => "tool_call_end", "tool_call" => {"id" => "c1", "name" => "source_read",
+                                                  "arguments" => {"src" => "C1"}}}
+    ]
+    live = Kquest::Ui::ConsoleAgentLog.live_tail(lines)
+    assert_equal "live", live.fetch("kind")
+    assert_equal [{"type" => "thinking", "text" => "scoping the sweep"},
+                  {"type" => "text", "text" => "reading first"},
+                  {"type" => "tool_call", "tool" => "source_read", "arguments" => '{"src":"C1"}'}],
+                 live.fetch("blocks"),
+                 "deltas of one kind merge into one block in order; the call carries name + arguments"
+    assert_nil Kquest::Ui::ConsoleAgentLog.live_tail(lines.first(1)),
+               "nothing after the last final → nothing in flight"
+  end
 end
 

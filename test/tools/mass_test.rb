@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # mass — frontier mass + open count over v_frontier_mass.
 class MassTest < Minitest::Test

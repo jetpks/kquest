@@ -24,6 +24,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # active by hand (the resume door is I06's, not under test). No skip
 # marking: every case runs.
 class FinisherTurnCapTest < Minitest::Test
+  # finisher_turn_cap — the capped round's id read back unchanged (a second connection's snapshot)
+  non_transactional! "the capped round's id read back unchanged (a second connection's snapshot)"
+
   CAP_NOTE = "the session hit its turn cap (turn_cap) — the attempt is exhausted, " \
              "not complete; a fresh attempt re-runs on resume (SR-08 owns the retry escalation)"
 
@@ -302,9 +305,16 @@ class FinisherTurnCapTest < Minitest::Test
       [:turn_cap, "verification"] => :failed,
       [:turn_cap, "descent"] => :completed,
       [:turn_cap, "descent-drain"] => :completed,
+      [:turn_cap, "remediate"] => :completed,
       [:terminal, "synthesis"] => :completed,
       [:budget_paused, "synthesis"] => :budget_paused,
-      [:ceiling_ended, "descent"] => :ceiling_ended
+      # I31 (I04 DR-14, end-and-route): the context wall classifies like the
+      # cap — :completed on a work phase, the pause verdict on a finisher.
+      [:ceiling_ended, "descent"] => :completed,
+      [:ceiling_ended, "descent-drain"] => :completed,
+      [:ceiling_ended, "remediate"] => :completed,
+      [:ceiling_ended, "synthesis"] => :ceiling_ended,
+      [:ceiling_ended, "verification"] => :ceiling_ended
     }
     checked.each do |(verdict, kind), expected|
       actual = @runner.send(:classify_verdict, verdict, kind: kind)

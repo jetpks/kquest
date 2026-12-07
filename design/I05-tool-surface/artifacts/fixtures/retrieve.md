@@ -19,6 +19,14 @@ it (I03 G-REG, R-054).
 {"query": "evidence on asset allocation impact vs stock selection", "cross_quest": true, "limit": 5}
 ```
 
+### answer: no-matches
+
+```text
+retrieve: no matches among %{kinds} in this quest — nothing was served (no receipt); widen or reword the query, or use the listing tools: frontier_list for open questions (they are listed, never retrieved), list for claims and evidence, source_grep for a passage
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/plan-20261204T213039Z-skeleton-driven-build.md §Standing context finding 2 (the four sessions shown the empty string for kinds=["frontier_need"] — I05 DR-16: the source_grep zero-matches law, I15)
+
 ### refusal: model-name-refused
 
 ```

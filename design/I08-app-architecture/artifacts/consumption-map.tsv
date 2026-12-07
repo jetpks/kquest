@@ -29,6 +29,7 @@ I01 canonical-queries.sql q4_dedup_candidates	arc entry 3 — the exact leg of t
 I01 seed.sql	PoC fixtures plan — the runnable-fixture-graph pattern the kb-space material augments	fixtures-plan
 I01 DECISIONS.md DR-12 (no schema constraint marks liveness)	dev/prod parity — liveness is runtime state: identical schema dev/prod, the registry is redis in both	deployment
 I01 artifacts/check-constraints.sh + check-ddl.sh + check-coverage.sh	arc entry 2 — adopted as CI regression gates over the DDL	arc-entry
+I01 schema.sql chapters, chapter_claims, chapter_builds	frontier inspector — the skeleton's chapters, their claim links and the build declarations: the map page's per-chapter rollups	ui-surface
 I02 schema-i02.sql quest_lifecycle_events	quest.state — every ledgered transition emits the event (actor, note, from/to, fingerprint at freeze)	sse-event
 I02 schema-i02.sql report_versions	report view — the version chain + pinned fingerprints + the standing flip	ui-surface
 I02 schema-i02.sql report_citations	slices/reports — binding output + import marking actions	slice
@@ -46,7 +47,7 @@ I02 queries-i02.sql M4	dashboard — the visibility check behind grant administr
 I02 queries-i02.sql X1	arc entry 2 — cross-consistency invariants adopted as CI assertions	arc-entry
 I02 queries-i02.sql B1	report view — the deterministic citation binding pass + footnote rendering	ui-surface
 I02 seed-i02.sql	PoC fixtures plan — the fixture tenants the kb-space material augments	fixtures-plan
-I02 DESIGN.md §8 visibility and sharing	arc entry 1 — the mint's authorize_user policy point is configured against the grant model (D6 day one)	arc-entry
+I02 DESIGN.md §2.7 visibility and sharing	arc entry 1 — the mint's authorize_user policy point is configured against the grant model (D6 day one)	arc-entry
 I02 artifacts/check-constraints.sh + check-ddl.sh + check-coverage.sh	arc entry 2 — CI regression gates	arc-entry
 I03 schema-i03.sql embedding_models	credentials boundary — the registry row's api_key_ref is a credential REFERENCE; resolution app-side, never a secret	security
 I03 schema-i03.sql embed_jobs	fetch→chunk→embed pipeline — the pipeline ledger: kinds, idem_key, done_items cursor, terminal-state law	job
@@ -54,7 +55,7 @@ I03 schema-i03.sql emb_bge_m3_1024	fetch→chunk→embed pipeline — the first 
 I03 schema-i03.sql emb_minilm_ab_384	re-chunk/re-embed job — the A/B challenger table proves the register-two-models law	job
 I03 queries-i03.sql hybrid RRF fusion family	slices/retrieval — the hybrid query service behind the retrieve tool (dense + FTS, K=60)	slice
 I03 queries-i03.sql near-dup designated-slot probe	arc entry 3 — the near leg of the dedup candidate check	arc-entry
-I03 DESIGN.md §4 registration/generation/retirement law	arc entry 2 — the registrar/generator lands as application code (retire means gone)	arc-entry
+I03 DESIGN.md §2.2 registration/generation/retirement law	arc entry 2 — the registrar/generator lands as application code (retire means gone)	arc-entry
 I03 seed-i03.sql	PoC fixtures plan — the resumable-cursor + A/B fixture graphs	fixtures-plan
 I03 artifacts/check-constraints.sh + check-ddl.sh + check-coverage.sh	arc entry 2 — CI regression gates	arc-entry
 I04 failure-modes.tsv FM-01, FM-05, FM-06, FM-07, FM-08, FM-11, FM-13, FM-15, FM-23	arc entry 3 — the retryable classes: fresh seed per retry, jittered backoff above the gem's immediate retry	arc-entry
@@ -63,6 +64,7 @@ I04 failure-modes.tsv FM-03, FM-04	arc entry 3 — prevented-by-default replay l
 I04 failure-modes.tsv FM-14, FM-18, FM-20, FM-25	transcript watcher — the live signal census: dropped chunks, stall window, spawn wedge, telemetry completeness	job
 I04 failure-modes.tsv FM-10, FM-16, FM-19, FM-26	launch gate — the terminal classes: dialect boot raise, one-writer refusal naming holder + driver, pause/cancel delivery, final auth naming the ref	job
 I04 failure-modes.tsv FM-12	assurance_alert — the unknown-tool signature feeding the shape-storm alert	sse-event
+I04 failure-modes.tsv FM-27	assurance_alert — the kept-tool-call leak: the teaching alert (predicate unoffered_tool_call, signal kept_tool_calls) and its teach-cap escalation	sse-event
 I04 failure-modes.tsv FM-17	phase runner — the turn-boundary budget rollups the budget stop-rule rows read	job
 I04 failure-modes.tsv FM-21	reaper sweep — orphaned rows whose worker is gone are stamped, never left	job
 I04 DESIGN.md component registry: LoopDriver, ProviderDesk, RetryGovernor, ToolHarness, TranscriptLedger, SpendRecorder, SessionSupervisor, SubagentRunner, ContextBudgeter, StreamWatch	arc entry 3 — lib/kquest/engine hosts all ten; placement decided by DR-01	arc-entry
@@ -70,10 +72,10 @@ I04 DECISIONS.md DR-04 (pause-reconfigure-resume; steer-while-running rejected)	
 I04 DECISIONS.md DR-05 (launch gate + reaper + write-guard)	launch gate — the gate transaction law the quest worker wires	job
 I04 DECISIONS.md DR-06 (the transcript-ceiling runtime menu A/B/C)	steering console — the menu is PRESENTED, the operator decides; (A) presented first as the only option with live evidence	ui-surface
 I04 DECISIONS.md DR-07 (seed default + the gem patch)	arc entry 0 — the fast-completions seed-passthrough patch	arc-entry
-I04 DESIGN.md §5.3 one-writer enforcement mechanics	worker registry — the registry read inside the gate transaction; holder named on refusal	job
-I04 DESIGN.md §5.1 kill semantics	deployment shape — any process may die; committed mutations survive; supervision is built on this law	deployment
+I04 DESIGN.md §2.7 one-writer enforcement mechanics	worker registry — the registry read inside the gate transaction; holder named on refusal	job
+I04 DESIGN.md §2.7 kill semantics	deployment shape — any process may die; committed mutations survive; supervision is built on this law	deployment
 I04 artifacts/check-failure-modes.sh + check-coverage.sh	arc entry 3 — CI regression gates	arc-entry
-I05 artifacts/fixtures/node_add.md, node_set.md, node_get.md, edge_add.md, frontier_add.md, frontier_close.md, search.md, list.md, paths.md, mass.md, neighbors.md	arc entry 3 — the graph tool family acceptance tests (canonical calls + frozen refusals; node_add.md carries the dedup-surfacing note)	arc-entry
+I05 artifacts/fixtures/claim_add.md, claim_set.md, node_get.md, edge_add.md, frontier_add.md, frontier_close.md, search.md, list.md, paths.md, mass.md, neighbors.md	arc entry 3 — the graph tool family acceptance tests (canonical calls + frozen refusals; claim_add.md carries the dedup-surfacing note)	arc-entry
 I05 artifacts/fixtures/source_grep.md, source_list.md	slices/corpus — corpus read surfaces (grep context lines; staged listing with chunk/embed state)	slice
 I05 artifacts/fixtures/source_read.md	fetch-layer budget boundary — sliced offset-checked reads (L1) + the one hard-cap line	security
 I05 artifacts/fixtures/web_search.md, web_fetch.md	fetch-layer budget boundary — the budget echo + budget-exceeded refusal; fetch is the only ingestion door	security
@@ -84,13 +86,16 @@ I05 artifacts/fixtures/quest_status.md	quest view — the budget/writer/quest/ph
 I05 artifacts/fixtures/harness.md	launch gate — the dispatch contract: unknown-tool, write-guard, deadline texts frozen here	job
 I05 artifacts/fixtures/subagent_spawn.md, subagent_status.md	subagent.run — spawn/status project to the run-registry event (no result is not no process)	sse-event
 I05 DESIGN.md parity fields status.bare_claims, status.unreferenced, status.dual_arm_claims, status.decompose_remaining, status.frontier_open, status.frontier_mass	phase.state — the gate half of the parity table is the boundary-event payload	sse-event
-I05 DESIGN.md parity fields status.claims, status.evidence (the cold-boot reconstruction half)	phase runner — cold-boot reconstructs working state from store-backed reads (I04 §5.1 step 4); the phase.state payload deliberately carries only the six gate fields	job
+I05 DESIGN.md parity fields status.claims, status.evidence (the cold-boot reconstruction half)	phase runner — cold-boot reconstructs working state from store-backed reads (I04 §5.1 step 4); the phase.state payload's GATE half is the six fields, and DR-10 adds the rail's session/timing/count fields beside them (claims and evidence among them)	job
 I05 DESIGN.md parity fields quest_status.web_calls, quest_status.tokens, quest_status.spend_usd, quest_status.writer, quest_status.quest, quest_status.phase	quest view — the orientation half of the parity table	ui-surface
-I05 DESIGN.md §8 subagent restricted-tool profiles	subagent.run — profile-restricted child runs over disjoint bands	sse-event
-I05 DESIGN.md §2 the tool inventory	process containment — the closed registry: nothing outside the frozen twenty-four registers or reaches the wire	security
+I05 DESIGN.md §2.8 subagent restricted-tool profiles	subagent.run — profile-restricted child runs over disjoint bands	sse-event
+I05 DESIGN.md §2.1 the surface as it stands — the registry and the tool inventory	process containment — the closed registry: nothing outside the frozen twenty-four registers or reaches the wire	security
 I05 DECISIONS.md DR-07 (dedup-by-construction wiring; k=5/0.6 provisional)	arc entry 3 — the BLOCKING recalibration task against the real registry model	arc-entry
 I05 DECISIONS.md DR-10 (tool-call transaction shape)	audit completeness — the audit row rides the mutation transaction; the transcript stays verbatim	security
 I05 artifacts/check-fixtures.sh + check-coverage.sh	arc entry 3 — CI regression gates	arc-entry
+I05 artifacts/fixtures/evidence_add.md	audit completeness — the fused evidence write: the anchored span, the audit row and the transcript append in one transaction	security
+I05 artifacts/fixtures/frontier_file.md, frontier_list.md	frontier inspector — the map's two tools: an entry filed beside a chapter (the promotion) and the map in mass order	ui-surface
+I05 artifacts/fixtures/chapter_build.md	phase runner — one append-only build declaration per chapter per phase	job
 I06 stop-rules.tsv SR-01 (quest.max_phases)	phase runner — the launched backstop; decompose counts toward the cap	job
 I06 stop-rules.tsv SR-02 (quest.web_call_budget), SR-03 (quest.token_budget), SR-04 (quest.spend_budget_usd)	phase runner — the three budget lines: rollups at every boundary; route or finisher-pause	job
 I06 stop-rules.tsv SR-05 (phase.wall_timeout_s), SR-06 (phase.timeout_s), SR-08 (phase.retry_cap)	phase runner — attempt walls + the retry-cap escalation	job
@@ -99,23 +104,26 @@ I06 stop-rules.tsv SR-13 (quest.frontier_floor_mass), SR-14 (quest.frontier_buil
 I06 stop-rules.tsv SR-07 (phase.activity_timeout_s)	reaper sweep — the activity reaper bound	job
 I06 stop-rules.tsv SR-15 (engine.transcript_ceiling_warn_bytes), SR-16 (engine.transcript_ceiling_hard_bytes)	transcript watcher — the ceiling band: warn refuses new ingestion + banks; hard ends at a boundary, then the menu	job
 I06 stop-rules.tsv SR-17 (engine.slow_stall_bytes), SR-18 (engine.slow_stall_window_s), SR-19 (engine.unattended_pause_s)	transcript watcher — the stall window + unattended pause; never auto-kill	job
-I06 transitions.tsv any-phase pause rows (transcript_ceiling, slow_stall_unattended, retry_cap_exhausted)	steering console — the pause-and-present triggers behind three menus	ui-surface
-I06 transitions.tsv any-phase graph_invalid (stop-loud)	quest.stop — the one stop that cannot route honestly; the loud route rides this event	sse-event
-I06 transitions.tsv any-work-phase budget_exhausted + phase_cap (route via the finisher discipline)	quest.stop — stop markers ride the event as synthesis provenance	sse-event
-I06 transitions.tsv any-finisher-phase budget_exhausted (pause)	steering console — the finisher budget menu (a half-written report is preserved)	ui-surface
-I06 transitions.tsv briefing-init budget_exhausted + phase_cap (pause)	steering console — the briefing cap menus	ui-surface
-I06 transitions.tsv briefing-init phase_complete (agenda_staged — the autonomy handoff row)	interactive briefing — gate then autonomy; the operator watches and steers only via pause	ui-surface
-I06 transitions.tsv decompose phase_complete rows	phase runner — the seeding phase's four exits (counter-exit, mass-floor-gate, mass-decay-armed, route-to-synthesis)	job
-I06 transitions.tsv frontier-build phase_complete rows	phase runner — the build phase's four exits (counter-exit, mass-floor-gate, mass-decay-armed, route-to-synthesis)	job
-I06 transitions.tsv descent phase_complete rows	phase runner — the descent exit disciplines (mass-decay-primary, plateau-cut-backstop, counter-exit, drained-exit, mass-floor-gate, descent-repeat)	job
-I06 transitions.tsv synthesis phase_complete (citation_coverage — the finisher handoff row)	phase runner — the synthesis exit gate	job
-I06 transitions.tsv verification phase_complete (verification_clean — the quest-done terminal)	phase runner — the completion gate	job
-I06 transitions.tsv verification verification_failed (rework-pause)	steering console — the rework menu: correct in place, re-synthesize, or stay paused	ui-surface
-I06 DESIGN.md §9 per-phase contracts	phase runner — task/deliverables/gate/profile/exit per kind	job
-I06 DESIGN.md §10.2 quest-local law overlays	steering console — the steering payload's editable law text, re-read at boundaries	ui-surface
-I06 DESIGN.md §7 model routing (seeder vs closer; the model_config carrier)	quest view — the routing-map editor cites ladder evidence per entry	ui-surface
-I06 DESIGN.md §5 the never-reportless finisher	quest.stop — every stop routes to the finisher or is loud on this event	sse-event
+I06 config/db/seeds/transitions.tsv any-phase pause rows (transcript_ceiling, slow_stall_unattended, retry_cap_exhausted)	steering console — the pause-and-present triggers behind three menus	ui-surface
+I06 config/db/seeds/transitions.tsv any-phase graph_invalid (stop-loud)	quest.stop — the one stop that cannot route honestly; the loud route rides this event	sse-event
+I06 config/db/seeds/transitions.tsv any-work-phase budget_exhausted + phase_cap (route via the finisher discipline)	quest.stop — stop markers ride the event as synthesis provenance	sse-event
+I06 config/db/seeds/transitions.tsv any-finisher-phase budget_exhausted (pause)	steering console — the finisher budget menu (a half-written report is preserved)	ui-surface
+I06 config/db/seeds/transitions.tsv briefing-init budget_exhausted + phase_cap (pause)	steering console — the briefing cap menus	ui-surface
+I06 config/db/seeds/transitions.tsv briefing-init phase_complete (agenda_staged — the autonomy handoff row)	interactive briefing — gate then autonomy; the operator watches and steers only via pause	ui-surface
+I06 config/db/seeds/transitions.tsv decompose phase_complete rows + decompose budget_exhausted (the build pauses at ordinal 54)	phase runner — the build's exits (counter-exit, the coverage hand-off, route-to-synthesis) and the ruled budget pause	job
+I06 config/db/seeds/transitions.tsv frontier-build phase_complete rows	phase runner — the build phase's four exits (counter-exit, mass-floor-gate, mass-decay-armed, route-to-synthesis)	job
+I06 config/db/seeds/transitions.tsv descent and descent-drain phase_complete rows	phase runner — the two descent-era kinds' remaining rows (mass-decay-primary, plateau-cut-backstop, counter-exit, drained-exit, mass-floor-gate, descent-repeat)	job
+I06 config/db/seeds/transitions.tsv synthesis phase_complete (citation_coverage — the finisher handoff row)	phase runner — the synthesis exit gate	job
+I06 config/db/seeds/transitions.tsv verification phase_complete (verification_clean — the quest-done terminal)	phase runner — the completion gate	job
+I06 config/db/seeds/transitions.tsv verification verification_failed (rework-pause)	steering console — the rework menu: correct in place, re-synthesize, or stay paused	ui-surface
+I06 DESIGN.md §2.10 per-phase contracts	phase runner — task/deliverables/gate/profile/exit per kind	job
+I06 DESIGN.md §2.11 quest-local law overlays	steering console — the steering payload's editable law text, re-read at boundaries	ui-surface
+I06 DESIGN.md §2.12 model routing (the model_config carrier; no profiles)	quest view — the routing-map editor cites ladder evidence per entry	ui-surface
+I06 DESIGN.md §2.6 the never-reportless finisher	quest.stop — every stop routes to the finisher or is loud on this event	sse-event
 I06 artifacts/check-transitions.sh + check-coverage.sh	arc entry 4 — CI regression gates	arc-entry
+I06 config/db/seeds/transitions.tsv settle, corroborate, remediate phase_complete rows	phase runner — the work kinds' queue-empty hand-off to synthesis, and the bounded remediate round's return	job
+I06 config/db/seeds/transitions.tsv explore, survey phase_complete and budget_exhausted rows	quest.stop — the map's two building kinds: their hand-off and their honest done (budget) terminus	sse-event
+I06 config/db/seeds/transitions.tsv explore, survey phase_cap (pause-and-present — I01 DR-34)	steering console — the cap's pause menu for the two map-building kinds: the operator raises the cap and resumes	ui-surface
 I07 tripwires-i07.sql tw_wedge	assurance_alert — the frozen-ledger stall signature; last_tool in payload; never kill	sse-event
 I07 tripwires-i07.sql tw_slowstall	assurance_alert — the durable trickle projection; the live half is the watcher's under the same keys	sse-event
 I07 tripwires-i07.sql tw_size_ceiling	assurance_alert — the ceiling band alert; the predicate never ends a session	sse-event
@@ -129,16 +137,17 @@ I07 tripwires-i07.sql tw_shape_storm	assurance_alert — stream/shape honesty cl
 I07 tripwires-i07.sql tw_context_blowout	assurance_alert — the teaching-not-landing storm; the sliced-read cap is the backstop	sse-event
 I07 tripwires-i07.sql tw_hub_divergence	graph browser — same text, conflicting typed terminals; adjudicated in the source quest	ui-surface
 I07 tripwires-i07.sql tw_fingerprint_drift	report view — stale report pins + drifted archive pins; pin_kind in payload	ui-surface
-I07 DESIGN.md §5 metrics refusal_rate_session, refusal_class_census, transcript_audit_bytes, tripwire_fires	alerting — the refusal/taxonomy/alert-rate panels	ui-surface
-I07 DESIGN.md §5 metrics spend, metabolism, empty_completion_rate, closure_economics_cost_per_class, cost_per_claim/cost_per_evidence	cost views — the economics panels (reporting-only; never bind the operator)	ui-surface
-I07 DESIGN.md §5 metric mass_curve	frontier inspector — frontier mass over descent rounds	ui-surface
-I07 DESIGN.md §6 blind spots unmined_citable, fetched_never_cited, uncited_claims, aging_open_needs	dashboard — the day-one blind-spot panel	ui-surface
-I07 DESIGN.md §6 blind spot capped_listing_overhang	cap telemetry job — the overhang metric's wiring, deferred at I07 DR-05 to cap telemetry	job
-I07 DESIGN.md §1 the guarantee map	dashboard — the honesty-bounds panel framing the assurance surfaces	ui-surface
-I07 DESIGN.md §7 the model qualification ladder	quest view — the routing-map editor cites rung evidence per model	ui-surface
-I07 DESIGN.md §3 the conflict adjudication workflow	graph browser — the docket's detect, ledger, hypothesize, cross-examine flow	ui-surface
-I07 DESIGN.md §2 verification machinery	arc entry 4 — the verification phase's runtime behavior wired with the runner	arc-entry
+I07 DESIGN.md §2.6 the metrics refusal_rate_session, refusal_class_census, transcript_audit_bytes, tripwire_fires	alerting — the refusal/taxonomy/alert-rate panels	ui-surface
+I07 DESIGN.md §2.6 the metrics spend, metabolism, empty_completion_rate, closure_economics_cost_per_class, cost_per_claim/cost_per_evidence	cost views — the economics panels (reporting-only; never bind the operator)	ui-surface
+I07 DESIGN.md §2.6 the metrics mass_curve	frontier inspector — frontier mass over descent rounds	ui-surface
+I07 DESIGN.md §2.7 the blind spots unmined_citable, fetched_never_cited, uncited_claims, aging_open_needs	dashboard — the day-one blind-spot panel	ui-surface
+I07 DESIGN.md §2.7 the blind spots capped_listing_overhang	cap telemetry job — the overhang metric's wiring, deferred at I07 DR-05 to cap telemetry	job
+I07 DESIGN.md §2.1 the guarantee map	dashboard — the honesty-bounds panel framing the assurance surfaces	ui-surface
+I07 DESIGN.md §2.8 the model qualification ladder	quest view — the routing-map editor cites rung evidence per model	ui-surface
+I07 DESIGN.md §2.4 the conflict adjudication workflow	graph browser — the docket's detect, ledger, hypothesize, cross-examine flow	ui-surface
+I07 DESIGN.md §2.2–§2.3 verification machinery	arc entry 4 — the verification phase's runtime behavior wired with the runner	arc-entry
 I07 DECISIONS.md DR-07 (byte-level tripwires as durable-ledger projections)	watcher.bytes — the byte-accurate live half: the census event carries what the SQL projection cannot	sse-event
 I07 DECISIONS.md DR-08 (attribution stays reporting-only; the enforcement half re-pointed)	arc entry 5 — the conditional consequence layer, off by default; reopen-condition recorded	arc-entry
 I07 DECISIONS.md DR-01 + DR-02 (audit cadence; spot-check sampling law)	arc entry 4 — every verification phase sweeps the three failure modes; n=20 seeded stratified	arc-entry
 I07 artifacts/check-tripwires.sh + check-coverage.sh	arc entry 4 — CI regression gates	arc-entry
+I04 DESIGN.md §2.4 the dispatch contract (the per-call wrapper)	tool.start — the harness's DISPATCH event: the console counts a call when the model makes it, with the session's cumulative count; tool.event stays the completion-time audit projection	sse-event

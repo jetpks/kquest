@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require_relative "texts_test"
+require_relative "../support/tool_rig"
 
 # neighbors — bounded-radius cycle-safe neighborhood (Q3's shape).
 class NeighborsTest < Minitest::Test

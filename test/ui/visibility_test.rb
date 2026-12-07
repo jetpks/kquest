@@ -98,8 +98,16 @@ class VisibilityTest < Minitest::Test
            "membership in the granted workspace opens the quest"
 
     outsider = OrchestratorFixtures.mint_tenancy(conn, topic: "no membership")
-    refute Kquest::Ui::Visibility.visible_quest?(conn, user_id: outsider[:user_id],
-                                                      quest_id: @other[:quest_id]),
-           "the workspace grant gives a non-member nothing (404-shaped invisibility)"
+    begin
+      refute Kquest::Ui::Visibility.visible_quest?(conn, user_id: outsider[:user_id],
+                                                        quest_id: @other[:quest_id]),
+             "the workspace grant gives a non-member nothing (404-shaped invisibility)"
+    ensure
+      # The outsider tenancy is THIS test's to clean: leaked, its quest fails
+      # every later blind users delete (the I22 order-dependent strand — the
+      # BACKLOG's one-ensure fix; I25's 41 new tests moved the permutation
+      # into the firing class, 3 of 3 prototype runs RED on SessionsActionTest).
+      OrchestratorFixtures.cleanup(conn, user_id: outsider[:user_id])
+    end
   end
 end

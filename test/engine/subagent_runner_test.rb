@@ -28,11 +28,12 @@ class SubagentRunnerTest < Minitest::Test
   # never implies death.
   def test_FM20_spawn_returns_immediately_and_status_is_a_separate_query # E-SPAWN
     child_done = false
-    Sync do
+    done = Queue.new # the child's completion is an EVENT the parent waits on, never a clock
+    Sync do |task|
       t0 = Time.now
       run_id = @runner.spawn(parent_session: parent_session, profile: "survey",
                              tools: %w[status search list],
-                             runnable: ->(_run) { sleep 0.5; child_done = true })
+                             runnable: ->(_run) { done << true; child_done = true })
       spawn_seconds = Time.now - t0
 
       assert_operator spawn_seconds, :<, 0.2, "spawn RETURNS IMMEDIATELY (detached)"
@@ -43,7 +44,7 @@ class SubagentRunnerTest < Minitest::Test
       assert_equal :unknown, @runner.status(SecureRandom.uuid),
                    "an unknown run id polls (never reads as death)"
 
-      sleep 0.8
+      task.with_timeout(5) { done.pop } # the child finishes in microseconds; the bound is the upper bound only
       assert_equal "complete", @runner.status(run_id).fetch(:status)
       assert child_done
     end
@@ -76,9 +77,16 @@ class SubagentRunnerTest < Minitest::Test
     )
     run_id = nil
     Sync do
+      # A child that never finishes on its own: parked until the deadline
+      # cancels it (the countdown's REAL slices are the subject — it consults
+      # the clock, so no seam can replace the wait).
       run_id = runner.spawn(parent_session: parent_session, profile: "survey",
-                            tools: %w[status], runnable: ->(_run) { sleep 30 })
-      sleep 0.6
+                            tools: %w[status], runnable: ->(_run) { Async::Task.current.sleep(30) }) # a never-finishing child, parked until the deadline cancels it — the countdown's real slices are the subject
+      # The fire is the EVENT: bounded poll, never a fixed sleep.
+      limit = Async::Clock.now + 5
+      until runner.status(run_id).fetch(:status) != "running" || Async::Clock.now > limit
+        Async::Task.current.sleep(0.005) # poll interval of the bounded wait above
+      end
     end
 
     assert_equal "deadline_exceeded", runner.status(run_id).fetch(:status)

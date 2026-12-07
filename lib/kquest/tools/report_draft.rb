@@ -26,15 +26,26 @@ module Kquest
 
       def execute(**args)
         # An EXPLICIT target that is already bound refuses (the frozen class):
-        # bound versions never change — a rework is a NEW draft version.
-        if args[:version] && args[:version] != "draft"
-          target = conn[:report_versions].where(quest_id: quest_id,
-                                                version_seq: args[:version].to_i).first
+        # bound versions never change — a rework is a NEW draft version. The
+        # label is the house vocabulary — `draft`, `v1`, `1` (I05 DR-14: the
+        # stage-2 live observation's two NoMethodErrors — "v1".to_i is 0, so
+        # a bound v1 was never found and a fresh session crashed on the nil
+        # draft). An explicit version is never CREATED: it must name a bound
+        # version (refused frozen) or THIS session's unbound draft by its
+        # sequence number — anything else has no writable version by that
+        # name and is refused before any write (L5).
+        seq = args[:version] && args[:version] != "draft" ? version_seq(args[:version]) : nil
+        if seq
+          target = conn[:report_versions].where(quest_id: quest_id, version_seq: seq).first
           refuse_bound(target[:version_seq].to_s) if target&.fetch(:standing)
         end
 
         version = draft_version(create: !args.key?(:version) || args[:version] == "draft")
+        version = nil if version && seq && version[:version_seq] != seq
         refuse_bound(version[:version_seq].to_s) if version&.fetch(:standing)
+        unless version
+          refuse("report_draft", "version-not-draft", version: args[:version].to_s)
+        end
 
         body = args[:body].to_s
         cap = cfg("tools.cap_report_section_chars")
@@ -103,6 +114,11 @@ module Kquest
 
       def refuse_bound(version)
         refuse("report_draft", "version-frozen", version: "version #{version}")
+      end
+
+      # The house labels: `v1` or `1` → sequence 1; nil for anything else.
+      def version_seq(label)
+        label.to_s.strip.match(/\Av?(\d+)\z/) && $1.to_i
       end
 
       def read_body(version)

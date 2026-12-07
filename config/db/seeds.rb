@@ -64,7 +64,9 @@ CALIBRATED_FLOOR = 0.8387
 
 conn = Kquest::App["db.gateway"].connection
 
-# --- phase_transitions (32 rows, file order = ordinal 1..32) -----------------
+# --- phase_transitions (62 rows, file order = ordinal 1..62; every any-* row is
+# --- written BELOW every specific row — the first applicable row fires, so a
+# --- kind-specific budget row must sit above the wildcard; I21 reorder law) ---
 transitions_header = %w[from_phase event guard to_phase phase_kind_exit evidence]
 transitions_lines  = File.readlines(File.join(seeds_dir, "transitions.tsv"), chomp: true)
 header = transitions_lines.shift&.split("\t", -1)
@@ -210,6 +212,11 @@ conn.transaction do
   end
 end
 
+# --- the quest restructure stage 2 rows (I19 `settle`, 2026-12-03) ------------
+# The SHARED PREAMBLE every kind's task text carries (prepended at the ONE
+# load site, PhaseContract#task_text) + the first work kind's own question.
+# The prompt is the codebook (K69; truth-report §7.7): both rows are
+# versioned instruments — every edit is a logged change (I01 DR-24).
 # --- the I15 orchestrator rows (additive, Part 12) ---------------------------
 # The phase-kind task texts (I06 §9's Task lines, verbatim per § — the
 # phase prompt's FIRST part; I06 §10.1) + the two assurance/verification
@@ -220,7 +227,10 @@ PHASE_TASK_TEXTS = {
      "The citable corpus starts EMPTY: you build it — in SMALL bounded " \
      "phases (each phase is ONE context window: complete the goal, the " \
      "next phase continues fresh). THIS phase: pick ONE OR TWO directions " \
-     "from the staged agenda sources and topic questions. For each: " \
+     "from the staged agenda sources and topic questions. START from the " \
+     "UNBUILT CHAPTERS the boundary state lists — the questions no round " \
+     "has worked yet — and take your directions from them; when the line " \
+     "reads none, mine the UNMINED sources. For each: " \
      "web_search the primary sources (name authors/year/venue), web_fetch " \
      "the best ones, then cite byte-range evidence and claim " \
      "nodes from the FETCHED sources (a citation is the [byte_start, " \
@@ -228,8 +238,16 @@ PHASE_TASK_TEXTS = {
      "for those directions ONLY. Already-staged sources (ANY role) are " \
      "citable NOW — cite them directly with no re-fetch; web_search/web_fetch " \
      "only what is NOT yet staged. The agenda documents are likely your best " \
-     "primaries. When your directions are mined, END the phase with a " \
-     "short text summary (a text answer completes the phase).",
+     "primaries. LEAVE YOUR WORK ON THE CHAPTERS (each habit names the " \
+     "chapter by its position in the CHAPTERS list): mark every claim you " \
+     "add with the chapter it answers (pass chapter_position=<N>); file " \
+     "each need you pose beside the chapter whose answer hinges on it " \
+     "(frontier_add chapter_position=<N>); at round end declare each " \
+     "chapter you worked (chapter_build chapter_position=<N> note=<one " \
+     "sentence>). A chapter with none of these reads UNBUILT and the next " \
+     "decompose round starts there again. When your directions are mined, " \
+     "END the phase with a short text summary (a text answer completes the " \
+     "phase).",
      "I06 §9.1 (the decompose Task line; mode-conditioned per I06 §10.1) — " \
      "amended 2026-11-28 shakedown: the frozen line commanded anchoring to a " \
      "corpus that is empty by design with no instruction to build it — every " \
@@ -237,7 +255,14 @@ PHASE_TASK_TEXTS = {
      "(R-003): agenda sources are citable — the frontier-build phase owns " \
      "the breadth encouragement, not a citation-permission rule; amended " \
      "again 2026-11-29 (byte-citations): the citation anchor is the served " \
-     "byte range, never a reproduced verbatim span"],
+     "byte range, never a reproduced verbatim span; amended 2026-12-05 " \
+     "by I26 coverage-gate (ENTRY 3 of notes/plan-20261204T213039Z-" \
+     "skeleton-driven-build.md), a logged instrument change (I01 DR-31; " \
+     "truth quest K69): the coverage-gated hand-off — the round starts from " \
+     "the UNBUILT CHAPTERS and leaves its work on the chapters (the " \
+     "chapter_position on claims and filings, chapter_build at round end); " \
+     "the prompt names the parameter, the registry teaches the tool names " \
+     "(the domain split's abstraction pin)"],
   "phase_task_text.frontier-build" =>
     [nil,
      "Enumerate the topic's clusters against the listing surface. Each " \
@@ -267,13 +292,391 @@ PHASE_TASK_TEXTS = {
     [nil,
      "ENDGAME DRAIN — the frontier plateaued with open entries remaining: this phase closes the queue, it does not grow it. Work the open frontier STRICTLY in mass order, MULTIPLE entries per session within this context window: a corpus-resolvable entry resolves from the saved corpus and closes internally; a fetch-resolvable entry fetches and closes by fetch. A primary that remains unreachable after a genuine attempt is a residual uncertainty, not a grind target: type the target claim as a residual-uncertainty terminal and close its entry with frontier_close closure_type refusal — never re-pose it. Reseed restraint: frontier_add ONLY for a load-bearing need discovered mid-drain with uncertainty ≥ 4 AND relevance ≥ 5 — never re-pose a closed need, never build the queue. END the phase with a short text summary of what closed and what remains.",
      "I06 §4.3 (ENDGAME DRAIN, R-064) + notes/plan-20261130T192112Z-endgame-drain.md ENTRY 1 (2026-11-30 operator ruling: a phase KIND; prompt-discipline enforcement only; no queue building)"],
+  "phase_task_text.system-preamble" =>
+    [nil,
+     "THE SYSTEM (every work phase carries this preamble — read it first). " \
+     "This quest builds a knowledge graph that answers its topic's questions, " \
+     "chapter by chapter. A claim closes in ONE of two ways: it TERMINATES in " \
+     "evidence (a typed terminal on byte ranges served from a saved source) " \
+     "or it DERIVES from parent claims — never both. The frontier of open " \
+     "questions is the MAP: it is honest about what is still unknown. Filing " \
+     "is the PROMOTION from map to queue: a question filed beside a chapter " \
+     "is owed by that chapter's next work round; a question nobody has filed " \
+     "is the map (frontier_list lists the frontier, filed or unfiled). " \
+     "What IS owed is the QUEUE, listed in this prompt — nothing outside the " \
+     "queue is owed. In report and depth mode the queue is derived from each " \
+     "chapter's question — its FILED questions and the open claims under it " \
+     "— and an unfiled question is never owed: nobody works it; it is FILED " \
+     "beside a chapter to become queue. In " \
+     "breadth mode the queue is the map's posed-but-untouched questions, " \
+     "worked lightly; in library mode it is the map's never-worked entries. " \
+     "Repetition is not corroboration: a second " \
+     "copy of one source is one witness, not two — weigh independence, never " \
+     "count copies. When a question cannot be settled honestly, close it as " \
+     "undetermined and say why — that is a result, not a failure. When a " \
+     "question arises that a chapter's answer hinges on, pose it beside that " \
+     "chapter in one call (frontier_add chapter_position=<chapter position>) " \
+     "or pose it as an open question first and file that open entry with " \
+     "frontier_file, and move on; a filed question is QUEUE, not map — the " \
+     "chapter's next work round owes it.",
+     "quest restructure stage 2, I19 settle (ENTRY 2) — the SHARED PREAMBLE " \
+     "every kind's task text carries: notes/plan-20261202T021930Z-quest-" \
+     "restructure.md §2 (the kinds decision; the preamble sketch) + notes/" \
+     "plan-20261202T-stage2-work-phase.md §2; the prompt is the codebook " \
+     "(truth quest K69; truth-report §7.7: the prompt is decisive for the " \
+     "output — a versioned instrument; every edit to this row is a logged " \
+     "instrument change, I01 DR-24); warrants K245/K62/K93/K23 (the queue is " \
+     "derived, the map is not owed), K60 (repetition is not corroboration), " \
+     "truth-report §6.2 (close as undetermined when honest), K111 + §6 " \
+     "(filing is the reader's hinge judgment); amended 2026-12-03 by I21 " \
+     "explore-survey (ENTRY 4), a logged instrument change (I01 DR-26): the " \
+     "map/queue law is stated per MODE — breadth owes the map's " \
+     "posed-but-untouched questions at light effort and library owes the " \
+     "map's never-worked entries, so the never-owed and do-not-work-them " \
+     "clauses are scoped to report and depth; the opening sentence and every " \
+     "other clause are byte-identical; amended 2026-12-03 after the stage-2 live " \
+     "observation on quest 58020251 (I01 DR-28, a logged instrument change): the " \
+     "filing clause teaches the two-step — a new hinge question is POSED as an " \
+     "open question first, then filed — the first fresh quest's settle found a " \
+     "real hinge, tried to file it with no open entry to file, and was refused " \
+     "ENTRY-CLOSED" \
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
+  "phase_task_text.settle" =>
+    [nil,
+     "THE QUESTION — does this warrant P? You are the SETTLE phase (report " \
+     "mode): for each chapter, are its claims warranted by what the sources " \
+     "actually say? Work ONLY the SETTLE QUEUE listed in this prompt: close " \
+     "what's filed; file what you find — the MAP (unfiled) line lists the " \
+     "unfiled map, and filing is the PROMOTION from map to queue (a filed " \
+     "question is owed by its chapter's next settle round); pose a new " \
+     "question only when a chapter's answer hinges on it (never re-pose a " \
+     "closed need). An open NEED: fetch and mine to close it " \
+     "— resolve it from the saved corpus when the target is already staged, " \
+     "else web_search the primary (authors, year, venue) and web_fetch it; " \
+     "cite the served byte ranges as evidence, wire the claim, then close " \
+     "the entry. An open CLAIM: anchor it (cite a fetched or staged source's " \
+     "served byte ranges, or set a typed terminal) OR derive it (wire a " \
+     "derives_from edge from parent claims) — never both. A primary " \
+     "that stays unreachable after a genuine attempt is a residual " \
+     "uncertainty, not a grind target: set the target claim's terminal to " \
+     "residual-uncertainty and close its entry with closure_type refusal. " \
+     "When a question arises that a chapter's ANSWER " \
+     "hinges on, pose it beside that chapter in one call — frontier_add " \
+     "claim=<K-alias> need=<the question> uncertainty=<1–5> relevance=<1–5> " \
+     "chapter_position=<chapter position> — or pose it as an open question " \
+     "first and file that open entry — frontier_file claim=<K-alias> " \
+     "chapter_position=<chapter position> reason=<one sentence> — and move " \
+     "on; a filed question is QUEUE, not map: the chapter's next settle " \
+     "round owes it (frontier_file " \
+     "files an existing open entry — a claim with none is refused " \
+     "entry-closed). What you cannot settle " \
+     "honestly stays open — the next round sees it. END the phase with a " \
+     "short text summary of what closed and what remains open.",
+     "quest restructure stage 2, I19 settle (ENTRY 2) — the report-mode work " \
+     "kind's task text, inheriting descent-drain's close-don't-grow " \
+     "discipline (config/db/seeds.rb phase_task_text.descent-drain), never " \
+     "decompose's pick-directions-and-fetch: notes/plan-20261202T-stage2-" \
+     "work-phase.md §2 (the task text's shape; ruling #2 — an owed need is " \
+     "fetched and mined to close it) + §7 #7 (operator, verbatim: the " \
+     "important part is prompting that clearly explains the system overall " \
+     "and the goal we want the phase to accomplish); warrants K245/K62/K93/" \
+     "K23 (warrant is question-relative — the queue is read from the " \
+     "chapter's question), K19 (the queue empty is done), K276/K279/K278 " \
+     "(decomposition is itself a noise producer — audit, never grow), " \
+     "K150/K36 (the boundary does not halt — the zeros are reported), " \
+     "K111 (filing is the hinge judgment), truth-report §6.2 (the " \
+     "asymmetric three-valued rule — close as undetermined when honest), " \
+     "K69/§7.7 (the prompt is the codebook; I01 DR-24); amended at the " \
+     "pre-landing re-freeze (2026-12-03), a logged instrument change: the " \
+     "write verbs are taught ABSTRACTLY (cite / set the terminal / close / " \
+     "derive) — the I01 domain-split prompt-text law (the registry teaches " \
+     "names; config_rows_test pins the write-tool names out of every task " \
+     "text; frontier_file stays named — the plan's own sketch names it); " \
+     "amended 2026-12-03 after the stage-2 live observation on quest 58020251 " \
+     "(I01 DR-28, a logged instrument change): the frontier_file example uses " \
+     "the fields' renamed names (claim= / chapter_position=, I05 DR-14 — " \
+     "named for what they accept) and teaches the two-step — a new hinge " \
+     "question is POSED first, then filed — the first fresh quest's settle " \
+     "followed the old example literally and was refused ENTRY-CLOSED" \
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
+  "phase_task_text.corroborate" =>
+    [nil,
+     "THE QUESTION — what independent LINES support P? You are the " \
+     "CORROBORATE phase (depth mode): for each claim in the CORROBORATE " \
+     "LINES list in this prompt, find a second LINE — not a second copy. " \
+     "A LINE is an independent route to the claim: a source that neither " \
+     "derives from nor shares a sphere with the sources already on it. " \
+     "Repetition is not corroboration: two copies of one source are one " \
+     "witness, and N summaries of one document are one witness. Work " \
+     "ONLY the SETTLE QUEUE and the CORROBORATE LINES listed in this " \
+     "prompt — this phase closes the queue, it does not grow it. An open " \
+     "NEED or open CLAIM is worked exactly as the settle phase works it: " \
+     "fetch and mine to close a need; anchor or derive an open claim — " \
+     "never both. An owed LINE: read for a source that is genuinely " \
+     "independent of the sources already on the claim, cite the served " \
+     "byte ranges as evidence and wire them to the claim — or wire a " \
+     "parent claim that rests on different sources. Every time you cite " \
+     "a source, say whether it is independent of the sources already on " \
+     "the claim, or say you cannot tell: pass independence=independent " \
+     "for a separate line; independence=derives-from or " \
+     "independence=same-sphere with independence_of=<that source> when " \
+     "the new source depends on or shares a sphere with one already on " \
+     "the claim; independence=unknown when you cannot tell — never leave " \
+     "independence to be assumed. When you wire a derived claim, declare " \
+     "its kind: a restatement has ONE parent and inherits its warrant, " \
+     "accumulation means independent lines onto the claim, synthesis " \
+     "means a structure none of its parents asserts — pass " \
+     "kind=accumulation or kind=synthesis when the second parent is " \
+     "wired. When evidence refutes or undercuts a claim rather than " \
+     "supporting it, say so on the edge (relation=contradicts, undercuts " \
+     "or explains-away): a graph that can only support is not honest. A " \
+     "claim whose second line cannot be found after a genuine attempt " \
+     "stays on the list — say so in the summary and never manufacture a " \
+     "copy. When a question arises that a chapter's ANSWER hinges on, " \
+     "pose it beside that chapter in one call — frontier_add " \
+     "claim=<K-alias> need=<the question> uncertainty=<1–5> relevance=<1–5> " \
+     "chapter_position=<chapter position> — or pose it as an open question " \
+     "first and file that open entry — frontier_file claim=<K-alias> " \
+     "chapter_position=<chapter position> reason=<one sentence> — and move " \
+     "on; a filed question is QUEUE, not map: the chapter's next work " \
+     "round owes it. What you cannot " \
+     "close honestly stays open — the next round sees it. END the phase " \
+     "with a short text summary of what gained a second line and what " \
+     "remains owed.",
+     "quest restructure stage 2, I20 corroborate (ENTRY 3) — the " \
+     "depth-mode work kind's task text, the settle shape " \
+     "(config/db/seeds.rb phase_task_text.settle): " \
+     "notes/plan-20261202T082938Z-quest-restructure-stage2.md ENTRY 3 " \
+     "(the depth question; find a second LINE, not a second copy; the " \
+     "independence emitter sentence) + " \
+     "notes/plan-20261202T021930Z-quest-restructure.md §2 (the depth " \
+     "row) + §4b (the derivation-kind enum — model-proposed, default " \
+     "restatement, never gated) + " \
+     "notes/plan-20261202T-stage2-work-phase.md §2/§3; warrants K140 " \
+     "(the mass-of-evidence model multiplies LINES onto the same " \
+     "probandum, so that a defeated item removes one line and leaves the " \
+     "rest standing), K60 (N derivative copies carry the weight of one " \
+     "witness, never N), K164 (dependence/independence must be elicited " \
+     "as an explicit typed per-item field and enforced STRUCTURALLY), " \
+     "K303 (the common-sphere condition, stated in Bernheim's German: " \
+     "nicht einer gemeinschaftlichen Interessen- oder Kenntnißsphäre), " \
+     "K12 (the plurality may be circular; judgment is withheld on one " \
+     "source), K130 (a dependent link can only attenuate, never " \
+     "amplify), K106 (coherence is not an absolute but a dependent " \
+     "quality), K316 (LLMs count token frequency rather than independent " \
+     "corroboration), K69 (the prompt is the codebook); truth-report " \
+     "§7.10 (the schema imperative), §7.5 (the minimum vocabulary); I01 " \
+     "DR-25; amended 2026-12-03 after the stage-2 live observation on quest " \
+     "58020251 (I01 DR-28, a logged instrument change): the frontier_file " \
+     "example uses the fields' renamed names (claim= / chapter_position=, " \
+     "I05 DR-14 — named for what they accept) and teaches the two-step — a " \
+     "new hinge question is POSED first, then filed" \
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
+  "phase_task_text.explore" =>
+    [nil,
+     "THE QUESTION — what else could explain this? You are the EXPLORE phase " \
+     "(breadth mode), at LIGHT effort: the point is to widen the field of " \
+     "rival explanations, not to settle anything. Work ONLY the EXPLORE " \
+     "QUEUE listed in this prompt — the questions posed beside a chapter " \
+     "that no session has touched yet, in the order they were posed — " \
+     "SEVERAL per session. For " \
+     "each question: read what is readily available and run the cheap " \
+     "diagnosticity filters — does any source speak to it at all, and would " \
+     "an answer change the chapter's? Then file its three-valued note and " \
+     "move on: LIKELY or POSSIBLE — a source bears on it — close the " \
+     "question with closure_type=undetermined and closure_note=<the grade, " \
+     "what you found and what you did not>; NOT-DIAGNOSTIC — nothing " \
+     "readily available bears on it — close it with closure_type=not-checkable " \
+     "and closure_note=<the same, naming what you checked>. Attach the " \
+     "sources you read as evidence on the claim (cite the served byte " \
+     "ranges), but NEVER set a terminal, NEVER wire a derivation, NEVER mint " \
+     "a claim from this pass: a light pass records a grade, not a verdict — " \
+     "a question that fails the cheap filters says nothing for or against " \
+     "the chapter's claims. If a close is refused because the claim itself " \
+     "satisfies nothing, leave the question open — that is settle work, not " \
+     "yours. A question that genuinely surprised you while reading, or that " \
+     "the source could not answer, is posed beside the chapter whose answer " \
+     "hinges on it in one call — frontier_add claim=<K-alias> " \
+     "need=<the question> uncertainty=<1–5> relevance=<1–5> " \
+     "chapter_position=<chapter position> — or posed as an open question " \
+     "first (on the claim it bears on), then that open entry is filed — " \
+     "frontier_file claim=<K-alias> " \
+     "chapter_position=<chapter position> reason=<one sentence> — never " \
+     "generated on purpose; a filed question is QUEUE, not map: the " \
+     "chapter's next work round owes it. The budget is the " \
+     "DECLARED TERMINUS of this mode: when it is reached the quest completes " \
+     "done (budget) with the map as what remains — the honest end of " \
+     "breadth, never a failure. `none owed` is not a stop: the breadth " \
+     "question is never fully discharged (K170) — read the staged sources " \
+     "the chapters have not used, search the field for what the chapters " \
+     "still lack, and pose the questions the reading raises on the claim " \
+     "each bears on in one call — frontier_add claim=<K-alias> " \
+     "need=<the question> uncertainty=<1–5> relevance=<1–5> " \
+     "chapter_position=<chapter position> — a light pass still mints no " \
+     "claim; then work the queue you built at the same light effort — a " \
+     "question posed there is one the reading raised, never one invented to " \
+     "fill a quota. The phase cap is not a terminus either: when it is " \
+     "reached the quest pauses for the operator, who may raise the cap and " \
+     "resume. END the " \
+     "phase with a short text summary of what you graded, what you filed, " \
+     "and what remains.",
+     "quest restructure stage 2, I21 explore-survey (ENTRY 4) — the " \
+     "breadth-mode work kind's task text, the settle shape " \
+     "(config/db/seeds.rb phase_task_text.settle) at LIGHT effort: " \
+     "notes/plan-20261202T082938Z-quest-restructure-stage2.md ENTRY 4 (the breadth question; " \
+     "the three-valued filed note; NO terminal anchoring, NO derivation, NO " \
+     "claim minted) + notes/plan-20261202T021930Z-quest-restructure.md §5 " \
+     "(lightly is a three-valued filed note, not a depth cap) + §7 (posing " \
+     "is a by-product of reading for surprise); warrants K170 (\"it is " \
+     "necessary to consider all possible scenarios, lest we run the risk of " \
+     "the so-called tunnel-vision\" — the obligation CAN NEVER BE FULLY " \
+     "DISCHARGED; breadth is that obligation with a budget), K148 (\"the " \
+     "failure of a saying or motif to satisfy the criteria\" … \"says " \
+     "nothing for or against its authenticity\"; the battery TERMINATES IN " \
+     "AN ASYMMETRIC, THREE-VALUED DECISION RULE, NOT IN PROOF), K75 " \
+     "(\"MAKES AN ASSERTION ABOUT THE WORLD THAT IS VERIFIABLE WITH READILY " \
+     "AVAILABLE EVIDENCE\" — the entry gate is checkability; importance is " \
+     "\"heavily subjective, reliant on context and best left to " \
+     "factcheckers\"), K309 (the grades are the manual's own output " \
+     "categories: wahrscheinlich, möglich), K276/K279 (decomposition is " \
+     "itself a producer of evidential noise — the remedy is an audit pass, " \
+     "not more decomposition), K23/K99 (there is no method of learning to " \
+     "ask questions; the remedy is engineered surprise, not more " \
+     "attention), K251 (\"The decision to terminate questioning is often a " \
+     "practical one\"); truth-report §5.3 (Eco's elimination and " \
+     "coverage-and-resistance), §6.2 (the criteria battery as a decision " \
+     "procedure), §7.1 (the answer space is three-valued), §7.2 (the entry " \
+     "gate); I01 DR-26; amended 2026-12-03 after the stage-2 live " \
+     "observation on quest 58020251 (I01 DR-28, a logged instrument change): " \
+     "the frontier_file example uses the fields' renamed names (claim= / " \
+     "chapter_position=, I05 DR-14 — named for what they accept) and teaches " \
+     "the two-step — a surprise question is POSED on the claim it bears on " \
+     "first, then that open entry is filed" \
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file" \
+     "; amended 2026-12-06 after the live library latch on quest 5730d954 " \
+     "(the boundary re-stopped in two seconds on every resume, 2026-12-05) " \
+     "and the operator's ruling of 2026-12-06 (R-A, R-C, R-E — a logged " \
+     "instrument change, I01 DR-34): the retracted clause 'this phase files notes, it does not build the queue (never re-pose a closed need, never generate questions)' " \
+     "forbade the map's growth and contradicted the preamble's hinge-posing " \
+     "law — the drained queue is now the WORK INSTRUCTION (`none owed` is " \
+     "not a stop: read the staged sources the chapters have not used, search " \
+     "the field for what they still lack, pose the questions the reading " \
+     "raises on the claim each bears on, then work the queue you built); the " \
+     "retracted clause 'the phase ends and the quest pauses for the " \
+     "operator' becomes the BUILD exit (the kind mints another round of " \
+     "itself at queue = 0, above the any-work-phase wildcard by the reorder " \
+     "law and below the > 0 repeat row that still wins); the budget stays " \
+     "the DECLARED TERMINUS (`done (budget)`); and the phase cap now PAUSES " \
+     "for the operator (a kind-specific `phase_cap → paused` row, " \
+     "`pause-and-present`) — the operator's 'keep digging until I say " \
+     "stop' with a horizon"],
+  "phase_task_text.survey" =>
+    [nil,
+     "THE QUESTION — what is here? You are the SURVEY phase (library mode): " \
+     "read the map's never-worked entries in the order they were produced " \
+     "— the archive's own order — and work each at FULL effort, exactly as " \
+     "the settle phase works it. Work ONLY the SURVEY QUEUE listed in this " \
+     "prompt, SEVERAL entries per session. An open NEED: fetch and mine to " \
+     "close it — resolve it from " \
+     "the saved corpus when the target is already staged, else web_search " \
+     "the primary (authors, year, venue) and web_fetch it; cite the served " \
+     "byte ranges as evidence, wire the claim, then close the entry (a " \
+     "corpus-resolvable entry closes internally, a fetch-resolvable one by " \
+     "fetch). An open CLAIM: anchor it (cite a fetched or staged source's " \
+     "served byte ranges, or set a typed terminal) OR derive it (wire a " \
+     "derives_from edge from parent claims) — never both. A primary that " \
+     "stays unreachable after a genuine attempt is a residual uncertainty, " \
+     "not a grind target: set the target claim's terminal to " \
+     "residual-uncertainty and close its entry with closure_type refusal. " \
+     "Documents are understood with their siblings — when a source speaks " \
+     "to several entries, cite it on each. A question that genuinely " \
+     "surprised you while reading, or that the source could not answer, is " \
+     "posed beside the chapter whose answer hinges on it in one call — " \
+     "frontier_add claim=<K-alias> need=<the question> uncertainty=<1–5> " \
+     "relevance=<1–5> chapter_position=<chapter position> — or posed as an " \
+     "open question first, then that open entry is filed — " \
+     "frontier_file claim=<K-alias> " \
+     "chapter_position=<chapter position> reason=<one sentence> — never " \
+     "generated on purpose; a filed question is QUEUE, not map: the " \
+     "chapter's next work round owes it. The budget is the DECLARED TERMINUS of " \
+     "this mode: nothing structural says the map is complete, and nothing " \
+     "ever will — when the budget is reached the quest completes done " \
+     "(budget) with the map as what remains unturned; that is the honest " \
+     "end of a library, never a failure. `none owed` is not a stop: the " \
+     "library question is asked of a map that is never complete — read the " \
+     "staged sources the chapters have not used, search the field for what " \
+     "the chapters still lack, and pose the questions the reading raises in " \
+     "one call — frontier_add claim=<K-alias> need=<the question> " \
+     "uncertainty=<1–5> relevance=<1–5> chapter_position=<chapter position> " \
+     "— a need hangs on the claim it bears on, so mint the claim the source " \
+     "warrants first; then work the queue you built — a question posed there " \
+     "is one the reading raised, never one invented to fill a quota. The " \
+     "phase cap is not a terminus either: when it is reached the quest pauses " \
+     "for the operator, who may raise the cap and resume. " \
+     "END the phase with a short text summary of what closed and what " \
+     "remains.",
+     "quest restructure stage 2, I21 explore-survey (ENTRY 4) — the " \
+     "library-mode work kind's task text, the settle shape " \
+     "(config/db/seeds.rb phase_task_text.settle) at FULL effort over the " \
+     "whole map: notes/plan-20261202T082938Z-quest-restructure-stage2.md " \
+     "ENTRY 4 (the library question; full " \
+     "effort over the map's unexplored entries in production order; the " \
+     "budget is the declared terminus) + notes/plan-20261202T021930Z-quest-" \
+     "restructure.md §3 (library mode is honest, not a failure to " \
+     "terminate) + §7 (posing); warrants K113 (\"Documents must remain with " \
+     "their \"siblings\" in order to be understood; they come in groups\"; " \
+     "\"the archive's warrant is the production order and co-occurrence with " \
+     "siblings (context as evidence); the library's is the catalogue " \
+     "(metadata as evidence)\"), K19 (\"viciousness is not a property of the " \
+     "chain but of the QUESTION asked of it\" — the library's regress asks " \
+     "only for each item), K251 (\"The decision to terminate questioning is " \
+     "often a practical one\"), K332 (\"given to date\"), K252 " \
+     "(\"Exhaustiveness - How much confidence is there that all plausible " \
+     "explanations have been considered\" — a confidence request, never a " \
+     "count), K23/K99 (posing is a by-product of reading for surprise), " \
+     "K235 (the record states what was searched and what was not found); " \
+     "truth-report §8.1 (the enumeration is without the claimed " \
+     "exhaustiveness — cited for no criterion, never for complete), §5.3; " \
+     "I01 DR-26; amended 2026-12-03 after the stage-2 live observation on " \
+     "quest 58020251 (I01 DR-28, a logged instrument change): the " \
+     "frontier_file example uses the fields' renamed names (claim= / " \
+     "chapter_position=, I05 DR-14 — named for what they accept) and teaches " \
+     "the two-step — a surprise question is POSED first, then that open " \
+     "entry is filed" \
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file" \
+     "; amended 2026-12-06 after the live library latch on quest 5730d954 " \
+     "(the boundary re-stopped in two seconds on every resume, 2026-12-05) " \
+     "and the operator's ruling of 2026-12-06 (R-A, R-C, R-E — a logged " \
+     "instrument change, I01 DR-34): the retracted clause 'this phase closes entries, it does not build the queue (never re-pose a closed need, never generate questions)' " \
+     "forbade the map's growth and contradicted the preamble's hinge-posing " \
+     "law — the drained queue is now the WORK INSTRUCTION (`none owed` is " \
+     "not a stop: read the staged sources the chapters have not used, search " \
+     "the field for what they still lack, pose the questions the reading " \
+     "raises on the claim each bears on, then work the queue you built); the " \
+     "retracted clause 'the phase ends and the quest pauses for the " \
+     "operator' becomes the BUILD exit (the kind mints another round of " \
+     "itself at queue = 0, above the any-work-phase wildcard by the reorder " \
+     "law and below the > 0 repeat row that still wins); the budget stays " \
+     "the DECLARED TERMINUS (`done (budget)`); and the phase cap now PAUSES " \
+     "for the operator (a kind-specific `phase_cap → paused` row, " \
+     "`pause-and-present`) — the operator's 'keep digging until I say " \
+     "stop' with a horizon"],
   "phase_task_text.synthesis" =>
     [nil,
      "Write the report FROM THE GRAPH (question-shaped chapters — the facet " \
-     "law, mode-conditioned; every material claim cited with local ordinals; " \
-     "imports explicitly marked, never silent, R-026/R-027).",
+     "law, mode-conditioned; every material claim cited with the quest's " \
+     "corpus ordinals [^n] — n is the source's C<n> staging ordinal exactly " \
+     "as source_list lists it (the source_list order IS the citation index: " \
+     "one quest-wide table, never a per-section count and never an evidence " \
+     "E<n>); imports explicitly marked, never silent, R-026/R-027).",
      "I06 §9.4 (the synthesis Task line; context is CONSTRUCTED, never " \
-     "inherited — I02 DR-11)"],
+     "inherited — I02 DR-11) — amended 2026-12-04 (I02 DR-19, a logged " \
+     "instrument change: the prompt is a versioned instrument, truth quest " \
+     "K69): the old text said “local ordinals” while the binder resolves " \
+     "[^n] as the n-th source of the quest's citation index (I02 §9 steps " \
+     "1 and 4 — the source_list C<n> order); two fresh quests' syntheses " \
+     "followed the text — per-section counts, evidence aliases — so the " \
+     "row now names the convention and points at source_list"],
   "phase_task_text.verification" =>
     [nil,
      "Path-checking (sample derivation paths; every assertion's path reaches " \
@@ -283,6 +686,59 @@ PHASE_TASK_TEXTS = {
      "I06 §9.5 (the verification Task line; I07 DR-01 ruling A cadence) — " \
      "amended 2026-11-29 (byte-citations): the mechanical spot check proves " \
      "the cited byte range against the snapshot blob, not a reproduced span"],
+  # I30 `remediate` (ENTRY 2 of the suite-remediate-wall plan; I01 DR-32): the
+  # eleventh kind's task text — the operator's standing manual recovery step
+  # (a repair session over the refused graph) automated as ONE bounded round,
+  # taught in the tools' own words (texts.rb's BARE_NOTE / UNREFERENCED_NOTE;
+  # the three fixes in THREE_ZERO_DEFINITIONS' vocabulary). The cap row rides
+  # beside it: the orchestrator's constants live in this hash (the I15
+  # precedent — verification.spot_check_n, assurance.poll_interval_s).
+  "phase_task_text.remediate" =>
+    [nil,
+     "REMEDIATE — the boundary's three-zeros sweep refused the previous " \
+     "phase. THIS phase is ONE context window with ONE goal: clear the " \
+     "VIOLATIONS block below honestly, and fix whatever else you find broken " \
+     "while you are in the graph. K-names are the claims' quest_seq (the " \
+     "status tool lists the same three counts). (1) UNREFERENCED — a claim " \
+     "with NO evidence anchor (claims need at least 1 evidence node before " \
+     "the phase gate; derived claims too): anchor it with an evidence node " \
+     "on a saved source — a reading you have READ (read or grep the passage " \
+     "first), cited by its byte range, carrying a reading that SUPPORTS the " \
+     "claim. NEVER attach a reading that does not support the claim to move " \
+     "the count: if no saved passage supports it, say so in your summary and " \
+     "pose the need on the frontier. (2) BARE — a claim that satisfies nothing " \
+     "(no terminal, no derives_from edge, no open frontier entry): give it " \
+     "exactly ONE of a typed terminal (its type and basis), a derives_from " \
+     "edge from the parent it derives from, or an open frontier entry naming " \
+     "the open question. (3) DUAL-ARM — a claim carrying BOTH a terminal and " \
+     "derives_from edges: decide whether it TERMINATES or DERIVES; the " \
+     "surface clears the terminal arm (set the claim's terminal to null and " \
+     "it derives) and carries no edge-removal tool — a claim that should " \
+     "TERMINATE keeps its terminal, and you report the edge you could not " \
+     "remove. FIX WHAT YOU FIND with the same tools — a wrong terminal, a " \
+     "mis-derived edge, a duplicate claim, a mis-cited reading; never delete " \
+     "or re-word a claim only to silence a zero. END the phase with a text " \
+     "REPAIR SUMMARY: what changed, claim by claim (K-name, what you did, " \
+     "why), then what you could not fix and why.",
+     "I01 DR-32 (I30 `remediate`, ENTRY 2 of notes/plan-20261205T0842Z-suite-" \
+     "remediate-wall.md) — operator rulings 2026-12-05, verbatim: \"preferably " \
+     "it clears the violation by referencing the unreferenced, un-bare-ing " \
+     "the bare, and fixing whatever the third one is. but we should also give " \
+     "it the ability to fix errors that may have occurred.\" The three fixes " \
+     "are THREE_ZERO_DEFINITIONS' vocabulary and the tools' own notes " \
+     "(lib/kquest/tools/texts.rb BARE_NOTE, UNREFERENCED_NOTE); every claim " \
+     "carries >= 1 evidence node, derived claims included (the truth quest " \
+     "56/56, the Ruby quest 294/294 — notes/note-20261205T0700Z-kg-quest-" \
+     "reopen-onto-decompose.md); the measured refusal that motivated the " \
+     "kind: bare=0 unreferenced=9 dual_arm=0 at decompose r2. A logged " \
+     "instrument change (truth quest K69): every edit to this row is recorded " \
+     "in a DR"],
+  "quest.remediate_max_rounds" =>
+    [4, nil, "I01 DR-32 (I30 `remediate`) — operator ruling 2026-12-05, verbatim: " \
+             "\"cap before stop-loud should be 4 consecutive remediate rounds\"; the " \
+             "consecutive-round cap the transition guard v_remediate_streak < " \
+             "quest.remediate_max_rounds reads (quest-local via process_config); " \
+             "the code fallback REMEDIATE_MAX_ROUNDS_DEFAULT mirrors it"],
   "verification.spot_check_n" =>
     [20, nil, "I07 DR-02 ruling A (fixed n = 20, seeded, stratified per " \
               "verification phase)"],

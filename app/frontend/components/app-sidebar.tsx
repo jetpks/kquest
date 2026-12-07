@@ -3,7 +3,7 @@
 import * as React from "react"
 
 import { Link, usePage } from "@inertiajs/react"
-import { ActivityIcon, LayoutDashboardIcon, MountainIcon } from "lucide-react"
+import { ActivityIcon, LayoutDashboardIcon, MountainIcon, PlusIcon } from "lucide-react"
 
 import { NavUser } from "@/components/nav-user"
 import {
@@ -18,6 +18,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  SidebarTrigger,
 } from "@/components/ui/sidebar"
 import type { SharedProps } from "@/types"
 
@@ -100,6 +101,21 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
           <SidebarGroupLabel>Quests</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
+              {/* U17 (2026-12-06): the create door lives here, not on the
+                  Fleet page — its own page (/quests/new), one submit into a
+                  live briefing. */}
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  tooltip="New quest"
+                  isActive={url === "/quests/new"}
+                >
+                  <Link href="/quests/new">
+                    <PlusIcon />
+                    <span>New quest</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
               {(sidebar_quests?.quests ?? []).map((quest) => (
                 <SidebarMenuItem key={quest.id}>
                   <SidebarMenuButton
@@ -108,16 +124,27 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                     isActive={url.startsWith(`/quests/${quest.id}`)}
                   >
                     <Link href={`/quests/${quest.id}/console`}>
-                      <span
-                        className={`size-2 shrink-0 rounded-full ${
-                          STATE_DOT[quest.state] ?? "bg-muted-foreground/40"
-                        }`}
-                      />
-                      <span className="truncate">{quest.topic}</span>
+                      {/* The dot rides a 16px icon column so its CENTRE lines
+                          up with the lucide icons above and below it (Fleet,
+                          New quest, Alerts): a bare 8px dot at flex-start
+                          aligned its left edge with their left edge and read
+                          ~4px left of centre — and in icon mode the column IS
+                          the collapsed button's 16px content box, so the dot
+                          centres there too (operator, 2026-12-06). */}
+                      <span className="flex size-4 shrink-0 items-center justify-center">
+                        <span
+                          className={`size-2 rounded-full ${
+                            STATE_DOT[quest.state] ?? "bg-muted-foreground/40"
+                          }`}
+                        />
+                      </span>
+                      <span className="truncate group-data-[collapsible=icon]:hidden">
+                        {quest.topic}
+                      </span>
                     </Link>
                   </SidebarMenuButton>
                   {quest.state === 'active' && quest.awaiting_inference_since && (
-                    <div className="px-2 text-xs text-muted-foreground">
+                    <div className="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
                       {standbyLine(quest.awaiting_inference_since)}
                     </div>
                   )}
@@ -125,7 +152,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               ))}
               {(!sidebar_quests || sidebar_quests.quests.length === 0) && (
                 <span className="px-2 text-xs text-muted-foreground">
-                  No quests yet — create one from the fleet.
+                  No quests yet — start one from the New quest page.
                 </span>
               )}
             </SidebarMenu>
@@ -153,16 +180,25 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarGroup>
       </SidebarContent>
 
-      {current_user && (
-        <SidebarFooter>
+      {/* The collapse/expand trigger lives HERE (U15, 2026-12-06, operator
+          ruling): the header copy meant scrolling to the top of the page to
+          collapse the rail. The footer sits outside the scrolling
+          SidebarContent, so the control is always reachable — right-aligned
+          when expanded, centered in icon mode. The header keeps a trigger
+          for MOBILE only (the rail is a Sheet there and needs its opener). */}
+      <SidebarFooter className="gap-2">
+        <div className="flex justify-end px-1 group-data-[collapsible=icon]:justify-center">
+          <SidebarTrigger data-testid="sidebar-toggle" />
+        </div>
+        {current_user && (
           <NavUser
             user={{
               username: current_user.username,
               avatar_url: current_user.avatar_url,
             }}
           />
-        </SidebarFooter>
-      )}
+        )}
+      </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   )

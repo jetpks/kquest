@@ -142,6 +142,14 @@ module PipelineFixtures
     conn[:quest_sources].where(user_id: user_id).delete
     conn[:sources].where(user_id: user_id).delete
     conn[:frontier_entries].where(user_id: user_id).delete
+    # the skeleton (stage 1 step 2): chapter_claims FKs onto chapters AND
+    # claims; frontier_entries.chapter_id FKs onto chapters — swept between
+    # their targets, no cascades in the house shape.
+    conn[:chapter_claims].where(user_id: user_id).delete
+    # I01 DR-30 (I25): chapter_builds FKs onto chapters AND phases; claims.built_for_chapter_id FKs onto chapters — swept before the chapters.
+    conn[:chapter_builds].where(user_id: user_id).delete
+    conn[:claims].where(user_id: user_id).update(built_for_chapter_id: nil)
+    conn[:chapters].where(user_id: user_id).delete
     conn[:claims].where(user_id: user_id).delete
     conn[:sessions].where(user_id: user_id).delete
     conn[:phases].where(user_id: user_id).delete

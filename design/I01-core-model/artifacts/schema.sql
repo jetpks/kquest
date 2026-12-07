@@ -74,6 +74,19 @@ CREATE TABLE sources (
   snapshot_char_count integer NOT NULL CONSTRAINT ck_sources_snapshot_chars
                       CHECK (snapshot_char_count > 0),
   anchorable          boolean GENERATED ALWAYS AS (role = 'citable') STORED,
+  -- the typed per-source independence field (quest restructure stage 2,
+  -- I20 corroborate; DR-25): independent | derives-from:<source> |
+  -- same-sphere:<source> | unknown — DEFAULT unknown, never independent
+  -- (K80: independence is a claim about how a witness could err; K164:
+  -- an explicit typed field, enforced structurally). A referencing kind
+  -- NAMES what it references; the other two kinds do not; the reference is
+  -- a source of the same user (the tenant law, DR-01), never the source
+  -- itself. independence_set_by records WHO set it (unknown = nobody).
+  independence_kind   text NOT NULL DEFAULT 'unknown' CONSTRAINT ck_sources_independence_kind
+                      CHECK (independence_kind IN ('independent', 'derives-from', 'same-sphere', 'unknown')),
+  independence_of     uuid,
+  independence_set_by text NOT NULL DEFAULT 'unknown' CONSTRAINT ck_sources_independence_set_by
+                      CHECK (independence_set_by IN ('unknown', 'model', 'operator')),
   created_at          timestamptz NOT NULL DEFAULT now(),
   -- content-address law: one row per (user, snapshot) — same snapshot ⇒ same
   -- URN ⇒ second fetch dedups to the existing row (D3 fetch-once per user)
@@ -83,7 +96,13 @@ CREATE TABLE sources (
   CONSTRAINT uq_sources_id_user_anchorable UNIQUE (id, user_id, anchorable),
   CONSTRAINT uq_sources_id_user_anchorable_chars
     UNIQUE (id, user_id, anchorable, snapshot_char_count),
-  CONSTRAINT fk_sources_user FOREIGN KEY (user_id) REFERENCES users (id)
+  CONSTRAINT fk_sources_user FOREIGN KEY (user_id) REFERENCES users (id),
+  CONSTRAINT ck_sources_independence_of
+    CHECK ((independence_kind IN ('derives-from', 'same-sphere')) = (independence_of IS NOT NULL)),
+  CONSTRAINT ck_sources_independence_not_self
+    CHECK (independence_of IS NULL OR independence_of <> id),
+  CONSTRAINT fk_sources_independence_of
+    FOREIGN KEY (independence_of, user_id) REFERENCES sources (id, user_id)
 );
 
 CREATE INDEX idx_sources_user_fetched ON sources (user_id, fetched_at DESC);
@@ -103,9 +122,11 @@ CREATE TABLE quests (
                    CHECK (state IN ('active', 'paused', 'complete', 'stopped', 'archived')),
   provenance_kind  text NOT NULL DEFAULT 'fresh' CONSTRAINT ck_quests_provenance
                    CHECK (provenance_kind IN ('fresh', 'from_corpus', 'graph_graft')),
+  mode             text NOT NULL DEFAULT 'report' CONSTRAINT ck_quests_mode
+                   CHECK (mode IN ('report', 'depth', 'breadth', 'library')),
   source_quest_id  uuid,
   web_call_budget  integer NOT NULL CONSTRAINT ck_quests_web_budget CHECK (web_call_budget >= 0),
-  token_budget     integer NOT NULL CONSTRAINT ck_quests_token_budget CHECK (token_budget >= 0),
+  token_budget     bigint NOT NULL CONSTRAINT ck_quests_token_budget CHECK (token_budget >= 0),
   spend_budget_usd numeric(12,4) NOT NULL CONSTRAINT ck_quests_spend_budget CHECK (spend_budget_usd >= 0),
   model_config     jsonb NOT NULL DEFAULT '{}'::jsonb,   -- per-phase-kind routing map (shape: ENTRY 6, R-061)
   process_config   jsonb NOT NULL DEFAULT '{}'::jsonb,   -- stop-rule/metabolism overlay (R-018, ENTRY 6)
@@ -123,8 +144,10 @@ CREATE INDEX idx_quests_user_created ON quests (user_id, created_at DESC);
 -- ---------------------------------------------------------------------------
 -- quest_sources — quest corpus membership (discovered mid-design, DR-18).
 --   Sources are fetched-once-per-USER (D3/D6); a quest's corpus is the staged
---   set. The decompose gate (v_unmined_sources) reads THIS table, so agenda
---   exclusion lives in schema-owned SQL, not driver surgery (R-003, C43).
+--   set. The decompose gate (v_unmined_sources) reads THIS table. The gate's
+--   agenda EXCLUSION once lived in schema-owned SQL, not driver surgery
+--   (R-003, C43); DR-29 (2026-12-04) retires the exclusion — role is
+--   provenance (the R-003 amendment, 2026-11-28), every staged source counts.
 -- ---------------------------------------------------------------------------
 CREATE TABLE quest_sources (
   quest_id   uuid NOT NULL,
@@ -205,7 +228,7 @@ CREATE TABLE phases (
   user_id        uuid NOT NULL,
   quest_id       uuid NOT NULL,
   kind           text NOT NULL CONSTRAINT ck_phases_kind
-                 CHECK (kind IN ('decompose', 'frontier-build', 'descent', 'synthesis', 'verification')),
+                 CHECK (kind IN ('decompose', 'frontier-build', 'descent', 'synthesis', 'verification', 'descent-drain', 'settle', 'corroborate', 'explore', 'survey', 'remediate')),
   round_no       integer NOT NULL DEFAULT 1 CONSTRAINT ck_phases_round CHECK (round_no >= 1),
   attempt_no     integer NOT NULL DEFAULT 1 CONSTRAINT ck_phases_attempt CHECK (attempt_no >= 1),
   state          text NOT NULL DEFAULT 'pending' CONSTRAINT ck_phases_state
@@ -259,6 +282,35 @@ CREATE TABLE sessions (
 CREATE INDEX idx_sessions_quest_started ON sessions (quest_id, started_at DESC);
 
 -- ---------------------------------------------------------------------------
+-- chapters — the SKELETON (quest restructure stage 1 step (2); I01 DR-30
+--   carries the stage-1 DDL into the design file verbatim from migration
+--   20261202040000_add_chapters — it was never written here). One row per
+--   question the quest is asking, in order; state active / further_work /
+--   retired. Quest-scoped and tenancy-pinned by composite FKs; no cascades.
+--   Precedes claims: claims.built_for_chapter_id (β of ruling B′) references
+--   uq_chapters_id_quest.
+-- ---------------------------------------------------------------------------
+CREATE TABLE chapters (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id     uuid NOT NULL,
+  quest_id    uuid NOT NULL,
+  position    integer NOT NULL,
+  title       text NOT NULL,
+  intent      text,
+  state       text DEFAULT 'active' NOT NULL,
+  source      text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_chapters_id_quest UNIQUE (id, quest_id),
+  CONSTRAINT uq_chapters_id_user UNIQUE (id, user_id),
+  CONSTRAINT uq_chapters_quest_position UNIQUE (quest_id, position),
+  CONSTRAINT ck_chapters_position CHECK (position >= 1),
+  CONSTRAINT ck_chapters_title CHECK (char_length(btrim(title)) > 0),
+  CONSTRAINT ck_chapters_state CHECK (state IN ('active', 'further_work', 'retired')),
+  CONSTRAINT fk_chapters_quest FOREIGN KEY (quest_id, user_id) REFERENCES quests (id, user_id)
+);
+
+-- ---------------------------------------------------------------------------
 -- claims — K-nodes (R-006). Quest-scoped (D3 hermetic build unit).
 --   canonical_text is GENERATED with the PoC normalization (NFC + collapse
 --   ASCII-whitespace runs + ASCII strip — claim-graph-schema.json "canonical"
@@ -288,6 +340,11 @@ CREATE TABLE claims (
                      CHECK (urn ~ '^kb:claim:[1-9A-HJ-NP-Za-km-z]{10}$'),
   origin_quest_id    uuid,  -- non-NULL ⇒ grafted from another quest (R-021 stamps; semantics ENTRY 2)
   created_session_id uuid,  -- return address: which session coined this (BRIEF §2)
+  built_for_chapter_id uuid,  -- β of ruling B′ (I01 DR-30): WHICH QUESTION the
+                     -- builder was answering when it minted the claim
+                     -- (claim_add chapter_position=). PROVENANCE, never the
+                     -- analysis association — chapter_claims is synthesis's.
+                     -- NULL = minted outside any question (the landed shape).
   created_at         timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT ck_claims_terminal_pair
     CHECK ((terminal_type IS NULL) = (terminal_basis IS NULL)),
@@ -303,10 +360,14 @@ CREATE TABLE claims (
   CONSTRAINT fk_claims_origin_quest
     FOREIGN KEY (origin_quest_id, user_id) REFERENCES quests (id, user_id),
   CONSTRAINT fk_claims_created_session
-    FOREIGN KEY (created_session_id, quest_id) REFERENCES sessions (id, quest_id)
+    FOREIGN KEY (created_session_id, quest_id) REFERENCES sessions (id, quest_id),
+  CONSTRAINT fk_claims_built_for_chapter
+    FOREIGN KEY (built_for_chapter_id, quest_id) REFERENCES chapters (id, quest_id)
 );
 
 CREATE INDEX idx_claims_origin ON claims (origin_quest_id);
+CREATE INDEX idx_claims_built_for_chapter ON claims (built_for_chapter_id)
+  WHERE built_for_chapter_id IS NOT NULL;
 
 -- ---------------------------------------------------------------------------
 -- evidence — E-nodes (R-007, L1). Verbatim span against the SNAPSHOT blob.
@@ -347,7 +408,11 @@ CREATE INDEX idx_evidence_source ON evidence (source_id);
 CREATE INDEX idx_evidence_quest ON evidence (quest_id);
 
 -- ---------------------------------------------------------------------------
--- evidence_edges — supports / contradicts, evidence→claim, ordered (R-008).
+-- evidence_edges — supports / contradicts / undercuts / explains-away,
+--   evidence→claim, ordered (R-008). The two non-support relations
+--   undercuts / explains-away join contradicts in the enum with the typed
+--   independence field (quest restructure stage 2, I20 corroborate; DR-25:
+--   the schema must express refute and explain-away — truth-report §7.10).
 --   Ordered per (evidence, relation): position 1..n mirrors the PoC
 --   edge_out arrays. edge_min (≥1 supports/contradicts per evidence) is
 --   enforced by the fused atomic creation op (L5) — tool-time (DR-09).
@@ -358,7 +423,7 @@ CREATE TABLE evidence_edges (
   quest_id    uuid NOT NULL,
   evidence_id uuid NOT NULL,
   relation    text NOT NULL CONSTRAINT ck_evidence_edges_relation
-              CHECK (relation IN ('supports', 'contradicts')),
+              CHECK (relation IN ('supports', 'contradicts', 'undercuts', 'explains-away')),
   claim_id    uuid NOT NULL,
   position    integer NOT NULL CONSTRAINT ck_evidence_edges_position CHECK (position >= 1),
   created_at  timestamptz NOT NULL DEFAULT now(),
@@ -375,6 +440,15 @@ CREATE INDEX idx_evidence_edges_claim ON evidence_edges (claim_id, relation);
 -- ---------------------------------------------------------------------------
 -- claim_derivations — derives_from, claim→claim, ordered (R-008, L2).
 --   claim_id is the deriving claim; parent_claim_id is what it derives from.
+--   kind is the DERIVING CLAIM's derivation kind (quest restructure stage 2,
+--   I20 corroborate; DR-25): restatement (exactly one parent — inherits,
+--   adds nothing: K130) | accumulation (two or more independent lines onto
+--   the claim: K140) | synthesis (a structure none of its parents asserts:
+--   K106). Every row of one claim carries the claim's kind. The column
+--   default is the conservative grade; the parent-count law is TOOL-time
+--   (edge_add refuses lines-required / restatement-one-parent) — a row
+--   CHECK cannot see a claim's sibling rows (the DR-09 cross-row precedent).
+--   kind_set_by records WHO set it (unknown = the migration's backfill).
 -- ---------------------------------------------------------------------------
 CREATE TABLE claim_derivations (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -383,6 +457,10 @@ CREATE TABLE claim_derivations (
   claim_id        uuid NOT NULL,
   parent_claim_id uuid NOT NULL,
   position        integer NOT NULL CONSTRAINT ck_claim_derivations_position CHECK (position >= 1),
+  kind            text NOT NULL DEFAULT 'restatement' CONSTRAINT ck_claim_derivations_kind
+                  CHECK (kind IN ('restatement', 'accumulation', 'synthesis')),
+  kind_set_by     text NOT NULL DEFAULT 'unknown' CONSTRAINT ck_claim_derivations_kind_set_by
+                  CHECK (kind_set_by IN ('unknown', 'model', 'operator')),
   created_at      timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT ck_claim_derivations_no_self CHECK (claim_id <> parent_claim_id),
   CONSTRAINT uq_claim_derivations_positions UNIQUE (claim_id, position),
@@ -394,6 +472,59 @@ CREATE TABLE claim_derivations (
 );
 
 CREATE INDEX idx_claim_derivations_parent ON claim_derivations (parent_claim_id);
+
+-- ---------------------------------------------------------------------------
+-- chapter_claims — the chapter↔claim ASSOCIATION (stage 1 step (2); I01
+--   DR-30 carries the stage-1 DDL verbatim from migration 20261202040000).
+--   Many-to-many with a ROLE: ruling B keeps its subject — this mapping is
+--   ANALYSIS-time and synthesis's write; nothing in the build writes it
+--   (ruling B′). The stage-1 provenance columns a later migration added
+--   (set_by / reason / cosine) are the reconciliation's (BACKLOG).
+-- chapter_builds — γ of ruling B′ (I01 DR-30): one row per DECLARATION
+--   {quest, chapter, phase, note} — `chapter_build chapter_position=<N>
+--   note=<one sentence>` = "this round worked question N". The
+--   frontier_entries.spawned_by_phase_id process-note shape: appended, never
+--   overwritten; ONE declaration per chapter per PHASE (a round's
+--   re-declaration is idempotent-legal). The chapter is the structural
+--   referent: resolved before the write, refused when unknown or retired.
+-- ---------------------------------------------------------------------------
+CREATE TABLE chapter_claims (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id     uuid NOT NULL,
+  quest_id    uuid NOT NULL,
+  chapter_id  uuid NOT NULL,
+  claim_id    uuid NOT NULL,
+  role        text DEFAULT 'supporting' NOT NULL,
+  position    integer DEFAULT 1 NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_chapter_claims_pair UNIQUE (chapter_id, claim_id),
+  CONSTRAINT ck_chapter_claims_role CHECK (role IN ('intended', 'supporting')),
+  CONSTRAINT ck_chapter_claims_position CHECK (position >= 1),
+  CONSTRAINT fk_chapter_claims_chapter
+    FOREIGN KEY (chapter_id, quest_id) REFERENCES chapters (id, quest_id),
+  CONSTRAINT fk_chapter_claims_claim
+    FOREIGN KEY (claim_id, quest_id) REFERENCES claims (id, quest_id),
+  CONSTRAINT fk_chapter_claims_quest
+    FOREIGN KEY (quest_id, user_id) REFERENCES quests (id, user_id)
+);
+
+CREATE TABLE chapter_builds (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id     uuid NOT NULL,
+  quest_id    uuid NOT NULL,
+  chapter_id  uuid NOT NULL,
+  phase_id    uuid NOT NULL,
+  note        text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_chapter_builds_chapter_phase UNIQUE (chapter_id, phase_id),
+  CONSTRAINT ck_chapter_builds_note CHECK (char_length(btrim(note)) > 0),
+  CONSTRAINT fk_chapter_builds_chapter
+    FOREIGN KEY (chapter_id, quest_id) REFERENCES chapters (id, quest_id),
+  CONSTRAINT fk_chapter_builds_phase
+    FOREIGN KEY (phase_id, quest_id) REFERENCES phases (id, quest_id),
+  CONSTRAINT fk_chapter_builds_quest
+    FOREIGN KEY (quest_id, user_id) REFERENCES quests (id, user_id)
+);
 
 -- ---------------------------------------------------------------------------
 -- frontier_entries — the scored work queue (R-009, L4, L15).
@@ -420,18 +551,46 @@ CREATE TABLE frontier_entries (
   spawned_by_phase_id uuid NOT NULL,
   closed_at           timestamptz,
   closure_type        text CONSTRAINT ck_frontier_closure_type
-                      CHECK (closure_type IN ('fetch', 'internal', 'refusal')),
+                      CHECK (closure_type IN ('fetch', 'internal', 'refusal',
+                                              'undetermined', 'not-checkable')),
+  closure_note        text,
   opened_at           timestamptz NOT NULL DEFAULT now(),
   created_at          timestamptz NOT NULL DEFAULT now(),
+  -- the map/queue ADJACENCY and its provenance (stage 1 steps (2)/(4); I01
+  -- DR-30 carries migrations 20261202040000 / 20261202050000 verbatim): the
+  -- ONE chapter an open question sits beside (NULL = unfiled, the map), WHO
+  -- set it ('model' = the proposer | 'operator' = the file-beside door) and
+  -- WHY. Filing is the PROMOTION from map to queue (I05 DR-16).
+  chapter_id          uuid,
+  chapter_set_by      text,
+  chapter_reason      text,
+  CONSTRAINT ck_frontier_entries_chapter_set_by
+    CHECK (chapter_set_by IS NULL OR chapter_set_by IN ('model', 'operator')),
+  CONSTRAINT ck_frontier_entries_chapter_provenance
+    CHECK ((chapter_id IS NULL AND chapter_set_by IS NULL)
+        OR (chapter_id IS NOT NULL AND chapter_set_by IS NOT NULL)),
   CONSTRAINT ck_frontier_closure_pair
     CHECK ((state = 'open' AND closed_at IS NULL AND closure_type IS NULL)
         OR (state = 'closed' AND closed_at IS NOT NULL AND closure_type IS NOT NULL)),
+  -- the filed note (quest restructure stage 2, I21 explore-survey; DR-26):
+  -- a VERDICT closure (undetermined | not-checkable) carries its note — what
+  -- was found and what was not — and a MECHANISM closure (fetch | internal |
+  -- refusal) carries none; a blank note is no note (the biconditional).
+  -- `~ '\S'`: a note carries a non-whitespace character (btrim() trims
+  -- spaces only); COALESCE(…, false) closes the NULL hole — an OPEN row's
+  -- NULL closure_type would else make the biconditional NULL, which a CHECK
+  -- treats as satisfied
+  CONSTRAINT ck_frontier_closure_note
+    CHECK ((COALESCE(closure_type IN ('undetermined', 'not-checkable'), false))
+        = (closure_note IS NOT NULL AND closure_note ~ '\S')),
   CONSTRAINT uq_frontier_need UNIQUE (quest_id, need),
   CONSTRAINT fk_frontier_quest FOREIGN KEY (quest_id, user_id) REFERENCES quests (id, user_id),
   CONSTRAINT fk_frontier_claim
     FOREIGN KEY (claim_id, quest_id) REFERENCES claims (id, quest_id),
   CONSTRAINT fk_frontier_spawned_phase
-    FOREIGN KEY (spawned_by_phase_id, quest_id) REFERENCES phases (id, quest_id)
+    FOREIGN KEY (spawned_by_phase_id, quest_id) REFERENCES phases (id, quest_id),
+  CONSTRAINT fk_frontier_entries_chapter
+    FOREIGN KEY (chapter_id, quest_id) REFERENCES chapters (id, quest_id)
 );
 
 -- one OPEN entry per claim (re-posing a currently-open claim is refused);
@@ -559,9 +718,13 @@ CREATE INDEX idx_usage_session ON usage_events (session_id);
 -- SQL — L6 status parity: no asymmetric validators).
 -- ============================================================================
 
--- Decompose gate input: a quest's staged CITABLE sources with no evidence
--- anchored in that quest yet. Agenda exclusion is in this SQL (R-003:
--- "excluded from the decompose gate by schema, not surgery" — C43 lesson).
+-- Decompose gate input: a quest's staged sources with no evidence anchored in
+-- that quest yet — EVERY staged source, whatever its provenance role (I01
+-- DR-29, 2026-12-04). The pre-amendment filter `s.role = 'citable'` (R-003,
+-- C43) predated the R-003 amendment of 2026-11-28 ("role is provenance,
+-- never a citation permission" — a briefing-staged `agenda` source is a
+-- citable corpus member like any fetched one), so a quest whose whole corpus
+-- came in through the briefing read 0 with most of it unmined.
 CREATE VIEW v_unmined_sources AS
 SELECT qs.quest_id,
        qs.source_id,
@@ -569,7 +732,7 @@ SELECT qs.quest_id,
        s.title
 FROM quest_sources qs
 JOIN sources s ON s.id = qs.source_id AND s.user_id = qs.user_id
-WHERE s.role = 'citable'
+WHERE s.role IN ('citable', 'agenda')
   AND NOT EXISTS (
     SELECT 1 FROM evidence e
     WHERE e.source_id = qs.source_id AND e.quest_id = qs.quest_id

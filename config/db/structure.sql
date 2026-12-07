@@ -75,6 +75,66 @@ CREATE TABLE public.cap_records (
 
 
 --
+-- Name: chapter_builds; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chapter_builds (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    quest_id uuid NOT NULL,
+    chapter_id uuid NOT NULL,
+    phase_id uuid NOT NULL,
+    note text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_chapter_builds_note CHECK ((char_length(btrim(note)) > 0))
+);
+
+
+--
+-- Name: chapter_claims; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chapter_claims (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    quest_id uuid NOT NULL,
+    chapter_id uuid NOT NULL,
+    claim_id uuid NOT NULL,
+    role text DEFAULT 'supporting'::text NOT NULL,
+    "position" integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    set_by text DEFAULT 'operator'::text NOT NULL,
+    reason text,
+    cosine real,
+    CONSTRAINT ck_chapter_claims_cosine CHECK (((cosine IS NULL) OR ((cosine >= (0)::double precision) AND (cosine <= (2)::double precision)))),
+    CONSTRAINT ck_chapter_claims_position CHECK (("position" >= 1)),
+    CONSTRAINT ck_chapter_claims_role CHECK ((role = ANY (ARRAY['intended'::text, 'supporting'::text]))),
+    CONSTRAINT ck_chapter_claims_set_by CHECK ((set_by = ANY (ARRAY['model'::text, 'operator'::text])))
+);
+
+
+--
+-- Name: chapters; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chapters (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    quest_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    title text NOT NULL,
+    intent text,
+    state text DEFAULT 'active'::text NOT NULL,
+    source text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_chapters_position CHECK (("position" >= 1)),
+    CONSTRAINT ck_chapters_state CHECK ((state = ANY (ARRAY['active'::text, 'further_work'::text, 'retired'::text]))),
+    CONSTRAINT ck_chapters_title CHECK ((char_length(btrim(title)) > 0))
+);
+
+
+--
 -- Name: chunk_strategies; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -133,6 +193,10 @@ CREATE TABLE public.claim_derivations (
     parent_claim_id uuid NOT NULL,
     "position" integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    kind text DEFAULT 'restatement'::text NOT NULL,
+    kind_set_by text DEFAULT 'unknown'::text NOT NULL,
+    CONSTRAINT ck_claim_derivations_kind CHECK ((kind = ANY (ARRAY['restatement'::text, 'accumulation'::text, 'synthesis'::text]))),
+    CONSTRAINT ck_claim_derivations_kind_set_by CHECK ((kind_set_by = ANY (ARRAY['unknown'::text, 'model'::text, 'operator'::text]))),
     CONSTRAINT ck_claim_derivations_no_self CHECK ((claim_id <> parent_claim_id)),
     CONSTRAINT ck_claim_derivations_position CHECK (("position" >= 1))
 );
@@ -155,6 +219,7 @@ CREATE TABLE public.claims (
     origin_quest_id uuid,
     created_session_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    built_for_chapter_id uuid,
     CONSTRAINT ck_claims_seq CHECK ((quest_seq >= 1)),
     CONSTRAINT ck_claims_terminal_basis_nonempty CHECK (((terminal_basis IS NULL) OR (char_length(btrim(terminal_basis)) > 0))),
     CONSTRAINT ck_claims_terminal_pair CHECK (((terminal_type IS NULL) = (terminal_basis IS NULL))),
@@ -238,15 +303,17 @@ CREATE TABLE public.emb_bge_m3_1024 (
     embedded_text text NOT NULL,
     job_id uuid NOT NULL,
     embedded_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_emb_bge_m3_1024_kind CHECK ((target_kind = ANY (ARRAY['chunk'::text, 'claim'::text, 'frontier_need'::text]))),
+    chapter_id uuid,
+    CONSTRAINT ck_emb_bge_m3_1024_kind CHECK ((target_kind = ANY (ARRAY['chunk'::text, 'claim'::text, 'frontier_need'::text, 'chapter'::text]))),
     CONSTRAINT ck_emb_bge_m3_1024_model CHECK ((model_id = '92000000-0000-4000-8000-000000000001'::uuid)),
     CONSTRAINT ck_emb_bge_m3_1024_status CHECK ((model_status = 'active'::text)),
-    CONSTRAINT ck_emb_bge_m3_1024_target_exactly_one CHECK ((((((chunk_id IS NOT NULL))::integer + ((claim_id IS NOT NULL))::integer) + ((need_id IS NOT NULL))::integer) = 1)),
+    CONSTRAINT ck_emb_bge_m3_1024_target_exactly_one CHECK (((((((chunk_id IS NOT NULL))::integer + ((claim_id IS NOT NULL))::integer) + ((need_id IS NOT NULL))::integer) + ((chapter_id IS NOT NULL))::integer) = 1)),
     CONSTRAINT ck_emb_bge_m3_1024_target_matches_kind CHECK ((target_kind =
 CASE
     WHEN (chunk_id IS NOT NULL) THEN 'chunk'::text
     WHEN (claim_id IS NOT NULL) THEN 'claim'::text
-    ELSE 'frontier_need'::text
+    WHEN (need_id IS NOT NULL) THEN 'frontier_need'::text
+    ELSE 'chapter'::text
 END)),
     CONSTRAINT ck_emb_bge_m3_1024_text_nonempty CHECK ((char_length(embedded_text) > 0))
 );
@@ -321,7 +388,7 @@ CREATE TABLE public.embed_jobs (
     CONSTRAINT ck_embed_jobs_state CHECK ((state = ANY (ARRAY['pending'::text, 'running'::text, 'complete'::text, 'failed'::text]))),
     CONSTRAINT ck_embed_jobs_strategy_required CHECK (((kind <> 'chunk'::text) OR (strategy_id IS NOT NULL))),
     CONSTRAINT ck_embed_jobs_strategy_scope CHECK (((strategy_id IS NULL) OR (kind = 'chunk'::text) OR ((kind = 'embed'::text) AND (target_kind = 'chunk'::text)))),
-    CONSTRAINT ck_embed_jobs_target_kind CHECK (((target_kind IS NULL) OR (target_kind = ANY (ARRAY['chunk'::text, 'claim'::text, 'frontier_need'::text])))),
+    CONSTRAINT ck_embed_jobs_target_kind CHECK (((target_kind IS NULL) OR (target_kind = ANY (ARRAY['chunk'::text, 'claim'::text, 'frontier_need'::text, 'chapter'::text])))),
     CONSTRAINT ck_embed_jobs_target_pair CHECK (((target_kind IS NOT NULL) = (kind = 'embed'::text))),
     CONSTRAINT ck_embed_jobs_times CHECK (((ended_at IS NULL) OR ((started_at IS NOT NULL) AND (ended_at >= started_at)))),
     CONSTRAINT ck_embed_jobs_total CHECK ((total_items >= 0)),
@@ -414,7 +481,7 @@ CREATE TABLE public.evidence_edges (
     "position" integer NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_evidence_edges_position CHECK (("position" >= 1)),
-    CONSTRAINT ck_evidence_edges_relation CHECK ((relation = ANY (ARRAY['supports'::text, 'contradicts'::text])))
+    CONSTRAINT ck_evidence_edges_relation CHECK ((relation = ANY (ARRAY['supports'::text, 'contradicts'::text, 'undercuts'::text, 'explains-away'::text])))
 );
 
 
@@ -436,8 +503,15 @@ CREATE TABLE public.frontier_entries (
     closure_type text,
     opened_at timestamp with time zone DEFAULT now() NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    chapter_id uuid,
+    chapter_set_by text,
+    chapter_reason text,
+    closure_note text,
+    CONSTRAINT ck_frontier_closure_note CHECK ((COALESCE((closure_type = ANY (ARRAY['undetermined'::text, 'not-checkable'::text])), false) = ((closure_note IS NOT NULL) AND (closure_note ~ '\S'::text)))),
     CONSTRAINT ck_frontier_closure_pair CHECK ((((state = 'open'::text) AND (closed_at IS NULL) AND (closure_type IS NULL)) OR ((state = 'closed'::text) AND (closed_at IS NOT NULL) AND (closure_type IS NOT NULL)))),
-    CONSTRAINT ck_frontier_closure_type CHECK ((closure_type = ANY (ARRAY['fetch'::text, 'internal'::text, 'refusal'::text]))),
+    CONSTRAINT ck_frontier_closure_type CHECK ((closure_type = ANY (ARRAY['fetch'::text, 'internal'::text, 'refusal'::text, 'undetermined'::text, 'not-checkable'::text]))),
+    CONSTRAINT ck_frontier_entries_chapter_provenance CHECK ((((chapter_id IS NULL) AND (chapter_set_by IS NULL)) OR ((chapter_id IS NOT NULL) AND (chapter_set_by IS NOT NULL)))),
+    CONSTRAINT ck_frontier_entries_chapter_set_by CHECK (((chapter_set_by IS NULL) OR (chapter_set_by = ANY (ARRAY['model'::text, 'operator'::text])))),
     CONSTRAINT ck_frontier_need_nonempty CHECK ((char_length(btrim(need)) > 0)),
     CONSTRAINT ck_frontier_relevance CHECK (((relevance >= 1) AND (relevance <= 5))),
     CONSTRAINT ck_frontier_state CHECK ((state = ANY (ARRAY['open'::text, 'closed'::text]))),
@@ -511,11 +585,11 @@ CREATE TABLE public.phase_transitions (
     phase_kind_exit text NOT NULL,
     evidence text NOT NULL,
     CONSTRAINT ck_phase_transitions_event CHECK ((event = ANY (ARRAY['phase_complete'::text, 'graph_invalid'::text, 'transcript_ceiling'::text, 'slow_stall_unattended'::text, 'retry_cap_exhausted'::text, 'budget_exhausted'::text, 'phase_cap'::text, 'verification_failed'::text]))),
-    CONSTRAINT ck_phase_transitions_from_phase CHECK ((from_phase = ANY (ARRAY['briefing-init'::text, 'decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'any-phase'::text, 'any-work-phase'::text, 'any-finisher-phase'::text, 'descent-drain'::text]))),
+    CONSTRAINT ck_phase_transitions_from_phase CHECK ((from_phase = ANY (ARRAY['briefing-init'::text, 'decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'any-phase'::text, 'any-work-phase'::text, 'any-finisher-phase'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text]))),
     CONSTRAINT ck_phase_transitions_guard_nonempty CHECK ((char_length(btrim(guard)) > 0)),
     CONSTRAINT ck_phase_transitions_ordinal CHECK ((ordinal >= 1)),
-    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text]))),
-    CONSTRAINT ck_phase_transitions_to_phase CHECK ((to_phase = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'quest-done'::text, 'paused'::text, 'stopped'::text, 'descent-drain'::text])))
+    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text, 'settle-repeat'::text, 'queue-drained-exit'::text, 'corroborate-repeat'::text, 'explore-repeat'::text, 'survey-repeat'::text, 'budget-done'::text, 'graph-remediate'::text, 'remediated-return'::text, 'survey-build'::text, 'explore-build'::text]))),
+    CONSTRAINT ck_phase_transitions_to_phase CHECK ((to_phase = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'quest-done'::text, 'paused'::text, 'stopped'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text])))
 );
 
 
@@ -541,7 +615,7 @@ CREATE TABLE public.phases (
     CONSTRAINT ck_phases_attempt CHECK ((attempt_no >= 1)),
     CONSTRAINT ck_phases_frontier_mass CHECK (((frontier_mass IS NULL) OR (frontier_mass >= 0))),
     CONSTRAINT ck_phases_frontier_open CHECK (((frontier_open IS NULL) OR (frontier_open >= 0))),
-    CONSTRAINT ck_phases_kind CHECK ((kind = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'descent-drain'::text]))),
+    CONSTRAINT ck_phases_kind CHECK ((kind = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text]))),
     CONSTRAINT ck_phases_mass_pair CHECK (((frontier_open IS NULL) = (frontier_mass IS NULL))),
     CONSTRAINT ck_phases_round CHECK ((round_no >= 1)),
     CONSTRAINT ck_phases_snapshots_only_after_start CHECK (((frontier_open IS NULL) OR (state = ANY (ARRAY['complete'::text, 'failed'::text])))),
@@ -584,7 +658,7 @@ CREATE TABLE public.quest_lifecycle_events (
     CONSTRAINT ck_quest_lifecycle_archive_counts_pair CHECK (((to_state = 'archived'::text) = ((claims_at_archive IS NOT NULL) AND (evidence_at_archive IS NOT NULL) AND (frontier_open_at_archive IS NOT NULL)))),
     CONSTRAINT ck_quest_lifecycle_archive_fingerprint_pair CHECK (((to_state = 'archived'::text) = (graph_fingerprint IS NOT NULL))),
     CONSTRAINT ck_quest_lifecycle_archive_pair CHECK (((to_state = 'archived'::text) = (verification_phase_id IS NOT NULL))),
-    CONSTRAINT ck_quest_lifecycle_transition CHECK (((((((((((from_state = 'active'::text) AND (to_state = 'paused'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'active'::text))) OR ((from_state = 'active'::text) AND (to_state = 'complete'::text))) OR ((from_state = 'paused'::text) AND (to_state = 'complete'::text))) OR ((from_state = 'active'::text) AND (to_state = 'stopped'::text))) OR ((from_state = 'paused'::text) AND (to_state = 'stopped'::text))) OR ((from_state = 'stopped'::text) AND (to_state = 'active'::text))) OR ((from_state = 'complete'::text) AND (to_state = 'archived'::text))) OR ((from_state = 'stopped'::text) AND (to_state = 'archived'::text))))
+    CONSTRAINT ck_quest_lifecycle_transition CHECK ((((((((((((from_state = 'active'::text) AND (to_state = 'paused'::text)) OR ((from_state = 'paused'::text) AND (to_state = 'active'::text))) OR ((from_state = 'active'::text) AND (to_state = 'complete'::text))) OR ((from_state = 'paused'::text) AND (to_state = 'complete'::text))) OR ((from_state = 'active'::text) AND (to_state = 'stopped'::text))) OR ((from_state = 'paused'::text) AND (to_state = 'stopped'::text))) OR ((from_state = 'stopped'::text) AND (to_state = 'active'::text))) OR ((from_state = 'complete'::text) AND (to_state = 'active'::text))) OR ((from_state = 'complete'::text) AND (to_state = 'archived'::text))) OR ((from_state = 'stopped'::text) AND (to_state = 'archived'::text))))
 );
 
 
@@ -612,12 +686,14 @@ CREATE TABLE public.quests (
     provenance_kind text DEFAULT 'fresh'::text NOT NULL,
     source_quest_id uuid,
     web_call_budget integer NOT NULL,
-    token_budget integer NOT NULL,
+    token_budget bigint NOT NULL,
     spend_budget_usd numeric(12,4) NOT NULL,
     model_config jsonb DEFAULT '{}'::jsonb NOT NULL,
     process_config jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     awaiting_inference_since timestamp with time zone,
+    mode text DEFAULT 'report'::text NOT NULL,
+    CONSTRAINT ck_quests_mode CHECK ((mode = ANY (ARRAY['report'::text, 'depth'::text, 'breadth'::text, 'library'::text]))),
     CONSTRAINT ck_quests_provenance CHECK ((provenance_kind = ANY (ARRAY['fresh'::text, 'from_corpus'::text, 'graph_graft'::text]))),
     CONSTRAINT ck_quests_provenance_pair CHECK (((provenance_kind = 'fresh'::text) = (source_quest_id IS NULL))),
     CONSTRAINT ck_quests_spend_budget CHECK ((spend_budget_usd >= (0)::numeric)),
@@ -769,7 +845,14 @@ CREATE TABLE public.sources (
     raw_blob_key text GENERATED ALWAYS AS (((('blobs/sha256/'::text || substr((raw_sha256)::text, 1, 2)) || '/'::text) || (raw_sha256)::text)) STORED,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     snapshot_byte_count integer NOT NULL,
+    independence_kind text DEFAULT 'unknown'::text NOT NULL,
+    independence_of uuid,
+    independence_set_by text DEFAULT 'unknown'::text NOT NULL,
     CONSTRAINT ck_sources_canonical_url CHECK ((canonical_url ~ '^https?://'::text)),
+    CONSTRAINT ck_sources_independence_kind CHECK ((independence_kind = ANY (ARRAY['independent'::text, 'derives-from'::text, 'same-sphere'::text, 'unknown'::text]))),
+    CONSTRAINT ck_sources_independence_not_self CHECK (((independence_of IS NULL) OR (independence_of <> id))),
+    CONSTRAINT ck_sources_independence_of CHECK (((independence_kind = ANY (ARRAY['derives-from'::text, 'same-sphere'::text])) = (independence_of IS NOT NULL))),
+    CONSTRAINT ck_sources_independence_set_by CHECK ((independence_set_by = ANY (ARRAY['unknown'::text, 'model'::text, 'operator'::text]))),
     CONSTRAINT ck_sources_raw_sha CHECK (((raw_sha256)::text ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT ck_sources_role CHECK ((role = ANY (ARRAY['citable'::text, 'agenda'::text]))),
     CONSTRAINT ck_sources_snapshot_bytes CHECK ((snapshot_byte_count > 0)),
@@ -1339,7 +1422,7 @@ CREATE VIEW public.v_unmined_sources AS
     s.title
    FROM (public.quest_sources qs
      JOIN public.sources s ON (((s.id = qs.source_id) AND (s.user_id = qs.user_id))))
-  WHERE ((s.role = 'citable'::text) AND (NOT (EXISTS ( SELECT 1
+  WHERE ((s.role = ANY (ARRAY['citable'::text, 'agenda'::text])) AND (NOT (EXISTS ( SELECT 1
            FROM public.evidence e
           WHERE ((e.source_id = qs.source_id) AND (e.quest_id = qs.quest_id))))));
 
@@ -1386,6 +1469,67 @@ CREATE VIEW public.v_frontier_mass AS
     COALESCE(sum(mass), (0)::bigint) AS mass
    FROM public.v_frontier_open
   GROUP BY quest_id;
+
+
+--
+-- Name: v_path_status; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.v_path_status AS
+ WITH RECURSIVE walk(root_id, node_id, terminal_type) AS (
+         SELECT c_1.id,
+            d.parent_claim_id,
+            p.terminal_type
+           FROM ((public.claims c_1
+             JOIN public.claim_derivations d ON ((d.claim_id = c_1.id)))
+             JOIN public.claims p ON ((p.id = d.parent_claim_id)))
+        UNION
+         SELECT w.root_id,
+            d.parent_claim_id,
+            p.terminal_type
+           FROM ((walk w
+             JOIN public.claim_derivations d ON ((d.claim_id = w.node_id)))
+             JOIN public.claims p ON ((p.id = d.parent_claim_id)))
+        ), leaves AS (
+         SELECT w.root_id,
+            w.node_id,
+                CASE
+                    WHEN (w.terminal_type IS NOT NULL) THEN 'terminal'::text
+                    WHEN (EXISTS ( SELECT 1
+                       FROM public.frontier_entries f
+                      WHERE ((f.claim_id = w.node_id) AND (f.state = 'open'::text)))) THEN 'pending'::text
+                    ELSE 'dangling'::text
+                END AS kind
+           FROM walk w
+          WHERE (NOT (EXISTS ( SELECT 1
+                   FROM public.claim_derivations d2
+                  WHERE (d2.claim_id = w.node_id))))
+        ), tallied AS (
+         SELECT l.root_id,
+            count(*) AS leaf_count,
+            count(*) FILTER (WHERE (l.kind = 'terminal'::text)) AS terminal_leaf_count,
+            count(*) FILTER (WHERE (l.kind = 'dangling'::text)) AS dangling_count,
+            count(*) FILTER (WHERE (l.kind = 'pending'::text)) AS pending_count
+           FROM leaves l
+          GROUP BY l.root_id
+        ), roots AS (
+         SELECT DISTINCT walk.root_id
+           FROM walk
+        )
+ SELECT c.quest_id,
+    c.id AS claim_id,
+    c.quest_seq,
+    (c.terminal_type IS NOT NULL) AS has_terminal,
+    ((c.terminal_type IS NULL) AND (r.root_id IS NOT NULL)) AS derived_arm,
+    COALESCE(t.leaf_count, (0)::bigint) AS leaf_count,
+    COALESCE(t.terminal_leaf_count, (0)::bigint) AS terminal_leaf_count,
+    COALESCE(t.dangling_count, (0)::bigint) AS dangling_count,
+    COALESCE(t.pending_count, (0)::bigint) AS pending_count,
+    ((c.terminal_type IS NULL) AND (r.root_id IS NOT NULL) AND (COALESCE(t.leaf_count, (0)::bigint) = 0)) AS cyclic,
+    ((c.terminal_type IS NULL) AND (r.root_id IS NOT NULL) AND (COALESCE(t.leaf_count, (0)::bigint) > 0) AND (t.leaf_count = t.terminal_leaf_count)) AS path_closed
+   FROM ((public.claims c
+     LEFT JOIN roots r ON ((r.root_id = c.id)))
+     LEFT JOIN tallied t ON ((t.root_id = c.id)));
 
 
 --
@@ -1493,6 +1637,30 @@ ALTER TABLE ONLY public.briefing_turns
 
 ALTER TABLE ONLY public.cap_records
     ADD CONSTRAINT cap_records_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: chapter_builds chapter_builds_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_builds
+    ADD CONSTRAINT chapter_builds_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: chapter_claims chapter_claims_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_claims
+    ADD CONSTRAINT chapter_claims_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: chapters chapters_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapters
+    ADD CONSTRAINT chapters_pkey PRIMARY KEY (id);
 
 
 --
@@ -1776,6 +1944,46 @@ ALTER TABLE ONLY public.briefing_turns
 
 
 --
+-- Name: chapter_builds uq_chapter_builds_chapter_phase; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_builds
+    ADD CONSTRAINT uq_chapter_builds_chapter_phase UNIQUE (chapter_id, phase_id);
+
+
+--
+-- Name: chapter_claims uq_chapter_claims_pair; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_claims
+    ADD CONSTRAINT uq_chapter_claims_pair UNIQUE (chapter_id, claim_id);
+
+
+--
+-- Name: chapters uq_chapters_id_quest; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapters
+    ADD CONSTRAINT uq_chapters_id_quest UNIQUE (id, quest_id);
+
+
+--
+-- Name: chapters uq_chapters_id_user; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapters
+    ADD CONSTRAINT uq_chapters_id_user UNIQUE (id, user_id);
+
+
+--
+-- Name: chapters uq_chapters_quest_position; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapters
+    ADD CONSTRAINT uq_chapters_quest_position UNIQUE (quest_id, "position");
+
+
+--
 -- Name: chunk_strategies uq_chunk_strategies_name_version; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1860,7 +2068,7 @@ ALTER TABLE ONLY public.emb_bge_m3_1024
 --
 
 ALTER TABLE ONLY public.emb_bge_m3_1024
-    ADD CONSTRAINT uq_emb_bge_m3_1024_target UNIQUE NULLS NOT DISTINCT (target_kind, chunk_id, claim_id, need_id);
+    ADD CONSTRAINT uq_emb_bge_m3_1024_target UNIQUE NULLS NOT DISTINCT (target_kind, chunk_id, claim_id, need_id, chapter_id);
 
 
 --
@@ -2235,6 +2443,13 @@ CREATE INDEX idx_claim_derivations_parent ON public.claim_derivations USING btre
 
 
 --
+-- Name: idx_claims_built_for_chapter; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_claims_built_for_chapter ON public.claims USING btree (built_for_chapter_id) WHERE (built_for_chapter_id IS NOT NULL);
+
+
+--
 -- Name: idx_claims_origin; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -2534,6 +2749,62 @@ ALTER TABLE ONLY public.cap_records
 
 
 --
+-- Name: chapter_builds fk_chapter_builds_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_builds
+    ADD CONSTRAINT fk_chapter_builds_chapter FOREIGN KEY (chapter_id, quest_id) REFERENCES public.chapters(id, quest_id);
+
+
+--
+-- Name: chapter_builds fk_chapter_builds_phase; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_builds
+    ADD CONSTRAINT fk_chapter_builds_phase FOREIGN KEY (phase_id, quest_id) REFERENCES public.phases(id, quest_id);
+
+
+--
+-- Name: chapter_builds fk_chapter_builds_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_builds
+    ADD CONSTRAINT fk_chapter_builds_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id);
+
+
+--
+-- Name: chapter_claims fk_chapter_claims_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_claims
+    ADD CONSTRAINT fk_chapter_claims_chapter FOREIGN KEY (chapter_id, quest_id) REFERENCES public.chapters(id, quest_id);
+
+
+--
+-- Name: chapter_claims fk_chapter_claims_claim; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_claims
+    ADD CONSTRAINT fk_chapter_claims_claim FOREIGN KEY (claim_id, quest_id) REFERENCES public.claims(id, quest_id);
+
+
+--
+-- Name: chapter_claims fk_chapter_claims_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapter_claims
+    ADD CONSTRAINT fk_chapter_claims_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id);
+
+
+--
+-- Name: chapters fk_chapters_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chapters
+    ADD CONSTRAINT fk_chapters_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id);
+
+
+--
 -- Name: chunks fk_chunks_source; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2571,6 +2842,14 @@ ALTER TABLE ONLY public.claim_derivations
 
 ALTER TABLE ONLY public.claim_derivations
     ADD CONSTRAINT fk_claim_derivations_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id);
+
+
+--
+-- Name: claims fk_claims_built_for_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.claims
+    ADD CONSTRAINT fk_claims_built_for_chapter FOREIGN KEY (built_for_chapter_id, quest_id) REFERENCES public.chapters(id, quest_id);
 
 
 --
@@ -2635,6 +2914,14 @@ ALTER TABLE ONLY public.conflicts
 
 ALTER TABLE ONLY public.conflicts
     ADD CONSTRAINT fk_conflicts_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id);
+
+
+--
+-- Name: emb_bge_m3_1024 fk_emb_bge_m3_1024_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.emb_bge_m3_1024
+    ADD CONSTRAINT fk_emb_bge_m3_1024_chapter FOREIGN KEY (chapter_id, user_id) REFERENCES public.chapters(id, user_id);
 
 
 --
@@ -2827,6 +3114,14 @@ ALTER TABLE ONLY public.evidence
 
 ALTER TABLE ONLY public.frontier_entries
     ADD CONSTRAINT fk_frontier_claim FOREIGN KEY (claim_id, quest_id) REFERENCES public.claims(id, quest_id);
+
+
+--
+-- Name: frontier_entries fk_frontier_entries_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.frontier_entries
+    ADD CONSTRAINT fk_frontier_entries_chapter FOREIGN KEY (chapter_id, quest_id) REFERENCES public.chapters(id, quest_id);
 
 
 --
@@ -3038,6 +3333,14 @@ ALTER TABLE ONLY public.sessions
 
 
 --
+-- Name: sources fk_sources_independence_of; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sources
+    ADD CONSTRAINT fk_sources_independence_of FOREIGN KEY (independence_of, user_id) REFERENCES public.sources(id, user_id);
+
+
+--
 -- Name: sources fk_sources_user; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3145,4 +3448,17 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261129151000_add_serve_receipts.rb'),
 ('20261130120000_flip_evidence_to_byte_citations.rb'),
 ('20261130150000_add_quests_awaiting_inference_since.rb'),
-('20261130190000_add_descent_drain_phase_kind.rb');
+('20261130190000_add_descent_drain_phase_kind.rb'),
+('20261202030000_add_v_path_status_view.rb'),
+('20261202040000_add_chapters.rb'),
+('20261202050000_add_frontier_chapter_provenance.rb'),
+('20261202060000_embed_the_skeleton.rb'),
+('20261202070000_add_complete_to_active_lifecycle.rb'),
+('20261203080000_add_settle_phase_kind_and_quest_mode.rb'),
+('20261203090000_add_corroborate_kind_independence_and_derivation_kind.rb'),
+('20261203100000_add_explore_survey_kinds_and_file_note_closures.rb'),
+('20261204020000_widen_quests_token_budget_to_bigint.rb'),
+('20261204090000_widen_v_unmined_sources_to_every_staged_role.rb'),
+('20261205010000_add_build_provenance.rb'),
+('20261205140000_add_remediate_phase_kind.rb'),
+('20261206090000_add_survey_build_and_explore_build_exits.rb');

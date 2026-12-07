@@ -91,6 +91,17 @@ class DashboardIndexTest < Minitest::Test
     assert_equal @tenancy[:quest_id], props["quests"]["rows"].first["id"]
     assert_equal 50, props["quests"]["cap"], "the cap comes from ui.listing_cap.dashboard"
     assert props.key?("blind_spots"), "the blind-spot panel is present"
+    # U19 (2026-12-06): each family is a per-quest rollup (rows with the quest
+    # topic + console URL, plus a total for user-scoped families) — never the
+    # raw label samples the panel used to render as bare UUIDs.
+    props["blind_spots"].each do |family|
+      assert family.key?("rows"), "a family carries per-quest rows"
+      assert family.key?("total"), "a family carries its user-scoped total"
+      family["rows"].each do |row|
+        assert_equal "/quests/#{row["quest_id"]}/console", row["url"]
+        refute_nil row["topic"]
+      end
+    end
     assert props.key?("overhang"), "the overhang join is present"
     assert_equal "/alerts/stream", props["stream_url"]
   end

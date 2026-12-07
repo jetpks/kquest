@@ -18,6 +18,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # doubles; a plain paused/stopped quest gets NO worker. The launcher's view
 # is GLOBAL → the shared test db is swept first (the substrate discipline).
 class RepairHoldWorkerTest < Minitest::Test
+  # repair_hold_worker — the worker's periodic Reaper#sweep queries beside the engine loop's own queries
+  non_transactional! "the worker's periodic Reaper#sweep queries beside the engine loop's own queries"
+
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def setup

@@ -56,7 +56,7 @@ class JobQueueRedisIntegrationTest < Minitest::Test
         # with a clear message if the job body never runs.
         task.with_timeout(15) do
           loop do
-            sleep(0.1)
+            sleep(0.1) # the poll interval of the bounded wait above — a REAL job body on real redis is the event, never the clock
             break if documents_repo.by_pk(document.id)&.processed_at
           end
         end
