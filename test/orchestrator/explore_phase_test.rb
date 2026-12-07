@@ -486,18 +486,21 @@ class ExplorePhaseTest < Minitest::Test
 
       preamble_at = text.index("TASK: THE SYSTEM (every work phase carries this preamble")
       question_at = text.index("THE QUESTION — #{question}")
-      queue_at = text.index("#{label} (#{kind == 'explore' ? 1 : 2} owed, production order): K#{conn[:claims].where(id: entry[:claim_id]).first[:quest_seq]}")
+      question_seq = conn[:v_question].where(id: entry[:id]).first[:question_seq]
+      queue_at = text.index("#{label} (#{kind == 'explore' ? 1 : 2} owed, production order): " \
+                            "Q#{question_seq} (K#{conn[:claims].where(id: entry[:claim_id]).first[:quest_seq]})")
       refute_nil preamble_at
       refute_nil question_at
       refute_nil queue_at
       assert_operator preamble_at, :<, question_at
       assert_operator question_at, :<, queue_at
-      assert_includes text, "(filed beside a chapter)", "the listing names the chapter a filed entry sits beside"
+      assert_includes text, 'beside ch.1 "the chapter"',
+                      "the listing names the chapter the entry's BRANCH sits beside"
       refute_includes text, "SETTLE QUEUE", "the breadth/map bands list THEIR queue, never the settle queue"
       assert_includes text, "the boundary's three-zeros sweep does NOT halt this phase kind",
                       "the kind is TAUGHT its contract, never the refusal"
       assert_includes text, effort, "the band's effort word reaches the round's instruction"
-      assert_match(/#{label} \(\d+ owed, production order\): [^\n]*\(filed beside a chapter\)/, text)
+      assert_match(/#{label} \(\d+ owed, production order\): [^\n]*\(beside ch\.1 "the chapter", root\)/, text)
     end
   end
 

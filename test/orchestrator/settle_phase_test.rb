@@ -230,8 +230,8 @@ class SettlePhaseTest < Minitest::Test
     refute_nil question_at, "the settle question follows the preamble"
     queue_at = instructions.index("SETTLE QUEUE (1 owed): NEEDS: ")
     refute_nil queue_at, "the derived queue is listed with its honest count"
-    need_at = instructions.index("K2 the owed question (beside ch.1 \"the chapter\")")
-    refute_nil need_at, "the planted need: K<seq>, the need, beside ch.<position>"
+    need_at = instructions =~ /Q\d+ \(K2\) the owed question \(beside ch\.1 "the chapter", root\)/
+    refute_nil need_at, "the planted need: Q<n> (K<m>), the need, and the tree position"
     claims_at = instructions.index("SETTLE QUEUE CLAIMS: none open")
     refute_nil claims_at, "the claims side says so when nothing is owed"
     assert_operator preamble_at, :<, question_at, "preamble first, asserted by index"

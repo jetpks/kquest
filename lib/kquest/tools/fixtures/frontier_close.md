@@ -1,16 +1,25 @@
 ## frontier_close
 
-Close an OPEN frontier entry; closed entries stay history forever
+Close an OPEN frontier question; closed entries stay history forever
 (never deleted); refuses closes that would leave the claim satisfying
 nothing. Two closure families (quest restructure stage 2, I21): the three
 mechanism closures (fetch | internal | refusal) and the two verdict
 closures a light pass files with a note (undetermined | not-checkable —
 `closure_note` required); a mechanism closure carries no note.
+Address the question by exactly ONE of `claim=` (the claim whose open entry
+closes) or `question=Q<n>` (the question's own alias — the only address a
+question without a subject claim has). Where the question HAS no claim the
+closure contract is vacuous (there is no claim to leave unsatisfied) and the
+note law above is what remains.
 
 ### canonical
 
 ```json
 {"claim": "K1"}
+```
+
+```json
+{"question": "Q9", "closure_type": "undetermined", "closure_note": "possible — the two studies name the effect but neither reports its size"}
 ```
 
 ### refusal: no-open-entry
@@ -60,3 +69,27 @@ REFUSAL: CLOSURE-NOTE-FORBIDDEN: %{alias} closed as %{type} carries a closure_no
 ```
 
 EVIDENCE: schema-law (ck_frontier_closure_note)
+
+### refusal: anchor-required
+
+```
+REFUSAL: ANCHOR-REQUIRED: name exactly one question to close — either claim=<K-alias> (the claim whose open entry closes) or question=<Q-alias> (the question itself); %{got} is ambiguous, and neither is a silent default
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.4 (a question is addressed by its own alias, not only by its claim)
+
+### refusal: unknown-question
+
+```
+REFUSAL: UNKNOWN-QUESTION: %{id} is not a question of this quest — a question is addressed by its Q-alias (Q1, Q2, …), the first token on each frontier_list line; list the frontier (frontier_list) and copy the alias, or pose the question first (frontier_add)
+```
+
+EVIDENCE: lib/kquest/queries/question_tree.rb § the Q<n> alias derivation (v_question.question_seq — the rank by opened_at, id)
+
+### refusal: no-open-question
+
+```
+REFUSAL: NO-OPEN-QUESTION: %{alias} is %{state} — frontier_close closes an OPEN question; closed entries are history and never deleted; a later round re-poses it (frontier_add); list the open frontier with frontier_list
+```
+
+EVIDENCE: schema-law (ck_frontier_closure_pair — an entry is either open, or closed with a closure_type)

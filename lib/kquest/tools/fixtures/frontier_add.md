@@ -9,6 +9,16 @@ chapter whose answer hinges on it — the one-call pose-and-file form (the
 same three columns `frontier_file` writes); `reason=` is that filing's
 audit trail. Omitted, the entry is unfiled map (I05 DR-16).
 
+`parent=` (optional) poses the question UNDER another question — the
+agent's own promotion (a sub-question the question's path requires is the
+work, not new scope) — and requires `expansion=` (aspect | refinement |
+rival: how the child stands to its parent) and `reason=` (the one-line why),
+recorded on the child with `expansion_set_by=model`. A descent INHERITS its
+branch's chapter, so `chapter_position=` is refused with `parent=`.
+`claim=` is OPTIONAL: a question may be about a claim, about its parent
+question, or about the chapter it stands beside — but it must hang off at
+least one of the three.
+
 ### canonical
 
 ```json
@@ -17,6 +27,18 @@ audit trail. Omitted, the entry is unfiled map (I05 DR-16).
 
 ```json
 {"claim": "K12", "need": "the Chaum, Fiat & Naor (1988) e-cash papers' unforgeability proof", "uncertainty": 4, "relevance": 5, "chapter_position": 3, "reason": "the chapter's claim that signatures prove authorship depends on this proof"}
+```
+
+```json
+{"parent": "Q7", "expansion": "refinement", "need": "whether the 1986 study separates policy from allocation or measures only the policy component", "uncertainty": 4, "relevance": 5, "reason": "Q7's answer changes if the 93.6 percent is the policy component alone"}
+```
+
+```json
+{"parent": "Q11", "expansion": "rival", "need": "the studies reporting that active allocation DOES persist, contra Q11's premise", "uncertainty": 5, "relevance": 4, "reason": "a rival line is owed wherever the parent's premise is contested"}
+```
+
+```json
+{"need": "the topic's own scope question: which decades the survey covers", "uncertainty": 3, "relevance": 3}
 ```
 
 ### refusal: frontier-re-add
@@ -66,3 +88,51 @@ REFUSAL: CHAPTER-RETIRED: chapter %{position} ("%{title}") is %{state} — its q
 ```
 
 EVIDENCE: config/db/migrate/20261202040000_add_chapters.rb § ck_chapters_state (active / further_work / retired)
+
+### refusal: no-anchor
+
+```
+REFUSAL: NO-ANCHOR: a question must hang off something — name at least one of %{aliases}: claim= the subject claim it is about, parent= the question it descends from (with expansion= and reason=), chapter_position= the chapter whose answer hinges on it; a question anchored to nothing has no tree position
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.4 (one tree; every question has exactly one position)
+
+### refusal: unknown-question
+
+```
+REFUSAL: UNKNOWN-QUESTION: %{id} is not a question of this quest — a question is addressed by its Q-alias (Q1, Q2, …), the first token on each frontier_list line; list the frontier (frontier_list) and copy the alias, or pose the question first (frontier_add)
+```
+
+EVIDENCE: lib/kquest/queries/question_tree.rb § the Q<n> alias derivation (v_question.question_seq — the rank by opened_at, id)
+
+### refusal: parent-closed
+
+```
+REFUSAL: PARENT-CLOSED: %{alias} is %{state} — a closed question is history and takes no children; a descent hangs under an OPEN question only; re-pose the parent with frontier_add, or pose this question at the root (chapter_position= or claim=)
+```
+
+EVIDENCE: schema-law (ck_frontier_closure_pair — closed is closed_at + closure_type, a terminal state)
+
+### refusal: expansion-unknown
+
+```
+REFUSAL: EXPANSION-UNKNOWN: %{got} is not an expansion stance — expansion= takes one of %{takes}: aspect (a facet of the parent's question), refinement (a sharper form of it), rival (a line that contests it); every stance is legal at every theta
+```
+
+EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.5 (the expansion edge's three stances; rival is legal at every theta)
+
+### refusal: expansion-reason-required
+
+```
+REFUSAL: EXPANSION-REASON-REQUIRED: a descent from %{alias} needs reason= — one line naming why this question stands under that one (which part of the parent's answer it changes); the stance records what the edge IS, the reason records why you drew it
+```
+
+EVIDENCE: schema-law (ck_frontier_expansion_provenance — the stance and its why travel with parent_id)
+
+### refusal: parent-and-chapter
+
+```
+REFUSAL: PARENT-AND-CHAPTER: %{alias} is named as the parent AND chapter %{chapter} as the filing — a descent INHERITS its branch's chapter; name only the parent (its chapter is the root's) and let frontier_file file the ROOT; one question has exactly one tree position
+```
+
+EVIDENCE: schema-law (ck_frontier_parent_exclusive — parent_id and chapter_id are mutually exclusive)

@@ -10,8 +10,10 @@ module Kquest
     #                  builder's "this round worked question N")
     #   built_for    — a claim minted with `built_for_chapter_id` = it (β:
     #                  `claim_add chapter_position=`)
-    #   filed need   — a frontier entry filed beside it (α: open OR closed —
-    #                  `frontier_entries.chapter_id`)
+    #   filed need   — a question whose BRANCH stands beside it (α: open OR
+    #                  closed — `v_question.root_chapter_id`, the walk's own
+    #                  inheritance: a chapter worked only by descent is built,
+    #                  I48 `question-tree`)
     #   link         — a `chapter_claims` link (synthesis's association)
     #
     # The combinator is OR ("the honesty lives in γ's note and is visible on
@@ -74,9 +76,9 @@ module Kquest
           LEFT JOIN (SELECT built_for_chapter_id AS chapter_id, count(*) AS built_for FROM claims
                      WHERE quest_id = :quest_id AND built_for_chapter_id IS NOT NULL
                      GROUP BY built_for_chapter_id) f ON f.chapter_id = c.id
-          LEFT JOIN (SELECT chapter_id, count(*) AS filed FROM frontier_entries
-                     WHERE quest_id = :quest_id AND chapter_id IS NOT NULL
-                     GROUP BY chapter_id) n ON n.chapter_id = c.id
+          LEFT JOIN (SELECT root_chapter_id AS chapter_id, count(*) AS filed FROM v_question
+                     WHERE quest_id = :quest_id AND root_chapter_id IS NOT NULL
+                     GROUP BY root_chapter_id) n ON n.chapter_id = c.id
           LEFT JOIN (SELECT chapter_id, count(*) AS linked FROM chapter_claims
                      WHERE quest_id = :quest_id GROUP BY chapter_id) l ON l.chapter_id = c.id
           WHERE c.quest_id = :quest_id

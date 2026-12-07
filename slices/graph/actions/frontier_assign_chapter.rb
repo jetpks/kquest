@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require_relative "../../../lib/kquest/queries/question_tree"
+
 module Graph
   module Actions
     # POST /quests/:quest_id/frontier/:entry_id/chapter — file an open
@@ -24,6 +26,19 @@ module Graph
         entry_id = req.params[:entry_id]
         entry = conn[:frontier_entries].where(id: entry_id, quest_id: quest_id).first
         return halt_not_found(res) unless entry
+
+        # A BRANCH IS FILED BY ITS ROOT (I48 `question-tree`; BRIEF §3): a
+        # descent inherits its root's chapter by the walk, so this door must
+        # not write a second tree position — taught in-band, never left to
+        # `ck_frontier_parent_exclusive` as a raw 500.
+        position = Kquest::Queries::QuestionTree.new(conn: conn).position(entry_id: entry_id)
+        if position && position[:parent_id]
+          message = "Q#{position.fetch(:question_seq)} is a descent of Q#{position.fetch(:root_seq)} — " \
+                    "a branch is filed by its ROOT: file Q#{position.fetch(:root_seq)} beside the " \
+                    "chapter, and this question inherits it"
+          res.flash["alert"] = message
+          return halt_unprocessable(res, [message])
+        end
 
         raw = req.params[:chapter_id].to_s.strip
         chapter_id = raw.empty? ? nil : raw

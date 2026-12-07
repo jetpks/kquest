@@ -168,7 +168,9 @@ module Kquest
       CURSOR_TAKES = {
         "K" => "K-cursors (K1, K2, … — the claim alias on each line)",
         "E" => "E-cursors (E1, E2, … — the evidence ordinal on each line)",
-        "C" => "C-cursors (C1, C2, … — the staging ordinal on each line)"
+        "C" => "C-cursors (C1, C2, … — the staging ordinal on each line)",
+        "Q" => "Q-cursors (Q1, Q2, … — the question alias on each line; a K-cursor " \
+               "still resolves the question whose subject claim is that K)"
       }.freeze
 
       private
@@ -236,6 +238,79 @@ module Kquest
 
       def claim_alias(row) = "K#{row.fetch(:quest_seq)}"
 
+      # ── the question tree (I48 `question-tree`) ──────────────────────────
+
+      # The ONE reader of a question's tree position (Kquest::Queries::
+      # QuestionTree). Every question verb resolves through it, so the
+      # derived position, ancestry and descendants can never disagree.
+      def question_tree = @question_tree ||= Kquest::Queries::QuestionTree.new(conn: conn)
+
+      # Resolve a `Q<n>` reference to its position row within THIS quest — an
+      # unknown alias is taught (`unknown-question`), never a silent nil
+      # (T-LOCATE): the id slot is never empty.
+      def find_question!(ref, tool:, param:)
+        row = question_tree.by_alias(quest_id: quest_id, ref: ref.to_s.strip)
+        refuse(tool, "unknown-question", id: question_ref_locate(ref, param)) unless row
+        row
+      end
+
+      # A question's own address: `Q<n>` (the branch's alias — always there).
+      def question_alias(row) = "Q#{row.fetch(:question_seq)}"
+
+      # `Q<n>` plus the subject claim's `K<m>` WHEN it has one — never a bare
+      # `K` with no number (the dangling-alias class §S6.2 forbids).
+      def question_cell(row)
+        claim_seq = row[:claim_seq]
+        claim_seq ? "Q#{row.fetch(:question_seq)} (K#{claim_seq})" : "Q#{row.fetch(:question_seq)}"
+      end
+
+      # The claim cell alone: " (K12)" or "" — for a reply that already
+      # names the question's alias.
+      def claim_cell(row)
+        row && row[:claim_seq] ? " (K#{row[:claim_seq]})" : ""
+      end
+
+      # The address of an EXISTING frontier row by its own rank: its subject
+      # claim's K when it has one, else its `Q` (a claim-less duplicate-need
+      # survivor has no K to name).
+      def entry_ref(row)
+        position = question_tree.position(entry_id: row.fetch(:id))
+        return "the existing question" unless position # detached by a hand-made cycle: never a raw nil
+
+        position[:claim_seq] ? "K#{position[:claim_seq]}" : question_alias(position)
+      end
+
+      # THE POSITION CELL (§S4.4): `beside ch.3 "…" · root` /
+      # `beside ch.3 "…" · descent from Q7 (refinement, depth 2)` /
+      # `unfiled · map root` / `unfiled · descent from Q11 (aspect, depth 1)`.
+      # Derived from the tree reader's row — never re-walked here.
+      def position_cell(row)
+        on_map = row[:root_chapter_id].nil?
+        where = on_map ? "unfiled" : "beside ch.#{row[:root_position]} \"#{row[:root_title]}\""
+        tree = if row[:parent_seq]
+                 "descent from Q#{row[:parent_seq]} (#{row[:expansion_kind]}, depth #{row[:depth]})"
+               elsif on_map
+                 "map root"
+               else
+                 "root"
+               end
+        "#{where} · #{tree}"
+      end
+
+      # The prompt's cell (BRIEF §6 L17): `beside ch.3 "…", root` /
+      # `ch.3 "…", from Q7 refinement, depth 2` / `map root` /
+      # `map, from Q11 aspect, depth 1`.
+      def tree_cell(row)
+        roots = row[:root_chapter_id].nil? ? "map" : "ch.#{row[:root_position]} \"#{row[:root_title]}\""
+        if row[:parent_seq]
+          "#{roots}, from Q#{row[:parent_seq]} #{row[:expansion_kind]}, depth #{row[:depth]}"
+        elsif row[:root_chapter_id].nil?
+          "map root"
+        else
+          "beside #{roots}, root"
+        end
+      end
+
       # The ONE node-address seam (BACKLOG H10): every claim-ref parameter
       # resolves here. `find_claim` is unchanged and sound (K0 → nil →
       # unknown-node); the seam's law is that the id slot is NEVER empty —
@@ -256,9 +331,16 @@ module Kquest
       # The composed locate for a MISSING parameter (the id slot is never
       # empty): names the parameter and the top-level shape the call must
       # take.
-      def blank_param_locate(param)
-        "(no #{param} in the call — pass the claim alias at the top " \
-        "level, e.g. #{param}:\"K<n>\", never nested under fields:)"
+      def blank_param_locate(param, shape = "claim", exemplar = "K<n>")
+        "(no #{param} in the call — pass the #{shape} alias at the top " \
+        "level, e.g. #{param}:\"#{exemplar}\", never nested under fields:)"
+      end
+
+      # The locate for a `Q<n>` parameter: the same shape as the claim's, with
+      # the question vocabulary (a missing alias names the shape it must take).
+      def question_ref_locate(ref, param)
+        ref = ref.to_s.strip
+        ref.empty? ? blank_param_locate(param, "question", "Q<n>") : ref
       end
 
       # The advisory namespace of the per-quest allocation funnel — FROZEN
@@ -332,8 +414,11 @@ module Kquest
       # ── the ONE cursor law (BACKLOG H3) ──────────────────────────────────
 
       # The cursor validator at every listing's `after:` boundary — ONE law
-      # for list/search/source_list: `after.to_s` must match ^[KEC]\d+$
-      # with the letter EQUAL to the listing's prefix and an ordinal >= 1.
+      # for list/search/source_list/frontier_list: `after.to_s` must match
+      # ^[KECQ]\d+$ with the letter EQUAL to the listing's prefix and an
+      # ordinal >= 1 (I48 `question-tree` admits Q — the question alias — for
+      # the frontier listing; the class only WIDENS, so every K cursor that
+      # ever worked still works).
       # Anything else — the live 2026-11-30 incident's cross-listing letter
       # (a K-cursor on an evidence listing reached Sequel's offset guard
       # raw), a bare ordinal, zero, blank — refuses with the frozen
@@ -341,7 +426,7 @@ module Kquest
       # addresses a row the listing ISSUED is the caller's check, at its
       # own data (the issued-range law).
       def cursor_ordinal(after, prefix:)
-        m = after.to_s.match(/\A([KEC])(\d+)\z/)
+        m = after.to_s.match(/\A([KECQ])(\d+)\z/)
         unless m && m[1] == prefix && m[2].to_i >= 1
           refuse_cursor(after, prefix: prefix)
         end

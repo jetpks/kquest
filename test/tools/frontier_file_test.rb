@@ -110,8 +110,10 @@ class FrontierFileTest < Minitest::Test
     # I05 DR-14: `entry` → `claim` (a claim alias — the tool finds its open
     # entry), `beside` → `chapter_position` (a chapter position).
     props = @tool.parameters.fetch("properties")
-    assert_equal %w[reason], props.keys - %w[claim chapter_position]
-    assert_equal %w[chapter_position claim reason], @tool.parameters.fetch("required").sort
+    assert_equal %w[question reason], props.keys - %w[claim chapter_position],
+                 "I48 adds `question` beside `claim` — the same address, by the question's alias"
+    assert_equal %w[chapter_position reason], @tool.parameters.fetch("required").sort,
+                 "the address is exactly one of claim/question, enforced in-band (anchor-required)"
   end
 
   def test_unknown_chapter_refusal_byte_matched

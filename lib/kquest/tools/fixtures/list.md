@@ -27,7 +27,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-
 ### refusal: invalid-cursor
 
 ```
-REFUSAL: INVALID-CURSOR: after:"%{cursor}" does not address a row this listing issued — a cursor is an id copied from the listing's own lines or its cap note: %{takes}; the letter names the listing (K claims, E evidence, C sources) and the ordinal counts from 1
+REFUSAL: INVALID-CURSOR: after:"%{cursor}" does not address a row this listing issued — a cursor is an id copied from the listing's own lines or its cap note: %{takes}; the letter names the listing (K claims, Q questions, E evidence, C sources) and the ordinal counts from 1
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/note-20261130T0708Z-cursor-validation-class.md §The systemic class (the live 2026-11-30 incident: a K-cursor on an evidence listing reached Sequel's offset guard raw)

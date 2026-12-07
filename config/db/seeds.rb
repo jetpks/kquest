@@ -332,7 +332,10 @@ PHASE_TASK_TEXTS = {
      "chapter in one call (frontier_add chapter_position=<chapter position>) " \
      "or pose it as an open question first and file that open entry with " \
      "frontier_file, and move on; a filed question is QUEUE, not map — the " \
-     "chapter's next work round owes it.",
+     "chapter's next work round owes it. THE QUESTIONS FORM A TREE whose " \
+     "roots are the chapters: a descent stands under its branch's root and " \
+     "inherits its chapter, and the map holds the questions that hang under " \
+     "no chapter.",
      "quest restructure stage 2, I19 settle (ENTRY 2) — the SHARED PREAMBLE " \
      "every kind's task text carries: notes/plan-20261202T021930Z-quest-" \
      "restructure.md §2 (the kinds decision; the preamble sketch) + notes/" \
@@ -363,7 +366,14 @@ PHASE_TASK_TEXTS = {
      "lightly, and the map proper (the never-worked, unfiled entries) is the " \
      "churn band's territory with `stop` deciding the terminus; the two-step " \
      "filing clause, the repetition clause and the undetermined clause are " \
-     "byte-identical"],
+     "byte-identical" \
+     "; amended 2026-12-08 by I48 question-tree, a logged instrument change " \
+     "(BRIEF §6 L10; BRIEF §3, §6 L20): the map/queue paragraph gains the " \
+     "TREE — the questions form a tree whose roots are the chapters, a " \
+     "descent stands under its branch's root and inherits its chapter, and " \
+     "the map holds what hangs under no chapter " \
+     "(note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.4); " \
+     "every other clause is byte-identical"],
   "phase_task_text.settle" =>
     [nil,
      "THE QUESTION — does this warrant P? You are the SETTLE phase (the " \
@@ -393,7 +403,13 @@ PHASE_TASK_TEXTS = {
      "on; a filed question is QUEUE, not map: the chapter's next settle " \
      "round owes it (frontier_file " \
      "files an existing open entry — a claim with none is refused " \
-     "entry-closed). What you cannot settle " \
+     "entry-closed). A sub-question the QUESTION's own path requires is " \
+     "the work, not new scope: pose it under its parent in one call — " \
+     "frontier_add parent=<Q-alias> expansion=aspect|refinement|rival " \
+     "reason=<one line> need=<the sub-question> uncertainty=<1–5> " \
+     "relevance=<1–5> — and it stands under that question and inherits its " \
+     "chapter (the questions form a tree whose roots are the chapters). " \
+     "What you cannot settle " \
      "honestly stays open — the next round sees it. END the phase with a " \
      "short text summary of what closed and what remains open.",
      "quest restructure stage 2, I19 settle (ENTRY 2) — the report-mode work " \
@@ -426,7 +442,14 @@ PHASE_TASK_TEXTS = {
      "; amended 2026-12-07 by I47 theta-replaces-mode, a logged instrument " \
      "change (BRIEF §6 L10; BRIEF §6 L5): the opening clause names the resolved " \
      "BAND — %{effort} effort per question and %{order}, substituted from the one " \
-     "band table (Kquest::Queries::Theta::BAND) — instead of a mode"],
+     "band table (Kquest::Queries::Theta::BAND) — instead of a mode" \
+     "; amended 2026-12-08 by I48 question-tree, a logged instrument " \
+     "change (BRIEF §6 L10; BRIEF §3, §5, §6 L20): the descent's one-call " \
+     "form is taught — a sub-question the QUESTION's own path requires is " \
+     "posed with frontier_add parent=<Q-alias> expansion=aspect|refinement|" \
+     "rival reason=<one line>, is the work and not new scope, and inherits " \
+     "its branch's chapter (note-20261207T0018Z-theta-question-tree-and-the-" \
+     "accept-ladder.md §2.4/§2.5); every other clause is byte-identical"],
   "phase_task_text.corroborate" =>
     [nil,
      "THE QUESTION — what independent LINES support P? You are the " \
@@ -468,8 +491,12 @@ PHASE_TASK_TEXTS = {
      "first and file that open entry — frontier_file claim=<K-alias> " \
      "chapter_position=<chapter position> reason=<one sentence> — and move " \
      "on; a filed question is QUEUE, not map: the chapter's next work " \
-     "round owes it. What you cannot " \
-     "close honestly stays open — the next round sees it. END the phase " \
+     "round owes it. A sub-question the QUESTION's own path requires is the " \
+     "work, not new scope: pose it under its parent in one call — " \
+     "frontier_add parent=<Q-alias> expansion=aspect|refinement|rival " \
+     "reason=<one line> need=<the sub-question> uncertainty=<1–5> " \
+     "relevance=<1–5> — and it inherits its branch's chapter. What you " \
+     "cannot close honestly stays open — the next round sees it. END the phase " \
      "with a short text summary of what gained a second line and what " \
      "remains owed.",
      "quest restructure stage 2, I20 corroborate (ENTRY 3) — the " \
@@ -504,7 +531,15 @@ PHASE_TASK_TEXTS = {
      "; amended 2026-12-07 by I47 theta-replaces-mode, a logged instrument " \
      "change (BRIEF §6 L10; BRIEF §6 L5): the opening clause names the resolved " \
      "BAND — %{effort} effort per question and %{order}, substituted from the one " \
-     "band table (Kquest::Queries::Theta::BAND) — instead of a mode"],
+     "band table (Kquest::Queries::Theta::BAND) — instead of a mode" \
+     "; amended 2026-12-08 by I48 question-tree, a logged instrument change " \
+     "(BRIEF §6 L10; BRIEF §5, §6 L20): the same descent sentence as settle " \
+     "— a sub-question the QUESTION's own path requires is posed with " \
+     "frontier_add parent=<Q-alias> expansion=aspect|refinement|rival " \
+     "reason=<one line>, is the work and not new scope, and inherits its " \
+     "branch's chapter " \
+     "(note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md " \
+     "§2.4/§2.5); every other clause is byte-identical"],
   "phase_task_text.explore" =>
     [nil,
      "THE QUESTION — what else could explain this? You are the EXPLORE phase " \

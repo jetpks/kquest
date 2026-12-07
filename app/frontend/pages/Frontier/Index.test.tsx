@@ -20,7 +20,7 @@ import Index from './Index'
 
 const base = {
   listing: {
-    rows: [{ entry_id: 'e1', claim_seq: 1, need: 'a primary on X', uncertainty: 4, relevance: 5, mass: 20, opened_at: '' }],
+    rows: [{ entry_id: 'e1', question_seq: 1, claim_seq: 1, need: 'a primary on X', uncertainty: 4, relevance: 5, mass: 20, opened_at: '' }],
     requested: 80, cap: 50, existed: 80,
   },
   mass: { open_entries: 7, mass: 21 },
@@ -73,7 +73,7 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
   const chapters = [
     { id: 'c1', position: 1, title: 'Which fields study text-as-evidence', intent: 'the whole question', state: 'active', source: 'topic_questions[0]',
       claims: 3, intended: 1, terminal: 2, path_closed: 1, open: 0,
-      on_path_needs: [{ entry_id: 'e9', claim_seq: 9, need: 'an adjacent question', uncertainty: 3, relevance: 4, mass: 12 }] },
+      on_path_needs: [{ entry_id: 'e9', question_seq: 9, claim_seq: 9, need: 'an adjacent question', uncertainty: 3, relevance: 4, mass: 12 }] },
     { id: 'c2', position: 2, title: 'The two proof structures', intent: null, state: 'further_work', source: 'operator',
       claims: 0, intended: 0, terminal: 0, path_closed: 0, open: 0, on_path_needs: [] },
     { id: 'c3', position: 3, title: 'A retired one', intent: null, state: 'retired', source: 'operator',
@@ -158,7 +158,7 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
 
   it('an unfiled entry says so and offers no filing control', () => {
     const { container } = renderPage({ split, chapters, listing: listing(
-      { entry_id: 'e1', claim_seq: 1, need: 'a filed need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '', chapter_id: null }) })
+      { entry_id: 'e1', question_seq: 1, claim_seq: 1, need: 'a filed need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '', chapter_id: null }) })
     const entry = container.querySelector('[data-testid="entry"]')!
     expect(entry.getAttribute('data-chapter-id')).toBeNull()
     const filing = entry.querySelector('[data-testid="entry-filing"]')!
@@ -169,7 +169,7 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
 
   it('a filed entry names the chapter it sits beside', () => {
     const { container } = renderPage({ split, chapters, listing: listing(
-      { entry_id: 'e1', claim_seq: 1, need: 'an adjacent need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '', chapter_id: 'c1' }) })
+      { entry_id: 'e1', question_seq: 1, claim_seq: 1, need: 'an adjacent need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '', chapter_id: 'c1' }) })
     const entry = container.querySelector('[data-testid="entry"]')!
     expect(entry.getAttribute('data-chapter-id')).toBe('c1')
     expect(entry.querySelector('[data-testid="entry-filing"]')!.textContent)
@@ -178,7 +178,7 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
 
   it('a MODEL filing shows its reason and a proposed badge; an OPERATOR filing shows neither', () => {
     const mk = (setBy: string | null, reason: string | null) => renderPage({ split, chapters, listing: listing(
-      { entry_id: 'e1', claim_seq: 1, need: 'a filed need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '',
+      { entry_id: 'e1', question_seq: 1, claim_seq: 1, need: 'a filed need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '',
         chapter_id: 'c1', chapter_set_by: setBy, chapter_reason: reason }) })
     const m = mk('model', "ch. 1's answer hinges on this")
     const prov = m.container.querySelector('[data-testid="filing-provenance"]')!
@@ -200,5 +200,67 @@ describe('Frontier/Index — the map (stage 1 step 3)', () => {
     const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))
     expect(hrefs).toContain('/quests//frontier?sort=age&where=filed')
     expect(hrefs).toContain('/quests//frontier?where=onpath')
+  })
+})
+
+// THE TREE (I48 `question-tree`; §S6.2): the operator SEES the question tree.
+// Every row carries the question's own alias and its position — read from the
+// server's props (v_question), never walked here — and a claim-less question
+// renders its Q with no dangling K.
+describe('Frontier/Index — the question tree', () => {
+  const chapter = [{ id: 'c1', position: 3, title: 'What do the signatures prove', intent: null, state: 'active', source: 'operator',
+    claims: 1, intended: 0, terminal: 0, path_closed: 0, open: 2,
+    on_path_needs: [
+      { entry_id: 'e1', question_seq: 7, claim_seq: 12, need: 'the root need', uncertainty: 4, relevance: 5, mass: 20,
+        root_chapter_id: 'c1', root_chapter_position: 3, root_chapter_title: 'What do the signatures prove' },
+      { entry_id: 'e2', question_seq: 9, claim_seq: null, parent_seq: 7, expansion_kind: 'refinement', depth: 2,
+        need: 'the descent need', uncertainty: 3, relevance: 3, mass: 9,
+        root_chapter_id: 'c1', root_chapter_position: 3, root_chapter_title: 'What do the signatures prove' },
+    ] }]
+  const row = (extra: Record<string, unknown>) => ({ entry_id: 'e1', question_seq: 7, claim_seq: 12,
+    need: 'the root need', uncertainty: 4, relevance: 5, mass: 20, opened_at: '', ...extra })
+  const listing = (r: Record<string, unknown>) => ({ rows: [r], requested: 1, cap: 50, existed: 1 })
+
+  it('renders the alias with its claim beside it, never a bare K', () => {
+    const { container } = renderPage({ chapters: chapter, listing: listing(row({ root_chapter_id: 'c1', root_chapter_position: 3, root_chapter_title: 'What do the signatures prove', depth: 1 })) })
+    const entry = container.querySelector('[data-testid="entry"]')!
+    expect(entry.textContent).toContain('Q7 (K12)')
+  })
+
+  it('a claim-less question renders its Q and no dangling K', () => {
+    const { container } = renderPage({ chapters: chapter, listing: listing(row({ claim_seq: null, question_seq: 11, root_chapter_id: 'c1', depth: 1 })) })
+    const entry = container.querySelector('[data-testid="entry"]')!
+    expect(entry.textContent).toContain('Q11')
+    expect(entry.textContent).not.toContain('Knull')
+    expect(entry.textContent).not.toMatch(/K\b/)
+  })
+
+  it('a root beside a chapter says so', () => {
+    const { container } = renderPage({ chapters: chapter, listing: listing(row({ root_chapter_id: 'c1', root_chapter_position: 3, root_chapter_title: 'What do the signatures prove', depth: 1 })) })
+    expect(container.querySelector('[data-testid="entry-tree"]')!.textContent).toBe('root ch.3 "What do the signatures prove"')
+  })
+
+  it('a descent names its parent, its stance and its depth', () => {
+    const { container } = renderPage({ chapters: chapter, listing: listing(row({ parent_seq: 7, expansion_kind: 'refinement', depth: 2, root_chapter_id: 'c1', root_chapter_position: 3, root_chapter_title: 'What do the signatures prove' })) })
+    expect(container.querySelector('[data-testid="entry-tree"]')!.textContent)
+      .toBe('descent from Q7 (refinement, depth 2) · ch.3 "What do the signatures prove"')
+  })
+
+  it('a map root and a map descent carry no chapter', () => {
+    const root = renderPage({ chapters: chapter, listing: listing(row({ root_chapter_id: null })) })
+    expect(root.container.querySelector('[data-testid="entry-tree"]')!.textContent).toBe('map root')
+    root.unmount()
+    const descent = renderPage({ chapters: chapter, listing: listing(row({ parent_seq: 11, expansion_kind: 'aspect', depth: 1, root_chapter_id: null })) })
+    expect(descent.container.querySelector('[data-testid="entry-tree"]')!.textContent).toBe('descent from Q11 (aspect, depth 1) · map')
+  })
+
+  it("the chapter's on-path list carries the same alias and position", () => {
+    const { container } = renderPage({ chapters: chapter })
+    const needs = container.querySelector('[data-testid="chapter-needs"]')!
+    const rows = needs.querySelectorAll('li')
+    expect(rows[0].textContent).toContain('Q7 (K12)')
+    expect(rows[1].textContent).toContain('Q9')
+    expect(rows[1].querySelector('[data-testid="chapter-need-tree"]')!.textContent)
+      .toBe('descent from Q7 (refinement, depth 2) · ch.3 "What do the signatures prove"')
   })
 })

@@ -70,16 +70,32 @@ class NodeAddressTest < Minitest::Test
   end
 
   # (3) the BLANK refs render the frozen composed locate for their param —
-  # the id slot is never empty. frontier_add's shape is the live audit row
-  # #6: the whole call wrapped as a fields: JSON string.
+  # the id slot is never empty.
+  #
+  # frontier_add's own case moved with I48: `claim=` is OPTIONAL now, so the
+  # live audit row #6's shape (the whole call wrapped as a `fields:` JSON
+  # string) no longer names a claim AT ALL — it names no anchor. The teaching
+  # line for that shape is `no-anchor`, which names the three anchors and the
+  # top-level form; the composed locate still owns the BLANK claim
+  # (`claim: ""`), proved right below.
   def test_blank_refs_render_the_composed_locate
+    anchors = assert_refusal("frontier_add", "no-anchor",
+                             slots: {aliases: "claim=<K-alias>, parent=<Q-alias>, " \
+                                             "chapter_position=<N>"},
+                             planted: ["claim=<K-alias>", "parent=<Q-alias>",
+                                       "chapter_position=<N>"]) do
+      execute_tool(@frontier_add,
+                   fields: "{\"claim\":\"K87\",\"need\":\"x\",\"relevance\":4,\"uncertainty\":3}")
+    end
+    refute_equal "", anchors.message
+
     produced = assert_refusal("frontier_add", "unknown-node",
                               slots: {id: "(no claim in the call — pass the claim alias " \
                                       "at the top level, e.g. claim:\"K<n>\", " \
                                       "never nested under fields:)"},
                               planted: ["never nested under fields:"]) do
-      execute_tool(@frontier_add,
-                   fields: "{\"claim\":\"K87\",\"need\":\"x\",\"relevance\":4,\"uncertainty\":3}")
+      execute_tool(@frontier_add, claim: "", chapter_position: 1, need: "x",
+                    uncertainty: 3, relevance: 4)
     end
     refute_equal "", id_slot_of(produced.message)
 
