@@ -155,8 +155,9 @@ export default function Index() {
           <h2 className="text-lg font-semibold">The skeleton</h2>
           {chapters.length === 0 ? (
             <p className="text-sm text-muted-foreground" data-testid="skeleton-empty">
-              No chapters yet. The briefing&apos;s topic questions seed the skeleton
-              (<code className="font-mono">script/seed_chapters_from_topic_questions.rb</code>).
+              No chapters yet. The briefing&apos;s proposals seed the skeleton — propose there, and
+              accept the ones that are scope: a staged row is not a section and nothing owes it
+              until you accept it.
             </p>
           ) : (
             <ol className="space-y-2">
