@@ -17,7 +17,7 @@ require_relative "../../lib/kquest/ui/operator_write"
 # is ENQUEUEed (a direct `briefing_turns` row — the door law is the UI
 # lane's), and the QUEST WORKER consumes it and drives the agent half through
 # the engine loop bound to the OPERATOR session: a scripted web_search →
-# agenda_stage (the exa mock serves the fetch) → topic_questions → text
+# agenda_stage (the exa mock serves the fetch) → propose → text
 # final. Asserts the row flip, the transcript lines (operator + tool +
 # final), the audited tool_calls, the role-agenda source, the merged
 # `phases.result`, the usage_events spend rows, and then BOTH sign-off tails:
@@ -165,6 +165,19 @@ class BriefingExchangeTest < Minitest::Test
     end
   end
 
+  # The LAST text-carrying `final` line's text. `TranscriptLedger#append_turn`
+  # writes a `final` line for EVERY turn, so "a final exists" is already true
+  # after turn 1's tool-use completion — whose `message.content[0]` has no
+  # "text" part — and the closing text is only the last final that CARRIES
+  # one. Gating on anything weaker is the 2026-11-29 race this file records
+  # twice.
+  def closing_text(lines)
+    line = lines.reverse.find do |l|
+      l["type"] == "final" && l.dig("message", "content", 0, "text").is_a?(String)
+    end
+    line && line.dig("message", "content", 0, "text")
+  end
+
   # ── the full-stack exchange + the autonomy hand-off ────────────────────
 
   def test_the_keyless_exchange_and_both_signoff_tails
@@ -220,10 +233,18 @@ class BriefingExchangeTest < Minitest::Test
         {type: :tool_use, tool_calls: [{id: "ix2", name: "agenda_stage",
                                         arguments: {url: PAGE.fetch("url"),
                                                     title: PAGE.fetch("title")}}]},
-        {type: :tool_use, tool_calls: [{id: "ix3", name: "topic_questions",
-                                        arguments: {questions: ["What is the decay horizon?",
-                                                                "How fast does it decay?"],
+        {type: :tool_use, tool_calls: [{id: "ix3", name: "propose",
+                                        arguments: {question: "What is the decay horizon?",
+                                                    title: "What is the decay horizon?",
+                                                    expansion: "refinement",
+                                                    reason: "the topic's first cut",
                                                     topic: "Momentum decay"}}]},
+        {type: :tool_use, tool_calls: [{id: "ix4", name: "propose",
+                                        arguments: {question: "How fast does it decay?",
+                                                    title: "How fast does it decay?",
+                                                    expansion: "aspect",
+                                                    reason: "the same topic, measured",
+                                                    operator_asked: true}}]},
         {type: :text, content: "Staged the primer and recorded two questions — refine anything?"},
         {type: :text, content: "the scripted decompose attempt is complete"},
         {type: :text, content: "the scripted synthesis attempt is complete"}
@@ -244,10 +265,20 @@ class BriefingExchangeTest < Minitest::Test
       await!("the exchange to consume the turn") do
         conn[:briefing_turns].where(session_id: @session_id).get(:state) == "consumed"
       end
-      await!("the exchange to land the questions carrier") do
-        text = conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1)
-                            .get(Sequel.lit("result::text"))
-        text && JSON.parse(text).key?("topic_questions")
+      await!("the exchange to land the staged rows") do
+        conn[:chapters].where(quest_id: quest_id, state: "proposed").count == 2
+      end
+      # And the CLOSING text. The base awaited the questions carrier (the
+      # `phases.result` write at turn end); §S5.2 deletes that write, so the
+      # wait moves to the same turn-end fact in the transcript — the last
+      # TEXT-CARRYING final, not merely "a final" (every turn appends one).
+      # The rows land on the fourth call, the closing text one completion
+      # later: a synchronous read here sees four tool_results and the
+      # tool-use turn's final, whose content[0] has no text at all.
+      await!("the exchange to land the closing text") do
+        blob = @shared_sink.read("sessions/#{@session_id}/transcript.jsonl")
+        lines = blob.to_s.split("\n").filter_map { |l| JSON.parse(l) rescue nil }
+        closing_text(lines).to_s.include?("Staged the primer")
       end
 
       # ── the exchange's durable receipts ─────────────────────────────────
@@ -256,9 +287,19 @@ class BriefingExchangeTest < Minitest::Test
       refute_nil row.fetch(:consumed_at)
 
       tools = conn[:tool_calls].where(session_id: @session_id).order(:seq).select_map(:tool)
-      assert_equal %w[web_search agenda_stage topic_questions], tools
+      assert_equal %w[web_search agenda_stage propose propose], tools
       assert conn[:tool_calls].where(session_id: @session_id).to_a.all? { |r| r[:ok] },
              "the audited tool_calls (session-attributed, ok=true)"
+
+      # I50 `proposal-unit`: the proposals are ROWS and `phases.result` carries
+      # NO `topic_questions` key — the carrier stops being written (§S5.2).
+      staged = conn[:chapters].where(quest_id: quest_id, state: "proposed").order(:position).to_a
+      assert_equal ["What is the decay horizon?", "How fast does it decay?"],
+                   staged.map { |c| c[:intent] }
+      carrier = conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1)
+                             .get(Sequel.lit("result::text"))
+      refute(carrier && JSON.parse(carrier).key?("topic_questions"),
+             "the carrier stops being written: an agent's questions are proposals now")
 
       source = conn[:sources].where(role: "agenda").first
       refute_nil source, "the role-agenda source exists (content-addressed)"
@@ -280,8 +321,8 @@ class BriefingExchangeTest < Minitest::Test
                      "the staged primer is mined — the legacy arc's counter reads 0"
 
       # The spend rows are AWAITED, never raced (the 2026-11-29 flake,
-      # surfaced by the parallel suite's load): the carrier-landed await
-      # gates on phases.result, and the last turn's usage row commits in
+      # surfaced by the parallel suite's load): the closing-text await above
+      # gates on the transcript, and the last turn's usage row commits in
       # its own transaction — a synchronous read here can see the turn's
       # effects with the fourth row still in flight.
       await!("the spend ledger rows to land (D10)") do
@@ -295,9 +336,10 @@ class BriefingExchangeTest < Minitest::Test
       lines = blob.split("\n").filter_map { |l| JSON.parse(l) rescue nil }
       assert_equal "operator", lines.first["type"]
       assert_includes lines.first["body"], "search for a momentum-decay primer"
-      assert_equal 3, lines.count { |l| l["type"] == "tool_result" }
-      final = lines.reverse.find { |l| l["type"] == "final" }
-      assert_includes final.dig("message", "content", 0, "text"), "Staged the primer"
+      assert_equal 4, lines.count { |l| l["type"] == "tool_result" },
+                   "four scripted calls (search, stage, propose, propose)"
+      final = closing_text(lines)
+      assert_includes final, "Staged the primer"
 
       # ── the sign-off + the autonomy hand-off ────────────────────────────
       # The hold is AWAITED, never raced (the 2026-11-29 flake, surfaced by

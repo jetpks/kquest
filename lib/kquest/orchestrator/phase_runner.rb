@@ -1181,10 +1181,14 @@ module Kquest
       # The day-one registered surface: the operator profile's full 24 tools
       # (I05 §8 — the profile IS the registration; the subagent surface is
       # I04's, unchanged).
+      # I50 `proposal-unit` adds `propose` (§S8.2: a build round can propose,
+      # note §2.5) — and adds `dispose`/`edit` to NEITHER surface, because the
+      # registration is the first layer of the actor gate (§S3.5).
       OPERATOR_SURFACE = %w[
         claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close frontier_file
         frontier_list
         chapter_build
+        propose
         status search list paths mass neighbors
         source_read source_grep source_list
         web_search web_fetch

@@ -48,6 +48,23 @@ module Graph
             res.flash["alert"] = "no such chapter in this quest"
             return halt_unprocessable(res, ["no such chapter in this quest"])
           end
+
+          # THE SAME TEACHING THE TOOLS GIVE (I50 `proposal-unit` §S2 row 28):
+          # a need filed beside a STAGED (or retired, or further-work) chapter
+          # would vanish from the map's grouping the moment the chapter is
+          # rejected — it is the one operator door that could file beside a
+          # staged chapter, so it is the one that must refuse. The facts and
+          # the fix are `frontier_file`'s frozen `chapter-retired` line,
+          # rendered in this surface's own voice (a slice never prints a tool
+          # `REFUSAL:` prefix — no slice does).
+          unless chapter.fetch(:state) == "active"
+            message = "chapter #{chapter.fetch(:position)} " \
+                      "(\"#{chapter.fetch(:title)}\") is #{chapter.fetch(:state)} — its " \
+                      "question is not being asked, so nothing files beside it; file the " \
+                      "question beside an ACTIVE chapter whose answer hinges on it"
+            res.flash["alert"] = message
+            return halt_unprocessable(res, [message])
+          end
         end
 
         # Operator provenance: the override IS the reason, so a model's reason goes.

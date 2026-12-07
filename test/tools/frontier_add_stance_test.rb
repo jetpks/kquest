@@ -22,6 +22,12 @@ class FrontierAddStanceTest < Minitest::Test
 
   def setup
     mint
+    # I50 `proposal-unit` (§S4.1's door table): a ROOT-LEVEL filing beside a
+    # chapter is the OPERATOR's own hand now — the agent proposes
+    # (`propose chapter_position=`) and the operator disposes. This file tests
+    # the FILING's shape, so it drives the door whose session that shape is
+    # legal in; the agent-side refusal is `frontier_add_proposal_test.rb`'s.
+    @session[:driver] = "operator"
     @chapter_id = conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: 1,
                                          title: "the chapter whose answer hinges on it",
                                          state: "active", source: "test")

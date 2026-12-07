@@ -47,6 +47,11 @@ class ChaptersSchemaTest < Minitest::Test
     assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { chapter(state: "done") } }
     chapter(position: 1, state: "further_work")
     chapter(position: 2, state: "retired")
+    # I50 `proposal-unit`: `proposed` joins the vocabulary (a staged root is
+    # a real row — §S1.2.1). The list only ever WIDENS.
+    chapter(position: 3, state: "proposed")
+    assert_equal %w[further_work retired proposed],
+                 conn[:chapters].where(quest_id: @quest_id).order(:position).select_map(:state)
   end
 
   def test_title_must_be_non_blank

@@ -33,7 +33,12 @@ module Kquest
       end
 
       def map(quest_id:)
-        chapters = @conn[:chapters].where(quest_id: quest_id).order(:position).to_a
+        # EXCL (§S2 row 8): a staged chapter has no needs and no claims, so
+        # rendering it as an empty chapter would claim scope. The rollups,
+        # the needs and the links are all bounded by this listing, so one
+        # exclusion here fixes the chapter list and every number beside it.
+        chapters = @conn[:chapters].where(quest_id: quest_id).exclude(state: "proposed")
+                          .order(:position).to_a
         rollups = rollups(quest_id)
         needs = on_path_needs(quest_id)
         open_total = @conn[:frontier_entries].where(quest_id: quest_id, state: "open").count

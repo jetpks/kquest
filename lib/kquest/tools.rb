@@ -48,6 +48,7 @@ module Kquest
       web_search web_fetch
       retrieve
       report_draft report_bind
+      propose dispose edit
       harness quest_status subagent_spawn subagent_status
     ].freeze
 
@@ -75,7 +76,9 @@ module Kquest
       "web_search"      => "WebSearch",
       "web_fetch"       => "WebFetch",
       "agenda_stage"    => "AgendaStage",
-      "topic_questions" => "TopicQuestions",
+      "propose"         => "Propose",
+      "dispose"         => "Dispose",
+      "edit"            => "Edit",
       "retrieve"        => "Retrieve",
       "report_draft"    => "ReportDraft",
       "report_bind"     => "ReportBind",

@@ -37,14 +37,27 @@ module Kquest
       # instruction the agent reads; the numbers and the effort word are the
       # facts the composed prompt, the boundary state and the re-open door all
       # quote.
+      # `stance:` is the θ's PREFERENCE for how a proposal decomposes its mover
+      # (note §2.4), in the operator's own vocabulary — and it is a preference,
+      # never a gate: `rival` is legal at every θ, nothing refuses on θ, and
+      # this cell is the ONE owner of the preference (the briefing's `STANCE:`
+      # line renders it, the AC reads it, and a mutation of one cell moves the
+      # line — so the prompt cannot drift from the table). The prose beside each
+      # vocabulary ("strictly narrower", "same granularity") is part of the cell
+      # for the same reason: it is what the operator reads.
       BAND = {
         "depth" => {kind: "corroborate", effort: "full", fan_out: 1,
-                    order: "DFS (descend until the question's paths terminate, then unwind)"},
+                    order: "DFS (descend until the question's paths terminate, then unwind)",
+                    stance: "refinement (strictly narrower — a descent that cuts its mover's " \
+                            "question into the part that still has to be answered)"},
         "balanced" => {kind: "settle", effort: "full", fan_out: 2,
                        order: "mixed (descend when the question is load-bearing for its parent's " \
-                              "acceptance, fan out when its uncertainty is high — record one line of why)"},
+                              "acceptance, fan out when its uncertainty is high — record one line of why)",
+                       stance: "aspect + refinement + rival (any — say in the reason how the new row " \
+                               "stands to its mover)"},
         "breadth" => {kind: "explore", effort: "light", fan_out: 4,
-                      order: "BFS (level-wise: siblings before descendants)"}
+                      order: "BFS (level-wise: siblings before descendants)",
+                      stance: "aspect + rival (same granularity, or an alternative explanation)"}
       }.freeze
 
       def initialize(conn:)
@@ -65,9 +78,15 @@ module Kquest
       # telling the reader which it was. `set_by`/`reason` follow the
       # resolution: the quest's provenance rides an inherited chapter (the
       # value IS the quest's), the chapter's own rides an override.
-      def chapters(quest_id:)
+      # EXCL BY DEFAULT (§S2 row 14): `include_proposed: false` means every
+      # accepted-scope caller is right without asking — the work prompt's
+      # override lines, the outline, the map. The briefing's surface may pass
+      # `true`, because the briefing is where staged rows live.
+      def chapters(quest_id:, include_proposed: false)
         quest_row = quest(quest_id:)
-        @conn[:chapters].where(quest_id: quest_id).order(:position).map do |c|
+        scope = @conn[:chapters].where(quest_id: quest_id)
+        scope = scope.exclude(state: "proposed") unless include_proposed
+        scope.order(:position).map do |c|
           own = c[:theta]
           {id: c.fetch(:id), position: c.fetch(:position), title: c.fetch(:title),
            theta: own || quest_row.fetch(:theta),

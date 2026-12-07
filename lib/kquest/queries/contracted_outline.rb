@@ -120,8 +120,14 @@ module Kquest
       # the document in pre-order (capped), the honest overflow, the totals
       # over the whole outline, the map's count, and the frozen labels.
       def call(quest_id:, cap: OUTLINE_CAP)
-        rows = @conn[:v_question].where(quest_id: quest_id).to_a
-        chapters = @conn[:chapters].where(quest_id: quest_id).order(:position).to_a
+        # A STAGED ROW IS NOT A SECTION (§S2 row 1; note §2.8, BRIEF §6 L3):
+        # a proposed chapter is not a section and a proposed question is not
+        # walked, so neither contributes a node, a survivor or a TOTAL. This
+        # is the reader the report's every number comes from, which is why the
+        # exclusion is here and not in a caller.
+        rows = @conn[:v_question].where(quest_id: quest_id).exclude(state: "proposed").to_a
+        chapters = @conn[:chapters].where(quest_id: quest_id).exclude(state: "proposed")
+                          .order(:position).to_a
         thetas = Kquest::Queries::Theta.new(conn: @conn).chapters(quest_id: quest_id)
         theta_by_chapter = thetas.to_h { |t| [t[:id], t] }
         warrant_by_chapter = warrant_tally(quest_id)

@@ -171,16 +171,16 @@ module Kquest
         questions = topic_questions
         lines = ["TOPIC: #{@quest.fetch(:topic)}"]
         unless questions.empty?
-          lines << "TOPIC_QUESTIONS (the briefing's decomposition — your anchors):"
+          lines << "TOPIC_QUESTIONS (the accepted skeleton's questions — your anchors):"
           questions.each_with_index { |q, i| lines << "#{i + 1}. #{q}" }
         end
         lines.concat(chapter_lines)
         lines.join("\n")
       end
 
-      # THE SKELETON (I05 DR-16): the chapter list from the `chapters` TABLE
-      # (the source of truth — Kquest::Queries::ChapterSeed#plan's
-      # `position` is the chapter's position), rendered under the topic
+      # THE SKELETON (I05 DR-16): the chapter list from the `chapters` TABLE —
+      # the source of truth, and since I50 `proposal-unit` the ONLY one (the
+      # seeder's `plan` and the `phases.result` carrier are gone). Rendered under the topic
       # questions for EVERY kind, because every prompt is assembled through
       # this one method: `chapter N answers question N`. Before this the
       # prompt carried TOPIC_QUESTIONS 1..N and never said a skeleton
@@ -188,7 +188,12 @@ module Kquest
       # after they were seeded. A chapter that is not `active` says so; a
       # quest with no chapter rows says that too — never silence.
       def chapter_lines
-        chapters = @conn[:chapters].where(quest_id: quest_id).order(:position).to_a
+        # EXCL (§S2 row 18): the round's context is the ACCEPTED skeleton. A
+        # staged chapter is not scope, and the pairing below is positional, so
+        # the exclusion here is what keeps `chapter N answers question N`
+        # literally true.
+        chapters = @conn[:chapters].where(quest_id: quest_id).exclude(state: "proposed")
+                          .order(:position).to_a
         return ["CHAPTERS: none seeded"] if chapters.empty?
 
         resolved = theta_reader.chapters(quest_id: quest_id).to_h { |c| [c.fetch(:id), c] }
@@ -222,16 +227,21 @@ module Kquest
         line
       end
 
+      # REPOINTED (§S2 row 20; note §3, G5): the questions are the ACCEPTED
+      # chapters' own text — `intent || title`, in `position` order — never a
+      # `phases.result["topic_questions"]` array. This is the re-point that
+      # makes deleting the seeder lawful: `intent` is written by `propose` (and
+      # by the operator's `edit`), so the relevance the mechanical ranking
+      # embeds (`chapters.intent || title`) and the anchors the prompt names
+      # are the SAME text, from the SAME row.
+      #
+      # A staged chapter contributes to neither line: the nth question line
+      # and the nth chapter line name the same row, which is what makes
+      # "chapter N answers question N" a fact rather than a hope.
       def topic_questions
-        @conn[:phases].where(quest_id: quest_id)
-                     .order(Sequel.desc(:created_at), Sequel.desc(:id))
-                     .each do |phase|
-          result = phase.fetch(:result)
-          next unless result
-          questions = result["topic_questions"]
-          return questions if questions && !questions.empty?
-        end
-        []
+        @conn[:chapters].where(quest_id: quest_id).exclude(state: "proposed")
+             .order(:position).select_map([:intent, :title])
+             .map { |intent, title| intent || title }
       end
 
       # ── part 1: the phase-kind task text ────────────────────────────────

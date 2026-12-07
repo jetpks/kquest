@@ -84,8 +84,14 @@ class QuestBriefingIndexTest < Minitest::Test
                                      quest_id: @tenancy[:quest_id],
                                      snapshot: "agenda doc text", role: "agenda",
                                      title: "the agenda doc")
+    # I50 `proposal-unit`: the prop is the CHAPTERS' `intent || title` in
+    # position order — and the old carrier is PLANTED here with a different
+    # array to prove it is not read.
+    conn[:chapters].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                           position: 1, title: "what is the scope?", intent: "what is the scope?",
+                           state: "proposed", source: "propose")
     conn[:phases].where(id: phase_id).update(
-      result: Sequel.lit("?::jsonb", JSON.generate("topic_questions" => ["what is the scope?"]))
+      result: Sequel.lit("?::jsonb", JSON.generate("topic_questions" => ["a dead carrier's array"]))
     )
     _, _, body = briefing_get
     props = parse_json(body)["props"]
@@ -94,7 +100,8 @@ class QuestBriefingIndexTest < Minitest::Test
     assert_equal "the agenda doc", props["agenda"]["rows"].first["title"]
     assert_equal phase_id, props["binding_phase_id"]
     assert_equal "decompose(1/1)", props["binding_phase"]
-    assert_equal ["what is the scope?"], props["topic_questions"]
+    assert_equal ["what is the scope?"], props["topic_questions"],
+                 "the rows, including a PROPOSED one — never the planted carrier"
     assert_equal session_id, props["session"]["id"]
   end
 
@@ -239,14 +246,14 @@ class QuestBriefingIndexTest < Minitest::Test
   # The 2026-11-27 continuity law (the shakedown's "the whole conversation
   # disappeared"): a pause banks the operator session — reading does NOT
   # blank. The transcript renders EVERY operator session's blob, and the
-  # topic questions resolve session-independently from the newest phase
-  # result that carries them.
+  # topic questions resolve session-independently from the CHAPTERS (I50: the
+  # `phases.result` carrier is gone).
   def test_a_banked_sessions_conversation_and_questions_survive_the_pause
     session_id = open_briefing_session.fetch(:id)
     phase_id = conn[:sessions].where(id: session_id).first.fetch(:phase_id)
-    conn[:phases].where(id: phase_id).update(
-      result: Sequel.lit("?::jsonb", JSON.generate("topic_questions" => ["what is the scope?"]))
-    )
+    conn[:chapters].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                           position: 1, title: "what is the scope?", intent: "what is the scope?",
+                           state: "active", source: "propose")
     location = Kquest::BlobUploader.location_for(:transcript, session_id: session_id)
     sink = Kquest::Engine::TranscriptLedger::MemorySink.new
     [{type: "operator", body: "the first exchange"},
@@ -271,6 +278,6 @@ class QuestBriefingIndexTest < Minitest::Test
     assert_equal ["operator", "final"], lines.map { |l| l["kind"] },
                   "the banked conversation still renders"
     assert_equal ["what is the scope?"], props["topic_questions"],
-                  "recorded questions are durable — never session-gated"
+                  "the questions are ROWS — durable, and never session-gated"
   end
 end

@@ -155,6 +155,21 @@ module Kquest
                   else
                     {}
                   end
+        # THE AGENT'S CONSTRAINT (I50 `proposal-unit`; BRIEF §6 L20). A NEW
+        # question filed beside an accepted chapter is SCOPE: the moment it is
+        # open it is owed (L3), so in a session that is not the operator's it
+        # is a PROPOSAL and not a pose. The refusal sits after the whole
+        # landed order (claim → no-anchor → score-range →
+        # expansion-without-parent → parent → stance → chapter → claim), so no
+        # landed class changes its meaning; the DESCENT (`parent=`, with its
+        # stance and why) stays the agent's own work and a claim-anchored pose
+        # with no chapter stays the map.
+        if chapter && session[:driver].to_s != "operator"
+          refuse("frontier_add", "addition-is-a-proposal", chapter: chapter.fetch(:position),
+                 call: "propose question=\"…\" chapter_position=#{chapter.fetch(:position)} " \
+                       "expansion=aspect|refinement|rival reason=\"…\" operator_asked=false")
+        end
+
         id = conn[:frontier_entries].insert_conflict(do_nothing: true).insert(
           user_id: user_id, quest_id: quest_id, claim_id: claim && claim[:id], need: need,
           uncertainty: u, relevance: r, state: "open", spawned_by_phase_id: phase_id,

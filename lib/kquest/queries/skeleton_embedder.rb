@@ -99,7 +99,21 @@ module Kquest
           @conn[:frontier_entries].where(quest_id: quest_id, state: "open").select(:id, :need).to_a
               .map { |r| {id: r[:id], text: clip(r[:need])} }
         when :chapter
-          @conn[:chapters].where(quest_id: quest_id).select(:id, :title, :intent).to_a
+          # EXCL (§S2 row 15): no vector for a row no reader can consume —
+          # both consumers of chapter vectors filter `state: "active"` at read
+          # time, so a staged vector would be dead weight. The need leg above
+          # already reads `state='open'`, so a staged question is out by
+          # construction.
+          #
+          # POSITION ORDER (the 2026-12-07 re-entry): the base carried no
+          # ORDER BY here and this leg's payload is compared whole by AC2's
+          # identity, so the read's order was the planner's — a staged row (or
+          # a plan change) could hand back [U7, U2] where the clean build read
+          # [U2, U7] and the equality failed on nothing but row order. A
+          # chapter's position IS its order (uq_chapters_quest_position), so
+          # the stable read is the property, not a fixture sort.
+          @conn[:chapters].where(quest_id: quest_id).exclude(state: "proposed")
+              .order(:position).select(:id, :title, :intent).to_a
               .map { |r| {id: r[:id], text: clip(r[:intent] || r[:title])} }
         end
       end

@@ -145,3 +145,11 @@ REFUSAL: PARENT-AND-CHAPTER: %{alias} is named as the parent AND chapter %{chapt
 ```
 
 EVIDENCE: schema-law (ck_frontier_parent_exclusive — parent_id and chapter_id are mutually exclusive)
+
+### refusal: addition-is-a-proposal
+
+```
+REFUSAL: ADDITION-IS-A-PROPOSAL: filing a new question beside chapter %{chapter} adds scope, and in this session the agent may not — propose it instead with %{call} and let the operator dispose of it; a DESCENT under an open question (parent= with its stance and why) is still your work, and a claim-anchored pose with no chapter is still the map
+```
+
+EVIDENCE: BRIEF §6 L20 (the agent may descend inside an accepted question; it may not add a root, nor a root-level question, without a proposal the operator disposes of)

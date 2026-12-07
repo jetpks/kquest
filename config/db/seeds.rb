@@ -833,17 +833,21 @@ PHASE_TASK_TEXTS = {
      "Converse with the operator to decompose the quest's top-level question: " \
      "search the web with web_search and stage what you find as agenda " \
      "documents with agenda_stage (agenda sources are readable direction and " \
-     "citable corpus members); write the topic questions with " \
-     "topic_questions (and freeze the topic when it settles); address the " \
-     "operator's messages as they arrive and let the agenda, the questions, " \
-     "and the topic EMERGE from the conversation; the session ends at the " \
-     "operator's sign-off.",
+     "citable corpus members); propose one or two questions at a time with " \
+     "propose — each with the stance that explains how it decomposes the " \
+     "topic — and freeze the topic when it settles; the operator disposes of " \
+     "what you stage; address the operator's messages as they arrive and let " \
+     "the agenda, the questions, and the topic EMERGE from the conversation; " \
+     "the session ends at the operator's sign-off.",
      "I18 (the briefing chat) — the task text transcribed from I06 §8, " \
      "amended 2026-11-28 (R-003: agenda sources are citable) + the " \
      "§8 amendment (one chat surface; the agent searches through the " \
      "budgeted web tools; agenda content and topic questions EMERGE from the " \
      "conversation; operator turns ENQUEUE, the WORKER executes the agent " \
-     "turns)"]
+     "turns) + I50 `proposal-unit` (the `topic_questions` batch tool is " \
+     "deleted: the task text names `propose`, one row at a time with its " \
+     "stance, and the operator's disposal — the instrument is amended here, " \
+     "never silently)"]
 }.freeze
 
 # --- the I16 UI listing caps (L15: caps on EVERY listing surface) ------------

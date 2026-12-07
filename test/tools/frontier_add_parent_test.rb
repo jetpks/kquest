@@ -16,6 +16,12 @@ class FrontierAddParentTest < Minitest::Test
 
   def setup
     mint
+    # I50 `proposal-unit` (§S4.1's door table): a ROOT-LEVEL filing beside a
+    # chapter is the OPERATOR's own hand now — the agent proposes
+    # (`propose chapter_position=`) and the operator disposes. This file tests
+    # the FILING's shape, so it drives the door whose session that shape is
+    # legal in; the agent-side refusal is `frontier_add_proposal_test.rb`'s.
+    @session[:driver] = "operator"
     @tool = build_tool("frontier_add")
     @tree = Kquest::Queries::QuestionTree.new(conn: conn)
   end
