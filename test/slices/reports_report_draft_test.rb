@@ -73,7 +73,7 @@ class ReportsReportDraftTest < Minitest::Test
   def test_a_bound_versions_frozen_refusal_applies_verbatim_and_is_audited
     session_id = Kquest::Ui::OperatorWrite.open_session!(
       conn, user: {id: @tenancy[:user_id], username: "op"},
-      quest: conn[:quests].where(id: @tenancy[:quest_id]).first
+      quest: conn[:quests].where(id: @tenancy[:quest_id]).first, purpose: "operator_write"
     ).fetch(:id)
     fingerprint = conn[:v_quest_graph_fingerprint].where(quest_id: @tenancy[:quest_id])
                                                   .get(:graph_fingerprint) || ("f" * 64)

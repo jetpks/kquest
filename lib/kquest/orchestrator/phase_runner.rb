@@ -110,7 +110,7 @@ module Kquest
       # One runner step over the quest. Returns a verdict symbol the worker
       # loops on: :ran (an attempt completed + its boundary fired), :entered
       # (a next phase was entered), :quest_done, :paused, :stopped,
-      # :awaiting_briefing, :no_work.
+      # :awaiting_briefing, :operator_hold, :no_work.
       def run_next(quest_id)
         quest = load_quest(quest_id)
         return :not_active unless quest
@@ -121,19 +121,21 @@ module Kquest
         # operator session is open. Operator sessions are held BY THEIR ROW
         # (Grounds §4.1) — sign-off is the only end.
         #
-        # I06-RS A1: the branch is QUEST-STATE-AWARE. An open session on an
-        # `active` quest serves the briefing exchange EXACTLY as before
-        # (byte-preserved); an open session on a `paused`/`stopped` quest
-        # serves the REPAIR session (the operator's directed-repair path —
-        # the quest has left the rails, the operator holds the gate, the
-        # repair directive executes through the full registered surface).
-        # Any other state with an open session falls through to the state
-        # gate below (nothing is lawful there).
+        # THE DOOR DETERMINES THE CONTRACT (I51 `briefing-pen`, note §2.10,
+        # Spec §S1.5): the branch reads the session's OWN `purpose`, never
+        # `quests.state`. The reported defect was exactly this inference — a
+        # `paused` quest's briefing-door session was served as a repair, whose
+        # prompt carries no `TOPIC:` line at all. A session with NO
+        # conversation (the graph and one-off steering doors write
+        # `operator_write`) holds the gate for its tool calls and nothing else:
+        # `:operator_hold` is one runner step, no exchange, no write — the
+        # runner will not guess a contract to serve.
         if (session = open_operator_session(quest))
-          state = quest.fetch(:state)
-          return serve_briefing(quest, session) if state == "active"
-
-          return serve_repair(quest, session) if %w[paused stopped].include?(state)
+          case session.fetch(:purpose)
+          when "briefing" then return serve_briefing(quest, session)
+          when "repair" then return serve_repair(quest, session)
+          else return :operator_hold # no conversation: the gate is held for tool calls only
+          end
         end
 
         return :not_active unless quest.fetch(:state) == "active"
@@ -142,14 +144,18 @@ module Kquest
         if phase.nil?
           # The briefing-init state: no phases row yet (ck_phases_kind has no
           # briefing-init kind — see PHASE 0 note 6). The runner's first
-          # evaluation walks the briefing-init rows on the staged agenda state.
+          # evaluation walks the briefing-init rows — but only for a quest that
+          # is no longer in briefing (D4: `agenda_staged` stops being the
+          # release gate; Finalize is).
+          return :awaiting_briefing if briefing_state.awaiting?(quest_id: quest.fetch(:id))
+
           return evaluate_transition(quest: quest, phase: nil, event: "phase_complete",
                                      from_phase: "briefing-init")
         end
 
         case phase.fetch(:state)
         when "pending", "running"
-          return :awaiting_briefing if never_started_briefing?(phase, quest)
+          return :awaiting_briefing if awaiting_briefing?(phase, quest)
 
           run_phase_attempt(phase, quest)
         when "complete"
@@ -229,26 +235,32 @@ module Kquest
 
       # The open operator session (the OperatorWrite.current_session row
       # shape read directly — the runner must not depend on the UI tree):
-      # `driver='operator'`, `ended_at IS NULL`, latest by started_at/id.
+      # `driver='operator'`, `ended_at IS NULL`, latest by started_at/id. The
+      # whole row is read, INCLUDING its `purpose` — the contract is the
+      # door's, and this is where the runner learns it.
       def open_operator_session(quest)
         @conn[:sessions].where(quest_id: quest.fetch(:id), driver: "operator", ended_at: nil)
                         .order(Sequel.desc(:started_at), Sequel.desc(:id)).first
       end
 
-      # The never-started rule (Grounds §4.2/§5.4): the LATEST phase is the
-      # decompose round-1 row, still pending, never started, with no staged
-      # agenda (and no open operator session — this case runs after that
-      # branch) → the quest waits honestly for its briefing (`:awaiting_
-      # briefing`; the launcher re-spawns on cadence). With agenda staged the
-      # existing autonomy path runs UNCHANGED (the hand-off).
-      def never_started_briefing?(phase, quest)
-        return false unless phase.fetch(:kind) == "decompose" && phase.fetch(:round_no) == 1
-        return false unless phase.fetch(:state) == "pending" && phase.fetch(:started_at).nil?
+      # The ONE reader of the briefing's derived state (Spec §S1.4): the
+      # runner and the launcher share it, so they cannot disagree about whether
+      # the build may start.
+      def briefing_state
+        @briefing_state ||= Kquest::Queries::BriefingState.new(conn: @conn)
+      end
 
-        values = GuardValues.new(conn: @conn, quest: quest, phase: phase,
-                                 config: read_config(quest), session_id: nil,
-                                 watcher: @watcher)
-        !values.value("agenda_staged")
+      # In briefing → the quest waits honestly (`:awaiting_briefing`; the
+      # launcher re-spawns on cadence). The PHASE-SHAPE condition is the
+      # rule's own scope (only the unstarted decompose round-1 row can be the
+      # briefing's phase; a later or started phase is work and runs), and the
+      # RELEASE is Finalize (`BriefingState#awaiting?` — D4: `agenda_staged`
+      # keeps its job in the transition table and stops being the hand-off).
+      def awaiting_briefing?(phase, quest)
+        return false if phase && !(phase.fetch(:kind) == "decompose" && phase.fetch(:round_no) == 1 &&
+                                    phase.fetch(:state) == "pending" && phase.fetch(:started_at).nil?)
+
+        briefing_state.awaiting?(quest_id: quest.fetch(:id))
       end
 
       # ── the phase attempt ────────────────────────────────────────────────
@@ -262,7 +274,8 @@ module Kquest
         provider_row = resolve_provider(quest, phase, config)
         session_id = @supervisor.launch(
           user_id: quest.fetch(:user_id), quest_id: quest.fetch(:id), phase_id: phase.fetch(:id),
-          mode: "autonomous", driver: "orchestrator", model: provider_row.fetch(:model_id)
+          mode: "autonomous", driver: "orchestrator", model: provider_row.fetch(:model_id),
+          purpose: "phase"
         )
         @registry&.claim_session!(session_id)
         session = {id: session_id, user_id: quest.fetch(:user_id), quest_id: quest.fetch(:id),

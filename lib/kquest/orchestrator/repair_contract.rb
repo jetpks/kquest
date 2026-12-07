@@ -22,7 +22,11 @@ module Kquest
     #      seam over `phases.result` — the failing stop marker rides with
     #      every prior marker, the PhaseContract pattern),
     #   4. the status/gate parity surface (the eight parity fields — the
-    #      three zeros are IN them; no agenda/briefing state).
+    #      three zeros are IN them) AND the inherited boundary state (the
+    #      `TOPIC:` line, the staged agenda, the topic questions, the θ
+    #      preference) — I51 `briefing-pen` adds the subject this prompt never
+    #      had; a session that does not know what it stewards is a defect on its
+    #      own. The agenda is read, never assumed.
     # BriefingContract itself is untouched (byte-preservation by
     # construction); no phase_task_text row is required — the repair law is
     # a frozen constant, never seeded config (the phase-less paused quest
@@ -35,8 +39,19 @@ module Kquest
 
       private
 
+      # THE SUBJECT, WHICH THIS PROMPT NEVER HAD (I51 `briefing-pen`, Spec
+      # §S2.1; the operator-reported defect
+      # notes/finding-20261207T0618Z-repair-session-has-no-topic.md): the WHOLE
+      # inherited boundary block — `TOPIC:` + `AGENDA STAGED` + `TOPIC
+      # QUESTIONS` + the `STANCE:` line. A stewardship session must know what it
+      # stewards, and it must state honestly when there is no agenda (`AGENDA
+      # STAGED: none yet` is the inherited render — a repair session is not phase
+      # work and must not assume an agenda exists). The 2026-11-28 shakedown was
+      # this same defect one phase kind over; the fix had been applied to work
+      # phases only.
       def instructions
-        [REPAIR_PROMPT_LAW, zero_laws, carried_stop_markers_text, status_surface]
+        [REPAIR_PROMPT_LAW, zero_laws, carried_stop_markers_text, status_surface,
+         boundary_state]
           .compact.join("\n")
       end
 
@@ -76,8 +91,12 @@ module Kquest
       end
 
       # The status/gate parity surface — the eight parity fields exactly (the
-      # three zeros are IN the set). No agenda_staged, no briefing boundary
-      # state: a repair session steers the graph, not the briefing.
+      # three zeros are IN the set). The boundary block (the topic and the
+      # artefacts) rides BESIDE it, from the inherited `boundary_state`: the
+      # session's CONTEXT is the briefing's, while its WORK is still the
+      # operator's directive, never phase work (the law above). The base's
+      # "no agenda_staged, no briefing boundary state" is no longer true and
+      # this comment records why it stopped being true.
       def status_surface
         snapshot = Kquest::Queries::StatusSnapshot.new(conn: @conn)
         status = snapshot.status_fields(user_id: user_id, quest_id: quest_id)

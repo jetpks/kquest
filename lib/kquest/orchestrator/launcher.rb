@@ -42,17 +42,22 @@ module Kquest
       # IO seams (defaults spawn the quest-worker bin / sleep). The spawner
       # returns a child pid (Integer) the reaper can wait on non-blockingly.
       #
-      # The 2026-11-28 no-work law (the operator's observation): quests in
-      # the never-started-briefing shape (no staged agenda, no phase beyond
-      # unstarted decompose-r1, no open operator session) have NOTHING for
-      # a worker to do — a booted worker exits :awaiting_briefing in
-      # milliseconds, its registry key expires in 30 s, and the launcher
-      # re-boots it: a spawn/exit churn loop every few seconds, forever, for
-      # quests that may never be briefed. The launcher now skips them; any
-      # transition out of the shape (agenda staged, a phase minted, an
-      # operator session opened) is picked up on the NEXT tick — no extra
-      # wiring. The worker's own :awaiting_briefing exit stays as the
-      # backstop for races.
+      # The 2026-11-28 no-work law (the operator's observation), re-cut by I51
+      # (`briefing-pen`, Spec §S1.7, D4): a quest has work when the BUILD may run
+      # or a CONVERSATION is waiting. The release gate is Finalize —
+      # `BriefingState`'s `finalized?`/`build_begun?` — so a staged agenda no
+      # longer hands the build off (that predicate keeps its job in the transition
+      # table, not here), and the inline phase-shape test is gone with it. The
+      # session conjunct stays, PURPOSE-SCOPED (`briefing`/`repair`): an inert
+      # `operator_write` session has no turn to serve, while a briefing on an
+      # ACTIVE quest has — drop that arm and `briefing_turn` enqueues rows no
+      # worker ever consumes (the main path: create_quest → active → brief).
+      # A quest with NOTHING has no worker: a booted worker exits
+      # `:awaiting_briefing` in milliseconds, its registry key expires in 30 s,
+      # and the launcher re-boots it — a spawn/exit churn loop for quests that
+      # may never be briefed. Any transition out of the shape is picked up on the
+      # NEXT tick — no extra wiring. The worker's own `:awaiting_briefing` exit
+      # stays as the backstop for races.
       def initialize(conn:, registry:, poller: nil, spawner: nil, sleeper: nil,
                      tick_s: TICK_S)
         @conn = conn
@@ -99,40 +104,36 @@ module Kquest
         end
       end
 
-      # The active quests that HAVE work: everything except the
-      # never-started-briefing shape. Set math over three cheap queries —
-      # quest counts are dashboard-scale, never stream-scale.
+      # The active quests that HAVE work, from the ONE reader of the derived
+      # state (`Queries::BriefingState#quest_ids_with_work` — the same file the
+      # runner's gate and the Finalize door read, so the three cannot disagree
+      # about whether the build may start).
       def quests_with_work
-        agenda = @conn[:quest_sources].select_map(:quest_id).to_set
-        open_operator = open_operator_quest_ids
-        @conn[:quests].where(state: "active").select(:id, :state).to_a.select do |q|
-          id = q.fetch(:id)
-          next true if agenda.include?(id) || open_operator.include?(id)
-
-          phases = @conn[:phases].where(quest_id: id).to_a
-          phases.any? do |p|
-            !(p.fetch(:kind) == "decompose" && p.fetch(:round_no) == 1 &&
-              p.fetch(:state) == "pending" && p.fetch(:started_at).nil?)
-          end
-        end
+        rows = @conn[:quests].where(state: "active").select(:id, :state).to_a
+        with_work = briefing_state.quest_ids_with_work(rows.map { |q| q.fetch(:id) })
+        rows.select { |q| with_work.include?(q.fetch(:id)) }
       end
 
       # The repair-hold selection seam (I06-RS A5, `repair_hold`-NAMED at the
       # selection site — the verdict vocabulary, greppable where the
-      # selection happens): paused/stopped quests with an open operator
-      # session, each served by EXACTLY ONE worker (the same one-worker law;
-      # the worker exits cleanly when the session ends unresumed). A plain
-      # paused/stopped quest gets NO worker (the no-worker-for-plain-paused
-      # law stays) and the active-quest selection behavior is UNCHANGED.
+      # selection happens): paused/stopped quests with an open CONVERSATION,
+      # each served by EXACTLY ONE worker (the same one-worker law; the worker
+      # exits cleanly when the session ends unresumed). A plain paused/stopped
+      # quest gets NO worker (the no-worker-for-plain-paused law stays) and the
+      # active-quest selection behavior is UNCHANGED. I51: the session read is
+      # PURPOSE-scoped — an `operator_write` session on a paused quest must not
+      # summon a worker (it has no turn to serve), and a briefing on a paused
+      # quest must (note §2.10).
       def repair_hold_quests
-        open_operator = open_operator_quest_ids
+        open_operator = conversational_quest_ids
         @conn[:quests].where(state: %w[paused stopped]).select(:id, :state).to_a
                       .select { |q| open_operator.include?(q.fetch(:id)) }
       end
 
-      def open_operator_quest_ids
-        @conn[:sessions].where(driver: "operator", ended_at: nil)
-                        .select_map(:quest_id).to_set
+      def conversational_quest_ids = briefing_state.conversational_quest_ids
+
+      def briefing_state
+        @briefing_state ||= Kquest::Queries::BriefingState.new(conn: @conn)
       end
 
       # Reap exited children: waitpid NOHANG per pid — a live child returns

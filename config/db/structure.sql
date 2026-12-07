@@ -843,9 +843,14 @@ CREATE TABLE public.sessions (
     ended_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     context_tokens_peak integer,
+    purpose text DEFAULT 'phase'::text NOT NULL,
+    finalized_at timestamp with time zone,
     CONSTRAINT ck_sessions_driver CHECK ((driver = ANY (ARRAY['orchestrator'::text, 'operator'::text]))),
+    CONSTRAINT ck_sessions_finalized CHECK (((finalized_at IS NULL) OR ((purpose = 'briefing'::text) AND (ended_at IS NOT NULL) AND (finalized_at <= ended_at)))),
     CONSTRAINT ck_sessions_mode CHECK ((mode = ANY (ARRAY['autonomous'::text, 'interactive'::text]))),
     CONSTRAINT ck_sessions_model_nonempty CHECK ((char_length(btrim(model)) > 0)),
+    CONSTRAINT ck_sessions_purpose CHECK ((purpose = ANY (ARRAY['phase'::text, 'briefing'::text, 'repair'::text, 'operator_write'::text]))),
+    CONSTRAINT ck_sessions_purpose_driver CHECK ((((driver = 'orchestrator'::text) AND (purpose = 'phase'::text)) OR ((driver = 'operator'::text) AND (purpose = ANY (ARRAY['briefing'::text, 'repair'::text, 'operator_write'::text]))))),
     CONSTRAINT ck_sessions_times CHECK (((ended_at IS NULL) OR (ended_at >= started_at))),
     CONSTRAINT ck_sessions_transcript_key CHECK ((transcript_blob_key ~ '^sessions/[0-9a-f-]{36}/transcript\.jsonl$'::text))
 );
@@ -3595,4 +3600,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261206090000_add_survey_build_and_explore_build_exits.rb'),
 ('20261207120000_theta_replaces_mode.rb'),
 ('20261208090000_question_tree.rb'),
-('20261209090000_proposal_unit.rb');
+('20261209090000_proposal_unit.rb'),
+('20261210090000_session_purpose.rb');

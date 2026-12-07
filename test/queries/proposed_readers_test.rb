@@ -133,7 +133,13 @@ class ProposedReadersTest < Minitest::Test
   def payloads
     prompt = contract
     {
-      outline: Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: @quest_id),
+      # I51 `briefing-pen` (§S5.1): the outline gains ONE key, `staged`. The
+      # identity is over the ACCEPTED-SCOPE payloads, and `staged` is BY
+      # CONSTRUCTION the one cell that must differ (it is the staged row's own
+      # list) — so it is excluded here exactly as AC8 states ("every other cell
+      # is unchanged"), and `outline_staged_test.rb` proves its shape.
+      outline: Kquest::Queries::ContractedOutline.new(conn: conn)
+                     .call(quest_id: @quest_id).reject { |k, _| k == :staged },
       map: Kquest::Queries::ChapterMap.new(conn: conn).map(quest_id: @quest_id),
       sample: Kquest::Queries::SurpriseSample.new(conn: conn).sample(quest_id: @quest_id),
       counts: Kquest::Queries::QuestionTree.new(conn: conn).counts(quest_id: @quest_id),
@@ -216,9 +222,19 @@ class ProposedReadersTest < Minitest::Test
       sectioned = outline.fetch(:sections, outline.fetch(:rows, [])).to_a
       positions = sectioned.filter_map { |s| s[:position] || s.dig(:chapter, :position) }
       refute_includes positions, STAGED_POSITION
-      text = JSON.generate(outline)
-      refute_includes text, "a staged root"
-      refute_includes text, "a staged child question"
+
+      # The DOCUMENT (every cell but I51's `staged` list) carries no staged row.
+      document = JSON.generate(outline.reject { |k, _| k == :staged })
+      refute_includes document, "a staged root"
+      refute_includes document, "a staged child question"
+
+      # …and the staged CHAPTER is where the reader puts it: beside the
+      # document, under its own key, never among the sections (§S5.1 — a staged
+      # QUESTION has no such list, because a staged question is walked by
+      # nothing at all).
+      assert_equal [STAGED_POSITION], outline.fetch(:staged).map { |r| r.fetch(:position) }
+      assert_equal ["a staged root"], outline.fetch(:staged).map { |r| r.fetch(:title) }
+      refute_includes JSON.generate(outline.fetch(:staged)), "a staged child question"
     end
   end
 
@@ -271,11 +287,13 @@ class ProposedReadersTest < Minitest::Test
       refute_includes texts, "a staged root"
 
       # And the need leg of the SAME index excludes it too (its scope is
-      # `state: "open"`). Note for the judge: `Pipeline::EmbedBody#need_targets`
-      # deliberately keeps every state ("open AND closed needs keep their
-      # vectors") — that file lives in `lib/kquest/pipeline/**`, outside this
-      # lane's fence and outside §S2's table, so it is measured here and left
-      # alone rather than re-cut.
+      # `state: "open"`). The PIPELINE's leg (`Pipeline::EmbedBody#need_targets`)
+      # is the one that used to keep every state — "open AND closed needs keep
+      # their vectors" — and I51 `briefing-pen` closed that leak with
+      # `.exclude(state: "proposed")`; its own proof lives in
+      # `test/queries/embed_need_targets_test.rb` (a staged need is absent, an
+      # open and a CLOSED one are present), which is where the row belongs now
+      # that the file is in a lane's fence.
       needs = plan.fetch(:frontier_need).map { |t| t[:text] }
       assert_includes needs, "the accepted root-level question"
       refute_includes needs, "a staged child question"

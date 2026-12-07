@@ -218,7 +218,8 @@ class BriefingExchangeTest < Minitest::Test
       # the decompose round-1 mint).
       session = Kquest::Ui::OperatorWrite.open_session!(conn, user: {id: user.fetch(:id),
                                                                      username: user.fetch(:username)},
-                                                        quest: conn[:quests].where(id: quest_id).first)
+                                                        quest: conn[:quests].where(id: quest_id).first,
+                                                        purpose: "briefing")
       @session_id = session.fetch(:id)
 
       # ENQUEUE (a direct row — the write door is the UI lane's).
@@ -341,37 +342,63 @@ class BriefingExchangeTest < Minitest::Test
       final = closing_text(lines)
       assert_includes final, "Staged the primer"
 
-      # ── the sign-off + the autonomy hand-off ────────────────────────────
-      # The hold is AWAITED, never raced (the 2026-11-29 flake, surfaced by
-      # the parallel suite's load): signing off as soon as the exchange is
-      # durable raced the worker's post-turn poll — under load the poll
-      # slipped past the sign-off and the verdict sequence lost
-      # :briefing_hold entirely. The hold poll is the worker's own law while
-      # the session is open, so the gate always resolves.
+      # ── the wrong door does not release the pen (AC4.3) ──────────────────
+      # The base's tail: the SIGN-OFF was the hand-off — the next tick took the
+      # autonomy path because `agenda_staged` was true. I51 `briefing-pen` moves
+      # the release to Finalize (note §2.6, D4), so the sign-off now ends the
+      # session and the quest STAYS in briefing: the worker's next verdict is
+      # `:awaiting_briefing` and NOTHING runs beneath it.
       await!("the worker to hold while the operator session is open") do
         @spy.verdicts.include?(:briefing_hold)
       end
       Kquest::Ui::OperatorWrite.end_session!(conn, quest_id: quest_id)
       refute_nil conn[:sessions].where(id: @session_id).get(:ended_at), "the sign-off ends"
 
-      await!("the decompose phase to run autonomously to completion") do
-        conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1)
-                     .get(:state) == "complete"
-      end
+      verdict = worker_task.wait
+      assert_equal :awaiting_briefing, verdict,
+                   "the sign-off is NOT the terminus — the quest stays in briefing"
+      assert_includes @spy.verdicts, :briefing_ran, "the worker served the queue"
+      assert_includes @spy.verdicts, :briefing_hold,
+                      "the worker held while the operator session was open"
+      decompose = conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1).first
+      assert_nil decompose.fetch(:started_at),
+                 "no phase ran beneath the sign-off: Finalize is the release"
+      assert_equal "active", conn[:quests].where(id: quest_id).get(:state)
+      assert Kquest::Queries::BriefingState.new(conn: conn).awaiting?(quest_id: quest_id)
+      assert_nil conn[:sessions].where(quest_id: quest_id).get(:finalized_at),
+                 "nothing was accepted — closing a briefing is not finalizing one"
+
+      # ── Finalize: the one door that accepts the skeleton ────────────────
+      # Reopen the briefing, ACCEPT one staged chapter with the operator's own
+      # verb (`dispose` through the audited funnel), then Finalize: the two
+      # stamps and the dead letter, and NOTHING else.
+      reopened = Kquest::Ui::OperatorWrite.open_session!(
+        conn, user: {id: user.fetch(:id), username: user.fetch(:username)},
+        quest: conn[:quests].where(id: quest_id).first, purpose: "briefing"
+      )
+      outcome = Kquest::Ui::OperatorWrite.write!(conn, session: reopened, tool_name: "dispose",
+                                                 args: {position: 1, disposition: "accept"})
+      assert outcome.fetch(:ok), outcome.fetch(:outcome)
+      finalized = Kquest::Ui::OperatorWrite.finalize_briefing!(
+        conn, quest_id: quest_id, user: {id: user.fetch(:id), username: user.fetch(:username)}
+      )
+      refute_nil finalized.fetch(:ended_at), "a finalize both ENDS…"
+      refute_nil finalized.fetch(:finalized_at), "…and ACCEPTS"
+      assert_equal 1, conn[:chapters].where(quest_id: quest_id, state: "active").count
+      assert_equal 1, conn[:chapters].where(quest_id: quest_id, state: "proposed").count,
+                   "the second proposal is still STAGED — accepting one is not accepting both"
+
+      # ── the terminus releases the build: the autonomy hand-off ──────────
+      verdict = worker_for(quest_id).run
       # The arc's honest end (the LEGACY arc, hand-off rows set aside):
       # decompose's boundary advances per the table (the frontier rounds
       # exhausted → not fb_eligible, nothing open → synthesis); the synthesis
       # boundary with no standing report is the loud fallback pause — the
       # worker exits on its own law.
-      verdict = worker_task.wait
       assert_equal :paused, verdict
       assert_equal "paused", conn[:quests].where(id: quest_id).get(:state)
-
-      assert_includes @spy.verdicts, :briefing_ran, "the worker served the queue"
       assert @spy.verdicts.any? { |v| v == :entered },
              "the autonomy hand-off entered the next phase (the transition table)"
-      assert_includes @spy.verdicts, :briefing_hold,
-                      "the worker held while the operator session was open"
       decompose = conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1).first
       refute_nil decompose.fetch(:started_at), "the autonomous attempt STARTED the phase"
       refute_nil conn[:phases].where(quest_id: quest_id, kind: "synthesis").first,
@@ -387,7 +414,7 @@ class BriefingExchangeTest < Minitest::Test
                  "the hand-off rows are restored (the two loop rows + the three θ hand-offs)"
   end
 
-  # ── the no-agenda twin (the honest sign-off tail) ──────────────────────
+  # ── the twin: a signed-off, never-finalized briefing still awaits ──────
 
   def test_signoff_without_staged_agenda_leaves_the_worker_awaiting_briefing
     quest_id = mint_quest_with_machinery
@@ -397,11 +424,14 @@ class BriefingExchangeTest < Minitest::Test
       Kquest::Ui::OperatorWrite.open_session!(conn,
                                               user: {id: user.fetch(:id),
                                                      username: user.fetch(:username)},
-                                              quest: conn[:quests].where(id: quest_id).first)
+                                              quest: conn[:quests].where(id: quest_id).first,
+                                              purpose: "briefing")
       Kquest::Ui::OperatorWrite.end_session!(conn, quest_id: quest_id)
 
-      # No agenda staged, no open operator session, decompose r1 pending and
-      # never started → the worker waits honestly and exits on the verdict.
+      # No open operator session and no finalized briefing, decompose r1
+      # pending and never started → the worker waits honestly and exits on the
+      # verdict (I51: the release is Finalize, not `agenda_staged` and not the
+      # sign-off).
       verdict = worker_for(quest_id).run
 
       assert_equal :awaiting_briefing, verdict

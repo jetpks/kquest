@@ -35,7 +35,8 @@ module Quest
         when "paused", "stopped"
           begin
             Kquest::Ui::OperatorWrite.open_session!(
-              conn, user: {id: user.id, username: user.username}, quest: quest
+              conn, user: {id: user.id, username: user.username}, quest: quest,
+              purpose: "repair"
             )
           rescue Kquest::Engine::Error => e
             res.flash["alert"] = e.message

@@ -82,12 +82,19 @@ module OrchestratorFixtures
   # the quest's latest row by default (sessions.phase_id is NOT NULL); the
   # session is held BY ITS ROW (ended_at NULL) until sign-off. Returns the
   # session id.
-  def open_operator_session(conn, user_id:, quest_id:, phase_id: nil)
+  #
+  # `purpose:` is REQUIRED (I51 `briefing-pen`): a session row now records the
+  # DOOR that opened it (`ck_sessions_purpose_driver` refuses an operator row
+  # that does not say), and the runner serves by that column instead of reading
+  # `quests.state`. A caller that cannot name its purpose is a wedge the CHECK
+  # is there to catch.
+  def open_operator_session(conn, user_id:, quest_id:, purpose:, phase_id: nil)
     phase_id ||= conn[:phases].where(quest_id: quest_id)
                               .order(Sequel.desc(:created_at), Sequel.desc(:id)).first
                               &.fetch(:id)
     conn[:sessions].insert(user_id: user_id, quest_id: quest_id, phase_id: phase_id,
-                           mode: "interactive", driver: "operator", model: "test-provider")
+                           mode: "interactive", driver: "operator", model: "test-provider",
+                           purpose: purpose)
   end
 
   def redis_endpoint

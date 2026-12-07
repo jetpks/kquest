@@ -207,7 +207,8 @@ module Kquest
         session_id = supervisor.launch(user_id: rig[:user_id], quest_id: rig[:quest_id],
                                        phase_id: rig[:phase_id], mode: "autonomous",
                                        driver: "orchestrator",
-                                       model: rig[:provider_row][:model_id])
+                                       model: rig[:provider_row][:model_id],
+                                       purpose: "phase")
         # The corpus rungs' fixture source is SERVED to the quest before the
         # scripted work (the substrate-row mint — the serve_receipts rows the
         # citation guard demands; web_fetch renders no snapshot bytes, so a

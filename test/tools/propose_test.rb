@@ -412,6 +412,81 @@ class ProposeTest < Minitest::Test
     end
     assert_equal 1, entries.size
   end
+  # ── I51 `briefing-pen`: the actor ─────────────────────────────────────
+
+  # The row records WHO staged it: `expansion_set_by` and `chapters.source` both
+  # name the actor, and the OPERATOR's own hand is never paced (their hand is not
+  # the agent's turn) — with the escape recorded like every other argument.
+  def test_actor_operator_lands_the_row_with_operator_provenance_and_is_never_paced
+    propose(question: "first", title: "one", expansion: "aspect", reason: "r")
+    propose(question: "second", title: "two", expansion: "aspect", reason: "r")
+    # The pace is now reached for the agent (2 staged this turn).
+    assert_equal 2, staged
+
+    row_id = propose(question: "the operator's own", title: "three", expansion: "refinement",
+                     reason: "the operator asked for it", actor: "operator")
+    _ = row_id
+    third = chapter_at(3)
+    assert_equal "operator", third.fetch(:expansion_set_by)
+    assert_equal "propose:operator", third.fetch(:source),
+                 "the source names the ACTOR, not merely the ask"
+    assert_equal "refinement", third.fetch(:expansion_kind)
+    assert_equal 3, staged, "the operator's own proposal is not paced"
+  end
+
+  def test_actor_model_is_the_landed_default_byte_for_byte
+    propose(question: "the agent's", title: "one", expansion: "aspect", reason: "r")
+
+    row = chapter_at(1)
+    assert_equal "model", row.fetch(:expansion_set_by)
+    assert_equal "propose", row.fetch(:source)
+
+    propose(question: "asked", title: "two", expansion: "aspect", reason: "r",
+            actor: "model", operator_asked: true)
+    assert_equal "propose:operator-asked", chapter_at(2).fetch(:source),
+                 "an explicit actor=model with the ask keeps the landed source"
+  end
+
+  def test_actor_operator_lands_the_question_shapes_with_operator_provenance
+    propose(question: "chapter", title: "one", expansion: "aspect", reason: "r")
+    accept_chapter(1)
+
+    propose(question: "filed by the operator", chapter_position: 1, expansion: "aspect",
+            reason: "r", actor: "operator")
+    filed = entries.first
+    assert_equal "operator", filed.fetch(:chapter_set_by),
+                 "the FILING says who filed it (the root-level shape's provenance)"
+
+    accept_question!(filed) # a descent hangs under an OPEN question
+    propose(question: "a descent", parent: "Q1", expansion: "aspect", reason: "r",
+            actor: "operator")
+    child = entries.find { |e| e[:parent_id] }
+    assert_equal "operator", child.fetch(:expansion_set_by)
+  end
+
+  def test_actor_unknown_is_refused_rather_than_guessed
+    assert_refusal("propose", "actor-unknown",
+                   slots: {got: "banana", takes: "model | operator"}) do
+      propose(question: "q", title: "t", expansion: "aspect", reason: "r", actor: "banana")
+    end
+    assert_empty chapters, "a refused actor wrote nothing"
+  end
+
+  def test_the_operator_actor_escapes_the_pace_and_the_agent_does_not
+    propose(question: "one", title: "one", expansion: "aspect", reason: "r")
+    propose(question: "two", title: "two", expansion: "aspect", reason: "r")
+    # The agent's third is refused…
+    assert_refusal("propose", "proposal-pace",
+                   slots: {count: 2, anchor: conn[:sessions].where(id: @session[:id])
+                                                    .get(:started_at).utc.iso8601}) do
+      propose(question: "three", title: "three", expansion: "aspect", reason: "r")
+    end
+    # …and the operator's is not.
+    propose(question: "three", title: "three", expansion: "aspect", reason: "r",
+            actor: "operator")
+    assert_equal 3, staged
+  end
+
 end
 
 Minitest.after_run { puts "PROPOSE_OK" }

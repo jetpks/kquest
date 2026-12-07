@@ -39,7 +39,8 @@ class SessionSupervisorTest < Minitest::Test
 
   def launch(mode: "autonomous", driver: "orchestrator", model: "engine-test-model")
     @supervisor.launch(user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id,
-                       mode: mode, driver: driver, model: model)
+                       mode: mode, driver: driver, model: model,
+                       purpose: driver == "operator" ? "operator_write" : "phase")
   end
 
   # FM-16 / E-1W — a second launch against a held quest is refused LOUDLY,
@@ -68,7 +69,8 @@ class SessionSupervisorTest < Minitest::Test
           sup2 = Kquest::Engine::SessionSupervisor.new(conn: conn2)
           results << {winner: sup2.launch(user_id: @user_id, quest_id: @quest_id,
                                           phase_id: @phase_id, mode: "autonomous",
-                                          driver: "orchestrator", model: "engine-test-model")}
+                                          driver: "orchestrator", model: "engine-test-model",
+                                          purpose: "phase")}
         rescue Kquest::Engine::Error => e
           results << {refused: e.message[0, 60]}
         end
@@ -219,7 +221,8 @@ class SessionSupervisorTest < Minitest::Test
 
     error = assert_raises(Kquest::Engine::Error) do
       @supervisor.launch(user_id: @user_id, quest_id: quest2, phase_id: phase2,
-                         mode: "autonomous", driver: "banana", model: "m")
+                         mode: "autonomous", driver: "banana", model: "m",
+                         purpose: "phase")
     end
     assert_match(/not a launch mode/, error.message)
   end

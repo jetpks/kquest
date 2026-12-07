@@ -40,6 +40,31 @@ class RegistryTest < Minitest::Test
                  Kquest::Tools::INVENTORY
   end
 
+  # I51 `briefing-pen` (AC10.4, §S6.3): the three COUNT COMMENTS in
+  # `lib/kquest/tools.rb` agree with the measured constants — 31 registered
+  # rows, 31 inventory names, 30 callable (one census name: `harness`). The
+  # test reads the source's own words, so a future tool ADDS a row and breaks
+  # the comment rather than the truth.
+  def test_the_count_comments_agree_with_the_measured_constants
+    source = File.read(File.expand_path("../../lib/kquest/tools.rb", __dir__))
+
+    registered = Kquest::Tools::TOOL_CLASSES.size
+    inventory = Kquest::Tools::INVENTORY.size
+    callable = inventory - 1 # `harness` is a census name, never a tool
+
+    assert_equal 31, registered, "the registered surface"
+    assert_equal 31, inventory, "the ordered inventory"
+    assert_equal 30, callable, "the callable surface (all but the census name)"
+
+    assert_equal registered, Kquest::Tools::Texts.tool_names.size,
+                 "the inventory, the registry and the fixture census are ONE list"
+    assert_includes source, "The I05 tool surface (I14): 31 registered tools, of which 30 are callable",
+                    "the module comment states the measured counts"
+    assert_includes source, "The ordered 31-name inventory"
+    assert_includes source, "The callable tool classes by name (the 31 rows"
+    assert_includes source, "The callable list for a surface (the 30"
+  end
+
   def test_descriptions_open_with_the_canonical_calls
     Kquest::Tools::INVENTORY.each do |name|
       next if name == "harness" # the census name's texts are the landed ToolHarness law

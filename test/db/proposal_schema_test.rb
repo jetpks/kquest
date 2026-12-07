@@ -266,8 +266,10 @@ class ProposalSchemaTest < Minitest::Test
     sql = File.read(File.join(repo_root, "config", "db", "structure.sql"))
     assert_includes sql, "('20261209090000_proposal_unit.rb')",
                     "the dump carries this migration's row"
-    assert_equal 37, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
-                 "the migration census reads 37 (§AC9)"
+    # I51 `briefing-pen` lands migration 38 (20261210090000_session_purpose.rb):
+    # this census is the dump's own company, so it moves WITH the count.
+    assert_equal 38, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
+                 "the migration census reads 38 (§AC9 + I51 §S1.1)"
     (RECREATED + CREATED).each do |name|
       assert_includes sql, "CONSTRAINT #{name} ", "#{name} is in the dump"
     end

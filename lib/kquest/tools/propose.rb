@@ -32,10 +32,24 @@ module Kquest
     # THE PACE, NOT THE TOTAL. One or two per turn; the third is refused
     # unless `operator_asked=true`, and the escape is audited verbatim. The
     # total never refuses: a quest may hold a hundred staged rows.
+    #
+    # THE ACTOR (I51 `briefing-pen`, Spec §S4.3, D5): `actor=model|operator`
+    # (default `model`) is what the row records as the setter —
+    # `expansion_set_by` and `chapters.source` both name it, so
+    # `propose:operator` is a row the operator minted and `propose` is the
+    # agent's. It must be an EXPLICIT argument because at the briefing the agent
+    # runs INSIDE the operator session (`briefing_executor.rb`'s exchange):
+    # `session[:driver]` cannot tell the two writers apart. An operator's own
+    # proposal is not paced (their hand is not the agent's turn) AND the escape
+    # is recorded: `operator_asked` is treated as true for exactly this call.
     class Propose < Base
       include ProposalCommon
 
       tool_name "propose"
+
+      # Who is proposing: the agent (the default) or the operator's own hand
+      # (§S4.3). The enum is the schema's and this constant's ONE copy.
+      ACTORS = %w[model operator].freeze
 
       parameters do
         {"type" => "object",
@@ -47,7 +61,8 @@ module Kquest
            "chapter_position" => {"type" => "integer", "minimum" => 1},
            "expansion" => {"type" => "string", "enum" => ProposalCommon::STANCES},
            "reason" => {"type" => "string"},
-           "operator_asked" => {"type" => "boolean"}
+           "operator_asked" => {"type" => "boolean"},
+           "actor" => {"type" => "string", "enum" => ACTORS}
          },
          "required" => %w[question expansion reason]}
       end
@@ -68,7 +83,10 @@ module Kquest
         # why; see the shape comments below).
         stance = stance!("propose", args)
         reason = args[:reason].to_s.strip
-        asked = args[:operator_asked] == true
+        actor = actor!(args)
+        # The operator's own hand is not paced — and the escape is RECORDED for
+        # exactly this call (never silently implied for the agent's).
+        asked = args[:operator_asked] == true || actor == "operator"
 
         # The anchor the shape names, resolved BEFORE the pace: an unknown
         # chapter is the first thing wrong with the call, not the third.
@@ -77,9 +95,10 @@ module Kquest
         enforce_pace!("propose", operator_asked: asked)
 
         id = case shape
-             when :root_chapter then stage_root_chapter!(question, title, stance, reason, asked)
-             when :root_question then stage_root_question!(question, anchor, stance, reason)
-             when :child then stage_child!(question, anchor, stance, reason)
+             when :root_chapter then stage_root_chapter!(question, title, stance, reason,
+                                                         asked, actor)
+             when :root_question then stage_root_question!(question, anchor, stance, reason, actor)
+             when :child then stage_child!(question, anchor, stance, reason, actor)
              end
 
         if topic
@@ -137,14 +156,17 @@ module Kquest
       # `position = max+1` per quest, under the landed advisory funnel (the
       # one allocation seam — a batch sibling stages at the same instant
       # without colliding on `uq_chapters_quest_position`).
-      def stage_root_chapter!(question, title, stance, reason, asked)
+      def stage_root_chapter!(question, title, stance, reason, asked, actor)
         with_quest_allocation_lock do
           position = (conn[:chapters].where(quest_id: quest_id).max(:position) || 0) + 1
           conn[:chapters].insert(
             user_id: user_id, quest_id: quest_id, position: position, title: title,
             intent: question, state: "proposed",
-            source: asked ? "propose:operator-asked" : "propose",
-            **stance_columns(stance, set_by: "model", reason: reason)
+            # `source` names the ACTOR when the operator's own hand minted it,
+            # and keeps the landed bytes for the agent's (`propose`, or
+            # `propose:operator-asked` when the agent recorded an ask).
+            source: actor == "operator" ? "propose:operator" : (asked ? "propose:operator-asked" : "propose"),
+            **stance_columns(stance, set_by: actor, reason: reason)
           )
         end
       end
@@ -155,17 +177,17 @@ module Kquest
       # the operator accepts it. The stance has no column on this shape
       # (`ck_frontier_expansion_provenance` requires a parent for one) — it is
       # audited verbatim in the call, and the FILING carries the why.
-      def stage_root_question!(question, chapter, _stance, reason)
+      def stage_root_question!(question, chapter, _stance, reason, actor)
         insert_question!(question, state: "proposed",
                                    chapter_id: chapter.fetch(:id),
-                                   chapter_set_by: "model",
+                                   chapter_set_by: actor,
                                    chapter_reason: reason)
       end
 
       # A descent records the edge's stance on the CHILD, `set_by=model`.
-      def stage_child!(question, parent, stance, reason)
+      def stage_child!(question, parent, stance, reason, actor)
         insert_question!(question, state: "proposed", parent_id: parent.fetch(:id),
-                                   **stance_columns(stance, set_by: "model", reason: reason))
+                                   **stance_columns(stance, set_by: actor, reason: reason))
       end
 
       def insert_question!(need, **extra)
@@ -187,6 +209,8 @@ module Kquest
 
       # ── the reply ───────────────────────────────────────────────────────
 
+      # The reply reads the SETTER off the row (`expansion_set_by`), never off
+      # the argument: the row is what the next reader sees.
       def reply(shape, id, title:, topic:, asked:)
         frozen = topic ? " — topic frozen: \"#{topic}\"" : ""
         ask = asked ? " (the operator asked for more this turn — recorded)" : ""
@@ -194,7 +218,8 @@ module Kquest
         when :root_chapter
           row = conn[:chapters].where(id: id).first
           "proposed: ch.#{row.fetch(:position)} \"#{row.fetch(:title)}\" is STAGED " \
-            "(state=proposed, #{row.fetch(:expansion_kind)} by model)#{frozen}#{ask}\n" \
+            "(state=proposed, #{row.fetch(:expansion_kind)} by #{row.fetch(:expansion_set_by)})" \
+            "#{frozen}#{ask}\n" \
             "the operator disposes of it: dispose position=#{row.fetch(:position)} " \
             "disposition=accept|reject — nothing owes it until then"
         else
@@ -208,6 +233,19 @@ module Kquest
       end
 
       # ── the text checks (§S3.7's `text-blank`) ──────────────────────────
+
+      # §S4.3's actor: absent means the agent (the landed default, byte-for-byte
+      # for every existing caller), and anything that is not one of the two is
+      # REFUSED rather than guessed — a row must never record a setter that did
+      # not write it.
+      def actor!(args)
+        return "model" unless args.key?(:actor)
+
+        actor = args[:actor].to_s.strip
+        return actor if ACTORS.include?(actor)
+
+        refuse("propose", "actor-unknown", got: actor, takes: ACTORS.join(" | "))
+      end
 
       def checked_text!(raw, field)
         text = raw.to_s

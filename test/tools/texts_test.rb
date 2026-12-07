@@ -87,7 +87,13 @@ class TextsTest < Minitest::Test
     # gains expansion-without-parent (+1) — a stance named with no parent is
     # refused and taught instead of being silently dropped at the insert.
     # 99 + 1 = 100.
-    assert_equal 122, Kquest::Tools::Texts.tool_names
+    # 100 → 122 (I50 `proposal-unit`), then 122 → 126 (I51 `briefing-pen`): the
+    # pen's widened verbs each freeze the class their new refusal teaches —
+    # dispose `not-active` + `not-retired` (retire/restore), edit
+    # `position-unknown` (move_to), propose `actor-unknown` (the actor argument) —
+    # 122 + 4 = 126. `not-proposed`'s line GREW (both lifecycles taught) and its
+    # class is unchanged, so the count moves by the four NEW sections only.
+    assert_equal 126, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

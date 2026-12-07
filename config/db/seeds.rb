@@ -837,8 +837,13 @@ PHASE_TASK_TEXTS = {
      "propose — each with the stance that explains how it decomposes the " \
      "topic — and freeze the topic when it settles; the operator disposes of " \
      "what you stage; address the operator's messages as they arrive and let " \
-     "the agenda, the questions, and the topic EMERGE from the conversation; " \
-     "the session ends at the operator's sign-off.",
+     "the agenda, the questions, and the topic EMERGE from the conversation. " \
+     "Your authority ends at the operator's FINALIZE, and nothing else ends " \
+     "it: an ACCEPTED chapter is scope and a STAGED one is not, the operator " \
+     "may edit any chapter's title, intent, θ and stance at any time and may " \
+     "retire or add a chapter, and closing the session WITHOUT finalizing " \
+     "leaves the quest in briefing — the build does not start until the " \
+     "skeleton is accepted.",
      "I18 (the briefing chat) — the task text transcribed from I06 §8, " \
      "amended 2026-11-28 (R-003: agenda sources are citable) + the " \
      "§8 amendment (one chat surface; the agent searches through the " \
@@ -847,7 +852,12 @@ PHASE_TASK_TEXTS = {
      "turns) + I50 `proposal-unit` (the `topic_questions` batch tool is " \
      "deleted: the task text names `propose`, one row at a time with its " \
      "stance, and the operator's disposal — the instrument is amended here, " \
-     "never silently)"]
+     "never silently) + I51 `briefing-pen` (the session's authority ends at " \
+     "the operator's FINALIZE, not at the sign-off: accepted-vs-staged scope, " \
+     "the operator's pen at any level, and a close without Finalize leaving " \
+     "the quest in briefing — note §2.6's terminus, BRIEF §6 L10's codebook " \
+     "law: every seeded instrument edit is a logged change, and this is its " \
+     "record)"]
 }.freeze
 
 # --- the I16 UI listing caps (L15: caps on EVERY listing surface) ------------

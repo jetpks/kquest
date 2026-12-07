@@ -22,6 +22,15 @@ alone. A ROOT-LEVEL filing has no edge to carry a stance, so an override there
 is refused: accept it as it was proposed — its `chapter_reason` is the why, and
 the stance the proposer chose is in the audited call.
 
+`disposition=retire` takes an ACCEPTED chapter to `retired` and
+`disposition=restore` takes it back to `active`. A retired chapter is NOT owed
+and NOT a section of the accepted scope: the outline counts it `out_of_scope`,
+every queue of its questions stops asking, and the rows under it keep their
+state — the DOWNWARD ROUTING of a retired chapter is not built yet, so the reply
+names what stands under it (the filed questions, the linked claims) before you
+retire it. A QUESTION has no retirement door in this arc: its lifecycle is
+`accept | reject`.
+
 A staged row that something already points at is refused, not deleted: a filed
 need, a linked claim, a build declaration or a built-for claim naming it would
 vanish from under whatever holds it. Accept it instead — the row was evidently
@@ -39,6 +48,14 @@ wanted.
 
 ```json
 {"position": 6, "disposition": "reject"}
+```
+
+```json
+{"position": 4, "disposition": "retire"}
+```
+
+```json
+{"position": 4, "disposition": "restore"}
 ```
 
 ### refusal: operator-only
@@ -76,7 +93,7 @@ EVIDENCE: BRIEF §3 (the tree's Q-alias is the question's address)
 ### refusal: not-proposed
 
 ```
-REFUSAL: NOT-PROPOSED: %{target} is %{state} — dispose addresses a STAGED row (state=proposed); an accepted chapter or an open or closed question has already been disposed of, and this door cannot re-decide it
+REFUSAL: NOT-PROPOSED: %{target} is %{state} — dispose addresses a STAGED row (state=proposed); an accepted chapter or an open or closed question has already been disposed of, and this door cannot re-decide it: a chapter's lifecycle is accept | reject | retire | restore, and a question's is accept | reject only (question-level retirement has no door in this arc)
 ```
 
 EVIDENCE: BRIEF §6 L20 (the dispose loop has one direction)
@@ -96,3 +113,19 @@ REFUSAL: STANCE-UNKNOWN: %{got} is not a storable stance override — a stance r
 ```
 
 EVIDENCE: notes/note-20261207T0414Z-arc-2-briefing-co-editing.md §2.3 (the stance triple: the why travels with the value)
+
+### refusal: not-active
+
+```
+REFUSAL: NOT-ACTIVE: %{target} is %{state} — retire takes an ACTIVE chapter to retired; this chapter is not active, so there is nothing to retire: accept it first if it is staged (disposition=accept), restore it if it is already retired (disposition=restore), and leave a further_work chapter to the build
+```
+
+EVIDENCE: notes/note-20261207T0414Z-arc-2-briefing-co-editing.md §2.7 Hazard 5 (a retired chapter's downward routing is arc 4's)
+
+### refusal: not-retired
+
+```
+REFUSAL: NOT-RETIRED: %{target} is %{state} — restore takes a RETIRED chapter back to active; this chapter is not retired, so there is nothing to restore: retire it first (disposition=retire), and a staged row is accepted, never restored (disposition=accept)
+```
+
+EVIDENCE: BRIEF §6 L3 (what is owed is derived from the ACTIVE chapters — retiring is the only way out of scope)

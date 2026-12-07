@@ -28,7 +28,8 @@ class BriefingContractTest < Minitest::Test
                                      round_no: 1, attempt_no: 1, state: "pending")
     @session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
                                          phase_id: @phase_id, mode: "interactive",
-                                         driver: "operator", model: "operator")
+                                         driver: "operator", model: "operator",
+                                         purpose: "briefing")
     set_task_text(TASK_TEXT)
   end
 

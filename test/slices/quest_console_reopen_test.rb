@@ -173,7 +173,8 @@ class QuestConsoleReopenTest < Minitest::Test
     plant_completed_phase("verification")
     quest = conn[:quests].where(id: @tenancy[:quest_id]).first
     session = Kquest::Ui::OperatorWrite.open_session!(
-      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest
+      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest,
+      purpose: "operator_write"
     )
     status, _, body = post_reopen(kind: "descent")
     assert_equal 422, status

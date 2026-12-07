@@ -51,7 +51,8 @@ class BriefingExecutorTest < Minitest::Test
                               provenance: "test-minted config data")
     @session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
                                          phase_id: @phase_id, mode: "interactive",
-                                         driver: "operator", model: "briefing-test-provider")
+                                         driver: "operator", model: "briefing-test-provider",
+                                         purpose: "briefing")
     @supervisor = Kquest::Engine::SessionSupervisor.new(conn: conn)
     # The liveness Set is CLASS-level (one process, one registry — the landed
     # shape): other suite tests hold ids in it. Assert the DELTA (this

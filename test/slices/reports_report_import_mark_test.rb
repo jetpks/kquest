@@ -26,7 +26,7 @@ class ReportsReportImportMarkTest < Minitest::Test
     @phase_id = conn[:phases].where(quest_id: @tenancy[:quest_id], kind: "synthesis").first[:id]
     @session_id = Kquest::Ui::OperatorWrite.open_session!(
       conn, user: {id: @tenancy[:user_id], username: "op"},
-      quest: conn[:quests].where(id: @tenancy[:quest_id]).first
+      quest: conn[:quests].where(id: @tenancy[:quest_id]).first, purpose: "operator_write"
     ).fetch(:id)
     @version = mint_version(1)
     @source = OrchestratorFixtures.mint_source(conn, user_id: @tenancy[:user_id],

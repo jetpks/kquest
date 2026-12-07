@@ -54,7 +54,7 @@ class QuestBriefingIndexTest < Minitest::Test
   def open_briefing_session
     Kquest::Ui::OperatorWrite.open_session!(
       conn, user: {id: @tenancy[:user_id], username: "op"},
-      quest: conn[:quests].where(id: @tenancy[:quest_id]).first
+      quest: conn[:quests].where(id: @tenancy[:quest_id]).first, purpose: "briefing"
     )
   end
 
@@ -280,4 +280,45 @@ class QuestBriefingIndexTest < Minitest::Test
     assert_equal ["what is the scope?"], props["topic_questions"],
                   "the questions are ROWS — durable, and never session-gated"
   end
+  # ── I51 `briefing-pen`: the two ADDITIVE props (Spec §S5.2, D9) ────────
+
+  # The page becomes the pen's surface WITHOUT moving a landed prop: `skeleton`
+  # is the ONE outline payload (the same object the Report tab and the frontier
+  # panel mount), `terminus` is the briefing's derived state, and `session`
+  # gains `purpose` so the page can say which contract is live. `topic_questions`
+  # stays byte-identical — the page in THIS tree still reads it (surface retires
+  # its use), which is what makes the staging law hold.
+  def test_the_pen_props_are_additive_and_the_landed_ones_do_not_move
+    open_briefing_session
+    conn[:chapters].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                           position: 1, title: "the accepted chapter",
+                           intent: "what it asks", state: "active", source: "propose")
+    conn[:chapters].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                           position: 2, title: "the staged chapter",
+                           intent: "the staged question", state: "proposed", source: "propose")
+
+    _, _, body = briefing_get
+    props = parse_json(body)["props"]
+
+    skeleton = props["skeleton"]
+    assert_equal %w[quest_id cap sections more totals map label staged].sort,
+                 skeleton.keys.sort, "the ONE payload, with I51's one added key"
+    assert_equal @tenancy[:quest_id], skeleton["quest_id"]
+    assert_equal 1, skeleton["sections"].size, "only the accepted chapter is a section"
+    assert_equal 1, skeleton["staged"].size, "the staged row rides beside the document"
+    assert_equal "the staged chapter", skeleton["staged"].first["title"]
+
+    terminus = props["terminus"]
+    assert_equal false, terminus["finalized"]
+    assert_equal true, terminus["awaiting"]
+    assert_equal 1, terminus["staged"], "the count comes from the SAME read"
+    assert_equal 1, terminus["accepted"]
+    assert_equal true, terminus["can_finalize"], "one accepted chapter → Finalize is open"
+    assert_equal "briefing", props["session"]["purpose"],
+                 "the page can say WHICH contract is live"
+
+    assert_equal ["what it asks", "the staged question"], props["topic_questions"],
+                 "the landed prop is BYTE-IDENTICAL (intent || title, both rows, as I50 served it)"
+  end
+
 end

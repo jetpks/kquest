@@ -102,7 +102,7 @@ class QuestWorkerExitOrderTest < Minitest::Test
                                     round_no: 3, state: "complete", started_at: Time.now,
                                     ended_at: Time.now)
     OrchestratorFixtures.open_operator_session(conn, user_id: @user_id, quest_id: quest_id,
-                                               phase_id: phase_id)
+                                               phase_id: phase_id, purpose: "repair")
   end
 
   def real_registry(quest_id)

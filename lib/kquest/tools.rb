@@ -4,8 +4,9 @@ require "fast/completions"
 require "zlib"
 
 module Kquest
-  # The I05 tool surface (I14): 27 callable tools + the `harness` census
-  # name, built on the landed ToolHarness contract. Every tool is a
+  # The I05 tool surface (I14): 31 registered tools, of which 30 are callable
+  # and the 31st is the `harness` census name, built on the landed ToolHarness
+  # contract. Every tool is a
   # `Fast::Completions::Tool` subclass whose description opens with its
   # canonical call (T-CALL — read from the frozen fixture at runtime); every
   # refusal is `Kquest::Engine::Error` carrying the frozen fixture line with
@@ -33,12 +34,17 @@ module Kquest
       "tools.dedup_near_floor"         => 0.8387
     }.freeze
 
-    # The ordered 28-name inventory (I05 §2's `tools` block verbatim — the
-    # census order; the domain split opened the list with the three write
-    # names; I05 DR-16 added `frontier_list` and I05 DR-17 `chapter_build`
-# beside their families). `harness` is
-    # a census name, not a callable tool: its three dispatch texts are the
-    # landed ToolHarness law (I13); the callable registered surface is the 27.
+    # The ordered 31-name inventory (I05 §2's `tools` block — the census order;
+    # the domain split opened the list with the three write names; I05 DR-16
+    # added `frontier_list` and I05 DR-17 `chapter_build` beside their families;
+    # I50 `proposal-unit` added `propose`/`dispose`/`edit` and deleted
+    # `topic_questions`; I05's `subagent_spawn`/`subagent_status` sit with
+    # `quest_status`). `harness` is a census name, not a callable tool: its
+    # three dispatch texts are the landed ToolHarness law (I13); the callable
+    # registered surface is the OTHER 30 of the 31 — and I51 `briefing-pen`
+    # corrects these three counts to the measured numbers (no behaviour change;
+    # `test/tools/registry_test.rb` reads them so a future add breaks the
+    # comment rather than the truth).
     INVENTORY = %w[
       claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
       frontier_file frontier_list
@@ -52,7 +58,9 @@ module Kquest
       harness quest_status subagent_spawn subagent_status
     ].freeze
 
-    # The callable tool classes by name (the 27; Zeitwerk: Kquest::Tools::<Name>).
+    # The callable tool classes by name (the 31 rows; Zeitwerk:
+    # Kquest::Tools::<Name>). One row per inventory name — so the registered
+    # count and the inventory count agree by construction.
     TOOL_CLASSES = {
       "claim_add"       => "ClaimAdd",
       "evidence_add"    => "EvidenceAdd",
@@ -127,7 +135,7 @@ module Kquest
                                          config: config, runner: runner)
     end
 
-    # The callable list for a surface (the 23; census names filtered — a
+    # The callable list for a surface (the 30; census names filtered — a
     # literal call to the name `harness` lands in the unknown-tool path and
     # is taught the legal list). Instances pre-bound to the tenancy.
     def registry(names, conn:, session:, ledger:, config:, runner: nil)
