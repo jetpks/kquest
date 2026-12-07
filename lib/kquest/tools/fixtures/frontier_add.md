@@ -15,6 +15,7 @@ work, not new scope) — and requires `expansion=` (aspect | refinement |
 rival: how the child stands to its parent) and `reason=` (the one-line why),
 recorded on the child with `expansion_set_by=model`. A descent INHERITS its
 branch's chapter, so `chapter_position=` is refused with `parent=`.
+`expansion=` names the edge's stance and is refused without `parent=`.
 `claim=` is OPTIONAL: a question may be about a claim, about its parent
 question, or about the chapter it stands beside — but it must hang off at
 least one of the three.
@@ -128,6 +129,14 @@ REFUSAL: EXPANSION-REASON-REQUIRED: a descent from %{alias} needs reason= — on
 ```
 
 EVIDENCE: schema-law (ck_frontier_expansion_provenance — the stance and its why travel with parent_id)
+
+### refusal: expansion-without-parent
+
+```
+REFUSAL: EXPANSION-WITHOUT-PARENT: expansion=%{got} names how a question stands to a PARENT question, and no parent= was named — a stance describes an EDGE, so it is refused without one; pose the descent (parent=Q<n> together with expansion= and reason=), or drop expansion= and pose at the root (chapter_position=, claim=, or the unfiled map)
+```
+
+EVIDENCE: schema-law (ck_frontier_expansion_provenance — parent_id and the expansion_* triple are all-or-nothing) + note-20261207T0018Z §2.5
 
 ### refusal: parent-and-chapter
 

@@ -2,6 +2,7 @@
 
 require_relative "../test_helper"
 require "stringio"
+require "open3"
 require_relative "../support/orchestrator_fixtures"
 require_relative "../../lib/kquest/orchestrator/phase_runner"
 require_relative "../../lib/kquest/queries/chapter_coverage"
@@ -21,12 +22,16 @@ class CoverageRowsTest < Minitest::Test
   # The two θ-free loop rows (DR-29's unmined backstop, DR-31's coverage row).
   DR29_GUARD = "v_decompose_remaining > 0"
   COVERAGE_GUARD = "v_unbuilt_chapters > 0"
-  # The reader's OWN definition moved once, deliberately, at I48: the `filed`
-  # signal now counts the chapter's whole TREE (`v_question.root_chapter_id`,
-  # an inheritance the walk derives) instead of the row's own `chapter_id`.
-  # The anti-drift pin is re-pointed to the iteration that moved it — the
-  # reader keeps ONE definition, and the guard proves it reads that one.
-  LANDED_READER_SHA = "318e6d2" # the I48 iteration base — the last SHA whose bytes this file pinned
+  # The reader's OWN definition moved twice, deliberately: at I48 the `filed`
+  # signal began counting the chapter's whole TREE
+  # (`v_question.root_chapter_id`, an inheritance the walk derives) instead of
+  # the row's own `chapter_id`. This pin is byte-EQUALITY against the bytes of
+  # the iteration that last moved the reader (I48, `9eaf9f6`, blob
+  # `3d6a3754…`) — the reader keeps ONE definition, and the guard proves it
+  # reads that one. When the reader's bytes move again, RE-POINT this SHA at
+  # the iteration that moved them; never weaken the pin back to a content
+  # assertion (I48's weakening is what F-4 closed).
+  LANDED_READER_SHA = "9eaf9f6" # the iteration that last moved the `filed` signal
   REPEAT = ["decompose", "phase_complete", "decompose", "counter-exit"].freeze
 
   def setup
@@ -101,6 +106,31 @@ class CoverageRowsTest < Minitest::Test
     conn[:chapters].where(quest_id: @quest_id, position: position).first[:id]
   end
 
+  # ── the anti-drift pin (I49 F-4): the reader's BYTES ──────────────────
+
+  # Equality of two git blob hashes IS byte equality — `git hash-object` of
+  # the landed blob at LANDED_READER_SHA and of the file on disk, computed
+  # here in Ruby (never through `shasum`, and never with a content assertion:
+  # I48 replaced this byte check with `assert_includes`/`refute_includes` over
+  # the source, which no mutation outside the two quoted substrings can fail —
+  # the defect this pin closes).
+  def landed_reader_bytes_equal?
+    top = `git rev-parse --show-toplevel`.strip # the checkout's root, whatever worktree this is
+    expected, = Open3.capture2("git", "-C", top, "show",
+                               "#{LANDED_READER_SHA}:lib/kquest/queries/chapter_coverage.rb")
+    expected_blob, = Open3.capture2("git", "-C", top, "hash-object", "--stdin", stdin_data: expected)
+    actual_blob, = Open3.capture2("git", "-C", top, "hash-object",
+                                  "lib/kquest/queries/chapter_coverage.rb")
+    [expected_blob, actual_blob]
+  end
+
+  def test_the_readers_bytes_are_the_landed_bytes
+    expected_blob, actual_blob = landed_reader_bytes_equal?
+    assert_equal expected_blob, actual_blob,
+                 "lib/kquest/queries/chapter_coverage.rb's bytes moved: re-point " \
+                 "LANDED_READER_SHA at the iteration that moved them, never weaken the pin"
+  end
+
   def test_the_guard_variable_is_the_one_readers_count
     assert_equal 0, values.value("v_unbuilt_chapters"), "no skeleton → nothing unbuilt"
     chapter(1)
@@ -111,17 +141,6 @@ class CoverageRowsTest < Minitest::Test
                  values.value("v_unbuilt_chapters"), "the guard IS the ONE reader's count — never a second definition"
     refute_includes Kquest::Queries::ChapterCoverage.new(conn: conn).unbuilt(quest_id: @quest_id).map { |c| c[:id] },
                     retired, "a retired chapter with nothing is never unbuilt"
-    source = File.read(File.expand_path("../../lib/kquest/queries/chapter_coverage.rb", __dir__))
-    assert_includes source, "SELECT root_chapter_id AS chapter_id, count(*) AS filed FROM v_question",
-                    "I48: the filed signal counts the chapter's whole TREE (the walk's inheritance)"
-    refute_includes source, "FROM frontier_entries\n",
-                    "the row's own chapter_id is no longer the signal — a descent inherits its branch's"
-    # The rest of the reader is exactly what it was: one class, one signals
-    # query, four LEFT JOINs, and the OR combinator — never a second definition.
-    assert_equal 1, source.scan("def signals(quest_id:)").size
-    assert_equal 4, source.scan("LEFT JOIN (").size, "the four signals, no more"
-    assert_includes source, "def count(quest_id:)",
-                    "the guard variable's number is still THIS reader's (asserted above)"
   end
 
   # The loop is θ-FREE at the guard level too: the same state evaluates true

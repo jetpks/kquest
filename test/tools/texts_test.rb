@@ -80,7 +80,11 @@ class TextsTest < Minitest::Test
     # frontier_file anchor-required, unknown-question and descent-not-filable
     # (+3); frontier_list question-mode and unknown-question (+2). No section
     # is removed: every landed refusal keeps its byte copy. 85 + 14 = 99.
-    assert_equal 99, Kquest::Tools::Texts.tool_names
+    # 99 → 100 (I49 `contracted-outline`, closing I48's F-1): frontier_add
+    # gains expansion-without-parent (+1) — a stance named with no parent is
+    # refused and taught instead of being silently dropped at the insert.
+    # 99 + 1 = 100.
+    assert_equal 100, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 
