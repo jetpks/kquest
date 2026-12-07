@@ -128,8 +128,14 @@ CREATE TABLE public.chapters (
     source text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    theta text,
+    theta_set_by text,
+    theta_reason text,
     CONSTRAINT ck_chapters_position CHECK (("position" >= 1)),
     CONSTRAINT ck_chapters_state CHECK ((state = ANY (ARRAY['active'::text, 'further_work'::text, 'retired'::text]))),
+    CONSTRAINT ck_chapters_theta CHECK (((theta IS NULL) OR (theta = ANY (ARRAY['depth'::text, 'balanced'::text, 'breadth'::text])))),
+    CONSTRAINT ck_chapters_theta_provenance CHECK ((((theta IS NULL) AND (theta_set_by IS NULL) AND (theta_reason IS NULL)) OR ((theta IS NOT NULL) AND (theta_set_by IS NOT NULL) AND (theta_reason IS NOT NULL) AND (theta_reason ~ '\S'::text)))),
+    CONSTRAINT ck_chapters_theta_set_by CHECK (((theta_set_by IS NULL) OR (theta_set_by = ANY (ARRAY['model'::text, 'operator'::text])))),
     CONSTRAINT ck_chapters_title CHECK ((char_length(btrim(title)) > 0))
 );
 
@@ -588,7 +594,7 @@ CREATE TABLE public.phase_transitions (
     CONSTRAINT ck_phase_transitions_from_phase CHECK ((from_phase = ANY (ARRAY['briefing-init'::text, 'decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'any-phase'::text, 'any-work-phase'::text, 'any-finisher-phase'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text]))),
     CONSTRAINT ck_phase_transitions_guard_nonempty CHECK ((char_length(btrim(guard)) > 0)),
     CONSTRAINT ck_phase_transitions_ordinal CHECK ((ordinal >= 1)),
-    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text, 'settle-repeat'::text, 'queue-drained-exit'::text, 'corroborate-repeat'::text, 'explore-repeat'::text, 'survey-repeat'::text, 'budget-done'::text, 'graph-remediate'::text, 'remediated-return'::text, 'survey-build'::text, 'explore-build'::text]))),
+    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text, 'settle-repeat'::text, 'queue-drained-exit'::text, 'corroborate-repeat'::text, 'explore-repeat'::text, 'survey-repeat'::text, 'budget-done'::text, 'graph-remediate'::text, 'remediated-return'::text, 'survey-build'::text, 'explore-build'::text, 'theta-band-handoff'::text, 'map-promote'::text]))),
     CONSTRAINT ck_phase_transitions_to_phase CHECK ((to_phase = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'quest-done'::text, 'paused'::text, 'stopped'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text])))
 );
 
@@ -692,12 +698,17 @@ CREATE TABLE public.quests (
     process_config jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     awaiting_inference_since timestamp with time zone,
-    mode text DEFAULT 'report'::text NOT NULL,
-    CONSTRAINT ck_quests_mode CHECK ((mode = ANY (ARRAY['report'::text, 'depth'::text, 'breadth'::text, 'library'::text]))),
+    theta text DEFAULT 'balanced'::text NOT NULL,
+    stop text DEFAULT 'scope-complete'::text NOT NULL,
+    theta_set_by text DEFAULT 'operator'::text NOT NULL,
+    theta_reason text,
     CONSTRAINT ck_quests_provenance CHECK ((provenance_kind = ANY (ARRAY['fresh'::text, 'from_corpus'::text, 'graph_graft'::text]))),
     CONSTRAINT ck_quests_provenance_pair CHECK (((provenance_kind = 'fresh'::text) = (source_quest_id IS NULL))),
     CONSTRAINT ck_quests_spend_budget CHECK ((spend_budget_usd >= (0)::numeric)),
     CONSTRAINT ck_quests_state CHECK ((state = ANY (ARRAY['active'::text, 'paused'::text, 'complete'::text, 'stopped'::text, 'archived'::text]))),
+    CONSTRAINT ck_quests_stop CHECK ((stop = ANY (ARRAY['scope-complete'::text, 'churn'::text]))),
+    CONSTRAINT ck_quests_theta CHECK ((theta = ANY (ARRAY['depth'::text, 'balanced'::text, 'breadth'::text]))),
+    CONSTRAINT ck_quests_theta_set_by CHECK ((theta_set_by = ANY (ARRAY['model'::text, 'operator'::text]))),
     CONSTRAINT ck_quests_token_budget CHECK ((token_budget >= 0)),
     CONSTRAINT ck_quests_topic_nonempty CHECK ((char_length(btrim(topic)) > 0)),
     CONSTRAINT ck_quests_web_budget CHECK ((web_call_budget >= 0))
@@ -3461,4 +3472,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261204090000_widen_v_unmined_sources_to_every_staged_role.rb'),
 ('20261205010000_add_build_provenance.rb'),
 ('20261205140000_add_remediate_phase_kind.rb'),
-('20261206090000_add_survey_build_and_explore_build_exits.rb');
+('20261206090000_add_survey_build_and_explore_build_exits.rb'),
+('20261207120000_theta_replaces_mode.rb');

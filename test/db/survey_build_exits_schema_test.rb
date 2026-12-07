@@ -2,44 +2,38 @@
 
 require_relative "../test_helper"
 
-# The I01 DR-34 schema proofs (ENTRY `library-builds-the-queue`): the LIVE
-# database admits the two map-building exit labels — `survey-build` and
-# `explore-build`, appended LAST after every earlier discipline — and still
-# refuses an unknown one; the four seeded rows are the declared set in the
-# reorder-correct order (each `= 0` build row directly below its `> 0` repeat
-# row, all four above every any-* row); the migration is recorded and the
-# committed dump carries the widened CHECK as its last migration row. The
-# migration's honest down is proven against the migration FILE's own SQL,
-# executed inside a rolled-back transaction — never a copy — on the SEEDED
-# database: it removes exactly its own four rows (62 → 58), restores the
-# 24-label list and never renumbers an ordinal; it REFUSES an operator-
-# authored row carrying either new label (atomic); and the up re-derives the
-# widened list inside the same transaction. The remediate_schema_test chassis
-# (direct inserts, no ToolRig): the transition rows are config data.
+# THE MAP-PROMOTE LAW (I01 DR-34's build-order rows, re-earned at I47
+# `theta-replaces-mode`; BRIEF §6 L6, §4 "What ends a quest"). The I21-era
+# law said a drained band with the budget standing was the WORK INSTRUCTION:
+# `explore / survey` minted another round of themselves (`explore-build` /
+# `survey-build`) and the budget was the terminus. Both of those are retired
+# with the mode. What survives — and is strictly stronger — is the CHURN
+# terminus: with the running band's queue drained, `stop = churn` PROMOTES
+# FROM THE MAP (exit `map-promote` → `survey`) while the map is non-empty, and
+# an empty map is churn's honest terminus (`synthesis`); `stop =
+# scope-complete` ends the work at the report. No row carries a `*-build`
+# exit any more, and the two exit labels are STILL ADMITTED by the widened
+# CHECK (a CHECK is widened, never narrowed under live history — the
+# migration's own law). The historical DR-34 `down` cannot be re-run over
+# θ-band rows (the same loud refusal every rollback across a widening gets);
+# the rollback proof for THIS lane's migration is test/db/theta_schema_test.rb.
+# The remediate_schema_test chassis (direct inserts, no ToolRig): the
+# transition rows are config data.
 class SurveyBuildExitsSchemaTest < Minitest::Test
-  MIGRATION = "20261206090000_add_survey_build_and_explore_build_exits.rb"
-  TRANSITION_EVIDENCE = "I01 DR-34 survey_build_exits_schema_test-minted config data"
-  SEEDED_EVIDENCE = "%design-law (I01/DR-34)%"
-  # The I30-era exit list (24 labels) — the widened list is exactly this,
-  # byte for byte, with the two new labels appended after `remediated-return`.
-  PRIOR_LABELS = %w[autonomy-handoff counter-exit mass-floor-gate mass-decay-armed
-                    mass-decay-primary plateau-cut-backstop drained-exit descent-repeat
-                    citation-coverage-exit verification-terminal rework-pause
-                    route-to-synthesis pause-and-present stop-loud drain-entry
-                    drain-repeat settle-repeat queue-drained-exit corroborate-repeat
-                    explore-repeat survey-repeat budget-done graph-remediate
-                    remediated-return].freeze
-  NEW_LABELS = %w[survey-build explore-build].freeze
-  # The four seeded rows, as (from, event, guard, to, exit) in reorder order.
-  SEEDED_ROWS = [
-    ["explore", "phase_complete", "v_explore_queue > 0", "explore", "explore-repeat"],
-    ["explore", "phase_complete", "v_explore_queue = 0", "explore", "explore-build"],
-    ["explore", "phase_cap", "phases_launched >= quest.max_phases", "paused", "pause-and-present"],
-    ["survey", "phase_complete", "v_survey_queue > 0", "survey", "survey-repeat"],
-    ["survey", "phase_complete", "v_survey_queue = 0", "survey", "survey-build"],
-    ["survey", "phase_cap", "phases_launched >= quest.max_phases", "paused", "pause-and-present"]
-  ].freeze
-  SEEDED_ORDINALS = [11, 13, 16, 18].freeze
+  DR34_MIGRATION = "20261206090000_add_survey_build_and_explore_build_exits.rb"
+  TRANSITION_EVIDENCE = "I47 survey_build_exits_schema_test-minted config data"
+  # The base's 26 exit labels (the widened CHECK's head, byte-identically).
+  BASE_LABELS = %w[autonomy-handoff counter-exit mass-floor-gate mass-decay-armed
+                   mass-decay-primary plateau-cut-backstop drained-exit descent-repeat
+                   citation-coverage-exit verification-terminal rework-pause
+                   route-to-synthesis pause-and-present stop-loud drain-entry
+                   drain-repeat settle-repeat queue-drained-exit corroborate-repeat
+                   explore-repeat survey-repeat budget-done graph-remediate
+                   remediated-return survey-build explore-build].freeze
+  RETIRED_LABELS = %w[survey-build explore-build].freeze
+  NEW_LABELS = %w[theta-band-handoff map-promote].freeze
+  BANDS = {"settle" => "v_settle_queue", "corroborate" => "v_corroborate_queue",
+           "explore" => "v_explore_queue", "survey" => "v_survey_queue"}.freeze
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
@@ -47,8 +41,8 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
     conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).delete
   end
 
-  def migration_sql(block)
-    text = File.read(File.join(__dir__, "..", "..", "config", "db", "migrate", MIGRATION))
+  def migration_sql(block, migration = DR34_MIGRATION)
+    text = File.read(File.join(__dir__, "..", "..", "config", "db", "migrate", migration))
     part = block == :up ? text.split("up do").fetch(1).split("down do").first : text.split("down do").fetch(1)
     part.split("<<~'SQL'\n").fetch(1).split("\n    SQL\n").first
   end
@@ -62,9 +56,7 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
     constraint_def("ck_phase_transitions_phase_kind_exit", "phase_transitions").scan(/'([a-z0-9-]+)'::text/).flatten
   end
 
-  def seeded_rows
-    conn[:phase_transitions].where(Sequel.like(:evidence, SEEDED_EVIDENCE)).order(:ordinal).to_a
-  end
+  def rows = @rows ||= conn[:phase_transitions].order(:ordinal).to_a
 
   def insert_transition(from:, event:, guard:, to:, exit_kind:, ordinal: 9401)
     conn[:phase_transitions].insert(
@@ -73,13 +65,14 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
     )
   end
 
-  # ── the widened enum, and the unknown label still refused ─────────────
+  # ── the widened enum: the base's 26 labels + this iteration's two ──────
 
-  def test_the_exit_enum_admits_both_new_labels_beside_every_earlier_one
+  def test_the_exit_enum_carries_the_base_labels_then_the_two_theta_labels
     labels = exit_labels
-    assert_equal 26, labels.size, "the I30-era 24 labels plus the two map-building exits"
-    assert_equal PRIOR_LABELS, labels.first(24), "every earlier discipline survives, in its landed order"
-    assert_equal NEW_LABELS, labels.last(2), "survey-build and explore-build appended after remediated-return"
+    assert_equal 28, labels.size, "the base's 26 labels plus theta-band-handoff and map-promote"
+    assert_equal BASE_LABELS, labels.first(26), "every earlier discipline survives, in its landed order"
+    assert_equal NEW_LABELS, labels.last(2), "appended last — a CHECK is widened, never narrowed"
+    RETIRED_LABELS.each { |label| assert_includes labels, label, "#{label}: still ADMITTED (history is not pruned)" }
   end
 
   def test_an_unknown_exit_label_is_still_refused
@@ -93,86 +86,74 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
     assert_equal 0, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count
   end
 
-  # ── the four seeded rows: the declared set, in the reorder-correct order ──
+  # ── the promoted terminus: churn promotes from the map, never a build ──
 
-  def test_the_four_seeded_rows_are_the_declared_set_in_the_reorder_correct_order
-    rows = seeded_rows
-    assert_equal 4, rows.size, "the two build rows and the two cap rows"
-    assert_equal SEEDED_ORDINALS, rows.map { |r| r[:ordinal] }
-    assert_equal SEEDED_ROWS.values_at(1, 2, 4, 5),
-                 rows.map { |r| [r[:from_phase], r[:event], r[:guard], r[:to_phase], r[:phase_kind_exit]] }
-    all = conn[:phase_transitions].order(:ordinal).to_a
-    first_wildcard = all.index { |r| r[:from_phase].start_with?("any-") }
-    refute_nil first_wildcard
-    { "explore" => "v_explore_queue", "survey" => "v_survey_queue" }.each do |kind, queue|
-      repeat = all.index { |r| r[:from_phase] == kind && r[:event] == "phase_complete" && r[:guard] == "#{queue} > 0" }
-      build = all.index { |r| r[:from_phase] == kind && r[:event] == "phase_complete" && r[:guard] == "#{queue} = 0" }
-      assert_equal repeat + 1, build, "#{kind}: the build row sits directly BELOW its repeat row"
-      assert_operator build, :<, first_wildcard, "#{kind}: the build row sits ABOVE every any-* row"
+  def test_every_band_has_a_map_promote_row_and_no_band_has_a_build_row
+    BANDS.each do |kind, queue|
+      block = rows.select { |r| r[:from_phase] == kind && r[:event] == "phase_complete" }
+      promote = block.select { |r| r[:phase_kind_exit] == "map-promote" }
+      if kind == "survey"
+        assert_empty promote,
+                     "survey: churn is already the map band — a promote to itself would loop; " \
+                     "its drained row is the terminus"
+        assert_empty block.select { |r| RETIRED_LABELS.include?(r[:phase_kind_exit]) },
+                     "survey: no build row survives"
+        next
+      end
+      assert_equal 1, promote.size, "#{kind}: exactly one promote row"
+      promote = promote.first
+      assert_equal "survey", promote[:to_phase], "#{kind}: churn promotes INTO the map band"
+      assert_match(/#{queue} = 0/, promote[:guard], "#{kind}: only once the running band is drained")
+      assert_match(/quest_stop = churn/, promote[:guard], "#{kind}: the terminus axis decides")
+      assert_match(/v_survey_queue > 0/, promote[:guard], "#{kind}: and only while the map is non-empty")
+      assert_empty block.select { |r| RETIRED_LABELS.include?(r[:phase_kind_exit]) },
+                   "#{kind}: no build row survives"
     end
   end
 
-  # ── the migration is recorded, the committed dump carries it ──────────
+  def test_the_drained_band_row_ends_the_work_and_sits_below_every_promote_row
+    BANDS.each do |kind, queue|
+      drained = rows.find { |r| r[:from_phase] == kind && r[:event] == "phase_complete" && r[:guard] == "#{queue} = 0" }
+      refute_nil drained, "#{kind}: the drained row"
+      assert_equal ["synthesis", "queue-drained-exit"], [drained[:to_phase], drained[:phase_kind_exit]]
+      promote = rows.find { |r| r[:from_phase] == kind && r[:phase_kind_exit] == "map-promote" }
+      if promote
+        assert_operator rows.index(promote), :<, rows.index(drained),
+                        "#{kind}: the churn promote row is evaluated BEFORE the drained row"
+      end
+    end
+  end
 
-  def test_the_migration_is_recorded_and_the_committed_dump_carries_the_widened_check
-    n = conn.fetch("SELECT count(*) AS n FROM schema_migrations WHERE filename = ?", MIGRATION).first.fetch(:n)
-    assert_equal 1, n
+  def test_no_row_carries_a_retired_build_exit
+    RETIRED_LABELS.each do |label|
+      assert_empty rows.select { |r| r[:phase_kind_exit] == label }, "#{label}: no row carries it"
+    end
+  end
+
+  # ── the migration is recorded; the dump's last row is THIS lane's ──────
+
+  def test_the_dr34_migration_is_recorded_and_the_dump_carries_the_widened_check
+    n = conn.fetch("SELECT count(*) AS n FROM schema_migrations WHERE filename = ?", DR34_MIGRATION).first.fetch(:n)
+    assert_equal 1, n, "the DR-34 migration stays in history"
     dump = File.read(File.join(__dir__, "..", "..", "config", "db", "structure.sql"))
-    assert_includes dump, "('#{MIGRATION}');", "the dump's last migration row"
-    assert_includes dump, "'remediated-return'::text, 'survey-build'::text, 'explore-build'::text",
-                    "the widened CHECK's tail, in the migration's own order"
+    assert_includes dump, "('#{DR34_MIGRATION}'),", "no longer the dump's last row"
+    assert_includes dump, "'budget-done'::text, 'graph-remediate'::text, 'remediated-return'::text, " \
+                          "'survey-build'::text, 'explore-build'::text, 'theta-band-handoff'::text, " \
+                          "'map-promote'::text",
+                    "the widened CHECK's tail: the base's labels, then this iteration's two"
+    assert_includes dump, "('20261207120000_theta_replaces_mode.rb');", "the dump's last migration row"
   end
 
-  # ── the down: 62 → 58, the 24-label list, ordinals un-renumbered ──────
+  # ── a rollback past the widening refuses loudly ───────────────────────
 
-  def test_the_down_removes_exactly_its_own_four_rows_and_restores_the_prior_list
-    assert_equal 62, conn[:phase_transitions].count
-
-    conn.transaction do
-      conn.run(migration_sql(:down))
-      remaining = conn[:phase_transitions].to_a
-      assert_equal 58, remaining.size, "the four seeded map-building rows removed; every other row remains"
-      assert_empty seeded_rows
-      assert_equal PRIOR_LABELS, exit_labels, "the pre-migration 24-label list, byte-identically"
-      expected_ordinals = (1..62).to_a - SEEDED_ORDINALS
-      assert_equal expected_ordinals, remaining.map { |r| r[:ordinal] }.sort,
-                   "ordinals 11, 13, 16 and 18 removed — none renumbered"
-      raise Sequel::Rollback
-    end
-    assert_equal 62, conn[:phase_transitions].count, "rolled back — the table is whole"
-  end
-
-  # ── the down refuses an operator-authored row carrying a new label ────
-
-  def test_the_down_refuses_to_delete_an_operator_authored_row_on_a_new_label
-    insert_transition(from: "survey", event: "phase_cap", guard: "none", to: "paused",
-                      exit_kind: "survey-build")
-
+  def test_a_rollback_past_the_i47_widening_refuses_loudly
     conn.transaction do
       err = assert_raises(Sequel::DatabaseError) { conn.run(migration_sql(:down)) }
-      assert_match(/survey-build\/explore-build down: transition rows carrying a map-building exit remain/,
-                   err.message)
+      assert_match(/ck_phase_transitions_phase_kind_exit/, err.message,
+                   "the narrowed 24-label CHECK cannot be re-added over θ-band rows")
       raise Sequel::Rollback
     end
-
-    assert_equal 1, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count, "never deleted"
-    assert_equal 4, seeded_rows.size, "rolled back — the four seeded rows the DELETE had removed are whole again"
-    assert_equal 26, exit_labels.size, "the narrowed CHECK never landed"
-  end
-
-  # ── the up re-derives the widened list inside the same transaction ────
-
-  def test_the_up_re_derives_the_widened_list_inside_the_same_transaction
-    conn.transaction do
-      conn.run(migration_sql(:down))
-      assert_equal PRIOR_LABELS, exit_labels
-      assert_equal 58, conn[:phase_transitions].count
-      conn.run(migration_sql(:up))
-      assert_equal PRIOR_LABELS + NEW_LABELS, exit_labels, "the up re-derives the widened list"
-      assert_equal 58, conn[:phase_transitions].count, "the up is DDL only — the seeds re-heal the rows"
-      raise Sequel::Rollback
-    end
-    assert_equal 62, conn[:phase_transitions].count
-    assert_equal 26, exit_labels.size
+    assert_equal 69, conn[:phase_transitions].count, "no row deleted — the refusal is atomic"
+    assert_equal 28, exit_labels.size, "no DDL landed"
   end
 end

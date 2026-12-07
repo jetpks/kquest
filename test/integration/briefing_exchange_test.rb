@@ -178,30 +178,26 @@ class BriefingExchangeTest < Minitest::Test
     # (restored in ensure; the table is config data and the seeds re-heal).
     # It proves the PRE-HAND-OFF machinery: the exchange, the sign-off, the
     # worker's loop taking the autonomy hand-off, the loud pause. The
-    # hand-off itself is proven on the real runner for all four modes
-    # (explore_phase_test) and for the legacy-arc machinery
-    # (phase_runner_test / preview_boundary_test under breadth). I01 DR-29
-    # (2026-12-04) added a FIFTH row to the family — the report-mode decompose
-    # repeat that sits above the report hand-off — and it is set aside with
-    # them (report-only, so it could not fire under this rig's breadth mode
-    # anyway; the family is one unit). I01 DR-31 (2026-12-05, I26
-    # coverage-gate) added the SIXTH and SEVENTH — the report and the depth
-    # coverage repeats (`v_unbuilt_chapters > 0`), each above its hand-off —
-    # set aside with them by the same selector (report/depth-only, so
-    # neither could fire under breadth anyway). The COUNT below is the
-    # five-minute-hang tripwire: a new `quest_mode = …` decompose row that
-    # the selector caught silently would loop the scripted round forever —
-    # here it fails the count, loudly, before the worker starts.
+    # hand-off itself is proven on the real runner for every θ
+    # (explore_phase_test, theta_boundary_test) and for the legacy-arc
+    # machinery (phase_runner_test / preview_boundary_test under breadth).
+    # I47 `theta-replaces-mode`: the decompose phase_complete family is now
+    # the two θ-free loop rows (DR-29's unmined backstop and DR-31's coverage
+    # row) plus the three θ hand-offs — five rows, all of them keyed on the
+    # live dial/counters and none of them on `bare_claims` (that is the
+    # legacy block below them). The COUNT is the five-minute-hang tripwire: a
+    # new decompose row the selector caught silently would loop the scripted
+    # round forever — here it fails the count, loudly, before the worker
+    # starts.
     handoff = conn[:phase_transitions]
                        .where(from_phase: "decompose", event: "phase_complete")
-                       .where { guard.like("quest_mode =%") }
+                       .exclude(Sequel.like(:guard, "bare_claims%"))
                        .select(:ordinal, :from_phase, :event, :guard, :to_phase,
                                :phase_kind_exit, :evidence).to_a
-    assert_equal 7, handoff.size,
-                 "the four mode hand-off rows (I19 report, I20 depth, I21 breadth/library) + the DR-29 report " \
-                 "repeat + the two DR-31 coverage repeats"
+    assert_equal 5, handoff.size,
+                 "the two θ-free loop rows (DR-29, DR-31) + the three θ hand-offs (balanced, depth, breadth)"
     conn[:phase_transitions].where(ordinal: handoff.map { |r| r[:ordinal] }).delete
-    conn[:quests].where(id: quest_id).update(mode: "breadth")
+    conn[:quests].where(id: quest_id).update(theta: "breadth")
     user = conn[:users].where(id: @user_id).first
 
     Sync do
@@ -344,9 +340,9 @@ class BriefingExchangeTest < Minitest::Test
         conn[:phase_transitions].insert(r)
       end
     end
-    assert_equal 7, conn[:phase_transitions].where(from_phase: "decompose", event: "phase_complete")
-                                         .where { guard.like("quest_mode =%") }.count,
-                 "the hand-off rows are restored (the four mode rows + the DR-29 repeat + the two DR-31 repeats)"
+    assert_equal 5, conn[:phase_transitions].where(from_phase: "decompose", event: "phase_complete")
+                                         .exclude(Sequel.like(:guard, "bare_claims%")).count,
+                 "the hand-off rows are restored (the two loop rows + the three θ hand-offs)"
   end
 
   # ── the no-agenda twin (the honest sign-off tail) ──────────────────────

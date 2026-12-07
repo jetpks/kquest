@@ -350,7 +350,7 @@ class SettlePhaseTest < Minitest::Test
 
   # ── (vi) the entry edge ───────────────────────────────────────────────
 
-  def test_a_report_quest_enters_settle_from_the_staged_agenda
+  def test_a_balanced_quest_enters_settle_from_the_staged_agenda
     stage_agenda
 
     verdict = @runner.run_next(@quest_id)
@@ -360,18 +360,16 @@ class SettlePhaseTest < Minitest::Test
     assert_equal %w[settle], minted.map { |r| r.fetch(:kind) },
                  "the entry row briefing-init → settle fires (autonomy-handoff)"
     assert_equal "pending", minted.first.fetch(:state)
-    assert_equal "report", conn[:quests].where(id: @quest_id).get(:mode),
-                 "the mode is read exactly once, at the entry"
+    assert_equal "balanced", conn[:quests].where(id: @quest_id).get(:theta),
+                 "the balanced band is the column default — the row reads it, it never rewrites it"
   end
 
-  # I21 explore-survey: breadth gained its kind, so the fall-through probe
-  # that lived here has no mode left to probe (the loud no-match is still
-  # proven by the no-agenda twin in briefing_exchange_test and by the
-  # empty-queue operator pause in explore_phase_test); the test now pins
-  # the new truth — breadth enters explore on the same no-phase path.
+  # I47 theta-replaces-mode: the entry edge is the band the resolved θ names,
+  # re-read at the boundary — breadth enters explore on the same no-phase path,
+  # and the same change is read again at the NEXT boundary (BRIEF §6 L5).
   def test_a_breadth_quest_enters_explore_at_the_entry
     stage_agenda
-    conn[:quests].where(id: @quest_id).update(mode: "breadth")
+    conn[:quests].where(id: @quest_id).update(theta: "breadth")
     fresh_runner
 
     dry = preview
@@ -387,7 +385,7 @@ class SettlePhaseTest < Minitest::Test
   end
 
   def test_the_retired_decompose_entry_row_is_gone
-    stage_agenda # a report quest: only the settle entry row can serve it
+    stage_agenda # a balanced quest: only the settle entry row can serve it
 
     verdict = @runner.run_next(@quest_id)
 
@@ -396,21 +394,28 @@ class SettlePhaseTest < Minitest::Test
                  "a report quest never enters decompose from the entry (the row is retired)"
   end
 
-  # ── (vii) the mode guard and the landed guards' zero-delta ───────────
+  # ── (vii) the θ guard and the landed guards' zero-delta ──────────────
 
-  def test_the_mode_guard_reads_the_string_comparison
+  def test_the_theta_guard_reads_the_string_comparison
     stage_agenda
     values = Kquest::Orchestrator::GuardValues.new(
       conn: conn, quest: quest_row, phase: nil, config: read_config,
       session_id: nil, watcher: nil
     )
-    assert_equal true, @runner.send(:evaluate_guard, "quest_mode = report", values)
-    conn[:quests].where(id: @quest_id).update(mode: "depth")
+    assert_equal true, @runner.send(:evaluate_guard, "quest_theta = balanced", values)
+    assert_equal false, @runner.send(:evaluate_guard, "quest_theta = depth", values)
+    # the terminus axis resolves through the same literal arm, hyphen and all
+    # (the clause regex's RHS is (\S+), so `scope-complete` is ONE token)
+    assert_equal true, @runner.send(:evaluate_guard, "quest_stop = scope-complete", values)
+    assert_equal false, @runner.send(:evaluate_guard, "quest_stop = churn", values)
+    conn[:quests].where(id: @quest_id).update(theta: "depth", stop: "churn")
     depth_values = Kquest::Orchestrator::GuardValues.new(
       conn: conn, quest: conn[:quests].where(id: @quest_id).first, phase: nil,
       config: read_config, session_id: nil, watcher: nil
     )
-    assert_equal false, @runner.send(:evaluate_guard, "quest_mode = report", depth_values)
+    assert_equal false, @runner.send(:evaluate_guard, "quest_theta = balanced", depth_values)
+    assert_equal true, @runner.send(:evaluate_guard, "quest_theta = depth", depth_values)
+    assert_equal true, @runner.send(:evaluate_guard, "quest_stop = churn", depth_values)
   end
 
   def test_every_landed_guard_still_evaluates
@@ -418,14 +423,15 @@ class SettlePhaseTest < Minitest::Test
     plant_need(seq: 2)
     numerics = Object.new
     numerics.define_singleton_method(:value) do |name|
-      # A values double that answers numerics: quest_mode resolves to the
-      # mode STRING and the mode literals to themselves (the GuardValues
-      # law — the string comparison), everything else to 1 — every landed
-      # guard clause EVALUATES (never an unresolvable identifier, never a
-      # Float() coercion on a string side).
-      return "report" if name == "quest_mode"
+      # A values double that answers numerics: the dial resolves to its
+      # STRING and θ / stop literals to themselves (the GuardValues law — the
+      # string comparison), everything else to 1 — every landed guard clause
+      # EVALUATES (never an unresolvable identifier, never a Float() coercion
+      # on a string side).
+      return "balanced" if name == "quest_theta"
+      return "scope-complete" if name == "quest_stop"
 
-      %w[report depth breadth library].include?(name.to_s) ? name.to_s : BigDecimal("1")
+      (Kquest::Queries::Theta::THETAS + Kquest::Queries::Theta::STOPS).include?(name.to_s) ? name.to_s : BigDecimal("1")
     end
     guards = conn[:phase_transitions].select_map(:guard).uniq
     guards.each do |guard|

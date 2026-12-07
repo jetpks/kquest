@@ -50,27 +50,26 @@ class SlicesQuestTest < Minitest::Test
   end
 
   # PhaseTransitionsRepo: the ENTRY 4 phase runner's ordered config read —
-  # the seeded rows come back in file order (ordinal 1..54; I21 moved every
-  # any-* row below every specific row, so the wildcard block is last; I01
-  # DR-29 added the report-mode decompose repeat above the report hand-off;
-  # I01 DR-31 (I26) added the coverage repeats above the report and the
-  # depth hand-offs).
+  # the seeded rows come back in file order (I21 moved every any-* row below
+  # every specific row, so the wildcard block is last; I47
+  # `theta-replaces-mode` made the table 69 rows: the θ entry/hand-off rows,
+  # the band re-routes and the map-promote rows, with the build loop θ-free).
   def test_phase_transitions_repo_reads_seeded_rows_in_file_order
     rows = slice["repos.phase_transitions_repo"]
              .phase_transitions.order(:ordinal).to_a
-    # I01 DR-32 (I30 remediate): the six return rows at 48..53 (I01 DR-34
-    # moved them four places); ENTRY 4b `budget-enforcement` (R-13) adds the
-    # build's budget-pause row at 54; the zeros-refusal route row follows at
-    # 55, above the byte-unchanged stop-loud row at 56.
-    assert_equal 62, rows.size
+    # I01 DR-32 (I30 remediate): the six return rows at 56..61; ENTRY 4b
+    # `budget-enforcement` (R-13) puts the build's budget-pause row at 33
+    # (I47 moved it below the θ hand-offs); the zeros-refusal route row
+    # follows at 62, above the byte-unchanged stop-loud row at 63.
+    assert_equal 69, rows.size
     assert_equal 1, rows.first.ordinal
     assert_equal "briefing-init", rows.first.from_phase
-    assert_equal "remediated-return", rows[47].phase_kind_exit
-    assert_equal "decompose", rows[53].from_phase
-    assert_equal "paused", rows[53].to_phase
-    assert_equal "graph_invalid", rows[54].event
-    assert_equal "remediate", rows[54].to_phase
-    assert_equal "stopped", rows[55].to_phase
-    assert_equal 62, rows.last.ordinal
+    assert_equal "remediated-return", rows[55].phase_kind_exit
+    assert_equal "decompose", rows[32].from_phase
+    assert_equal "paused", rows[32].to_phase
+    assert_equal "graph_invalid", rows[61].event
+    assert_equal "remediate", rows[61].to_phase
+    assert_equal "stopped", rows[62].to_phase
+    assert_equal 69, rows.last.ordinal
   end
 end

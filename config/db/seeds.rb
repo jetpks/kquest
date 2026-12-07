@@ -226,8 +226,9 @@ PHASE_TASK_TEXTS = {
     [nil,
      "The citable corpus starts EMPTY: you build it — in SMALL bounded " \
      "phases (each phase is ONE context window: complete the goal, the " \
-     "next phase continues fresh). THIS phase: pick ONE OR TWO directions " \
-     "from the staged agenda sources and topic questions. START from the " \
+     "next phase continues fresh). THIS phase: work up to %{fan_out} " \
+     "direction(s) from the staged agenda sources and topic questions — the " \
+     "θ band is %{theta} (%{effort} effort per direction, %{order}). START from the " \
      "UNBUILT CHAPTERS the boundary state lists — the questions no round " \
      "has worked yet — and take your directions from them; when the line " \
      "reads none, mine the UNMINED sources. For each: " \
@@ -262,7 +263,15 @@ PHASE_TASK_TEXTS = {
      "the UNBUILT CHAPTERS and leaves its work on the chapters (the " \
      "chapter_position on claims and filings, chapter_build at round end); " \
      "the prompt names the parameter, the registry teaches the tool names " \
-     "(the domain split's abstraction pin)"],
+     "(the domain split's abstraction pin)" \
+     "; amended 2026-12-07 by I47 theta-replaces-mode, a logged instrument " \
+     "change (BRIEF §6 L10; BRIEF §6 L5): the hard-coded breadth setting " \
+     "'pick ONE OR TWO directions' — θ ≈ 1.5 written into a prompt with no " \
+     "column behind it, unreadable and unsteerable — becomes the closed " \
+     "placeholder %{fan_out} plus the band sentence (%{theta} / %{effort} / " \
+     "%{order}), substituted at assembly from the ONE band table " \
+     "(Kquest::Queries::Theta::BAND): the fan-out is the resolved band's " \
+     "CEILING (1 / 2 / 4), never a constant in a text"],
   "phase_task_text.frontier-build" =>
     [nil,
      "Enumerate the topic's clusters against the listing surface. Each " \
@@ -304,12 +313,17 @@ PHASE_TASK_TEXTS = {
      "is owed by that chapter's next work round; a question nobody has filed " \
      "is the map (frontier_list lists the frontier, filed or unfiled). " \
      "What IS owed is the QUEUE, listed in this prompt — nothing outside the " \
-     "queue is owed. In report and depth mode the queue is derived from each " \
-     "chapter's question — its FILED questions and the open claims under it " \
-     "— and an unfiled question is never owed: nobody works it; it is FILED " \
-     "beside a chapter to become queue. In " \
-     "breadth mode the queue is the map's posed-but-untouched questions, " \
-     "worked lightly; in library mode it is the map's never-worked entries. " \
+     "queue is owed. What each band owes is that set filtered by what the band " \
+     "does (θ is the shape of attention, read at every boundary: the boundary " \
+     "state names it). In the balanced band the queue is the skeleton's owed " \
+     "set — each chapter's question's FILED questions and the open claims " \
+     "under it — and an unfiled question is never owed: nobody works it; it is " \
+     "FILED beside a chapter to become queue. The depth band adds the LINES " \
+     "whose terminal leaves reach fewer than two channels. In the breadth " \
+     "band the queue is the map's posed-but-untouched questions, worked " \
+     "lightly; the map proper — the never-worked, unfiled entries — is the " \
+     "churn band's territory, and `stop` says whether an empty owed set ends " \
+     "the quest or keeps promoting from it. " \
      "Repetition is not corroboration: a second " \
      "copy of one source is one witness, not two — weigh independence, never " \
      "count copies. When a question cannot be settled honestly, close it as " \
@@ -340,11 +354,21 @@ PHASE_TASK_TEXTS = {
      "open question first, then filed — the first fresh quest's settle found a " \
      "real hinge, tried to file it with no open entry to file, and was refused " \
      "ENTRY-CLOSED" \
-     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file" \
+     "; amended 2026-12-07 by I47 theta-replaces-mode, a logged instrument " \
+     "change (BRIEF §6 L10; BRIEF §6 L5): the map/queue paragraph is " \
+     "BAND-parameterised instead of mode-parameterised — the balanced band " \
+     "owes the skeleton's derived set, the depth band adds the owed LINES, " \
+     "the breadth band is the map's posed-but-untouched questions worked " \
+     "lightly, and the map proper (the never-worked, unfiled entries) is the " \
+     "churn band's territory with `stop` deciding the terminus; the two-step " \
+     "filing clause, the repetition clause and the undetermined clause are " \
+     "byte-identical"],
   "phase_task_text.settle" =>
     [nil,
-     "THE QUESTION — does this warrant P? You are the SETTLE phase (report " \
-     "mode): for each chapter, are its claims warranted by what the sources " \
+     "THE QUESTION — does this warrant P? You are the SETTLE phase (the " \
+     "balanced band — %{effort} effort per question, %{order}): for each " \
+     "chapter, are its claims warranted by what the sources " \
      "actually say? Work ONLY the SETTLE QUEUE listed in this prompt: close " \
      "what's filed; file what you find — the MAP (unfiled) line lists the " \
      "unfiled map, and filing is the PROMOTION from map to queue (a filed " \
@@ -398,11 +422,16 @@ PHASE_TASK_TEXTS = {
      "named for what they accept) and teaches the two-step — a new hinge " \
      "question is POSED first, then filed — the first fresh quest's settle " \
      "followed the old example literally and was refused ENTRY-CLOSED" \
-     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file" \
+     "; amended 2026-12-07 by I47 theta-replaces-mode, a logged instrument " \
+     "change (BRIEF §6 L10; BRIEF §6 L5): the opening clause names the resolved " \
+     "BAND — %{effort} effort per question and %{order}, substituted from the one " \
+     "band table (Kquest::Queries::Theta::BAND) — instead of a mode"],
   "phase_task_text.corroborate" =>
     [nil,
      "THE QUESTION — what independent LINES support P? You are the " \
-     "CORROBORATE phase (depth mode): for each claim in the CORROBORATE " \
+     "CORROBORATE phase (the depth band — %{effort} effort per question, " \
+     "%{order}): for each claim in the CORROBORATE " \
      "LINES list in this prompt, find a second LINE — not a second copy. " \
      "A LINE is an independent route to the claim: a source that neither " \
      "derives from nor shares a sphere with the sources already on it. " \
@@ -471,11 +500,16 @@ PHASE_TASK_TEXTS = {
      "example uses the fields' renamed names (claim= / chapter_position=, " \
      "I05 DR-14 — named for what they accept) and teaches the two-step — a " \
      "new hinge question is POSED first, then filed" \
-     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file"],
+     "; amended 2026-12-05 after the stage-2 live observation on quests 58020251 and b43fa9be (I05 DR-16, a logged instrument change — truth quest K69): the map/queue vocabulary corrected — FILING IS THE PROMOTION from map to queue (a filed question is owed by its chapter's next work round; the unfiled questions are the map); the old 'filed questions are the map — do not work them' clause contradicted SettleQueue, whose needs side IS the filed set, and two fresh quests' settle sessions declined to work anything; the one-call pose-and-file form (frontier_add chapter_position=) is named beside frontier_file" \
+     "; amended 2026-12-07 by I47 theta-replaces-mode, a logged instrument " \
+     "change (BRIEF §6 L10; BRIEF §6 L5): the opening clause names the resolved " \
+     "BAND — %{effort} effort per question and %{order}, substituted from the one " \
+     "band table (Kquest::Queries::Theta::BAND) — instead of a mode"],
   "phase_task_text.explore" =>
     [nil,
      "THE QUESTION — what else could explain this? You are the EXPLORE phase " \
-     "(breadth mode), at LIGHT effort: the point is to widen the field of " \
+     "(the breadth band — %{effort} effort per question, %{order}): the point " \
+     "is to widen the field of " \
      "rival explanations, not to settle anything. Work ONLY the EXPLORE " \
      "QUEUE listed in this prompt — the questions posed beside a chapter " \
      "that no session has touched yet, in the order they were posed — " \
@@ -503,10 +537,11 @@ PHASE_TASK_TEXTS = {
      "frontier_file claim=<K-alias> " \
      "chapter_position=<chapter position> reason=<one sentence> — never " \
      "generated on purpose; a filed question is QUEUE, not map: the " \
-     "chapter's next work round owes it. The budget is the " \
-     "DECLARED TERMINUS of this mode: when it is reached the quest completes " \
-     "done (budget) with the map as what remains — the honest end of " \
-     "breadth, never a failure. `none owed` is not a stop: the breadth " \
+     "chapter's next work round owes it. The map is what remains, and an " \
+     "empty map is the stop: with `stop = scope-complete` the turned map " \
+     "ends the work at the report every quest owes, and a budget crossing " \
+     "routes to synthesis — never a reportless end (BRIEF §6 L14). " \
+     "`none owed` is not a stop: the breadth " \
      "question is never fully discharged (K170) — read the staged sources " \
      "the chapters have not used, search the field for what the chapters " \
      "still lack, and pose the questions the reading raises on the claim " \
@@ -569,12 +604,19 @@ PHASE_TASK_TEXTS = {
      "the DECLARED TERMINUS (`done (budget)`); and the phase cap now PAUSES " \
      "for the operator (a kind-specific `phase_cap → paused` row, " \
      "`pause-and-present`) — the operator's 'keep digging until I say " \
-     "stop' with a horizon"],
+     "stop' with a horizon" \
+     "; amended 2026-12-07 by I47 theta-replaces-mode, a logged instrument " \
+     "change (BRIEF §6 L10; BRIEF §6 L14, §6 L6): the budget-as-declared-terminus " \
+     "passages leave this row with the mode — a crossing routes to synthesis " \
+     "(every quest owes a report), and `stop` is the terminus axis (scope-complete " \
+     "ends the work, churn keeps promoting from the map until the map is empty); " \
+     "the band sentence (%{effort} / %{order}) names the shape"],
   "phase_task_text.survey" =>
     [nil,
-     "THE QUESTION — what is here? You are the SURVEY phase (library mode): " \
+     "THE QUESTION — what is here? You are the SURVEY phase (the map band — " \
+     "%{effort} effort per entry, %{order}): " \
      "read the map's never-worked entries in the order they were produced " \
-     "— the archive's own order — and work each at FULL effort, exactly as " \
+     "— the archive's own order — and work each exactly as " \
      "the settle phase works it. Work ONLY the SURVEY QUEUE listed in this " \
      "prompt, SEVERAL entries per session. An open NEED: fetch and mine to " \
      "close it — resolve it from " \
@@ -598,11 +640,12 @@ PHASE_TASK_TEXTS = {
      "frontier_file claim=<K-alias> " \
      "chapter_position=<chapter position> reason=<one sentence> — never " \
      "generated on purpose; a filed question is QUEUE, not map: the " \
-     "chapter's next work round owes it. The budget is the DECLARED TERMINUS of " \
-     "this mode: nothing structural says the map is complete, and nothing " \
-     "ever will — when the budget is reached the quest completes done " \
-     "(budget) with the map as what remains unturned; that is the honest " \
-     "end of a library, never a failure. `none owed` is not a stop: the " \
+     "chapter's next work round owes it. Nothing structural says the map is " \
+     "complete, and nothing ever will — the map is what remains unturned, " \
+     "and an empty map is churn's honest terminus: with `stop = churn` the " \
+     "boundary keeps promoting from the map while it is non-empty, and a " \
+     "budget crossing routes to synthesis — never a reportless end " \
+     "(BRIEF §6 L14). `none owed` is not a stop: the " \
      "library question is asked of a map that is never complete — read the " \
      "staged sources the chapters have not used, search the field for what " \
      "the chapters still lack, and pose the questions the reading raises in " \
@@ -660,7 +703,13 @@ PHASE_TASK_TEXTS = {
      "the DECLARED TERMINUS (`done (budget)`); and the phase cap now PAUSES " \
      "for the operator (a kind-specific `phase_cap → paused` row, " \
      "`pause-and-present`) — the operator's 'keep digging until I say " \
-     "stop' with a horizon"],
+     "stop' with a horizon" \
+     "; amended 2026-12-07 by I47 theta-replaces-mode, a logged instrument " \
+     "change (BRIEF §6 L10; BRIEF §6 L14, §6 L6): the budget-as-declared-terminus " \
+     "passages leave this row with the mode — a crossing routes to synthesis " \
+     "(every quest owes a report), and `stop` is the terminus axis (scope-complete " \
+     "ends the work, churn keeps promoting from the map until the map is empty); " \
+     "the band sentence (%{effort} / %{order}) names the shape"],
   "phase_task_text.synthesis" =>
     [nil,
      "Write the report FROM THE GRAPH (question-shaped chapters — the facet " \
