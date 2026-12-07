@@ -8,7 +8,7 @@ require_relative "../support/tool_rig"
 class SourceReadTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/source_read.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/source_read.md", __dir__)
 
   CHUNKS = 12
 

@@ -112,8 +112,6 @@ class RemediateSchemaTest < Minitest::Test
     assert_includes dump, "('#{MIGRATION}'),", "no longer the dump's last row since I01 DR-34's migration (20261206090000)"
     assert_includes dump, "'explore'::text, 'survey'::text, 'remediate'::text]))"
     assert_includes dump, "'graph-remediate'::text, 'remediated-return'::text"
-    design = File.read(File.expand_path("../../design/I01-core-model/artifacts/schema.sql", __dir__))
-    assert_includes design, "'explore', 'survey', 'remediate')),", "the design DDL moves WITH the migration"
   end
 
   def test_the_seeded_rows_are_seven_and_carry_the_dr_citation

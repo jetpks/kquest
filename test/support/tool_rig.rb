@@ -16,7 +16,7 @@ require_relative "never_raw"
 # frozen fixture files are the BYTE SOURCE — this rig parses them at runtime
 # and never carries a copied text.
 module ToolRig
-  FIXTURES_DIR = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures", __dir__)
+  FIXTURES_DIR = File.expand_path("../../lib/kquest/tools/fixtures", __dir__)
 
   # The never-raw law rides EVERY ToolRig rig (I15 G1): this include makes
   # the teardown sweep + the raw-class predicate available suite-wide.

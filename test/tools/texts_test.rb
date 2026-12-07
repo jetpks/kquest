@@ -3,13 +3,14 @@
 require_relative "../support/tool_rig"
 
 # The fixture-texts loader's own tests (I14 Part 2 / AC2): the census, the
-# canonical calls, the substitution law's loud failure, spot byte-matches,
-# and the §3.9 success notes byte-pinned against DESIGN.md §3.9 parsed at
-# runtime (the landed I13 pinned-constants pattern).
+# canonical calls, the substitution law's loud failure, and spot byte-matches.
+#
+# The §3.9 success-notes pin is gone with the corpus: the design document is
+# archived under design-archive/v2/, so the comparison has no counterpart and
+# comparing a constant against itself asserts nothing. The loader's byte-pins
+# on lib/kquest/tools/fixtures/ remain.
 class TextsTest < Minitest::Test
   include ToolRig
-
-  DESIGN = File.expand_path("../../design/I05-tool-surface/DESIGN.md", __dir__)
 
   def test_loader_census_27_tools_80_refusal_sections
     assert_equal 28, Kquest::Tools::Texts.tool_names.size
@@ -147,32 +148,6 @@ class TextsTest < Minitest::Test
 
   def test_harness_fixture_carries_the_four_landed_texts
     assert_equal %w[tool-deadline tool-failure unknown-tool write-guard], Kquest::Tools::Texts.refusal_classes("harness").sort
-  end
-
-  def test_success_notes_byte_pinned_against_design_39
-    design = File.read(DESIGN)
-    section = design.split("### 3.9 ").fetch(1)
-    bare = section[/`\(satisfies nothing[^\n`]*`/].delete_prefix("`").delete_suffix("`")
-    unreferenced = section[/`\(unreferenced[^\n`]*`/].delete_prefix("`").delete_suffix("`")
-    coercion = section[/`\(coerced [^\n`]*`/].delete_prefix("`").delete_suffix("`")
-    dedup = section[/`dedup candidates: \[K<m>[^\n`]*`/].delete_prefix("`").delete_suffix("`")
-    budget = section[/`web_calls=<used>\/<cap>`/]
-    cap_note = section[/`\(capped at <n> rows[^\n`]*`/].delete_prefix("`").delete_suffix("`")
-    overlap = section[/`\(overlaps [^\n`]*`/].delete_prefix("`").delete_suffix("`")
-
-    assert_equal bare, Kquest::Tools::Texts.bare_note
-    assert_equal unreferenced, Kquest::Tools::Texts.unreferenced_note
-    assert_equal coercion.sub("<what>", "terminal:string→object"),
-                 Kquest::Tools::Texts.coercion_note("terminal:string→object")
-    assert_equal dedup.sub("[K<m> (near_dup, cosine 0.82)]", "[K3 (near_dup, cosine 0.81)]"),
-                 Kquest::Tools::Texts.dedup_candidates_note("K3 (near_dup, cosine 0.81)")
-    assert_equal "web_calls=42/1400", Kquest::Tools::Texts.budget_echo_note(used: 42, cap: 1400)
-    assert_includes budget, "web_calls=<used>/<cap>"
-    assert_equal cap_note.sub("<n>", "50").sub("<last-id>", "K50"),
-                 Kquest::Tools::Texts.cap_note(n: 50, last_id: "K50")
-    assert_equal overlap.sub("<E>", "E7").sub("<s>–<e>", "4010–4057"),
-                 Kquest::Tools::Texts.overlap_note("E7, bytes 4010–4057"),
-                 "the overlap note is byte-pinned against DESIGN.md §3.9 (the landed pattern)"
   end
 
   def test_error_class_is_the_census_token

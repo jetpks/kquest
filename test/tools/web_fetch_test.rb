@@ -11,7 +11,7 @@ class WebFetchTest < Minitest::Test
 
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/web_fetch.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/web_fetch.md", __dir__)
 
   def setup
     mint

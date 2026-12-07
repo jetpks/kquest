@@ -12,7 +12,7 @@ class SessionSupervisorTest < Minitest::Test
   # session_supervisor — FM16 racing launches on separate connections (the loser's FK cannot see the winner's quest)
   non_transactional! "FM16 racing launches on separate connections (the loser's FK cannot see the winner's quest)"
 
-  HARNESS_FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/harness.md", __dir__)
+  HARNESS_FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/harness.md", __dir__)
 
   def self.frozen_refusal(section)
     text = File.read(HARNESS_FIXTURE)
