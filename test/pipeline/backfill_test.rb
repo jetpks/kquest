@@ -3,6 +3,7 @@
 require_relative "../test_helper"
 require_relative "../support/pipeline_fixtures"
 require_relative "../support/mock_embeddings_server"
+require_relative "../support/identity_fixtures"
 
 # The pre-fix sources' sweep (plan-20261129T052210Z-chunk-chain ENTRY 1 §3):
 # additive-only job-minting for sources with no chunks and no live chunk
@@ -113,7 +114,7 @@ class BackfillTest < Minitest::Test
     tenancy = PipelineFixtures.mint_tenancy(conn)
     @user_id = tenancy[:user_id]
     # A SECOND quest of the same user with NO session at all.
-    bare_quest = conn[:quests].insert(user_id: @user_id, topic: "sessionless quest",
+    bare_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "sessionless quest",
       web_call_budget: 8, token_budget: 1000, spend_budget_usd: 1.0)
     source_id = stage_prefix_source(quest_id: bare_quest, urn_tag: "backfill-sessionless",
                                     text: "sessionless body. " * 60 + "\n")

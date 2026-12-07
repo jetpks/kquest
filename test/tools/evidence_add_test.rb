@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 
 # evidence_add — evidence byte-range citation + the fused claims (the
 # fixture IS the acceptance test; every refusal class a named byte-match
@@ -196,7 +197,7 @@ class EvidenceAddTest < Minitest::Test
     # a SECOND quest of the SAME user (the receipt FKs pin the user to both
     # the quest and the source — the guard's scoping is the quest, not the
     # user): its receipts never cover this quest's citations
-    other_quest = conn[:quests].insert(user_id: @user_id, topic: "another fixture quest",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "another fixture quest",
                                        web_call_budget: 1, token_budget: 1, spend_budget_usd: 1.0)
     other_phase = conn[:phases].insert(user_id: @user_id, quest_id: other_quest, kind: "decompose")
     other_session = PipelineFixtures.mint_session(conn, user_id: @user_id, quest_id: other_quest,

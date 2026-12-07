@@ -143,7 +143,12 @@ class ExplorePhaseTest < Minitest::Test
   def plant_need(spawner:, beside: true, need: "a posed-but-untouched question", opened_at: nil)
     claim_id = claim
     row = {user_id: @user_id, quest_id: @quest_id, claim_id: claim_id,
-           need: "#{need} ##{claim_id[0, 8]}", uncertainty: 3, relevance: 3,
+           # The discriminator is the id's TAIL: a uuidv7's LEADING hex is the
+           # mint's unix millisecond (I52 `report-identity` migration 39), so a
+           # prefix is not unique under same-millisecond minting and two needs
+           # minted together would collide on `uq_frontier_need (quest_id, need)`.
+           # The tail is the discriminating half.
+           need: "#{need} ##{claim_id[-8..]}", uncertainty: 3, relevance: 3,
            state: "open", spawned_by_phase_id: spawner,
            chapter_id: beside ? chapter : nil,
            chapter_set_by: beside ? "operator" : nil}

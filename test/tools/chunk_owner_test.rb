@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 require "kernel/sync"
 
 # The mismatched-chunk law (BACKLOG H7 / I14 G3): the renamed class names
@@ -28,7 +29,7 @@ class ChunkOwnerTest < Minitest::Test
   # the missing THIS-quest staging row). Direct quests insert; the shared
   # cleanup sweeps it (quests where user_id: @user_id).
   def mint_foreign_quest
-    conn[:quests].insert(user_id: @user_id, topic: "chunk-owner foreign quest",
+    conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "chunk-owner foreign quest",
                          web_call_budget: 16, token_budget: 1_000_000,
                          spend_budget_usd: 1.0)
   end

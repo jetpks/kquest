@@ -4,6 +4,7 @@ require_relative "../test_helper"
 require_relative "../support/orchestrator_fixtures"
 require_relative "../../lib/kquest/orchestrator/phase_contract"
 require_relative "../../lib/kquest/orchestrator/phase_runner"
+require_relative "../support/identity_fixtures"
 
 # I24 `map-visibility` (I05 DR-16) — THE SKELETON IN EVERY PROMPT. Before
 # this the prompt carried `TOPIC_QUESTIONS 1..N` and never said a chapter
@@ -152,7 +153,7 @@ class TopicSkeletonTest < Minitest::Test
                                      github_uid: SecureRandom.uuid,
                                      username: "u#{SecureRandom.hex(6)}", name: "Other Fixture",
                                      created_at: Time.now)
-    other_quest = conn[:quests].insert(user_id: other_user, topic: "elsewhere",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: other_user, topic: "elsewhere",
                                        web_call_budget: 16, token_budget: 1_000_000,
                                        spend_budget_usd: 1.0)
     conn[:chapters].insert(user_id: other_user, quest_id: other_quest, position: 1,

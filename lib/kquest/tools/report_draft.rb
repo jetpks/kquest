@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "digest"
-require "securerandom"
 require "stringio"
 
 module Kquest
@@ -59,7 +58,9 @@ module Kquest
         merged = existing.empty? ? section_text(args[:section], body) : "#{existing}\n#{section_text(args[:section], body)}"
         sha = Digest::SHA256.hexdigest(merged)
         Kquest::BlobUploader.store(StringIO.new(merged), kind: :report,
-                                                          report_version_id: version.fetch(:id))
+                                                          quest_handle: quest_handle,
+                                                          report_handle: version.fetch(:id),
+                                                          version_seq: version.fetch(:version_seq))
         conn[:report_versions].where(id: version.fetch(:id)).update(body_sha256: sha)
         _ = existing
 
@@ -98,18 +99,36 @@ module Kquest
         with_quest_allocation_lock do
           seq = (conn[:report_versions].where(quest_id: quest_id).max(:version_seq) || 0) + 1
           fingerprint = conn[:v_quest_graph_fingerprint].where(quest_id: quest_id).get(:graph_fingerprint)
-          id = SecureRandom.uuid
-          conn[:report_versions].insert(
-            id: id,
-            user_id: user_id, quest_id: quest_id, version_seq: seq,
-            synthesis_phase_id: phase_id, created_session_id: session.fetch(:id),
-            model: session.fetch(:model),
-            body_blob_key: "reports/#{id}/v#{seq}.md",
-            body_sha256: Digest::SHA256.hexdigest(""),
-            quest_fingerprint: fingerprint
-          )
-          conn[:report_versions].where(id: id).first
+          parent = quest_handle
+          # THE REPORT'S IDENTITY IS MINTED HERE (I52 `report-identity` §S5.1).
+          # The id IS the handle (`report-<b58:10>`, CHECKed and COLLATE "C"),
+          # and the body address is `BlobUploader.location_for`'s — never a
+          # hand-built `reports/…` string (§AC3: the seam is the only writer).
+          # The retry loop is the name-collision law, not a blanket retry: it
+          # re-mints only on the id/pkey index and re-raises anything else.
+          handle = Kquest::Identity.with_minted_handle(conn, relation: :report_versions,
+                                                              type: :report) do |h|
+            conn[:report_versions].insert(
+              id: h,
+              user_id: user_id, quest_id: quest_id, version_seq: seq,
+              synthesis_phase_id: phase_id, created_session_id: session.fetch(:id),
+              model: session.fetch(:model),
+              body_blob_key: Kquest::BlobUploader.location_for(
+                :report, quest_handle: parent, report_handle: h, version_seq: seq
+              ),
+              body_sha256: Digest::SHA256.hexdigest(""),
+              quest_fingerprint: fingerprint
+            )
+            h
+          end
+          conn[:report_versions].where(id: handle).first
         end
+      end
+
+      # The parent's handle, read once per write: the address needs it and the
+      # version row carries only the quest's uuid (§G4 D7).
+      def quest_handle
+        conn[:quests].where(id: quest_id).get(:handle)
       end
 
       def refuse_bound(version)
@@ -128,7 +147,7 @@ module Kquest
         # swallows is Shrine::FileNotFound → "" — the FIRST-WRITE case (no
         # blob yet); every other read failure propagates out of execute
         # (never "", never a success line).
-        Kquest::Pipeline::ReadReport.call(report_version_id: version.fetch(:id))
+        Kquest::Pipeline::ReadReport.call(conn: conn, report_version_id: version.fetch(:id))
       rescue Shrine::FileNotFound
         ""
       end

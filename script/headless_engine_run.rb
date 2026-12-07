@@ -34,9 +34,10 @@ mock = MockCompletionsServer.new.start
 
 # ---- tenancy (the pipeline-fixtures mint; reruns safe — fresh uuids) -------
 user_id = conn[:users].insert(handle: "headless-#{SecureRandom.hex(6)}",
-                              github_uid: SecureRandom.uuid,
+                              github_uid: Kquest::Identity.uuid_v7,
                               username: "u#{SecureRandom.hex(6)}", name: "Headless Run")
 quest_id = conn[:quests].insert(user_id: user_id, topic: "I13 headless engine run",
+                                handle: Kquest::Identity.mint(:quest),
                                 web_call_budget: 0, token_budget: 1_000_000,
                                 spend_budget_usd: 1.0)
 phase_id = conn[:phases].insert(user_id: user_id, quest_id: quest_id, kind: "decompose")

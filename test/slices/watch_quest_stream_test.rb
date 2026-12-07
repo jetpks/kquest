@@ -9,6 +9,7 @@ require_relative "../support/orchestrator_fixtures"
 # 2026-11-30 gate flake exposed (the carry-forward ledger's ruled fix: add
 # the require, guard the ensure local — ARCHITECT.md carry-forward).
 require_relative "../../lib/kquest/sse"
+require_relative "../support/identity_fixtures"
 require "json"
 
 # The watch slice's quest stream (I08 §3): the GATES run BEFORE any SSE
@@ -84,7 +85,7 @@ class WatchQuestStreamTest < Minitest::Test
                                          github_uid: SecureRandom.uuid,
                                          username: "u#{SecureRandom.hex(6)}",
                                          name: "Other", created_at: Time.now)
-    other_quest = conn[:quests].insert(user_id: @other_user_id, topic: "not yours",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @other_user_id, topic: "not yours",
                                        web_call_budget: 1, token_budget: 1,
                                        spend_budget_usd: 1)
     status, headers, body = get_stream_for("/quests/#{other_quest}/stream")
@@ -100,7 +101,7 @@ class WatchQuestStreamTest < Minitest::Test
                                          github_uid: SecureRandom.uuid,
                                          username: "u#{SecureRandom.hex(6)}",
                                          name: "Other", created_at: Time.now)
-    other_quest = conn[:quests].insert(user_id: @other_user_id, topic: "shared quest",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @other_user_id, topic: "shared quest",
                                        web_call_budget: 1, token_budget: 1,
                                        spend_budget_usd: 1)
     source = OrchestratorFixtures.mint_source(conn, user_id: @other_user_id,

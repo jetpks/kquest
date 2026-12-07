@@ -2,6 +2,7 @@
 
 require_relative "../actions/action_test_helper"
 require_relative "../support/orchestrator_fixtures"
+require_relative "../support/identity_fixtures"
 require "digest"
 
 # POST /quests/:quest_id/report/versions/:version_seq/citations/:ordinal/
@@ -52,11 +53,12 @@ class ReportsReportImportMarkTest < Minitest::Test
   end
 
   def mint_version(seq)
-    id = SecureRandom.uuid
+    id = IdentityFixtures.handle(:report)
     conn[:report_versions].insert(
       id: id, user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], version_seq: seq,
       synthesis_phase_id: @phase_id, created_session_id: @session_id, model: "test-model",
-      body_blob_key: "reports/#{id}/v#{seq}.md", body_sha256: Digest::SHA256.hexdigest("v"),
+      body_blob_key: IdentityFixtures.body_key(conn, quest_id: @tenancy[:quest_id], report_handle: id, version_seq: seq),
+      body_sha256: Digest::SHA256.hexdigest("v"),
       quest_fingerprint: "a" * 64, standing: false
     )
     id

@@ -153,12 +153,18 @@ module Kquest
         set_tool_config("tools.claim_embedding_model", PipelineFixtures::MINILM_MODEL_ID)
 
         user_id = conn[:users].insert(handle: "gh-#{SecureRandom.hex(6)}",
-                                      github_uid: SecureRandom.uuid,
+                                      github_uid: Kquest::Identity.uuid_v7,
                                       username: "u#{SecureRandom.hex(6)}",
                                       name: "Ladder Fixture", created_at: Time.now)
-        quest_id = conn[:quests].insert(user_id: user_id, topic: web_topic || "ladder fixture topic",
-                                        web_call_budget: 16, token_budget: 1_000_000,
-                                        spend_budget_usd: 1.0)
+        # The probe's quest needs a NAME (I52 `report-identity` §S6.2): a quest
+        # without a handle cannot address the report the probe drafts.
+        quest_id = Kquest::Identity.with_minted_handle(conn, relation: :quests,
+                                                             type: :quest) do |handle|
+          conn[:quests].insert(user_id: user_id, topic: web_topic || "ladder fixture topic",
+                               handle: handle,
+                               web_call_budget: 16, token_budget: 1_000_000,
+                               spend_budget_usd: 1.0)
+        end
         # The probe drafts + binds a report — `report_versions` ' composite FK
         # (synthesis_phase_id, quest_id, synthesis_phase_kind) → phases(id,
         # quest_id, kind) with the landed 'synthesis' default — so the probe's
@@ -337,7 +343,7 @@ module Kquest
         evidence_ref = "rung=#{rung} session=#{session_id} quest=#{quest_id} " \
                        "turns=#{@evidence.dig(session_id, :turns)} " \
                        "transcript_bytes=#{@evidence.dig(session_id, :transcript_bytes)}"
-        conn[:ladder_passes].insert(id: SecureRandom.uuid,
+        conn[:ladder_passes].insert(id: Kquest::Identity.uuid_v7,
                                     model: model, rung: rung, serving_stack: "in-process mock wires",
                                     passed_at: Time.now, evidence_ref: evidence_ref,
                                     passed_by: @passed_by)

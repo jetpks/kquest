@@ -4,6 +4,7 @@ require_relative "../test_helper"
 require_relative "../support/orchestrator_fixtures"
 require_relative "../../lib/kquest/orchestrator/assurance_poller"
 require_relative "../../lib/kquest/orchestrator/event_publisher"
+require_relative "../support/identity_fixtures"
 
 # The assurance_alert poller (I07 §4, DR-10): the 13 `tw_*` views evaluated
 # BY NAME against the LIVE app schema, each fire → one `assurance_alert`
@@ -126,7 +127,7 @@ class AssurancePollerTest < Minitest::Test
   def test_tw_hub_divergence_fires_cross_quest_and_lands_on_the_user_stream
     # Same user, same canonical text, two DISTINCT terminal types across
     # quests — the exact divergence identity (I02 DR-02/DR-16).
-    other_quest = conn[:quests].insert(user_id: @user_id, topic: "divergence fixture quest",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "divergence fixture quest",
                                        web_call_budget: 1, token_budget: 1, spend_budget_usd: 1)
     other_phase = conn[:phases].insert(user_id: @user_id, quest_id: other_quest,
                                        kind: "decompose")

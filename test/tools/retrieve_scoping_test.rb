@@ -2,6 +2,7 @@
 
 require_relative "../support/tool_rig"
 require_relative "../support/mock_embeddings_server"
+require_relative "../support/identity_fixtures"
 require "kernel/sync"
 
 # retrieve's scoping law (BACKLOG H8 / I14 G4 — the operator's RULED
@@ -22,6 +23,7 @@ class RetrieveScopingTest < Minitest::Test
 
     # the foreign quest OF THE SAME USER (the realistic cross-quest shape)
     @foreign_quest = conn[:quests].insert(
+      handle: IdentityFixtures.handle(:quest),
       user_id: @user_id, topic: "retrieve foreign quest fixture",
       web_call_budget: 16, token_budget: 1_000_000, spend_budget_usd: 1.0
     )

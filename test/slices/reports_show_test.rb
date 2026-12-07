@@ -2,6 +2,7 @@
 
 require_relative "../actions/action_test_helper"
 require_relative "../support/orchestrator_fixtures"
+require_relative "../support/identity_fixtures"
 require "json"
 
 # GET /quests/:quest_id/report — the report view (I16 Part 7): the version
@@ -52,14 +53,17 @@ class ReportsShowTest < Minitest::Test
                                     round_no: version_seq)
     session_id = PipelineFixtures.mint_session(conn, user_id: @tenancy[:user_id],
                                                quest_id: @tenancy[:quest_id], phase_id: phase_id)
-    vid = conn[:report_versions].insert(
+    vid = IdentityFixtures.handle(:report)
+    conn[:report_versions].insert(
+      id: vid,
       user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], version_seq: version_seq,
       synthesis_phase_id: phase_id, created_session_id: session_id, model: "test-model",
-      body_blob_key: "reports/#{SecureRandom.uuid}/v#{version_seq}.md",
+      body_blob_key: IdentityFixtures.body_key(conn, quest_id: @tenancy[:quest_id], report_handle: vid, version_seq: version_seq),
       body_sha256: "c" * 64, quest_fingerprint: pinned_fp, standing: standing
     )
-    Kquest::BlobUploader.store(StringIO.new("# the body v#{version_seq}\n[^1]"),
-                               kind: :report, report_version_id: vid)
+    Kquest::BlobUploader.store(StringIO.new("# the body v#{version_seq}\n[^1]"), kind: :report,
+                               quest_handle: IdentityFixtures.quest_handle(conn, @tenancy[:quest_id]),
+                               report_handle: vid, version_seq: version_seq)
     vid
   end
 

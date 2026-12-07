@@ -2,6 +2,7 @@
 
 require "securerandom"
 require "digest"
+require_relative "identity_fixtures"
 require_relative "mock_embeddings_server"
 
 # The pipeline suite's fixture mint (all keyless — the mock wire IS the wire).
@@ -31,7 +32,10 @@ module PipelineFixtures
   def mint_tenancy(conn, started_at: Time.now)
     user_id = conn[:users].insert(handle: "gh-#{SecureRandom.hex(6)}", github_uid: SecureRandom.uuid,
       username: "u#{SecureRandom.hex(6)}", name: "Pipeline Fixture", created_at: Time.now)
+    # I52 `report-identity`: `quests.handle` is NOT NULL, so the fixture names its
+    # identity the same way the door does. The uuid PK is untouched (§AC6).
     quest_id = conn[:quests].insert(user_id: user_id, topic: "Pipeline fixture quest #{SecureRandom.hex(4)}",
+      handle: IdentityFixtures.handle(:quest),
       web_call_budget: 16, token_budget: 1_000_000, spend_budget_usd: 1.0)
     phase_id = conn[:phases].insert(user_id: user_id, quest_id: quest_id, kind: "decompose")
     session_id = conn[:sessions].insert(user_id: user_id, quest_id: quest_id, phase_id: phase_id,

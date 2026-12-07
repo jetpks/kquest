@@ -27,11 +27,24 @@ class BlobUploaderTest < Minitest::Test
     assert_equal "raw/u-1/f-77", location
   end
 
-  def test_report_location_is_version_scoped
+  # ONE object space per quest (§2.7/§2.9): the DIRECTORY is the parent's
+  # handle, the FILENAME is the object's own, and the sequence is zero-padded to
+  # at least three because a handle deliberately carries no ordering (I52
+  # `report-identity` §AC3.1).
+  def test_report_location_is_the_quest_layout
     location = Kquest::BlobUploader.location_for(
-      :report, report_version_id: "rv-9"
+      :report, quest_handle: "quest-2NEpo7sxTq", report_handle: "report-2nepo7sxTQ",
+      version_seq: 3
     )
-    assert_equal "reports/rv-9", location
+    assert_equal "reports/quest-2NEpo7sxTq/v003-report-2nepo7sxTQ.md", location
+  end
+
+  def test_report_location_widens_the_sequence_past_three_digits
+    assert_equal "reports/quest-2NEpo7sxTq/v1000-report-2nepo7sxTQ.md",
+                 Kquest::BlobUploader.location_for(
+                   :report, quest_handle: "quest-2NEpo7sxTq",
+                   report_handle: "report-2nepo7sxTQ", version_seq: 1000
+                 )
   end
 
   def test_unknown_kind_is_refused
