@@ -2,6 +2,7 @@
 
 require_relative "../../../lib/kquest/queries/chapter_map"
 require_relative "../../../lib/kquest/queries/claim_grade"
+require_relative "../../../lib/kquest/queries/contracted_outline"
 require_relative "../../../lib/kquest/ui/claim_grades"
 
 module Graph
@@ -50,7 +51,12 @@ module Graph
           # on-path / filed split — additive; the landed inspector props ride.
           chapters: map[:chapters].map { |ch| ch.merge(grades: grades.fetch(ch[:id], Kquest::Queries::ClaimGrade::EMPTY)) },
           split: map[:split],
-          grade_labels: Kquest::Ui::ClaimGrades.labels
+          grade_labels: Kquest::Ui::ClaimGrades.labels,
+          # The DOCUMENT (I49 `contracted-outline`; BRIEF §3, §6 L22): the
+          # quest's contracted outline from the ONE reader — the same value
+          # the other page hands its page. Nothing here derives an address, a
+          # θ, a partition or a count.
+          outline: Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: quest_id)
         }
       end
 

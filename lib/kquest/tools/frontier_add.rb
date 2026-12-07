@@ -93,6 +93,17 @@ module Kquest
           refuse("frontier_add", "score-range")
         end
 
+        # A STANCE DESCRIBES AN EDGE (I49 `contracted-outline` S7.2): a
+        # stance named with NO parent is refused HERE — before the parent
+        # resolution, so a BOGUS stance with no parent is this class and not
+        # `expansion-unknown` (the missing parent is the fault that matters).
+        # Before I49 the argument was silently DROPPED at the insert: nothing
+        # refused, nothing taught, the row landed with all three stance
+        # columns NULL.
+        if args.key?(:expansion) && !args.key?(:parent)
+          refuse("frontier_add", "expansion-without-parent", got: args[:expansion].to_s)
+        end
+
         # The parent question first (it decides whether a chapter may be
         # named at all), then the chapter (the structural referent), then the
         # claim — the `frontier_file` order, extended by one.
@@ -106,8 +117,10 @@ module Kquest
                  chapter: args[:chapter_position].to_s)
         end
 
-        # The stance is required WITH the parent and forbidden without it
-        # (the DDL's `ck_frontier_expansion_provenance`, taught in-band).
+        # The stance is required WITH `parent=` and REFUSED without it by
+        # `expansion-without-parent` (above) — the DDL's
+        # `ck_frontier_expansion_provenance` is the row-level backstop, and
+        # the tool teaches before the write.
         stance = resolve_stance!(args) if parent
         if parent && !args.key?(:reason)
           refuse("frontier_add", "expansion-reason-required", alias: question_alias(parent))

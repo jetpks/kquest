@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../../../lib/kquest/queries/claim_grade"
+require_relative "../../../lib/kquest/queries/contracted_outline"
 require_relative "../../../lib/kquest/queries/surprise_sample"
 require_relative "../../../lib/kquest/ui/claim_grades"
 
@@ -60,7 +61,12 @@ module Reports
           binding_index: binding(user, quest_id, standing),
           staleness: staleness(quest_id, standing),
           stop_markers: stop_markers(quest_id),
-          view: grade_view(quest_id, has_report: !versions[:rows].empty?)
+          view: grade_view(quest_id, has_report: !versions[:rows].empty?),
+          # The DOCUMENT (I49 `contracted-outline`; BRIEF §3, §6 L22): the
+          # quest's contracted outline from the ONE reader — the same value
+          # the other page hands its page. Nothing here derives an address, a
+          # θ, a partition or a count.
+          outline: Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: quest_id)
         }
       end
 
