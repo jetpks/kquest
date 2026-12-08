@@ -26,8 +26,8 @@ module StatementCounter
     end
 
     # Sequel's log_duration prefixes each line with "(0.000123s) "; ROM's
-    # relation instrumentation wraps it again with a "(source: …) " frame.
-    # Strip both so the strings are the SQL itself.
+    # relation instrumentation wraps the SQL again with a "(source: …) "
+    # frame. Strip both (in that order) so the strings are the SQL itself.
     def info(message) = record(message)
     def warn(message) = record(message)
     def error(message) = record(message)
@@ -37,7 +37,8 @@ module StatementCounter
 
     private
 
-    FRAME = /\A\(\d+\.\d+s\) |\A\(source: .*?\) (?=(SELECT|INSERT|UPDATE|DELETE|BEGIN|COMMIT|SAVEPOINT|ROLLBACK|RELEASE)\b)/
+    STATEMENT = /(?=(SELECT|INSERT|UPDATE|DELETE|BEGIN|COMMIT|SAVEPOINT|ROLLBACK|RELEASE)\b)/
+    FRAME = /\A(?:\(\d+\.\d+s\) )?(?:\(source: .*?\) )?#{STATEMENT}/
     # Inline timestamp literals (Sequel renders Time args as quoted SQL).
     INSTANT = /'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?[+-]\d{2}:?\d{2}'/
 
