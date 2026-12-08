@@ -64,7 +64,7 @@ CALIBRATED_FLOOR = 0.8387
 
 conn = Kquest::App["db.gateway"].connection
 
-# --- phase_transitions (62 rows, file order = ordinal 1..62; every any-* row is
+# --- phase_transitions (77 rows, file order = ordinal 1..77; every any-* row is
 # --- written BELOW every specific row — the first applicable row fires, so a
 # --- kind-specific budget row must sit above the wildcard; I21 reorder law) ---
 transitions_header = %w[from_phase event guard to_phase phase_kind_exit evidence]
@@ -752,7 +752,11 @@ PHASE_TASK_TEXTS = {
      "corpus ordinals [^n] — n is the source's C<n> staging ordinal exactly " \
      "as source_list lists it (the source_list order IS the citation index: " \
      "one quest-wide table, never a per-section count and never an evidence " \
-     "E<n>); imports explicitly marked, never silent, R-026/R-027).",
+     "E<n>); imports explicitly marked, never silent, R-026/R-027). " \
+     "FINISH CONDITION: this phase ENDS only with a STANDING BOUND version — " \
+     "report_draft each section, then report_bind, and only then end with " \
+     "your summary; a text-only ending before a version is bound is refused " \
+     "in-turn.",
      "I06 §9.4 (the synthesis Task line; context is CONSTRUCTED, never " \
      "inherited — I02 DR-11) — amended 2026-12-04 (I02 DR-19, a logged " \
      "instrument change: the prompt is a versioned instrument, truth quest " \
@@ -760,7 +764,14 @@ PHASE_TASK_TEXTS = {
      "[^n] as the n-th source of the quest's citation index (I02 §9 steps " \
      "1 and 4 — the source_list C<n> order); two fresh quests' syntheses " \
      "followed the text — per-section counts, evidence aliases — so the " \
-     "row now names the convention and points at source_list"],
+     "row now names the convention and points at source_list; amended " \
+     "2026-12-08 by I56 stop-dial-conformance, a logged instrument change " \
+     "(BRIEF §6 L10, §6 L14; notes/finding-20261207T1016Z-depth-synthesis-" \
+     "died-without-a-bound-report.md — the finish condition was taught " \
+     "nowhere, so the correct refusal landed only after the attempt could " \
+     "no longer be saved): the FINISH CONDITION sentence names binding a " \
+     "standing version as the condition of finishing — every other clause " \
+     "is byte-identical"],
   "phase_task_text.verification" =>
     [nil,
      "Path-checking (sample derivation paths; every assertion's path reaches " \

@@ -8,7 +8,7 @@ require_relative "../test_helper"
 # subject was the v2 table (eight mode-guarded rows, two `budget-done` rows,
 # two `*-build` rows), and the retired guards no longer exist to compare. What
 # SURVIVES is the law the census existed for, and it is re-earned here against
-# the 69-row table `config/db/seeds/transitions.tsv` seeds:
+# the 77-row table `config/db/seeds/transitions.tsv` seeds:
 #
 #   * evaluate_transition fires the FIRST applicable row in ordinal order, so
 #     every specific row sits ABOVE every `any-*` row and no specific row can
@@ -26,7 +26,7 @@ require_relative "../test_helper"
 class TransitionReorderCensusTest < Minitest::Test
   # The iteration base — the file every "byte-identical to the base" claim in
   # this lane reads (never this worktree's own edits).
-  BASE_SHA = "739b10f"
+  BASE_SHA = "d2a71d7"
   BASE_KINDS = %w[briefing-init decompose frontier-build descent descent-drain settle corroborate
                   synthesis verification].freeze
   EVENTS = %w[phase_complete graph_invalid transcript_ceiling slow_stall_unattended
@@ -34,6 +34,8 @@ class TransitionReorderCensusTest < Minitest::Test
   # The base's alive-and-dead labels this iteration retires from the ROWS.
   RETIRED_LABELS = %w[budget-done explore-build survey-build].freeze
   NEW_LABELS = %w[theta-band-handoff map-promote].freeze
+  # I56's two appended labels (§S1.5) — admitted after I47's two, in order.
+  LANE_LABELS = %w[map-empty-exit staged-wait].freeze
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
@@ -64,20 +66,20 @@ class TransitionReorderCensusTest < Minitest::Test
     end
   end
 
-  def test_the_table_is_69_rows_and_the_base_is_the_62_row_file
-    assert_equal 62, base_rows.size, "the base commit's table (#{BASE_SHA})"
-    assert_equal 69, live_rows.size, "the frozen 69-row table (§S1.3)"
+  def test_the_table_is_77_rows_and_the_base_is_the_69_row_file
+    assert_equal 69, base_rows.size, "the base commit's table (#{BASE_SHA})"
+    assert_equal 77, live_rows.size, "the frozen 77-row table (I56 §S1)"
     assert_equal 8, base_rows.count { |r| wildcard?(r) }
     assert_equal 8, live_rows.count { |r| wildcard?(r) }
   end
 
   def test_every_wildcard_row_sits_below_every_specific_row_in_its_base_order
     wild = live_rows.each_with_index.select { |row, _| wildcard?(row) }
-    assert_equal (61..68).to_a, wild.map(&:last), "ordinals 62..69 are the wildcard block"
+    assert_equal (69..76).to_a, wild.map(&:last), "ordinals 70..77 are the wildcard block"
     assert_equal base_rows.select { |r| wildcard?(r) }, wild.map(&:first),
                  "the eight base wildcard rows, byte-identical and in their base relative order"
     specifics = live_rows.reject { |r| wildcard?(r) }
-    assert_equal 61, specifics.size, "ordinals 1..61 are all specific rows"
+    assert_equal 69, specifics.size, "ordinals 1..69 are all specific rows"
   end
 
   # THE STRUCTURAL LAW the reorder exists for: at base no (kind, event) pair
@@ -141,12 +143,12 @@ class TransitionReorderCensusTest < Minitest::Test
   # serves AND this iteration. The kept rows' cells are the base's, untouched.
   def test_every_new_or_re_guarded_row_declares_its_authority
     changed = live_rows.reject { |r| base_rows.include?(r) }
-    assert_equal 22, changed.size, "8 re-guarded + 14 new (§S1.3)"
+    assert_equal 15, changed.size, "3 re-guarded + 4 drained rows replaced by 12 (I56 §S1.1/§S1.2/§S1.3)"
     changed.each do |r|
-      refute_match(/bare_claims/, r[2], "no θ row carries a zeros clause")
+      refute_match(/bare_claims/, r[2], "no changed row carries a zeros clause")
       assert_match(/BRIEF §6 L(3|5|6|14)/, r[5],
                    "#{r[0]} / #{r[1]} → #{r[3]}: the row cites the amended BRIEF law it serves")
-      assert_includes r[5], "I47 theta-replaces-mode",
+      assert_includes r[5], "I56 stop-dial-conformance",
                       "#{r[0]} / #{r[1]} → #{r[3]}: the row names this iteration"
       refute_match(/read exactly once at entry/, r[5],
                    "no evidence cell repeats the retired entry-once claim (AC5)")
@@ -167,10 +169,12 @@ class TransitionReorderCensusTest < Minitest::Test
                       "WHERE conname = 'ck_phase_transitions_phase_kind_exit' " \
                       "AND conrelid = 'phase_transitions'::regclass").first.fetch(:def)
     labels = defn.scan(/'([a-z0-9-]+)'::text/).flatten
-    (RETIRED_LABELS + NEW_LABELS).each do |label|
+    (RETIRED_LABELS + NEW_LABELS + LANE_LABELS).each do |label|
       assert_includes labels, label, "#{label}: the widened CHECK admits it"
     end
-    assert_equal 28, labels.size, "the base's 26 labels + theta-band-handoff + map-promote"
+    assert_equal 30, labels.size,
+                 "the base's 26 labels + theta-band-handoff + map-promote + map-empty-exit + staged-wait"
+    assert_equal LANE_LABELS, labels.last(2), "I56's two labels are appended last"
   end
 
   def test_quest_done_keeps_its_single_remaining_route

@@ -93,7 +93,10 @@ class TextsTest < Minitest::Test
     # `position-unknown` (move_to), propose `actor-unknown` (the actor argument) —
     # 122 + 4 = 126. `not-proposed`'s line GREW (both lifecycles taught) and its
     # class is unchanged, so the count moves by the four NEW sections only.
-    assert_equal 126, Kquest::Tools::Texts.tool_names
+    # 126 → 127 (I56 `stop-dial-conformance`): report_bind gains
+    # `finish-requires-bound-version` (§S5.1) — the in-turn finish refusal's
+    # frozen line, rendered only through Texts.refusal.
+    assert_equal 127, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

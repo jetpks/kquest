@@ -409,14 +409,26 @@ class ExplorePhaseTest < Minitest::Test
 
     dry = preview
     assert_equal "synthesis", dry.fetch(:transition).fetch(:to_phase)
-    assert_equal "queue-drained-exit", exit_label(dry)
+    assert_equal "map-empty-exit", exit_label(dry)
 
     assert_equal :entered, boundary(phase_id), "the work ends at the report, not at a wander"
+    # the blind-spot note rides the four-part stop shape (I56 §S2.2): the
+    # marker lands on the BOUNDARY phase's result, keyed on the row's exit.
+    stop_marker = JSON.parse(conn[:phases].where(id: phase_id).get(Sequel.lit("result::text")))["stop"]
+    assert_equal "map-empty-exit", stop_marker["rule_id"]
+    assert stop_marker["reason"].start_with?("map empty, budget unspent"),
+           "the reason is the frozen blind-spot note"
+    assert_includes stop_marker["reason"], "0 open question(s)",
+                    "the residue (v_frontier_open) is named, never silent"
   end
 
   # The table's band shape, read from the live seeds: the repeat row first in
-  # every band, then that band's θ re-route rows, then the churn promote row,
-  # then the drained row — and every specific row above every any-* row.
+  # every band, then that band's θ re-route rows, then the churn promote row
+  # (absent for survey — the map band itself), then the three-shape drain —
+  # staged-wait, the scope-complete drained row, the churn map-empty row
+  # (I56 §S1.2's D1 order: a staged row blocks a terminus, never work) — and
+  # every specific row above every any-* row. The drained rows NAME the
+  # terminus axis: the queue alone no longer ends a quest.
   def test_each_band_block_is_ordered_repeat_reroutes_churn_then_drained
     rows = conn[:phase_transitions].order(:ordinal).to_a
     first_wildcard = rows.index { |r| r[:from_phase].start_with?("any-") }
@@ -428,13 +440,22 @@ class ExplorePhaseTest < Minitest::Test
       assert_equal "#{kind}-repeat", block.first[:phase_kind_exit]
       reroutes = block.select { |r| r[:phase_kind_exit] == "theta-band-handoff" }
       promotes = block.select { |r| r[:phase_kind_exit] == "map-promote" }
-      drained = block.select { |r| r[:guard] == "#{queue} = 0" }
+      staged = block.select { |r| r[:phase_kind_exit] == "staged-wait" }
+      drained = block.select { |r| r[:guard] == "#{queue} = 0 AND quest_stop = scope-complete" }
+      map_empty = block.select { |r| r[:phase_kind_exit] == "map-empty-exit" }
       refute_empty reroutes, "#{kind}: the band's θ re-route rows"
-      assert_equal 1, drained.size, "#{kind}: exactly one drained row"
+      assert_equal 1, drained.size, "#{kind}: exactly one drained row, and it reads the axis"
       assert_equal "synthesis", drained.first[:to_phase]
       assert_equal "queue-drained-exit", drained.first[:phase_kind_exit]
-      reroutes.each { |r| assert_operator rows.index(r), :<, rows.index(drained.first) }
-      promotes.each { |r| assert_operator rows.index(r), :<, rows.index(drained.first) }
+      assert_equal 1, staged.size, "#{kind}: the staged-wait row"
+      assert_equal "paused", staged.first[:to_phase]
+      assert_equal 1, map_empty.size, "#{kind}: the churn map-empty terminus"
+      assert_equal "synthesis", map_empty.first[:to_phase]
+      refute_match(/quest_theta/, drained.first[:guard], "#{kind}: no terminus row names θ")
+      reroutes.each { |r| assert_operator rows.index(r), :<, rows.index(staged.first) }
+      promotes.each { |r| assert_operator rows.index(r), :<, rows.index(staged.first) }
+      assert_operator rows.index(staged.first), :<, rows.index(drained.first)
+      assert_operator rows.index(drained.first), :<, rows.index(map_empty.first)
       block.each { |r| assert_operator rows.index(r), :<, first_wildcard, "#{kind}: above every any-* row" }
     end
   end
@@ -456,35 +477,67 @@ class ExplorePhaseTest < Minitest::Test
     end
   end
 
-  # ── (vii) the cap is a horizon for the work kinds ────────────────────
+  # ── (vii) the cap is a horizon for the work kinds — and, since I56, part
+  # of churn's budget: the operator RULED (2026-12-07, finding-20261207T0605Z)
+  # "the phase cap is part of the budget", so the kind's own cap row re-guarded
+  # on `quest_stop = scope-complete` (§S1.3) pauses ONLY the scope-complete
+  # checkpoint; a CHURN crossing falls through to the any-work-phase wildcard
+  # and routes to synthesis.
 
-  { "explore" => "scope-complete", "survey" => "churn" }.each do |kind, stop|
-    define_method("test_the_phase_cap_pauses_for_a_#{kind}_phase_and_the_retry_row_still_fires") do
-      dial(theta: "breadth", stop: stop)
-      phase_id = plant(kind, at: Time.now - 100)
-      conn[:quests].where(id: @quest_id)
-                   .update(process_config: Sequel.lit("?::jsonb", JSON.generate("quest.max_phases" => 1)))
-      fresh_runner
+  define_method("test_the_phase_cap_pauses_for_a_explore_phase_and_the_retry_row_still_fires") do
+    dial(theta: "breadth", stop: "scope-complete")
+    phase_id = plant("explore", at: Time.now - 100)
+    conn[:quests].where(id: @quest_id)
+                 .update(process_config: Sequel.lit("?::jsonb", JSON.generate("quest.max_phases" => 1)))
+    fresh_runner
 
-      dry = preview(event: "phase_cap")
-      assert_equal "paused", dry.fetch(:transition).fetch(:to_phase), "the kind's own cap row, not the wildcard"
-      assert_equal "pause-and-present", exit_label(dry)
+    dry = preview(event: "phase_cap")
+    assert_equal "paused", dry.fetch(:transition).fetch(:to_phase), "the kind's own cap row, not the wildcard"
+    assert_equal "pause-and-present", exit_label(dry)
 
-      assert_equal :paused, boundary(phase_id, event: "phase_cap")
-      assert_equal "paused", quest_row[:state]
-      assert_empty conn[:phases].where(quest_id: @quest_id, kind: "synthesis"),
-                   "SR-01's any-work-phase phase_cap → synthesis wildcard is NOT reached"
-      note = lifecycle_notes.last
-      assert_match(/SR-01/, note, "the loud line names the rule")
-      assert_match(/route: pause-and-present/, note, "the loud line carries the pause route")
-      refute_match(/no transition row matched/, note)
+    assert_equal :paused, boundary(phase_id, event: "phase_cap")
+    assert_equal "paused", quest_row[:state]
+    assert_empty conn[:phases].where(quest_id: @quest_id, kind: "synthesis"),
+                 "SR-01's any-work-phase phase_cap → synthesis wildcard is NOT reached"
+    note = lifecycle_notes.last
+    assert_match(/SR-01/, note, "the loud line names the rule")
+    assert_match(/route: pause-and-present/, note, "the loud line carries the pause route")
+    refute_match(/no transition row matched/, note)
 
-      conn[:quests].where(id: @quest_id)
-                   .update(process_config: Sequel.lit("?::jsonb", JSON.generate("phase.retry_cap" => 0)))
-      fresh_runner
-      assert_equal :paused, boundary(phase_id, event: "retry_cap_exhausted"),
-                   "SR-08 (any-phase retry_cap_exhausted → paused) still routes"
-    end
+    conn[:quests].where(id: @quest_id)
+                 .update(process_config: Sequel.lit("?::jsonb", JSON.generate("phase.retry_cap" => 0)))
+    fresh_runner
+    assert_equal :paused, boundary(phase_id, event: "retry_cap_exhausted"),
+                 "SR-08 (any-phase retry_cap_exhausted → paused) still routes"
+  end
+
+  define_method("test_the_phase_cap_is_budget_for_a_churn_survey_phase_and_the_retry_row_still_fires") do
+    dial(theta: "breadth", stop: "churn")
+    phase_id = plant("survey", at: Time.now - 100)
+    conn[:quests].where(id: @quest_id)
+                 .update(process_config: Sequel.lit("?::jsonb", JSON.generate("quest.max_phases" => 1)))
+    fresh_runner
+
+    dry = preview(event: "phase_cap")
+    assert_equal "synthesis", dry.fetch(:transition).fetch(:to_phase),
+                 "the re-guarded cap row does not match churn — the wildcard does"
+    assert_equal "route-to-synthesis", exit_label(dry)
+
+    assert_equal :entered, boundary(phase_id, event: "phase_cap"),
+                 "the phase cap counts as budget for churn (BACKLOG V3-lead's contrast)"
+    assert_equal "active", quest_row[:state], "churn keeps digging"
+    refute_empty conn[:phases].where(quest_id: @quest_id, kind: "synthesis"),
+                 "a synthesis round is minted"
+    stop_marker = JSON.parse(conn[:phases].where(id: phase_id).get(Sequel.lit("result::text")))["stop"]
+    assert_equal "SR-01", stop_marker["rule_id"], "the sweep's rule rides the marker"
+    assert_equal "route-to-synthesis", stop_marker["route"]
+
+    conn[:quests].where(id: @quest_id)
+                 .update(process_config: Sequel.lit("?::jsonb", JSON.generate("phase.retry_cap" => 0)))
+    conn[:quests].where(id: @quest_id).update(state: "active")
+    fresh_runner
+    assert_equal :paused, boundary(phase_id, event: "retry_cap_exhausted"),
+                 "SR-08 (any-phase retry_cap_exhausted → paused) still routes"
   end
 
   # ── (viii) the prompt: the band's shape and the kind's queue ─────────

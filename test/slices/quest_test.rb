@@ -55,23 +55,29 @@ class SlicesQuestTest < Minitest::Test
   # the seeded rows come back in file order (I21 moved every any-* row below
   # every specific row, so the wildcard block is last; I47
   # `theta-replaces-mode` made the table 69 rows: the θ entry/hand-off rows,
-  # the band re-routes and the map-promote rows, with the build loop θ-free).
+  # the band re-routes and the map-promote rows, with the build loop θ-free;
+  # I56 `stop-dial-conformance` makes it 77: each band's drained row becomes
+  # three (staged-wait → scope-complete drained → churn map-empty), the
+  # three checkpoint rows re-guard on quest_stop = scope-complete).
   def test_phase_transitions_repo_reads_seeded_rows_in_file_order
     rows = slice["repos.phase_transitions_repo"]
              .phase_transitions.order(:ordinal).to_a
     # I01 DR-32 (I30 remediate): the six return rows at 56..61; ENTRY 4b
     # `budget-enforcement` (R-13) puts the build's budget-pause row at 33
-    # (I47 moved it below the θ hand-offs); the zeros-refusal route row
-    # follows at 62, above the byte-unchanged stop-loud row at 63.
-    assert_equal 69, rows.size
+    # (I47 moved it below the θ hand-offs). I56's +8 shift (two new rows per
+    # band above them) moves all of them: the return rows to 64..69, the
+    # budget-pause row to 41 (with its leading quest_stop conjunct), and
+    # the zeros-refusal route row to 70, above the byte-unchanged stop-loud
+    # row at 71.
+    assert_equal 77, rows.size
     assert_equal 1, rows.first.ordinal
     assert_equal "briefing-init", rows.first.from_phase
-    assert_equal "remediated-return", rows[55].phase_kind_exit
-    assert_equal "decompose", rows[32].from_phase
-    assert_equal "paused", rows[32].to_phase
-    assert_equal "graph_invalid", rows[61].event
-    assert_equal "remediate", rows[61].to_phase
-    assert_equal "stopped", rows[62].to_phase
-    assert_equal 69, rows.last.ordinal
+    assert_equal "remediated-return", rows[63].phase_kind_exit
+    assert_equal "decompose", rows[40].from_phase
+    assert_equal "paused", rows[40].to_phase
+    assert_equal "graph_invalid", rows[69].event
+    assert_equal "remediate", rows[69].to_phase
+    assert_equal "stopped", rows[70].to_phase
+    assert_equal 77, rows.last.ordinal
   end
 end

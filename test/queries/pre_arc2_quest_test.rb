@@ -208,8 +208,10 @@ class PreArc2QuestTest < Minitest::Test
                       .each_with_index.count { |l, i| i.positive? && !l.strip.empty? }
     stops = File.readlines(File.join(root, "config/db/seeds/stop-rules.tsv"))
                 .each_with_index.count { |l, i| i.positive? && !l.strip.empty? }
-    assert_equal [11, 69, 19], [kinds, transitions, stops],
-                 "no new phase kind, transition row or stop rule (§AC9's census)"
+    # I56 `stop-dial-conformance` moved the transition rows 69 → 77 (each
+    # band's drained row became three); the kinds and stop rules do not move.
+    assert_equal [11, 77, 19], [kinds, transitions, stops],
+                 "no new phase kind or stop rule; the transition census reads 77 (§AC9's census)"
   end
 end
 

@@ -93,14 +93,14 @@ module Kquest
           refuse("frontier_add", "score-range")
         end
 
-        # A STANCE DESCRIBES AN EDGE (I49 `contracted-outline` S7.2): a
-        # stance named with NO parent is refused HERE — before the parent
-        # resolution, so a BOGUS stance with no parent is this class and not
-        # `expansion-unknown` (the missing parent is the fault that matters).
-        # Before I49 the argument was silently DROPPED at the insert: nothing
-        # refused, nothing taught, the row landed with all three stance
-        # columns NULL.
-        if args.key?(:expansion) && !args.key?(:parent)
+        # A STANCE DESCRIBES AN EDGE (I49 `contracted-outline` S7.2; I56 §S7.2):
+        # a stance named with NEITHER a parent NOR a chapter filing is refused
+        # HERE — the MAP-ROOT pose, the one shape the three-arm CHECK gives no
+        # triple (`ck_frontier_expansion_provenance`'s first arm). Before I49
+        # the argument was silently DROPPED at the insert; since I56 the two
+        # edge shapes (a descent, parent=; a root filing, chapter_position=)
+        # both carry the stance, so this class fires only on the map root.
+        if args.key?(:expansion) && !args.key?(:parent) && !args.key?(:chapter_position)
           refuse("frontier_add", "expansion-without-parent", got: args[:expansion].to_s)
         end
 
@@ -117,11 +117,13 @@ module Kquest
                  chapter: args[:chapter_position].to_s)
         end
 
-        # The stance is required WITH `parent=` and REFUSED without it by
-        # `expansion-without-parent` (above) — the DDL's
-        # `ck_frontier_expansion_provenance` is the row-level backstop, and
-        # the tool teaches before the write.
-        stance = resolve_stance!(args) if parent
+        # The stance is required on BOTH edge shapes — with `parent=` (the
+        # descent, landed) and with `chapter_position=` (the root filing,
+        # I56 §S7.2, whose reason law fires AFTER the agent gate below) — and
+        # REFUSED without an edge by `expansion-without-parent` (above). The
+        # DDL's `ck_frontier_expansion_provenance` is the row-level backstop,
+        # and the tool teaches before the write.
+        stance = resolve_stance!(args) if args.key?(:expansion) && (parent || args.key?(:chapter_position))
         if parent && !args.key?(:reason)
           refuse("frontier_add", "expansion-reason-required", alias: question_alias(parent))
         end
@@ -143,15 +145,30 @@ module Kquest
                  located: "\"#{need}\" on #{entry_ref(existing)}")
         end
 
+        # THE STANCE'S SETTER IS THE SESSION'S DRIVER (I56 §S7.2c) on both
+        # edge shapes — an operator-driver session records the operator's own
+        # stance; any other session records the model's. The filing's
+        # `chapter_set_by: "model"` literal is LANDED and not moved (§S10).
+        setter = session[:driver] == "operator" ? "operator" : "model"
         filing = if chapter
-                   {chapter_id: chapter[:id], chapter_set_by: "model",
-                    chapter_reason: reason.empty? ? "posed beside chapter #{chapter.fetch(:position)}" : reason}
+                   base = {chapter_id: chapter[:id], chapter_set_by: "model",
+                           chapter_reason: reason.empty? ? "posed beside chapter #{chapter.fetch(:position)}" : reason}
+                   # the ROOT FILING records the stance it chose (migration 43's
+                   # third arm) — with `reason=` REQUIRED for a stanced filing
+                   # (§S7.2b: AFTER the agent gate, so the agent's fault is
+                   # `addition-is-a-proposal`, never the reason)
+                   if args.key?(:expansion)
+                     base.merge(expansion_kind: stance, expansion_set_by: setter,
+                                expansion_reason: reason)
+                   else
+                     base
+                   end
                  else
                    {}
                  end
         descent = if parent
                     {parent_id: parent.fetch(:id), expansion_kind: stance,
-                     expansion_set_by: "model", expansion_reason: reason}
+                     expansion_set_by: setter, expansion_reason: reason}
                   else
                     {}
                   end
@@ -168,6 +185,16 @@ module Kquest
           refuse("frontier_add", "addition-is-a-proposal", chapter: chapter.fetch(:position),
                  call: "propose question=\"…\" chapter_position=#{chapter.fetch(:position)} " \
                        "expansion=aspect|refinement|rival reason=\"…\" operator_asked=false")
+        end
+        # §S7.2(b): the stanced FILING's reason law — AFTER `addition-is-a-
+        # proposal`, which keeps its landed position and still fires for an
+        # agent regardless of the stance's completeness (the agent's fix is
+        # `propose`); an operator-driver session must give the stance its why.
+        if chapter && args.key?(:expansion) && !args.key?(:reason)
+          refuse("frontier_add", "expansion-reason-required", alias: "ch.#{chapter.fetch(:position)}")
+        end
+        if chapter && args.key?(:expansion) && reason.empty?
+          refuse("frontier_add", "expansion-reason-required", alias: "ch.#{chapter.fetch(:position)}")
         end
 
         id = conn[:frontier_entries].insert_conflict(do_nothing: true).insert(

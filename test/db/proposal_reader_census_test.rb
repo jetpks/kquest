@@ -57,7 +57,13 @@ class ProposalReaderCensusTest < Minitest::Test
     # (`state = 'active'`): a staged or retired chapter is not scope (BRIEF §6
     # L3). `OperatorWrite.finalize_briefing!` calls this reader for the guard
     # rather than counting itself, which is why that module is NOT a row here.
-    "lib/kquest/queries/briefing_state.rb"                => [32]
+    "lib/kquest/queries/briefing_state.rb"                => [32],
+    # I56 `stop-dial-conformance` (Spec §S2.1, AC7): the ONE staged-count
+    # reader — `v_staged_proposals` resolves only through it (chapters in
+    # `proposed` PLUS frontier_entries in `proposed`; the pace's anchored
+    # count is a different question and is not re-pointed). The
+    # `staged-wait` rows' guard and the frozen pause reason both read it.
+    "lib/kquest/queries/staged_proposals.rb"              => [33]
   }.freeze
 
   DELETED = %w[lib/kquest/queries/chapter_seed.rb

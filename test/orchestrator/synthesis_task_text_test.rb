@@ -44,6 +44,17 @@ class SynthesisTaskTextTest < Minitest::Test
     assert_includes @text, "imports explicitly marked, never silent, R-026/R-027).", "the closing clause is byte-identical"
   end
 
+  # I56 §S5.2: the finish condition is TAUGHT FIRST (the depth-synthesis
+  # finding — the correct refusal used to land only after the attempt could
+  # no longer be saved). Every earlier clause is byte-identical.
+  def test_the_text_carries_the_finish_condition
+    assert_includes @text,
+                    "FINISH CONDITION: this phase ENDS only with a STANDING BOUND version — " \
+                    "report_draft each section, then report_bind, and only then end with " \
+                    "your summary; a text-only ending before a version is bound is refused in-turn.",
+                    "the finish sentence rides after the closing clause"
+  end
+
   def test_the_ambiguous_phrase_is_gone_from_the_text
     refute_includes @text, "local ordinals",
                     "the phrase two fresh quests' syntheses read as per-section counts"
@@ -55,6 +66,11 @@ class SynthesisTaskTextTest < Minitest::Test
     assert_includes @provenance, "amended 2026-12-04 (I02 DR-19, a logged instrument change"
     assert_includes @provenance, "truth quest K69"
     assert_includes @provenance, "source_list"
+    # I56 §S5.2: the amendment is APPENDED — the landed provenance stays.
+    assert_includes @provenance, "amended 2026-12-08 by I56 stop-dial-conformance, a logged instrument change"
+    assert_includes @provenance, "BRIEF §6 L10, §6 L14"
+    assert_includes @provenance, "finding-20261207T1016Z-depth-synthesis-died-without-a-bound-report.md"
+    assert_includes @provenance, "every other clause is byte-identical"
   end
 
   def test_no_other_task_text_row_carries_the_ambiguous_phrase

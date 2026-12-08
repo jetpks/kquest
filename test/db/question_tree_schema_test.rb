@@ -169,12 +169,47 @@ class QuestionTreeSchemaTest < Minitest::Test
     assert_match(/ck_frontier_parent_exclusive/, err.message)
   end
 
-  def test_a_stance_without_a_parent_is_unrepresentable
+  # I56 `stop-dial-conformance` (§S6): the two-arm law narrowed to the MAP
+  # ROOT — the shape with neither parent nor chapter. A ROOT FILING
+  # (chapter_id SET, parent_id NULL) now carries the triple all-set with a
+  # non-blank reason, exactly the `parent_id IS NOT NULL` arm's form
+  # (migration 43's third arm); a map root is still refused one.
+  def test_a_stance_without_a_parent_or_chapter_is_unrepresentable
     err = rejected(Sequel::CheckConstraintViolation) do
-      question(need: "a stance with no parent", expansion_kind: "aspect",
+      question(need: "a stance with no parent and no chapter", expansion_kind: "aspect",
                expansion_set_by: "model", expansion_reason: "why")
     end
     assert_match(/ck_frontier_expansion_provenance/, err.message)
+  end
+
+  def test_a_root_filing_now_carries_the_stance_it_chose
+    chapter_id = conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: 1,
+                                        title: "c", state: "active")
+    id = question(need: "a stanced root filing", chapter_id: chapter_id,
+                  expansion_kind: "rival", expansion_set_by: "operator",
+                  expansion_reason: "the mover chose a rival line")
+    row = conn[:frontier_entries].where(id: id).first
+    assert_equal "rival", row[:expansion_kind]
+    assert_equal "operator", row[:expansion_set_by]
+    assert_equal "the mover chose a rival line", row[:expansion_reason]
+    assert_equal chapter_id, row[:chapter_id]
+    assert_nil row[:parent_id]
+  end
+
+  def test_a_partial_triple_stays_unrepresentable_on_every_shape
+    chapter_id = conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: 2,
+                                        title: "c2", state: "active")
+    root = question(need: "a root")
+    rejected(Sequel::CheckConstraintViolation) do
+      question(need: "root filing, kind only", chapter_id: chapter_id, expansion_kind: "aspect")
+    end
+    rejected(Sequel::CheckConstraintViolation) do
+      question(need: "root filing, blank reason", chapter_id: chapter_id,
+               expansion_kind: "aspect", expansion_set_by: "model", expansion_reason: "   ")
+    end
+    rejected(Sequel::CheckConstraintViolation) do
+      question(need: "descent, partial", parent_id: root, expansion_kind: "aspect")
+    end
   end
 
   def test_a_parent_without_a_stance_is_unrepresentable

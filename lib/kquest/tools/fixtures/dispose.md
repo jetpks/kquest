@@ -14,13 +14,15 @@ staged row never became anything, so there is nothing to retire, and the
 audit row is the record.
 
 At accept the operator may OVERRIDE the stance — `expansion=` with
-`reason=` — on the two shapes that carry one: a root CHAPTER
-(`chapters.expansion_*`) and a DESCENT (`frontier_entries.expansion_*`). The
-columns then say `expansion_set_by=operator` with the operator's own why. A
-read never rewrites it, and a later `edit` of an unrelated field leaves it
-alone. A ROOT-LEVEL filing has no edge to carry a stance, so an override there
-is refused: accept it as it was proposed — its `chapter_reason` is the why, and
-the stance the proposer chose is in the audited call.
+`reason=` — on the three shapes that carry one: a root CHAPTER
+(`chapters.expansion_*`), a DESCENT (`frontier_entries.expansion_*` with
+`parent_id`), and — since I56 — a ROOT FILING (`chapter_id` SET with
+`parent_id` NULL, whose proposer's stance rides the same triple). The columns
+then say `expansion_set_by=operator` with the operator's own why. A read never
+rewrites it, and a later `edit` of an unrelated field leaves it alone. A MAP
+ROOT — `parent_id` and `chapter_id` both NULL — has no edge to carry a stance,
+so an override there is refused: accept it as it was proposed — the CHECK's
+first arm gives the map root no triple, and nothing hangs from it yet.
 
 `disposition=retire` takes an ACCEPTED chapter to `retired` and
 `disposition=restore` takes it back to `active`. A retired chapter is NOT owed
@@ -109,7 +111,7 @@ EVIDENCE: config/db/migrate/20261202040000_add_chapters.rb § fk_frontier_chapte
 ### refusal: stance-unknown
 
 ```
-REFUSAL: STANCE-UNKNOWN: %{got} is not a storable stance override — a stance rides an EDGE and travels with its why: pass expansion=aspect|refinement|rival AND reason="…" on the two shapes that can carry one (a root CHAPTER, chapters.expansion_*, and a DESCENT, frontier_entries.expansion_*), and dispose of a ROOT-LEVEL filing with no expansion= and no reason= at all (it has no edge — its chapter_reason carries the why); an override with no reason records nothing, so the operator's own why is required; the three stances are %{takes}
+REFUSAL: STANCE-UNKNOWN: %{got} is not a storable stance override — a stance rides an EDGE and travels with its why: pass expansion=aspect|refinement|rival AND reason="…" on the THREE shapes that carry one (a root CHAPTER, chapters.expansion_*; a DESCENT, frontier_entries.expansion_* with parent_id; and — since I56 — a ROOT FILING, chapter_id SET with parent_id NULL), and dispose of a MAP ROOT with no expansion= and no reason= at all (parent_id and chapter_id both NULL — it has no edge, and the CHECK's first arm gives it no triple); an override with no reason records nothing, so the operator's own why is required; the three stances are %{takes}
 ```
 
 EVIDENCE: notes/note-20261207T0414Z-arc-2-briefing-co-editing.md §2.3 (the stance triple: the why travels with the value)

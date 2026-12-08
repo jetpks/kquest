@@ -529,7 +529,7 @@ CREATE TABLE public.frontier_entries (
     CONSTRAINT ck_frontier_entries_chapter_provenance CHECK ((((chapter_id IS NULL) AND (chapter_set_by IS NULL)) OR ((chapter_id IS NOT NULL) AND (chapter_set_by IS NOT NULL)))),
     CONSTRAINT ck_frontier_entries_chapter_set_by CHECK (((chapter_set_by IS NULL) OR (chapter_set_by = ANY (ARRAY['model'::text, 'operator'::text])))),
     CONSTRAINT ck_frontier_expansion_kind CHECK (((expansion_kind IS NULL) OR (expansion_kind = ANY (ARRAY['aspect'::text, 'refinement'::text, 'rival'::text])))),
-    CONSTRAINT ck_frontier_expansion_provenance CHECK ((((parent_id IS NULL) AND (expansion_kind IS NULL) AND (expansion_set_by IS NULL) AND (expansion_reason IS NULL)) OR ((parent_id IS NOT NULL) AND (expansion_kind IS NOT NULL) AND (expansion_set_by IS NOT NULL) AND (expansion_reason IS NOT NULL) AND (expansion_reason ~ '\S'::text)))),
+    CONSTRAINT ck_frontier_expansion_provenance CHECK ((((parent_id IS NULL) AND (expansion_kind IS NULL) AND (expansion_set_by IS NULL) AND (expansion_reason IS NULL)) OR ((parent_id IS NULL) AND (chapter_id IS NOT NULL) AND (expansion_kind IS NOT NULL) AND (expansion_set_by IS NOT NULL) AND (expansion_reason IS NOT NULL) AND (expansion_reason ~ '\S'::text)) OR ((parent_id IS NOT NULL) AND (expansion_kind IS NOT NULL) AND (expansion_set_by IS NOT NULL) AND (expansion_reason IS NOT NULL) AND (expansion_reason ~ '\S'::text)))),
     CONSTRAINT ck_frontier_expansion_set_by CHECK (((expansion_set_by IS NULL) OR (expansion_set_by = ANY (ARRAY['model'::text, 'operator'::text])))),
     CONSTRAINT ck_frontier_need_nonempty CHECK ((char_length(btrim(need)) > 0)),
     CONSTRAINT ck_frontier_parent_exclusive CHECK (((parent_id IS NULL) OR (chapter_id IS NULL))),
@@ -609,7 +609,7 @@ CREATE TABLE public.phase_transitions (
     CONSTRAINT ck_phase_transitions_from_phase CHECK ((from_phase = ANY (ARRAY['briefing-init'::text, 'decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'any-phase'::text, 'any-work-phase'::text, 'any-finisher-phase'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text]))),
     CONSTRAINT ck_phase_transitions_guard_nonempty CHECK ((char_length(btrim(guard)) > 0)),
     CONSTRAINT ck_phase_transitions_ordinal CHECK ((ordinal >= 1)),
-    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text, 'settle-repeat'::text, 'queue-drained-exit'::text, 'corroborate-repeat'::text, 'explore-repeat'::text, 'survey-repeat'::text, 'budget-done'::text, 'graph-remediate'::text, 'remediated-return'::text, 'survey-build'::text, 'explore-build'::text, 'theta-band-handoff'::text, 'map-promote'::text]))),
+    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text, 'settle-repeat'::text, 'queue-drained-exit'::text, 'corroborate-repeat'::text, 'explore-repeat'::text, 'survey-repeat'::text, 'budget-done'::text, 'graph-remediate'::text, 'remediated-return'::text, 'survey-build'::text, 'explore-build'::text, 'theta-band-handoff'::text, 'map-promote'::text, 'map-empty-exit'::text, 'staged-wait'::text]))),
     CONSTRAINT ck_phase_transitions_to_phase CHECK ((to_phase = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'quest-done'::text, 'paused'::text, 'stopped'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text])))
 );
 
@@ -3678,4 +3678,6 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261210090000_session_purpose.rb'),
 ('20261211090000_uuid_v7_defaults.rb'),
 ('20261211100000_report_identity_handles.rb'),
-('20261212090000_report_baselines.rb');
+('20261212090000_report_baselines.rb'),
+('20261213090000_stop_dial_exits.rb'),
+('20261213100000_root_filing_stance.rb');

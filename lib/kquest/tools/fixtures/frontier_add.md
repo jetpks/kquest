@@ -15,7 +15,9 @@ work, not new scope) — and requires `expansion=` (aspect | refinement |
 rival: how the child stands to its parent) and `reason=` (the one-line why),
 recorded on the child with `expansion_set_by=model`. A descent INHERITS its
 branch's chapter, so `chapter_position=` is refused with `parent=`.
-`expansion=` names the edge's stance and is refused without `parent=`.
+`expansion=` names the edge's stance and rides BOTH edge shapes — a descent
+(`parent=`) and a root filing (`chapter_position=`, with `reason=`) — and is
+refused only on the map root, the one shape with no edge.
 `claim=` is OPTIONAL: a question may be about a claim, about its parent
 question, or about the chapter it stands beside — but it must hang off at
 least one of the three.
@@ -128,15 +130,15 @@ EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/note-202612
 REFUSAL: EXPANSION-REASON-REQUIRED: a descent from %{alias} needs reason= — one line naming why this question stands under that one (which part of the parent's answer it changes); the stance records what the edge IS, the reason records why you drew it
 ```
 
-EVIDENCE: schema-law (ck_frontier_expansion_provenance — the stance and its why travel with parent_id)
+EVIDENCE: schema-law (ck_frontier_expansion_provenance — since I56 the stance and its why travel with parent_id on a descent AND with chapter_id on a root filing; the reason is required wherever the triple is set)
 
 ### refusal: expansion-without-parent
 
 ```
-REFUSAL: EXPANSION-WITHOUT-PARENT: expansion=%{got} names how a question stands to a PARENT question, and no parent= was named — a stance describes an EDGE, so it is refused without one; pose the descent (parent=Q<n> together with expansion= and reason=), or drop expansion= and pose at the root (chapter_position=, claim=, or the unfiled map)
+REFUSAL: EXPANSION-WITHOUT-PARENT: expansion=%{got} names how a question stands to an EDGE — a descent (parent=Q<n> together with expansion= and reason=) or a root filing (chapter_position=N together with expansion= and reason=) — and neither was named, so the pose is a MAP ROOT, the one shape that carries no stance; drop expansion= and pose at the map root (claim=, or the unfiled map), or name an edge for the stance to ride
 ```
 
-EVIDENCE: schema-law (ck_frontier_expansion_provenance — parent_id and the expansion_* triple are all-or-nothing) + note-20261207T0018Z §2.5
+EVIDENCE: schema-law (ck_frontier_expansion_provenance — since I56 the THREE arms partition the row shapes: a map root carries no triple, a root filing carries all-null or all-set with a non-blank reason, a descent carries all-set) + note-20261207T0018Z §2.5
 
 ### refusal: parent-and-chapter
 
