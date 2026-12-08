@@ -194,21 +194,25 @@ class BriefingExchangeTest < Minitest::Test
     # hand-off itself is proven on the real runner for every θ
     # (explore_phase_test, theta_boundary_test) and for the legacy-arc
     # machinery (phase_runner_test / preview_boundary_test under breadth).
-    # I47 `theta-replaces-mode`: the decompose phase_complete family is now
-    # the two θ-free loop rows (DR-29's unmined backstop and DR-31's coverage
-    # row) plus the three θ hand-offs — five rows, all of them keyed on the
-    # live dial/counters and none of them on `bare_claims` (that is the
-    # legacy block below them). The COUNT is the five-minute-hang tripwire: a
-    # new decompose row the selector caught silently would loop the scripted
-    # round forever — here it fails the count, loudly, before the worker
-    # starts.
+    # I47 `theta-replaces-mode` made the decompose phase_complete family the
+    # two θ-free loop rows plus the three θ hand-offs. I57
+    # `build-yields-to-owed` grows it to TWELVE: the three re-guarded θ
+    # hand-offs (`quest_theta = <θ> AND v_<band>_queue > 0`), the three θ-free
+    # owed-band rows, churn's map-promote, the two loop rows (now BELOW the
+    # hand-offs — the loop is the last resort), and the three termini
+    # (staged-wait → queue-drained-exit → map-empty-exit) — all keyed on the
+    # live dial/counters and none on `bare_claims` (that is the legacy block
+    # below them). The COUNT is the five-minute-hang tripwire: a new decompose
+    # row the selector caught silently would loop the scripted round forever —
+    # here it fails the count, loudly, before the worker starts.
     handoff = conn[:phase_transitions]
                        .where(from_phase: "decompose", event: "phase_complete")
                        .exclude(Sequel.like(:guard, "bare_claims%"))
                        .select(:ordinal, :from_phase, :event, :guard, :to_phase,
                                :phase_kind_exit, :evidence).to_a
-    assert_equal 5, handoff.size,
-                 "the two θ-free loop rows (DR-29, DR-31) + the three θ hand-offs (balanced, depth, breadth)"
+    assert_equal 12, handoff.size,
+                 "3 re-guarded θ hand-offs + 3 θ-free owed-band rows + churn's map-promote " \
+                 "+ the 2 loop rows + the 3 termini (I57 §S1.3's decompose block)"
     conn[:phase_transitions].where(ordinal: handoff.map { |r| r[:ordinal] }).delete
     # I56 re-entry: the §S5.1 in-turn finish refusal refuses this rig's
     # text-only synthesis ending by design (no standing bound version) and the
@@ -266,9 +270,10 @@ class BriefingExchangeTest < Minitest::Test
 
       # The WORKER (the §8 loop law: the agent half of the chat). The
       # controller signs off once the exchange is durable; the worker's next
-      # tick takes the autonomy hand-off; the arc ends at the loud
-      # P-NOREPORT pause (no standing report — the never-reportless law),
-      # which exits the worker.
+      # tick takes the autonomy hand-off; the arc ends at the loud pause (the
+      # tail's synthesis boundary has no standing report — the in-turn finish
+      # refusal retries until SR-08's retry cap pauses: SR-08 owns the
+      # escalation, never P-NOREPORT), which exits the worker.
       worker = worker_for(quest_id)
       worker_task = Async { worker.run }
 
@@ -402,7 +407,9 @@ class BriefingExchangeTest < Minitest::Test
       # The arc's honest end (the LEGACY arc, hand-off rows set aside):
       # decompose's boundary advances per the table (the frontier rounds
       # exhausted → not fb_eligible, nothing open → synthesis); the synthesis
-      # boundary with no standing report is the loud fallback pause — the
+      # boundary with no standing report ends at the loud pause — the in-turn
+      # finish refusal retries until SR-08's retry cap pauses the quest (the
+      # tail's pause is SR-08's, never the P-NOREPORT fallback) — the
       # worker exits on its own law.
       assert_equal :paused, verdict
       assert_equal "paused", conn[:quests].where(id: quest_id).get(:state)
@@ -422,9 +429,9 @@ class BriefingExchangeTest < Minitest::Test
       conn[:engine_config].where(key: "engine.transport_drain_s")
                           .update(value: drain_was || 45) if drain_was
     end
-    assert_equal 5, conn[:phase_transitions].where(from_phase: "decompose", event: "phase_complete")
+    assert_equal 12, conn[:phase_transitions].where(from_phase: "decompose", event: "phase_complete")
                                          .exclude(Sequel.like(:guard, "bare_claims%")).count,
-                 "the hand-off rows are restored (the two loop rows + the three θ hand-offs)"
+                 "the hand-off rows are restored (I57's twelve-row decompose family)"
   end
 
   # ── the twin: a signed-off, never-finalized briefing still awaits ──────

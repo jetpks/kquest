@@ -51,15 +51,20 @@ class CoverageRowsTest < Minitest::Test
 
   def shape(row) = [row[:from_phase], row[:event], row[:to_phase], row[:phase_kind_exit]]
 
-  # ── the two loop rows, their place in the table ───────────────────────
+  # ── the two loop rows, their place in the table ────────────────────
 
-  def test_the_two_loop_rows_sit_directly_above_the_theta_hand_offs
+  # I57 `build-yields-to-owed`: the loop rows MOVED (they now sit BELOW the
+  # decompose hand-offs — BRIEF §6 L3's re-read: the loop is the last
+  # resort), never their meaning (shape and evidence byte-unchanged; I57's
+  # §S1.3 order: the hand-offs → the θ-free owed rows → the map-promote →
+  # the loop rows → the termini).
+  def test_the_two_loop_rows_sit_below_the_theta_hand_offs
     dr29 = rows.find { |r| r[:guard] == DR29_GUARD }
     coverage = rows.find { |r| r[:guard] == COVERAGE_GUARD }
     refute_nil dr29, "DR-29's unmined backstop"
     refute_nil coverage, "the coverage row — ONE, θ-free (the base's mode split is gone)"
-    assert_equal [36, 37], [dr29[:ordinal], coverage[:ordinal]],
-                 "the loop leads the decompose block (I56's +8: two new rows per band above it)"
+    assert_equal [47, 48], [dr29[:ordinal], coverage[:ordinal]],
+                 "the loop follows the hand-offs and the owed rows (I57 §S1.3: the loop is the last resort)"
     assert_equal REPEAT, shape(dr29)
     assert_equal REPEAT, shape(coverage)
     assert_match(/design-law \(I01\/DR-29\)/, dr29[:evidence], "the row cites its decision")
@@ -69,25 +74,44 @@ class CoverageRowsTest < Minitest::Test
      coverage => /bare_claims|unreferenced|dual_arm_claims/}.each do |row, zeros|
       refute_match(zeros, row[:guard], "no zeros clause — the boundary's sweep owns the zeros for decompose")
     end
-    assert_equal [38, 39, 40], [row_at(38), row_at(39), row_at(40)].map { |r| r[:ordinal] },
-                 "the three θ hand-offs follow the loop"
-    assert_equal %w[settle corroborate explore], [38, 39, 40].map { |o| row_at(o)[:to_phase] },
+    assert_equal [40, 41, 42], [row_at(40), row_at(41), row_at(42)].map { |r| r[:ordinal] },
+                 "the three θ hand-offs precede the loop rows"
+    assert_equal %w[settle corroborate explore], [40, 41, 42].map { |o| row_at(o)[:to_phase] },
                  "balanced → settle, depth → corroborate, breadth → explore"
-    assert_equal ["quest_theta = balanced", "quest_theta = depth", "quest_theta = breadth"],
-                 [38, 39, 40].map { |o| row_at(o)[:guard] }
-    [38, 39, 40].each { |o| assert_equal "autonomy-handoff", row_at(o)[:phase_kind_exit] }
+    assert_equal ["quest_theta = balanced AND v_settle_queue > 0",
+                  "quest_theta = depth AND v_corroborate_queue > 0",
+                  "quest_theta = breadth AND v_explore_queue > 0"],
+                 [40, 41, 42].map { |o| row_at(o)[:guard] },
+                 "I57: the hand-offs carry I47's band hand-offs' conjunct — θ's own band is entered only when it owes work"
+    [40, 41, 42].each { |o| assert_equal "autonomy-handoff", row_at(o)[:phase_kind_exit] }
+    assert_equal %w[settle corroborate explore], [43, 44, 45].map { |o| row_at(o)[:to_phase] },
+                 "the three θ-free owed-band rows follow, in the table's band order"
+    assert_equal ["v_settle_queue > 0", "v_corroborate_queue > 0", "v_explore_queue > 0"],
+                 [43, 44, 45].map { |o| row_at(o)[:guard] }
+    [43, 44, 45].each { |o| assert_equal "autonomy-handoff", row_at(o)[:phase_kind_exit] }
+    assert_equal ["quest_stop = churn AND v_survey_queue > 0", "survey", "map-promote"],
+                 [row_at(46)[:guard], row_at(46)[:to_phase], row_at(46)[:phase_kind_exit]],
+                 "churn's map-promote precedes the loop rows (I56's rule 3 at the decompose boundary)"
   end
 
   def test_the_table_closes_with_the_wildcards_and_the_loop_rows_are_the_only_ones
-    assert_equal 77, rows.size
-    assert_equal %w[decompose budget_exhausted paused], rows[40].values_at(:from_phase, :event, :to_phase),
-                 "the build's budget checkpoint closes the decompose block (I56 re-guards it in place)"
-    assert_equal %w[any-phase graph_invalid remediate], rows[69].values_at(:from_phase, :event, :to_phase)
+    assert_equal 88, rows.size
+    assert_equal %w[decompose budget_exhausted paused], rows[51].values_at(:from_phase, :event, :to_phase),
+                 "the build's budget checkpoint follows the termini (I56 re-guarded it; I57 moved the termini above it)"
+    assert_equal %w[any-phase graph_invalid remediate], rows[80].values_at(:from_phase, :event, :to_phase)
     assert_equal %w[any-phase any-phase any-phase any-phase any-phase any-work-phase any-finisher-phase any-work-phase],
-                 rows.last(8).map { |r| r[:from_phase] }, "ordinals 70..77 are the wildcard block"
-    coverage = rows.select { |r| r[:guard].include?("v_unbuilt_chapters") }
-    assert_equal [37], coverage.map { |r| r[:ordinal] },
-                 "exactly ONE coverage row — every θ loops the build (BRIEF §6 L3)"
+                 rows.last(8).map { |r| r[:from_phase] }, "ordinals 81..88 are the wildcard block"
+    coverage = rows.select { |r| r[:from_phase] == "decompose" && r[:guard] == "v_unbuilt_chapters > 0" }
+    assert_equal [48], coverage.map { |r| r[:ordinal] },
+                 "exactly ONE decompose row whose guard IS the counter — the loop row (BRIEF §6 L3)"
+    returns = rows.select { |r| r[:guard].include?("v_unbuilt_chapters") && r[:from_phase] != "decompose" }
+    assert_equal [8, 17, 26, 35], returns.map { |r| r[:ordinal] },
+                 "the four build-return rows carry the counter as a disjunct: Q = 0 ∧ (unbuilt ∨ unmined)"
+    returns.each do |r|
+      assert_equal ["decompose", "counter-exit"], [r[:to_phase], r[:phase_kind_exit]],
+                   "a drained band returns to the build — a route, not a stop"
+      assert_match(/I57 build-yields-to-owed/, r[:evidence], "the build-return names its iteration")
+    end
     refute rows.any? { |r| r[:guard].match?(/mode/) }, "no guard names a retired mode (AC1)"
   end
 

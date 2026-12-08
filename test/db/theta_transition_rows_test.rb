@@ -2,105 +2,109 @@
 
 require_relative "../test_helper"
 
-# THE FROZEN 77-ROW TABLE (I56 `stop-dial-conformance`; Spec §S1, BRIEF §4
-# "What ends a quest", §6 L5/L6/L15; AC2). `config/db/seeds/transitions.tsv`
+# THE FROZEN 88-ROW TABLE (I57 `build-yields-to-owed`; Spec §S1, BRIEF §4
+# "What ends a quest", §6 L3/L4/L5/L6/L15; AC6). `config/db/seeds/transitions.tsv`
 # is the law — the loader is a delete+insert, so the FILE is what the runner
 # reads. This file proves the table row by row against the iteration base
-# `d2a71d7`:
+# `280d3df` (I56's tip):
 #
-#   62 KEPT rows byte-identical (all six cells untouched);
-#    3 RE-GUARDED rows (the explore/survey phase-cap checkpoints and the
-#      decompose budget checkpoint gain the leading conjunct
-#      `quest_stop = scope-complete AND` — target and exit unchanged);
-#   12 NEW rows (each band's drained row becomes three: `staged-wait` →
-#      scope-complete drained → churn map-empty, directly below the churn
-#      divert — Spec §S1.2);
-#    4 REPLACED base rows (the four unguarded drained rows — nothing is
-#      deleted, each is replaced by three);
+#   74 KEPT rows byte-identical (all six cells untouched);
+#    3 RE-GUARDED rows (the three decompose θ hand-offs gain
+#      `AND v_<band>_queue > 0` — target and exit unchanged; the landed
+#      evidence stays as a byte prefix);
+#   11 NEW rows (each band's build-return directly below its churn divert —
+#      survey: below its last hand-off — above `staged-wait`; the three
+#      θ-free owed-band rows and churn's map-promote in the decompose block;
+#      the three decompose termini in I56's §S1.2 form);
+#    0 DELETED rows (nothing is deleted — the two loop rows move below the
+#      hand-offs, byte-identical);
 #
-# = 77 rows: specifics 1..69, wildcards 70..77. Rows 35–53 and the remediate
-# returns 60–62 (base file lines — the shadowed decompose block, the retired
-# kinds, synthesis/verification/remediate) are byte-identical and the walker
-# proves the shadowed block unreachable (§S3.6). Every new or re-guarded row
-# cites the law it serves — `BRIEF §6 L6`, the operator's ruling by its
-# finding file, and `I56 stop-dial-conformance` — and NO changed row carries
-# a zeros clause.
+# = 88 rows: specifics 1..80, wildcards 81..88. Rows 52–80 and the wildcards
+# (the decompose budget checkpoint, the shadowed decompose block, the retired
+# kinds, synthesis/verification/remediate, the any-* block) are byte-identical
+# and the walker proves the shadowed block unreachable (§S3.6). Every new or
+# re-guarded row cites the law it serves — `BRIEF §6 L3`, the finding by its
+# file, and `I57 build-yields-to-owed` — and NO changed row carries a zeros
+# clause.
 class ThetaTransitionRowsTest < Minitest::Test
-  BASE_SHA = "d2a71d7"
+  BASE_SHA = "280d3df"
 
-  # base ordinal → live ordinal, for the 62 byte-identical rows. The shift:
-  # +0 below base ordinal 8 (the first drained row), +2 below 14, +4 below
-  # 20, +6 below 26, +8 from base ordinal 27 up (two new rows per band
-  # block, each block closed before the next begins).
+  # base ordinal → live ordinal, for the 74 byte-identical rows. The shift:
+  # +1 below base ordinal 7 (settle's build-return), +2 below 15, +3 below
+  # 23, +4 below 31 (one new row per closed band block), then the decompose
+  # hand-offs sit ABOVE the loop rows (base 36–37 → live 47–48) and +11 from
+  # base ordinal 41 up (four build-returns + three re-guarded in place +
+  # three θ-free + one map-promote + three termini below the loop rows).
   KEPT = (1..7).to_a.zip(1..7).to_h
-          .merge((9..13).to_a.zip(11..15).to_h)
-          .merge((15..19).to_a.zip(19..23).to_h)
-          .merge((22..25).to_a.zip(28..31).to_h)
-          .merge((28..32).to_a.zip(36..40).to_h)
-          .merge((34..61).to_a.zip(42..69).to_h)
-          .merge((62..69).to_a.zip(70..77).to_h)
+          .merge((8..15).to_a.zip(9..16).to_h)
+          .merge((16..23).to_a.zip(18..25).to_h)
+          .merge((24..31).to_a.zip(27..34).to_h)
+          .merge((32..35).to_a.zip(36..39).to_h)
+          .merge((36..37).to_a.zip(47..48).to_h)
+          .merge((41..77).to_a.zip(52..88).to_h)
           .freeze
 
   # live ordinal → [from, event, guard, to, exit] for the 3 re-guarded rows
-  # (base file lines 22, 28, 34 — base ordinals 21, 27, 33).
+  # (base ordinals 38, 39, 40 — the three decompose θ hand-offs).
   REGUARDED = {
-    27 => ["explore", "phase_cap",
-           "quest_stop = scope-complete AND phases_launched >= quest.max_phases",
-           "paused", "pause-and-present"],
-    35 => ["survey", "phase_cap",
-           "quest_stop = scope-complete AND phases_launched >= quest.max_phases",
-           "paused", "pause-and-present"],
-    41 => ["decompose", "budget_exhausted",
-           "quest_stop = scope-complete AND web_calls_used > quest.web_call_budget OR " \
-           "tokens_used > quest.token_budget OR spend_used_usd > quest.spend_budget_usd",
-           "paused", "pause-and-present"]
+    40 => ["decompose", "phase_complete",
+           "quest_theta = balanced AND v_settle_queue > 0",
+           "settle", "autonomy-handoff"],
+    41 => ["decompose", "phase_complete",
+           "quest_theta = depth AND v_corroborate_queue > 0",
+           "corroborate", "autonomy-handoff"],
+    42 => ["decompose", "phase_complete",
+           "quest_theta = breadth AND v_explore_queue > 0",
+           "explore", "autonomy-handoff"]
   }.freeze
 
-  # live ordinal → [from, event, guard, to, exit] for the 12 new rows: each
-  # band's drained row (base ordinals 8, 14, 20, 26) becomes three, in
-  # §S1.2's order directly below the churn divert.
+  # live ordinal → [from, event, guard, to, exit] for the 11 new rows: each
+  # band's build-return directly below its churn divert (survey: below its
+  # last θ hand-off — it carries no divert), above `staged-wait`; the three
+  # θ-free owed-band rows and churn's map-promote in the decompose block;
+  # the three termini in I56's form, closing the fall-through.
   NEW = {
-    8  => ["settle", "phase_complete", "v_settle_queue = 0 AND v_staged_proposals > 0",
-           "paused", "staged-wait"],
-    9  => ["settle", "phase_complete", "v_settle_queue = 0 AND quest_stop = scope-complete",
-           "synthesis", "queue-drained-exit"],
-    10 => ["settle", "phase_complete",
-           "v_settle_queue = 0 AND quest_stop = churn AND v_survey_queue = 0",
-           "synthesis", "map-empty-exit"],
-    16 => ["corroborate", "phase_complete", "v_corroborate_queue = 0 AND v_staged_proposals > 0",
-           "paused", "staged-wait"],
-    17 => ["corroborate", "phase_complete", "v_corroborate_queue = 0 AND quest_stop = scope-complete",
-           "synthesis", "queue-drained-exit"],
-    18 => ["corroborate", "phase_complete",
-           "v_corroborate_queue = 0 AND quest_stop = churn AND v_survey_queue = 0",
-           "synthesis", "map-empty-exit"],
-    24 => ["explore", "phase_complete", "v_explore_queue = 0 AND v_staged_proposals > 0",
-           "paused", "staged-wait"],
-    25 => ["explore", "phase_complete", "v_explore_queue = 0 AND quest_stop = scope-complete",
-           "synthesis", "queue-drained-exit"],
+    8  => ["settle", "phase_complete",
+           "v_settle_queue = 0 AND v_unbuilt_chapters > 0 OR v_decompose_remaining > 0",
+           "decompose", "counter-exit"],
+    17 => ["corroborate", "phase_complete",
+           "v_corroborate_queue = 0 AND v_unbuilt_chapters > 0 OR v_decompose_remaining > 0",
+           "decompose", "counter-exit"],
     26 => ["explore", "phase_complete",
-           "v_explore_queue = 0 AND quest_stop = churn AND v_survey_queue = 0",
-           "synthesis", "map-empty-exit"],
-    32 => ["survey", "phase_complete", "v_survey_queue = 0 AND v_staged_proposals > 0",
+           "v_explore_queue = 0 AND v_unbuilt_chapters > 0 OR v_decompose_remaining > 0",
+           "decompose", "counter-exit"],
+    35 => ["survey", "phase_complete",
+           "v_survey_queue = 0 AND v_unbuilt_chapters > 0 OR v_decompose_remaining > 0",
+           "decompose", "counter-exit"],
+    43 => ["decompose", "phase_complete", "v_settle_queue > 0",
+           "settle", "autonomy-handoff"],
+    44 => ["decompose", "phase_complete", "v_corroborate_queue > 0",
+           "corroborate", "autonomy-handoff"],
+    45 => ["decompose", "phase_complete", "v_explore_queue > 0",
+           "explore", "autonomy-handoff"],
+    46 => ["decompose", "phase_complete", "quest_stop = churn AND v_survey_queue > 0",
+           "survey", "map-promote"],
+    49 => ["decompose", "phase_complete",
+           "v_decompose_remaining = 0 AND v_unbuilt_chapters = 0 AND v_staged_proposals > 0",
            "paused", "staged-wait"],
-    33 => ["survey", "phase_complete", "v_survey_queue = 0 AND quest_stop = scope-complete",
+    50 => ["decompose", "phase_complete",
+           "v_decompose_remaining = 0 AND v_unbuilt_chapters = 0 AND quest_stop = scope-complete",
            "synthesis", "queue-drained-exit"],
-    34 => ["survey", "phase_complete", "v_survey_queue = 0 AND quest_stop = churn",
+    51 => ["decompose", "phase_complete",
+           "v_decompose_remaining = 0 AND v_unbuilt_chapters = 0 AND quest_stop = churn AND v_survey_queue = 0",
            "synthesis", "map-empty-exit"]
   }.freeze
 
-  # base ordinal → the replaced drained row's [from, guard, to, exit].
-  REPLACED = {
-    8  => ["settle", "v_settle_queue = 0", "synthesis", "queue-drained-exit"],
-    14 => ["corroborate", "v_corroborate_queue = 0", "synthesis", "queue-drained-exit"],
-    20 => ["explore", "v_explore_queue = 0", "synthesis", "queue-drained-exit"],
-    26 => ["survey", "v_survey_queue = 0", "synthesis", "queue-drained-exit"]
-  }.freeze
+  # Every base row survives (0 deleted): the 74 KEPT byte-identical, the 3
+  # re-guarded with from/event/to/exit unchanged (only the guard cell and the
+  # evidence cell move). This pin holds the law over the TUPLES so a dropped
+  # row is loud even if the KEPT map above were mis-derived.
+  RETAINED_TUPLES = (1..77).to_a - [38, 39, 40].freeze
 
   BANDS = {"settle" => "v_settle_queue", "corroborate" => "v_corroborate_queue",
            "explore" => "v_explore_queue", "survey" => "v_survey_queue"}.freeze
   # The evidence citations §S1.4 pins on every changed row.
-  CHURN_FINDING = "finding-20261207T0605Z-churn-at-balanced-theta.md".freeze
+  LOOP_FINDING = "finding-20261208T0745Z-build-loop-never-yields-to-owed-questions.md".freeze
   RADIUS_ADDENDUM = "finding-20261207T0845Z-theta-radius-is-unauditable-at-root-filings.md".freeze
   THETA_NOTE = "note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md".freeze
   PLAN = "plan-20261208T0522Z-v3-arc-3-stop-dial-pen-turn-rivals.md".freeze
@@ -129,54 +133,57 @@ class ThetaTransitionRowsTest < Minitest::Test
 
   # ── the count, the orders, and the file/database identity ─────────────
 
-  def test_the_table_is_77_rows_in_file_order_in_the_file_and_in_the_database
-    assert_equal 77, file_rows.size, "config/db/seeds/transitions.tsv"
-    assert_equal 77, live_rows.size, "the seeded table"
+  def test_the_table_is_88_rows_in_file_order_in_the_file_and_in_the_database
+    assert_equal 88, file_rows.size, "config/db/seeds/transitions.tsv"
+    assert_equal 88, live_rows.size, "the seeded table"
     assert_equal file_rows, live_rows, "the loader is a delete+insert — the FILE is the law"
-    assert_equal (1..77).to_a, conn[:phase_transitions].order(:ordinal).select_map(:ordinal)
-    assert_equal 62, KEPT.size
+    assert_equal (1..88).to_a, conn[:phase_transitions].order(:ordinal).select_map(:ordinal)
+    assert_equal 74, KEPT.size
     assert_equal 3, REGUARDED.size
-    assert_equal 12, NEW.size
-    assert_equal 4, REPLACED.size
-    assert_equal 77, KEPT.size + REGUARDED.size + NEW.size
-    assert_equal 69, live_rows.reject { |r| r[0].start_with?("any-") }.size, "the specific block"
+    assert_equal 11, NEW.size
+    assert_equal 88, KEPT.size + REGUARDED.size + NEW.size, "nothing deleted — 74 kept + 3 re-guarded + 11 new"
+    assert_equal 80, live_rows.reject { |r| r[0].start_with?("any-") }.size, "the specific block"
   end
 
-  # ── the 62 kept rows, byte-identical to the iteration base ────────────
+  # ── the 74 kept rows, byte-identical to the iteration base ────────────
 
-  def test_the_62_kept_rows_are_byte_identical_to_the_base
+  def test_the_74_kept_rows_are_byte_identical_to_the_base
     KEPT.each do |base_ordinal, live_ordinal|
       assert_equal base_rows[base_ordinal - 1], live_rows[live_ordinal - 1],
                    "base ordinal #{base_ordinal} → live #{live_ordinal}: all six cells untouched"
     end
   end
 
-  # Rows 35–53 and the remediate returns 60–62 are the Retire entry's and
-  # stay byte-identical (§G7 D7); the walker proves the shadowed block
-  # unreachable instead of re-cutting it.
+  # Rows 53–80 (the shadowed decompose block, the retired kinds,
+  # synthesis/verification/remediate) are the Retire entry's and stay
+  # byte-identical (I56 §G7 D7, re-pinned one iteration down); the walker
+  # proves the shadowed block unreachable instead of re-cutting it.
   def test_the_shadowed_and_retired_blocks_are_untouched
-    {34 => 42, 35 => 43, 36 => 44, 37 => 45,          # the shadowed decompose block
-     38 => 46, 39 => 47, 40 => 48, 41 => 49, 42 => 50, 43 => 51, 44 => 52,
-     45 => 53, 46 => 54, 47 => 55, 48 => 56, 49 => 57, 50 => 58, 51 => 59,
-     52 => 60, 53 => 61,                              # the retired kinds
-     58 => 66, 59 => 67, 60 => 68}.each do |base_ordinal, live_ordinal| # the remediate returns
+    {42 => 53, 43 => 54, 44 => 55, 45 => 56,          # the shadowed decompose block
+     46 => 57, 47 => 58, 48 => 59, 49 => 60, 50 => 61, 51 => 62, 52 => 63,
+     53 => 64, 54 => 65, 55 => 66, 56 => 67, 57 => 68, 58 => 69, 59 => 70,
+     60 => 71,                                        # the retired kinds
+     61 => 72, 62 => 73, 63 => 74,                    # synthesis / verification
+     64 => 75, 65 => 76, 66 => 77, 67 => 78, 68 => 79, 69 => 80}.each do |base_ordinal, live_ordinal| # the remediate returns
       assert_equal base_rows[base_ordinal - 1], live_rows[live_ordinal - 1],
                    "base ordinal #{base_ordinal} → live #{live_ordinal}: byte-identical (the Retire entry owns it)"
     end
   end
 
-  def test_the_four_replaced_drained_rows_are_gone_and_nothing_is_deleted
-    REPLACED.each do |base_ordinal, (from, guard, to, exit_kind)|
-      gone = base_rows[base_ordinal - 1]
-      assert_equal [from, guard, to, exit_kind], gone.values_at(0, 2, 3, 4),
-                   "base ordinal #{base_ordinal} is the drained row this lane replaces"
-      gone = tuple(gone)
-      refute_includes live_rows.map { |r| tuple(r) }, gone,
-                      "the unguarded drained row is gone — every band's drain is the three rows of §S1.2"
+  # NOTHING is deleted (§S1.1): every base row survives — the 74 byte-
+  # identical, the three re-guarded with from/event/to/exit unchanged (only
+  # the guard cell and the evidence cell move).
+  def test_nothing_is_deleted_every_base_row_survives
+    RETAINED_TUPLES.each do |base_ordinal|
+      assert_includes live_rows.map { |r| tuple(r) }, tuple(base_rows[base_ordinal - 1]),
+                      "base ordinal #{base_ordinal} survives (its tuple is in the live table)"
     end
-    refute_includes live_rows.map { |r| r[4] }, "budget-done", "the done (budget) terminus is retired"
-    %w[explore-build survey-build].each do |label|
-      refute_includes live_rows.map { |r| r[4] }, label, "#{label}: the build order is churn's now"
+    {40 => 38, 41 => 39, 42 => 40}.each do |live_ordinal, base_ordinal|
+      from, event, _guard, to, exit_kind = REGUARDED.fetch(live_ordinal)
+      assert_equal [from, event, to, exit_kind], base_rows[base_ordinal - 1].values_at(0, 1, 3, 4),
+                   "base ordinal #{base_ordinal}: only the guard cell moves"
+      assert_equal [from, event, to, exit_kind], live_rows[live_ordinal - 1].values_at(0, 1, 3, 4),
+                   "live ordinal #{live_ordinal}: target and exit unchanged"
     end
   end
 
@@ -188,16 +195,15 @@ class ThetaTransitionRowsTest < Minitest::Test
     end
   end
 
-  def test_the_twelve_new_rows_carry_exactly_their_guards
+  def test_the_eleven_new_rows_carry_exactly_their_guards
     NEW.each do |ordinal, expected|
       assert_equal expected, tuple(live_rows[ordinal - 1]), "ordinal #{ordinal}"
     end
   end
-
   # ── the ordering law §S1.2 encodes: repeat → θ hand-offs → churn divert
   #    → staged-wait → scope-complete drained → churn map-empty ──────────
 
-  def test_every_band_block_is_repeat_reroutes_churn_divert_staged_wait_then_the_termini
+  def test_every_band_block_is_repeat_handoffs_churn_divert_build_return_staged_wait_then_the_termini
     BANDS.each do |kind, queue|
       block = live_rows.each_with_index.select { |r, _| r[0] == kind && r[1] == "phase_complete" }
       first = block.first.first
@@ -205,20 +211,29 @@ class ThetaTransitionRowsTest < Minitest::Test
       assert_equal "#{kind}-repeat", first[4]
       handoffs = block.select { |r, _| r[4] == "theta-band-handoff" }
       divert = block.find { |r, _| r[4] == "map-promote" }
+      build_return = block.find { |r, _| r[4] == "counter-exit" }
       staged = block.find { |r, _| r[4] == "staged-wait" }
       drained = block.find { |r, _| r[4] == "queue-drained-exit" }
       map_empty = block.find { |r, _| r[4] == "map-empty-exit" }
+      refute_nil build_return, "#{kind}: the build-return row"
+      assert_equal ["decompose", "counter-exit"], [build_return.first[3], build_return.first[4]],
+                   "#{kind}: the build-return returns to the build"
+      assert_equal "#{queue} = 0 AND v_unbuilt_chapters > 0 OR v_decompose_remaining > 0",
+                   build_return.first[2], "#{kind}: the build-return's guard reads Q = 0 ∧ (unbuilt ∨ unmined)"
       refute_nil staged, "#{kind}: the staged-wait"
       refute_nil drained, "#{kind}: the scope-complete drained row"
       refute_nil map_empty, "#{kind}: the churn map-empty terminus"
       if divert
         handoffs.each { |_r, i| assert_operator i, :<, divert.last, "#{kind}: a hand-off precedes the divert" }
-        assert_operator divert.last, :<, staged.last, "#{kind}: the divert precedes the staged-wait"
+        assert_operator divert.last, :<, build_return.last, "#{kind}: the divert precedes the build-return"
       else
         assert_empty kind == "survey" ? [] : block.select { |r, _| r[4] == "map-promote" },
                      "#{kind}: only survey — the map band itself — carries no divert"
-        handoffs.each { |_r, i| assert_operator i, :<, staged.last, "#{kind}: a hand-off precedes the staged-wait" }
+        handoffs.each { |_r, i| assert_operator i, :<, build_return.last,
+                         "#{kind}: a hand-off precedes the build-return (survey: below its last hand-off)" }
       end
+      assert_operator build_return.last, :<, staged.last,
+                     "#{kind}: the build-return precedes the staged-wait (a staged row blocks a terminus, never work)"
       assert_operator staged.last, :<, drained.last, "#{kind}: the staged-wait precedes the drained row"
       assert_operator drained.last, :<, map_empty.last, "#{kind}: the drained row precedes the map-empty row"
       assert_equal ["paused", "synthesis", "synthesis"],
@@ -227,7 +242,7 @@ class ThetaTransitionRowsTest < Minitest::Test
   end
 
   def test_the_survey_bands_map_empty_row_drops_the_tautology
-    row = live_rows[33] # live ordinal 34
+    row = live_rows[37] # live ordinal 38
     assert_equal ["survey", "phase_complete", "v_survey_queue = 0 AND quest_stop = churn",
                   "synthesis", "map-empty-exit"], row[0, 5],
                  "the survey band IS the map — the second conjunct would be a tautology"
@@ -248,23 +263,41 @@ class ThetaTransitionRowsTest < Minitest::Test
 
   def test_every_specific_row_sits_above_every_wildcard_row
     specifics, wildcards = live_rows.partition { |r| !r[0].start_with?("any-") }
-    assert_equal 69, specifics.size
+    assert_equal 80, specifics.size
     assert_equal 8, wildcards.size
-    assert_equal live_rows, specifics + wildcards, "the wildcard block closes the table (70..77)"
+    assert_equal live_rows, specifics + wildcards, "the wildcard block closes the table (81..88)"
   end
 
-  def test_the_loop_rows_sit_above_every_theta_hand_off
-    loop_idxs = live_rows.each_index.select do |i|
-      r = live_rows[i]
-      r[0] == "decompose" && r[4] == "counter-exit" &&
+  # BRIEF §6 L3/L4 (I57's re-read of L3 — the loop is the LAST resort): every
+  # row that targets a band from decompose — the three re-guarded θ hand-offs
+  # and the three θ-free owed-band rows — precedes both loop rows, churn's
+  # map-promote precedes them, and the loop rows precede the termini (a
+  # terminus above the loop rows would end a quest over unbuilt work).
+  def test_every_band_targeting_decompose_row_precedes_the_loop_rows
+    decompose = live_rows.each_with_index.select { |r, _| r[0] == "decompose" && r[1] == "phase_complete" }
+    handoffs = decompose.select { |r, _| r[4] == "autonomy-handoff" }
+    promote = decompose.select { |r, _| r[4] == "map-promote" }
+    loop_idxs = decompose.select do |r, _|
+      r[4] == "counter-exit" &&
         %w[v_decompose_remaining\ >\ 0 v_unbuilt_chapters\ >\ 0].include?(r[2])
     end
-    handoff_idxs = live_rows.each_index.select do |i|
-      live_rows[i][0] == "decompose" && live_rows[i][4] == "autonomy-handoff"
+    termini = decompose.select { |r, _| %w[staged-wait queue-drained-exit map-empty-exit].include?(r[4]) }
+    assert_equal 6, handoffs.size, "three θ hand-offs + three θ-free owed-band rows"
+    assert_equal 1, promote.size, "churn's map-promote"
+    assert_equal 2, loop_idxs.size, "DR-29's unmined row + DR-31's coverage row"
+    assert_equal 3, termini.size, "staged-wait → queue-drained-exit → map-empty-exit"
+    handoffs.each do |_row, i|
+      loop_idxs.each { |_l, j| assert_operator i, :<, j, "an owed band precedes the loop rows" }
     end
-    assert_equal 2, loop_idxs.size, "DR-29's unmined row + DR-31's coverage row (the depth twin merged away)"
-    assert_equal 3, handoff_idxs.size, "one hand-off per admitted θ"
-    loop_idxs.each { |i| handoff_idxs.each { |j| assert_operator i, :<, j, "the build loops BEFORE the hand-off" } }
+    promote.each { |_row, i| loop_idxs.each { |_l, j| assert_operator i, :<, j, "the map-promote precedes the loop rows" } }
+    loop_idxs.each do |_row, i|
+      termini.each { |_t, j| assert_operator i, :<, j, "the loop rows precede the termini" }
+    end
+    shadowed = decompose.select { |_r, i| (53..56).cover?(i + 1) }
+    assert_equal 4, shadowed.size, "the shadowed block closes the phase_complete rows (53..56)"
+    termini.each do |_row, i|
+      shadowed.each { |_s, j| assert_operator i, :<, j, "the termini precede the shadowed block" }
+    end
   end
 
   # ── the terminus axis and the single remaining route to quest-done ────
@@ -300,21 +333,27 @@ class ThetaTransitionRowsTest < Minitest::Test
 
   def test_every_changed_row_carries_the_three_citations
     changed = live_rows.reject { |r| base_rows.include?(r) }
-    assert_equal 15, changed.size, "3 re-guarded + 12 new"
+    assert_equal 14, changed.size, "3 re-guarded + 11 new"
     changed.each do |r|
-      assert_includes r[5], "BRIEF §6 L6", "#{r[0]} / #{r[4]}: the law it serves"
-      assert_includes r[5], CHURN_FINDING, "#{r[0]} / #{r[4]}: the operator's ruling by its finding file"
-      assert_includes r[5], "I56 stop-dial-conformance", "#{r[0]} / #{r[4]}: this iteration"
+      assert_includes r[5], "BRIEF §6 L3", "#{r[0]} / #{r[4]}: the law it serves"
+      assert_includes r[5], LOOP_FINDING, "#{r[0]} / #{r[4]}: the finding by its file"
+      assert_includes r[5], "I57 build-yields-to-owed", "#{r[0]} / #{r[4]}: this iteration"
       refute_match(/bare_claims|unreferenced|dual_arm_claims/, r[2],
                    "no changed row carries a zeros clause")
     end
   end
 
+  # The termini (the three decompose rows included) cite the form they take;
+  # the map-empty rows name the blind-spot ruling (θ note §2.2 + the plan).
   def test_the_terminus_rows_cite_the_blind_spot_ruling
     live_rows.select { |r| r[4] == "map-empty-exit" }.each do |r|
       assert_includes r[5], "BRIEF §4", "the terminus cites BRIEF §4"
       assert_includes r[5], "#{THETA_NOTE} §2.2", "the θ note's blind-spot metric"
       assert_includes r[5], PLAN, "the architect's 2026-12-08 empty-map ruling"
+    end
+    live_rows.select { |r| %w[staged-wait queue-drained-exit].include?(r[4]) && r[0] == "decompose" }.each do |r|
+      assert_includes r[5], "BRIEF §4", "the decompose terminus cites BRIEF §4"
+      assert_includes r[5], "I56 stop-dial-conformance", "the terminus cites the form's iteration"
     end
   end
 
@@ -325,17 +364,30 @@ class ThetaTransitionRowsTest < Minitest::Test
     end
   end
 
-  def test_the_reguarded_checkpoints_name_the_ruling_and_the_unchanged_pause
-    live_rows.select { |r| REGUARDED.key?(live_rows.index(r) + 1) }.each do |r|
-      assert_includes r[5], "the phase cap counts as budget for churn",
-                      "#{r[0]}: the 2026-12-07 ruling, named"
-      assert_includes r[5], "the scope-complete checkpoint pause is unchanged (BACKLOG V3-lead)"
-      assert r[5].end_with?(REGUARD_AMENDMENT_TAIL), "the amendment is APPENDED — the landed text stays"
+  def test_the_map_promote_rows_cite_the_stop_law
+    live_rows.select { |r| r[4] == "map-promote" }.each do |r|
+      assert_includes r[5], "BRIEF §6 L6", "the divert cites the stop law"
     end
   end
 
-  REGUARD_AMENDMENT_TAIL =
-    "the scope-complete checkpoint pause is unchanged (BACKLOG V3-lead)".freeze
+  # The three I57 re-guarded hand-offs APPEND to their landed evidence cell:
+  # the landed text stays as a byte prefix and the amendment sentence names
+  # L3/L4, the finding, this iteration, and the I47 band hand-offs' conjunct.
+  def test_the_reguarded_handoffs_append_their_amendment_to_the_landed_evidence
+    {40 => 38, 41 => 39, 42 => 40}.each do |live_ordinal, base_ordinal|
+      landed = base_rows[base_ordinal - 1][5]
+      live = live_rows[live_ordinal - 1][5]
+      assert live.start_with?(landed),
+             "ordinal #{live_ordinal}: the landed evidence stays as a byte prefix"
+      amendment = live.delete_prefix(landed)
+      assert_includes amendment, "BRIEF §6 L3"
+      assert_includes amendment, "BRIEF §6 L4"
+      assert_includes amendment, LOOP_FINDING
+      assert_includes amendment, "I57 build-yields-to-owed"
+      assert_match(/I47 band hand-offs' conjunct \(v_[a-z_]+_queue > 0\)/, amendment,
+                   "the amendment names the I47 band hand-offs' conjunct")
+    end
+  end
 
   # ── the mode vocabulary is gone from the file ──────────────────────────
 

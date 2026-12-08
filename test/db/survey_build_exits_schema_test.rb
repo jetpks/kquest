@@ -168,7 +168,7 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
                    "the narrowed 24-label CHECK cannot be re-added over θ-band rows")
       raise Sequel::Rollback
     end
-    assert_equal 77, conn[:phase_transitions].count, "no row deleted — the refusal is atomic"
+    assert_equal 88, conn[:phase_transitions].count, "no row deleted — the refusal is atomic"
     assert_equal 30, exit_labels.size, "no DDL landed"
   end
 end

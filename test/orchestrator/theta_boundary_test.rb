@@ -192,8 +192,19 @@ class ThetaBoundaryTest < Minitest::Test
     end
   end
 
+  # I57: the hand-off carries `v_<band>_queue > 0` — with an owed band the
+  # hand-off fires once the build holds; with nothing owed the boundary
+  # reaches the decompose terminus instead (the same terminus the base
+  # reached one empty band round later, one boundary sooner).
   def test_the_build_hands_off_once_the_chapter_is_built_at_every_theta
     BANDS.each do |theta, kind|
+      # the anchored owed need leaves evidence rows the next iteration's
+      # reset! must not trip over — clear the graph first (FK-safe order)
+      conn[:frontier_entries].where(quest_id: @quest_id).delete
+      conn[:evidence_edges].where(quest_id: @quest_id).delete
+      conn[:evidence].where(quest_id: @quest_id).delete
+      conn[:quest_sources].where(quest_id: @quest_id).delete
+      conn[:sources].where(user_id: @user_id).delete
       reset!
       conn[:chapter_builds].where(quest_id: @quest_id).delete
       dial(theta: theta)
@@ -201,9 +212,46 @@ class ThetaBoundaryTest < Minitest::Test
       phase_id = complete_round("decompose")
       declare(cid, phase_id: phase_id)
 
+      # nothing owed → the scope-complete terminus, never an empty band round
+      dry = @runner.preview_boundary(quest_id: @quest_id, event: "phase_complete")
+      assert_equal "synthesis", dry.fetch(:transition).fetch(:to_phase),
+                   "#{theta}: nothing owed, the build done → the report"
+      assert_equal "queue-drained-exit",
+                   conn[:phase_transitions].where(ordinal: dry.fetch(:transition).fetch(:ordinal))
+                                           .get(:phase_kind_exit), "#{theta}: the terminus row"
+
+      # an owed band → θ's hand-off fires
+      file_owed_need(phase_id: phase_id, chapter_id: cid)
+      dry = @runner.preview_boundary(quest_id: @quest_id, event: "phase_complete")
+      assert_equal kind, dry.fetch(:transition).fetch(:to_phase), "#{theta}: the band's kind"
+      assert_equal "autonomy-handoff",
+                   conn[:phase_transitions].where(ordinal: dry.fetch(:transition).fetch(:ordinal))
+                                           .get(:phase_kind_exit), "#{theta}: the hand-off row"
       assert_equal :entered, boundary(phase_id), theta
       assert_equal kind, latest_kind, "#{theta}: the band's kind, never a loop"
     end
+  end
+
+  # I57: an owed question whose claim reads zeros-clean at a DECOMPOSE
+  # boundary — anchored and typed-terminal (the walkers' §S3.1 constraint).
+  def file_owed_need(phase_id:, chapter_id:)
+    cid = claim
+    row = {user_id: @user_id, quest_id: @quest_id, claim_id: cid,
+           need: "an owed question ##{cid[-8..]}", uncertainty: 3, relevance: 3,
+           state: "open", spawned_by_phase_id: phase_id,
+           chapter_id: chapter_id, chapter_set_by: "operator"}
+    conn[:frontier_entries].insert(row)
+    snapshot = "an owed need's anchored source".ljust(64, ".")
+    source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: snapshot)
+    evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                                         source_id: source[:id], reading: "a reading",
+                                         byte_start: 0, byte_end: 8, snapshot_byte_count: snapshot.bytesize)
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: cid, position: 1)
+    conn[:claims].where(id: cid).update(terminal_type: "primary-empirical",
+                                        terminal_basis: "fixture")
+    cid
   end
 
   # ── a mid-quest θ change re-routes at a drained boundary ──────────────

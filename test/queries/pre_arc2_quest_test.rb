@@ -209,9 +209,11 @@ class PreArc2QuestTest < Minitest::Test
     stops = File.readlines(File.join(root, "config/db/seeds/stop-rules.tsv"))
                 .each_with_index.count { |l, i| i.positive? && !l.strip.empty? }
     # I56 `stop-dial-conformance` moved the transition rows 69 → 77 (each
-    # band's drained row became three); the kinds and stop rules do not move.
-    assert_equal [11, 77, 19], [kinds, transitions, stops],
-                 "no new phase kind or stop rule; the transition census reads 77 (§AC9's census)"
+    # band's drained row became three); I57 `build-yields-to-owed` moved them
+    # 77 → 88 (four build-returns, three θ-free owed rows, the churn
+    # map-promote, the three termini); the kinds and stop rules do not move.
+    assert_equal [11, 88, 19], [kinds, transitions, stops],
+                 "no new phase kind or stop rule; the transition census reads 88 (§AC9's census)"
   end
 end
 

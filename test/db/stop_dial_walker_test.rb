@@ -36,11 +36,19 @@ class StopDialWalkerTest < Minitest::Test
   end.freeze
   THETAS = Kquest::Queries::Theta::THETAS
   STOPS = %w[scope-complete churn].freeze
+  # I57's build dimension for the decompose `from` (§S3.2): `clean` — no
+  # unmined source, chapter 1 declared built when no atom builds it; `full` —
+  # a second active chapter with none of the four coverage signals and one
+  # staged citable source with no evidence row.
+  BUILDS = %w[clean full].freeze
+  # The trace subset that runs the FULL decompose walk (owed → the band → the
+  # build → the terminus); the rest of the sweep asserts the first step.
+  TRACE_SHAPES = [%w[FU], %w[L], %w[UU], %w[FU UU]].freeze
   BUDGET_BUDGETS = %w[web tokens spend phases].freeze
   BUDGET_FROMS = %w[settle corroborate explore survey decompose].freeze
-  # The shadowed block (base file lines 35–38 → live ordinals 42–45): the
-  # walker proves it unreachable by never matching it in any cell (§S3.6b).
-  SHADOWED_ORDINALS = (42..45).freeze
+  # The shadowed block (base `280d3df` ordinals 42–45 → live ordinals 53–56):
+  # the walker proves it unreachable by never matching it in any cell (§S3.6b).
+  SHADOWED_ORDINALS = (53..56).freeze
   MAX_STEPS = 10
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
@@ -65,14 +73,19 @@ class StopDialWalkerTest < Minitest::Test
 
   # ── the plant rig (§S3.2 — the landed harness's own plants) ───────────
 
-  def mint_walker_quest(from, shape)
+  # `build:` is I57's decompose dimension (§S3.2): `:clean` declares chapter 1
+  # built when no atom builds it and stages nothing; `:full` adds a second
+  # active chapter with none of the four coverage signals and one staged
+  # citable source with no evidence row. The dimension reads through the real
+  # GuardValues (asserted once per plant by the sweeps).
+  def mint_walker_quest(from, shape, build: :none)
     user_id = conn[:users].insert(handle: "gh-#{SecureRandom.hex(6)}",
                                   github_uid: SecureRandom.uuid,
                                   username: "w#{SecureRandom.hex(6)}",
                                   name: "Walker fixture", created_at: Time.now)
     @user_ids << user_id
     quest_id = conn[:quests].insert(
-      user_id: user_id, topic: "walker #{from} #{shape.join('+')}", state: "active",
+      user_id: user_id, topic: "walker #{from} #{shape.join('+')} #{build}", state: "active",
       handle: IdentityFixtures.handle(:quest), web_call_budget: 16, token_budget: 1_000_000,
       spend_budget_usd: BigDecimal("1.0"),
       process_config: Sequel.lit("'{}'::jsonb"), model_config: Sequel.lit("'{}'::jsonb")
@@ -93,6 +106,21 @@ class StopDialWalkerTest < Minitest::Test
     atoms["FT"] = need(user_id, quest_id, spawner, chapter_id, filed: true, touched: true) if shape.include?("FT")
     atoms["UU"] = need(user_id, quest_id, spawner, nil, filed: false) if shape.include?("UU")
     atoms["L"] = line(user_id, quest_id, chapter_id) if shape.include?("L")
+    if build == :clean && atoms.values_at("FU", "FT", "L").compact.empty?
+      # no atom builds chapter 1 ({} and UU leave it signal-free): the clean
+      # dimension DECLARES it built, so the decompose boundary reads
+      # v_unbuilt_chapters = 0.
+      conn[:chapter_builds].insert(user_id: user_id, quest_id: quest_id,
+                                   chapter_id: chapter_id, phase_id: spawner,
+                                   note: "the walker's clean build")
+    end
+    if build == :full
+      conn[:chapters].insert(user_id: user_id, quest_id: quest_id, position: 2,
+                             title: "the walker's second chapter", state: "active",
+                             source: "walker")
+      OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
+                                       snapshot: "the walker's unmined build bytes")
+    end
     [user_id, quest_id, boundary, atoms]
   end
 
@@ -124,6 +152,38 @@ class StopDialWalkerTest < Minitest::Test
                                result: Sequel.lit("'{}'::jsonb"), ok: true,
                                created_at: Time.now - 100)
     end
+    # I57 §S3.1/D7 — THE ZEROS CONSTRAINT: `decompose` is not zeros-exempt, so
+    # every planted claim is anchored (an evidence edge — `unreferenced` is
+    # evidence_count = 0) and never bare after the trace closes its question
+    # (a typed terminal: closing the entry drops the open-frontier arm of
+    # `bare`). One shared source per quest anchors them all; the four queue
+    # readers read NO claim terminal or evidence, so the vectors do not move
+    # (asserted: still 16 distinct per band).
+    # (sources carries no quest_id — the quest link is quest_sources — so the
+    # shared anchor is looked up through the membership table. The anchor
+    # snapshot is long enough to carry every claim's evidence RANGE: the
+    # evidence table's uq_evidence_quest_range refuses a duplicate
+    # (quest, source, byte_start, byte_end), so each anchor takes the next
+    # 8-byte slot.)
+    anchor_row = conn[:quest_sources].where(quest_id: quest_id).first
+    if anchor_row
+      anchor_id = anchor_row[:source_id]
+      anchor_size = conn[:sources].where(id: anchor_id).get(:snapshot_byte_count)
+    else
+      snapshot = "walker anchor bytes".ljust(256, ".")
+      anchor_id = OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
+                                                   snapshot: snapshot).fetch(:id)
+      anchor_size = snapshot.bytesize
+    end
+    offset = conn[:evidence].where(quest_id: quest_id, source_id: anchor_id).count * 8
+    evidence_id = conn[:evidence].insert(user_id: user_id, quest_id: quest_id,
+                                         source_id: anchor_id, reading: "the plant's anchor",
+                                         byte_start: offset, byte_end: offset + 7,
+                                         snapshot_byte_count: anchor_size)
+    conn[:evidence_edges].insert(user_id: user_id, quest_id: quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: cid, position: 1)
+    conn[:claims].where(id: cid).update(terminal_type: "primary-empirical",
+                                        terminal_basis: "walker-plant")
     {entry: id, claim: cid}
   end
 
@@ -172,40 +232,55 @@ class StopDialWalkerTest < Minitest::Test
     end
     conn[:chapter_claims].insert(user_id: user_id, quest_id: quest_id, chapter_id: chapter_id,
                                  claim_id: root, role: "supporting")
+    # the owed line's root is ANCHORED too (I57 §S3.1/D7: it has derivations,
+    # so it is never bare, but without an edge it would read unreferenced at
+    # the decompose boundary the trace now passes through).
+    anchor_row = conn[:quest_sources].where(quest_id: quest_id).first
+    if anchor_row
+      anchor_id = anchor_row[:source_id]
+      anchor_size = conn[:sources].where(id: anchor_id).get(:snapshot_byte_count)
+    else
+      snapshot = "walker anchor bytes".ljust(256, ".")
+      anchor_id = OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
+                                                   snapshot: snapshot).fetch(:id)
+      anchor_size = snapshot.bytesize
+    end
+    offset = conn[:evidence].where(quest_id: quest_id, source_id: anchor_id).count * 8
+    evidence_id = conn[:evidence].insert(user_id: user_id, quest_id: quest_id,
+                                         source_id: anchor_id, reading: "the line's anchor",
+                                         byte_start: offset, byte_end: offset + 7,
+                                         snapshot_byte_count: anchor_size)
+    conn[:evidence_edges].insert(user_id: user_id, quest_id: quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: root, position: 1)
     {claim: root, derivations: derivations}
   end
 
-  # The budget arm's FU is evidence-anchored: `decompose` is not zeros-exempt,
-  # so its boundary needs all three zeros holding.
-  def anchor_claim(user_id, quest_id, claim_id)
-    snapshot = "walker anchor bytes"
-    source = OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
-                                              snapshot: snapshot)
-    evidence_id = conn[:evidence].insert(user_id: user_id, quest_id: quest_id,
-                                         source_id: source.fetch(:id), reading: "an anchor",
-                                         byte_start: 0, byte_end: 8,
-                                         snapshot_byte_count: snapshot.bytesize)
-    conn[:evidence_edges].insert(user_id: user_id, quest_id: quest_id, evidence_id: evidence_id,
-                                 relation: "supports", claim_id: claim_id, position: 1)
-  end
+  # (the per-claim anchor helper is gone since I57: the plant anchors and
+  # terminal-types every claim itself — §S3.1's zeros constraint is the
+  # plant's own law now, not an arm's preamble.)
 
   # ── the reads (§S3.1 — through the REAL GuardValues) ──────────────────
 
   # The READ values, lazy: `own` always; the map only for a churn step; the
-  # staged count only once own reads 0; the frontier residue only at the
-  # map-empty terminus (`deep:`). Every read goes through the REAL
-  # GuardValues — never recomputed from the plants (§S3.1) — it just reads
-  # only the value the rule cascade needs at that step.
+  # staged count only once own reads 0; the build counters (I57 §S3.3 rule 3b
+  # and the decompose cascade) whenever own reads 0 or the step is deep; the
+  # frontier residue only at the map-empty terminus (`deep:`). Every read
+  # goes through the REAL GuardValues — never recomputed from the plants
+  # (§S3.1) — it just reads only the value the rule cascade needs at that
+  # step.
+  # The READ values: `own` eager; everything else read THROUGH the same
+  # GuardValues instance exactly when the rule cascade consults it —
+  # `GuardValues#value` memoizes per name, so a D1 cell never pays for the
+  # map, the staged count or the build counters (§S3.1: every read through
+  # the REAL GuardValues — never recomputed from the plants).
   def read_values(quest_id, band, stop, config, deep: false)
     quest = conn[:quests].where(id: quest_id).first
     values = Kquest::Orchestrator::GuardValues.new(conn: conn, quest: quest, phase: nil,
                                                    config: config, session_id: nil, watcher: nil)
-    own = values.value(BANDS.fetch(band))
-    reads = {own: own, values: values}
-    reads[:survey] = values.value("v_survey_queue") if stop == "churn" || deep
-    reads[:staged] = values.value("v_staged_proposals") if own.zero? || deep
-    reads[:frontier_open] = values.value("v_frontier_open") if deep
-    reads
+    # a decompose boundary carries no own queue — the cascade reads the three
+    # bands, the map, the staged count and the build counters as it needs them
+    own = band == "decompose" ? 0 : values.value(BANDS.fetch(band))
+    {own: own, values: values}
   end
 
   def marker_of(phase_id)
@@ -220,34 +295,71 @@ class StopDialWalkerTest < Minitest::Test
     conn[:quest_lifecycle_events].where(quest_id: quest_id).select_map(:note)
   end
 
-  # The law's own cascade (§S3.3) over the READ values: the rule that
-  # applies names the row whose exit the step must carry. The step-1 preview
-  # cross-checks this derivation against the real first-match table once per
-  # cell; the deeper steps assert the boundary's outcome against it.
+  # The law's own cascade (§S3.3) over the READ values. For a BAND boundary:
+  # I56's rules 1–3, then I57's rule 3b (the build-return — a route, not a
+  # stop), then I56's rules 4–6. For a DECOMPOSE boundary: the I57 cascade
+  # (§S3.3b D1–D7). Both return [exit_kind, to_phase]; the step-1 preview
+  # cross-checks the derivation against the real first-match table, and every
+  # later step asserts the boundary's outcome against it. The preview's
+  # MATCHED ROW is also the source of a CONTINUATION's exit label: decompose
+  # → settle now has TWO rows (the θ hand-off and the θ-free owed row), so
+  # no unique-(from, to) lookup can name the fired row any more.
   def derive_exit(band, stop, theta, reads, quest_id, config)
+    values = reads[:values]
     if reads[:own].positive?
-      continuation_exit(band, band)
+      [continuation_exit(band, band), band] # the repeat — the ONE (band, band) row
     else
       target = Kquest::Queries::Theta.new(conn: conn).band(theta).fetch(:kind)
       target_queue = BANDS[target]
-      if target != band && target_queue && reads[:values].value(target_queue).positive?
-        "theta-band-handoff"
-      elsif stop == "churn" && reads[:survey].positive?
-        "map-promote"
-      elsif reads[:staged].positive?
-        "staged-wait"
+      if target != band && target_queue && values.value(target_queue).positive?
+        ["theta-band-handoff", target]
+      elsif stop == "churn" && values.value("v_survey_queue").positive?
+        ["map-promote", "survey"]
+      elsif values.value("v_unbuilt_chapters").positive? || values.value("v_decompose_remaining").positive?
+        ["counter-exit", "decompose"] # rule 3b: the build-return
+      elsif values.value("v_staged_proposals").positive?
+        ["staged-wait", "paused"]
       elsif stop == "scope-complete"
-        "queue-drained-exit"
+        ["queue-drained-exit", "synthesis"]
       else
-        "map-empty-exit"
+        ["map-empty-exit", "synthesis"]
       end
     end
   end
 
-  # The exit label of the row a CONTINUATION fired: in the band block exactly
-  # one row connects (from, to) — the unique-row lookup IS the fired row (the
-  # first-match table cannot skip a unique applicable candidate), and the
-  # law asserted around it double-checks the shape.
+  # The DECOMPOSE cascade (I57 §S3.3b), derived from the READ values:
+  # D1 θ's own band owed → that band; D2 the first owed band in the table's
+  # order settle → corroborate → explore; D3 churn promotes a non-empty map;
+  # D4 any build work loops; D5 staged rows pause; D6 scope-complete drains;
+  # D7 churn's map-empty terminus. Returns [exit_kind, to_phase].
+  def derive_decompose_exit(stop, theta, reads)
+    values = reads[:values]
+    target = Kquest::Queries::Theta.new(conn: conn).band(theta).fetch(:kind)
+    owed = if values.value(BANDS.fetch(target)).positive?
+             target # D1: θ's own band is the owed one entered first
+           else
+             %w[settle corroborate explore].find { |b| values.value(BANDS.fetch(b)).positive? }
+           end
+    if owed
+      ["autonomy-handoff", owed]
+    elsif stop == "churn" && values.value("v_survey_queue").positive?
+      ["map-promote", "survey"] # D3
+    elsif values.value("v_decompose_remaining").positive? || values.value("v_unbuilt_chapters").positive?
+      ["counter-exit", "decompose"] # D4: the loop rows
+    elsif values.value("v_staged_proposals").positive?
+      ["staged-wait", "paused"] # D5
+    elsif stop == "scope-complete"
+      ["queue-drained-exit", "synthesis"] # D6 — over a non-empty map too (the map is unowed)
+    else
+      ["map-empty-exit", "synthesis"] # D7
+    end
+  end
+
+  # The exit label of the row a CONTINUATION fired: the ONE band→band rows
+  # are still unique (a band's repeat; a hand-off's target carries a distinct
+  # guard), so the unique-(from, to) lookup holds there — but decompose → a
+  # band has TWO rows since I57, and walk() reads THOSE from the preview's
+  # matched row (the instrument's one reader), never from a lookup.
   def continuation_exit(from, to)
     rows = conn[:phase_transitions]
            .where(from_phase: from, event: "phase_complete", to_phase: to).all
@@ -292,13 +404,35 @@ class StopDialWalkerTest < Minitest::Test
                          created_at: Time.now)
   end
 
-  # ── THE LAW (§S3.3), asserted per step from the READ values ───────────
+  # THE BUILD ABSTRACTION (I57 §S3.4): after ANY step that mints `decompose`
+  # (a loop row or a build-return), plant the build's effects BEFORE the next
+  # boundary — one evidence row per unmined citable source, one
+  # `chapter_builds` declaration per active chapter — so `v_decompose_remaining`
+  # and `v_unbuilt_chapters` read 0 at the next decompose boundary. Without it
+  # the trace cycles through the loop row.
+  def run_build_round(quest_id, phase_id:)
+    user_id = conn[:quests].where(id: quest_id).get(:user_id)
+    conn[:v_unmined_sources].where(quest_id: quest_id).each do |src|
+      size = conn[:sources].where(id: src[:source_id]).get(:snapshot_byte_count) || 16
+      conn[:evidence].insert(user_id: user_id, quest_id: quest_id,
+                             source_id: src[:source_id],
+                             reading: "mined by the walker's build round",
+                             byte_start: 0, byte_end: [size - 1, 7].min, snapshot_byte_count: size)
+    end
+    conn[:chapters].where(quest_id: quest_id, state: "active").each do |c|
+      conn[:chapter_builds].insert(user_id: user_id, quest_id: quest_id, chapter_id: c[:id],
+                                   phase_id: phase_id, note: "the walker's build round")
+    end
+  end
+
+  # ── THE LAW (§S3.3), asserted per step from the READ values ──────
 
   def assert_step_law(label, from:, stop:, reads:, exit_kind:, verdict:, quest_id:,
                       boundary_phase_id:, planted_counts: nil)
-    own = reads[:own]
-    survey = reads[:survey]
-    staged = reads[:staged]
+    own = reads[:own].to_i
+    values = reads[:values]
+    survey = values.value("v_survey_queue")
+    staged = values.value("v_staged_proposals")
 
     refute_includes %i[quest_done stopped], verdict, "#{label}: never quest-done or stopped"
     if conn[:quests].where(id: quest_id).get(:state) == "paused"
@@ -323,6 +457,19 @@ class StopDialWalkerTest < Minitest::Test
       assert_empty marker_of(boundary_phase_id), "#{label}: no marker on a promote"
       assert_empty conn[:quest_lifecycle_events].where(quest_id: quest_id).all,
                    "#{label}: no lifecycle row on a promote"
+    elsif exit_kind == "counter-exit"
+      # I57's rule 3b: the build-return — a ROUTE, not a stop. The band's own
+      # queue reads 0 and build work stands (unbuilt ∨ unmined, the READ
+      # values): the boundary returns to the build, silent, the quest active.
+      assert_equal :entered, verdict, "#{label}: the build-return enters"
+      assert_equal "decompose", conn[:phases].where(quest_id: quest_id)
+                                   .order(Sequel.desc(:id)).first[:kind],
+                   "#{label}: the build-return mints a decompose round"
+      assert_empty marker_of(boundary_phase_id), "#{label}: no marker on a build-return"
+      assert_empty conn[:quest_lifecycle_events].where(quest_id: quest_id).all,
+                   "#{label}: no lifecycle row on a build-return"
+      assert_equal "active", conn[:quests].where(id: quest_id).get(:state),
+                   "#{label}: the build-return never pauses"
     elsif staged.positive?
       # rule 4: the staged-wait — the full ledgered pause, byte-checked
       assert_equal "staged-wait", exit_kind, "#{label}: the staged-wait fires before the termini"
@@ -373,21 +520,39 @@ class StopDialWalkerTest < Minitest::Test
         steps += 1
         flunk("#{label}: the trace failed at #{MAX_STEPS} steps — a cycle") if steps > MAX_STEPS
 
-        reads = read_values(quest_id, current, stop, config)
+        reads = read_values(quest_id, current, stop, config, deep: current == "decompose")
         # THE LAW'S OWN CASCADE over the READ values names the expected exit —
-        # the same cascade §S3.3 asserts. §S3.1's instrument: at the CELL
-        # (the walk's first step) the matched row comes through
-        # preview_boundary immediately before the real call, CROSS-CHECKING
-        # this derivation against the real first-match table; every later
-        # step asserts the boundary's outcome against the derived exit.
-        exit_kind = derive_exit(current, stop, theta, reads, quest_id, config)
-        if steps == 1
+        # the band cascade (§S3.3a, with I57's rule 3b) or the decompose
+        # cascade (I57 §S3.3b, D1–D7). §S3.1's instrument: at the CELL (the
+        # walk's first step) the matched row comes through preview_boundary,
+        # CROSS-CHECKING the derivation against the real first-match table —
+        # and at every DECOMPOSE step, because decompose → a band has TWO
+        # rows since I57 (the θ hand-off and the θ-free owed row) and
+        # decompose → decompose has two (the loop rows): the preview's
+        # MATCHED ROW is the fired row there, never a unique lookup. Band
+        # continuations keep I56's unique-(from, to) lookup (each band block
+        # has exactly one row per target).
+        exit_kind, to_phase =
+          if current == "decompose"
+            derive_decompose_exit(stop, theta, reads)
+          else
+            derive_exit(current, stop, theta, reads, quest_id, config)
+          end
+        row = nil
+        if steps == 1 || current == "decompose"
           dry = @runner.preview_boundary(quest_id: quest_id, event: "phase_complete")
           ordinal = dry.dig(:transition, :ordinal)
           row = ordinal && conn[:phase_transitions].where(ordinal: ordinal).first
           assert_equal exit_kind, row && row[:phase_kind_exit],
-                       "#{label} step 1: the derived cascade matches the real first-match table"
+                       "#{label} step #{steps}: the derived cascade matches the real first-match table"
+          assert_equal to_phase, row && row[:to_phase],
+                       "#{label} step #{steps}: the derived target matches the matched row"
           @matched_ordinals << ordinal
+          # THE ZEROS CONSTRAINT (I57 §S3.1/D7): decompose is not zeros-exempt,
+          # so a trace that passes through a decompose boundary carries a
+          # zeros-clean graph — asserted at EVERY decompose cell.
+          assert dry.fetch(:zeros_ok),
+                 "#{label} step #{steps}: zeros_ok must hold at a decompose cell" if current == "decompose"
         end
 
         verdict = @runner.evaluate_boundary(
@@ -415,24 +580,56 @@ class StopDialWalkerTest < Minitest::Test
           raise Sequel::Rollback
         end
 
-        # a continuation: derive the fired row's exit from the unique
-        # (from, to) band row and assert the law's shape around it.
-        if minted == current
+        # a continuation, under the trace abstraction (§S3.4):
+        if current == "decompose"
+          # D1/D2/D3's hand-off or promote, or D4's loop — the fired row is
+          # the PREVIEW'S MATCHED ROW (never a unique lookup; decompose →
+          # settle has two rows since I57)
+          assert_equal exit_kind, row[:phase_kind_exit],
+                       "#{label} step #{steps}: the fired row is the matched row"
+          assert_equal minted, row[:to_phase], "#{label} step #{steps}: the target"
+          assert_empty marker, "#{label} step #{steps}: the decompose continuation is silent"
+          assert_empty conn[:quest_lifecycle_events].where(quest_id: quest_id).all,
+                       "#{label} step #{steps}: no lifecycle row on a decompose continuation"
+          assert_equal "active", conn[:quests].where(id: quest_id).get(:state)
+          current = minted
+          phase_id = plant_complete_phase(quest_id, minted)
+          run_build_round(quest_id, phase_id: phase_id) if minted == "decompose" # D4 → the build round
+        elsif minted == current
+          # the repeat: from the unique (band, band) row
           exit_kind = continuation_exit(current, minted)
           assert_equal "#{current}-repeat", exit_kind, "#{label} step #{steps}: the repeat row's exit"
           assert_empty marker, "#{label} step #{steps}: the repeat is silent"
           assert_equal "active", conn[:quests].where(id: quest_id).get(:state)
           remove_atoms_feeding(quest_id, current, atoms)
+        elsif minted == "decompose"
+          # I57's rule 3b: the build-return — the band's drained boundary
+          # returns to the build; from a band the (from, to) row is unique,
+          # and the BUILD ABSTRACTION runs the round
+          assert_equal "counter-exit", continuation_exit(current, minted),
+                       "#{label} step #{steps}: the build-return row's exit"
+          assert_empty marker, "#{label} step #{steps}: the build-return is silent"
+          assert_empty conn[:quest_lifecycle_events].where(quest_id: quest_id).all,
+                       "#{label} step #{steps}: no lifecycle row on a build-return"
+          assert_equal "active", conn[:quests].where(id: quest_id).get(:state)
+          current = minted
+          phase_id = plant_complete_phase(quest_id, minted)
+          run_build_round(quest_id, phase_id: phase_id)
         else
-          exit_kind = continuation_exit(current, minted)
-          if exit_kind == "map-promote"
+          # a band-to-band continuation — the churn promote or the θ hand-off:
+          # unique (from, to) from a band
+          fired = continuation_exit(current, minted)
+          assert_equal exit_kind, fired,
+                       "#{label} step #{steps}: the fired row's exit"
+          assert_empty marker, "#{label} step #{steps}: the continuation is silent"
+          if fired == "map-promote"
             assert_equal "churn", stop, "#{label} step #{steps}: the promote fires under churn"
-            assert_operator reads[:survey], :>, 0,
+            assert_operator reads[:values].value("v_survey_queue"), :>, 0,
                             "#{label} step #{steps}: the map is non-empty (the READ value)"
             assert_empty conn[:quest_lifecycle_events].where(quest_id: quest_id).all,
                          "#{label} step #{steps}: no lifecycle row on a promote"
           else
-            assert_equal "theta-band-handoff", exit_kind,
+            assert_equal "theta-band-handoff", fired,
                          "#{label} step #{steps}: a band-to-band continuation is a hand-off"
             target_queue = BANDS[minted]
             if target_queue
@@ -440,7 +637,6 @@ class StopDialWalkerTest < Minitest::Test
                              0, "#{label} step #{steps}: a hand-off never targets an empty band"
             end
           end
-          assert_empty marker, "#{label} step #{steps}: the continuation is silent"
           current = minted
           phase_id = plant_complete_phase(quest_id, minted)
         end
@@ -491,11 +687,198 @@ class StopDialWalkerTest < Minitest::Test
     end
 
     # §S3.6(b), over every cell this sweep matched: the shadowed block
-    # (base file lines 35–38 → live ordinals 42–45) never fired.
+    # (base `280d3df` ordinals 42–45 → live ordinals 53–56) never fired.
     bad = @matched_ordinals.compact.select { |o| SHADOWED_ORDINALS.cover?(o) }
     assert_empty bad, "the shadowed block fired in the sweep: #{bad.inspect}"
     assert_operator @matched_ordinals.compact.size, :>=, 384,
                    "the sweep walked every cell (first steps only)"
+  end
+
+  # ── I57 §S3.2(B): THE DECOMPOSE SWEEP — from = decompose × 16 shapes ×
+  #    both build states × both stops × every θ = 192 first-step cells under
+  #    the decompose cascade (D1–D7), the build dimension read as intended
+  #    once per plant, and the build abstraction running the loop step.
+
+  def decompose_cell(quest_id:, stop:, theta:, boundary:, label:, planted_counts: nil)
+    conn.transaction(savepoint: true) do
+      conn[:quests].where(id: quest_id).update(theta: theta, stop: stop)
+      config = @runner.send(:read_config, conn[:quests].where(id: quest_id).first)
+      reads = read_values(quest_id, "decompose", stop, config, deep: true)
+      exit_kind, to_phase = derive_decompose_exit(stop, theta, reads)
+      dry = @runner.preview_boundary(quest_id: quest_id, event: "phase_complete")
+      ordinal = dry.dig(:transition, :ordinal)
+      row = ordinal && conn[:phase_transitions].where(ordinal: ordinal).first
+      assert_equal exit_kind, row && row[:phase_kind_exit],
+                   "#{label}: the derived cascade matches the real first-match table"
+      assert_equal to_phase, row && row[:to_phase], "#{label}: the derived target"
+      @matched_ordinals << ordinal
+      assert dry.fetch(:zeros_ok), "#{label}: zeros_ok at the decompose cell"
+      verdict = @runner.evaluate_boundary(
+        quest: conn[:quests].where(id: quest_id).first,
+        phase: conn[:phases].where(id: boundary).first,
+        config: config,
+        event: "phase_complete"
+      )
+      @cells += 1
+      minted = conn[:phases].where(quest_id: quest_id).order(Sequel.desc(:id)).first[:kind]
+      marker = marker_of(boundary)
+      if verdict == :paused || marker.any? || minted == "synthesis"
+        # D5/D6/D7: the terminus, with the full effects
+        assert_step_law(label, from: "decompose", stop: stop, reads: reads,
+                        exit_kind: exit_kind, verdict: verdict, quest_id: quest_id,
+                        boundary_phase_id: boundary, planted_counts: planted_counts)
+      else
+        # D1/D2/D3/D4: a continuation — the fired row is the matched row
+        assert_equal exit_kind, row[:phase_kind_exit], "#{label}: the fired row"
+        assert_equal minted, row[:to_phase], "#{label}: the target"
+        assert_empty marker, "#{label}: the decompose continuation is silent"
+        assert_empty conn[:quest_lifecycle_events].where(quest_id: quest_id).all,
+                     "#{label}: no lifecycle row on a decompose continuation"
+        assert_equal "active", conn[:quests].where(id: quest_id).get(:state),
+                     "#{label}: the quest stays active"
+      end
+      raise Sequel::Rollback
+    end
+  end
+
+  def test_the_decompose_sweep_obeys_the_cascade_on_192_first_step_cells
+    mints = {}
+    count = 0
+    SHAPES.each do |shape|
+      BUILDS.each do |build|
+        user_id, quest_id, boundary, atoms = mint_walker_quest("decompose", shape, build: build.to_sym)
+        # the build dimension reads as intended through the real GuardValues,
+        # ONCE PER PLANT (§S3.2): clean → 0/0; full → ≥1 unbuilt, 1 unmined.
+        values = Kquest::Orchestrator::GuardValues.new(
+          conn: conn, quest: conn[:quests].where(id: quest_id).first, phase: nil,
+          config: @runner.send(:read_config, conn[:quests].where(id: quest_id).first),
+          session_id: nil, watcher: nil
+        )
+        unbuilt = values.value("v_unbuilt_chapters")
+        unmined = values.value("v_decompose_remaining")
+        if build == "clean"
+          assert_equal 0, unbuilt, "[#{shape.join('+')}] clean: nothing unbuilt"
+          assert_equal 0, unmined, "[#{shape.join('+')}] clean: nothing unmined"
+        else
+          assert_operator unbuilt, :>=, 1, "[#{shape.join('+')}] full: the second chapter is unbuilt"
+          assert_equal 1, unmined, "[#{shape.join('+')}] full: the staged source is unmined"
+        end
+        mints[[shape, build]] = [user_id, quest_id, boundary, atoms]
+      end
+    end
+    mints.each do |(shape, build), (user_id, quest_id, boundary, atoms)|
+      STOPS.each do |stop|
+        THETAS.each do |theta|
+          label = "decompose [#{shape.join('+')}] #{build} #{stop} θ=#{theta}"
+          decompose_cell(quest_id: quest_id, stop: stop, theta: theta, boundary: boundary, label: label)
+          count += 1
+        end
+      end
+    end
+    assert_equal 192, count, "16 shapes × 2 build states × both stops × every θ"
+    bad = @matched_ordinals.compact.select { |o| SHADOWED_ORDINALS.cover?(o) }
+    assert_empty bad, "the shadowed block fired in the decompose sweep: #{bad.inspect}"
+  end
+
+  # I57 §S3.2(B): the FULL decompose traces for the named subset — owed → the
+  # band → the build → the terminus — under the build abstraction (§S3.4),
+  # with the terminus θ-invariance asserted for every (shape, build, stop).
+  def test_the_decompose_traces_run_owed_band_build_terminus_at_every_theta
+    termini = Hash.new { |h, k| h[k] = {} }
+    TRACE_SHAPES.each do |shape|
+      BUILDS.each do |build|
+        user_id, quest_id, boundary, atoms = mint_walker_quest("decompose", shape, build: build.to_sym)
+        STOPS.each do |stop|
+          THETAS.each do |theta|
+            label = "trace decompose [#{shape.join('+')}] #{build} #{stop} θ=#{theta}"
+            t = walk(quest_id: quest_id, from: "decompose", stop: stop, theta: theta,
+                     boundary: boundary, atoms: atoms, label: label)
+            termini[[shape, build, stop]][theta] = t
+          end
+        end
+      end
+    end
+    termini.each do |(shape, build, stop), by_theta|
+      values = by_theta.values.uniq
+      assert_equal 1, values.size,
+                   "the terminus differs by θ for trace [#{shape.join('+')}] #{build} #{stop}: #{by_theta.inspect}"
+      refute_includes %i[quest_done stopped], values.first[0],
+                      "the trace [#{shape.join('+')}] #{build} #{stop} never quest-done or stopped"
+    end
+    bad = @matched_ordinals.compact.select { |o| SHADOWED_ORDINALS.cover?(o) }
+    assert_empty bad, "the shadowed block fired in the decompose traces: #{bad.inspect}"
+  end
+
+  # I57 §S3.2(C): THE MIXED-BUILD SLICES — D4's two rows fire SEPARATELY at
+  # a decompose boundary (unbuilt only → the coverage row; unmined only →
+  # the DR-29 row), and rule 3b fires from a band on the UNMINED disjunct
+  # alone (36 cells).
+  def test_the_mixed_build_slices_fire_d4s_two_rows_and_rule_3b_separately
+    count = 0
+    # decompose × {} × {unbuilt only, unmined only} × both stops × every θ (12)
+    STOPS.each do |stop|
+      THETAS.each do |theta|
+        # unbuilt only: chapter 1 active with no signal, nothing unmined → row 48
+        user_id, quest_id, boundary, _atoms = mint_walker_quest("decompose", [])
+        conn.transaction(savepoint: true) do
+          conn[:quests].where(id: quest_id).update(theta: theta, stop: stop)
+          dry = @runner.preview_boundary(quest_id: quest_id, event: "phase_complete")
+          @matched_ordinals << dry.dig(:transition, :ordinal)
+          assert_equal 48, dry.dig(:transition, :ordinal),
+                       "unbuilt only → D4's coverage row (48), θ=#{theta} #{stop}"
+          assert_equal "v_unbuilt_chapters > 0", conn[:phase_transitions].where(ordinal: dry.dig(:transition, :ordinal)).get(:guard)
+          @cells += 1
+          raise Sequel::Rollback
+        end
+        count += 1
+        # unmined only: chapter 1 declared built, one staged unmined source → row 47
+        user_id, quest_id, boundary, _atoms = mint_walker_quest("decompose", [], build: :clean)
+        OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
+                                         snapshot: "the slice's unmined bytes")
+        conn.transaction(savepoint: true) do
+          conn[:quests].where(id: quest_id).update(theta: theta, stop: stop)
+          dry = @runner.preview_boundary(quest_id: quest_id, event: "phase_complete")
+          @matched_ordinals << dry.dig(:transition, :ordinal)
+          assert_equal 47, dry.dig(:transition, :ordinal),
+                       "unmined only → D4's DR-29 row (47), θ=#{theta} #{stop}"
+          assert_equal "v_decompose_remaining > 0", conn[:phase_transitions].where(ordinal: dry.dig(:transition, :ordinal)).get(:guard)
+          @cells += 1
+          raise Sequel::Rollback
+        end
+        count += 1
+      end
+    end
+    assert_equal 12, count, "the decompose mixed slices"
+    # each band × {} × {unmined only} × both stops × every θ (24) — rule 3b
+    # fires on the UNMINED disjunct alone (chapter 1 is declared built)
+    band_count = 0
+    BANDS.each_key do |from|
+      STOPS.each do |stop|
+        THETAS.each do |theta|
+          user_id, quest_id, boundary, _atoms = mint_walker_quest(from, [], build: :clean)
+          OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
+                                           snapshot: "the band slice's unmined bytes")
+          conn.transaction(savepoint: true) do
+            conn[:quests].where(id: quest_id).update(theta: theta, stop: stop)
+            dry = @runner.preview_boundary(quest_id: quest_id, event: "phase_complete")
+            ordinal = dry.dig(:transition, :ordinal)
+            row = conn[:phase_transitions].where(ordinal: ordinal).first
+            @matched_ordinals << ordinal
+            assert_equal ["decompose", "counter-exit"], [row[:to_phase], row[:phase_kind_exit]],
+                         "#{from} drained with only an unmined source returns to the build"
+            assert_equal "#{BANDS[from]} = 0 AND v_unbuilt_chapters > 0 OR v_decompose_remaining > 0",
+                         row[:guard], "the build-return's guard: Q = 0 ∧ (unbuilt ∨ unmined)"
+            assert dry.fetch(:zeros_ok), "zeros_ok holds (the build-return row is a band row)"
+            @cells += 1
+            raise Sequel::Rollback
+          end
+          band_count += 1
+        end
+      end
+    end
+    assert_equal 24, band_count, "the band mixed slices"
+    bad = @matched_ordinals.compact.select { |o| SHADOWED_ORDINALS.cover?(o) }
+    assert_empty bad, "the shadowed block fired in the mixed slices: #{bad.inspect}"
   end
 
   # ── THE STAGED SLICE (AC1e + D1): staged rows block a terminus, never
@@ -508,6 +891,15 @@ class StopDialWalkerTest < Minitest::Test
       shape = from_by_shape[from]
       user_id, quest_id, boundary, atoms = mint_walker_quest(from, shape)
       user = conn[:users].where(id: user_id).first
+      # I57: a staged row blocks a TERMINUS, never WORK — with chapter 1
+      # unbuilt the build-return (rule 3b) would fire before the staged-wait,
+      # so this slice declares the build done (the AC5 twin proves the
+      # unbuilt variant at the boundary file, and the walker's own traces
+      # cross the build-return → the decompose staged-wait under the build
+      # abstraction whenever the plants leave it unbuilt).
+      conn[:chapter_builds].insert(user_id: user_id, quest_id: quest_id,
+                                   chapter_id: conn[:chapters].where(quest_id: quest_id, position: 1).get(:id),
+                                   phase_id: boundary, note: "the staged slice's done build")
       conn[:chapters].insert(user_id: user_id, quest_id: quest_id, position: 2,
                              title: "a staged chapter", state: "proposed", source: "propose")
       staged_q = need(user_id, quest_id,
@@ -528,12 +920,13 @@ class StopDialWalkerTest < Minitest::Test
     end
   end
 
-  # ── THE BUDGET ARM (§S3.5): the sweep fires the stop event itself ─────
+  # THE BUDGET ARM (§S3.5): the sweep fires the stop event itself ──
 
   def test_the_budget_arm_routes_every_crossing_to_synthesis_for_churn_and_never_pauses
     BUDGET_FROMS.each do |from|
-      user_id, quest_id, boundary, atoms = mint_walker_quest(from, %w[FU])
-      anchor_claim(user_id, quest_id, atoms["FU"][:claim]) if atoms["FU"]
+      # the plant anchors its own claims now (I57's zeros constraint), so the
+      # decompose boundary reads zeros-clean without a separate anchor
+      user_id, quest_id, boundary, _atoms = mint_walker_quest(from, %w[FU])
       STOPS.each do |stop|
         THETAS.each do |theta|
           BUDGET_BUDGETS.each do |budget|
@@ -634,8 +1027,7 @@ class StopDialWalkerTest < Minitest::Test
 
   def test_the_budget_controls_without_a_crossing_are_continuations
     BUDGET_FROMS.each do |from|
-      user_id, quest_id, boundary, atoms = mint_walker_quest(from, %w[FU])
-      anchor_claim(user_id, quest_id, atoms["FU"][:claim]) if atoms["FU"]
+      user_id, quest_id, boundary, _atoms = mint_walker_quest(from, %w[FU])
       theta = THETAS.first
       conn.transaction(savepoint: true) do
         conn[:quests].where(id: quest_id).update(theta: theta, stop: "churn")
@@ -665,7 +1057,7 @@ class StopDialWalkerTest < Minitest::Test
     end
   end
 
-  # ── §S3.6(a) the LITERAL tripwire, over the seeded table ──────────────
+  # ── §S3.6(a) the LITERAL tripwire, over the seeded table ──────
 
   def test_no_terminus_row_names_theta_and_every_theta_row_targets_a_band
     rows = conn[:phase_transitions].order(:ordinal).to_a
@@ -678,35 +1070,40 @@ class StopDialWalkerTest < Minitest::Test
         assert BANDS.key?(r[:to_phase]),
                "ordinal #{r[:ordinal]}: every row that names θ targets a band"
       end
+      # I57 §S3.6(a)'s added tripwire: every `decompose` row that targets a
+      # band carries `v_<target>_queue > 0` — a hand-off never targets an
+      # empty band (the θ hand-offs' conjunct and the θ-free owed rows both
+      # name the target's queue).
+      next unless r[:from_phase] == "decompose" && BANDS.key?(r[:to_phase])
+
+      assert_includes r[:guard], "#{BANDS.fetch(r[:to_phase])} > 0",
+                      "ordinal #{r[:ordinal]}: a decompose row targeting #{r[:to_phase]} " \
+                      "carries the target's queue conjunct"
     end
   end
 
   # ── §S3.6(b) the shadowed block is UNREACHABLE ────────────────────────
 
   def test_the_shadowed_block_and_the_retired_rows_never_fire
-    # the decompose shapes the shadowed block encodes, per θ: work remaining
-    # (the loop rows), the zeros holding clean (the hand-offs) — rows 42..45
-    # (base file lines 35–38) never fire in ANY walked cell.
-    user_id, quest_id, boundary, atoms = mint_walker_quest("decompose", %w[FU])
-    anchor_claim(user_id, quest_id, atoms["FU"][:claim])
-    # the chapter is BUILT (the filed need beside it is one of the four
-    # coverage signals), so the zeros-holding clean shape reaches the θ
-    # hand-offs; no L plant here — its unanchored root claim would turn the
-    # zeros red at a decompose boundary (decompose is not zeros-exempt).
+    # the three probes, per θ (I57 §S3.6b): (i) nothing owed + an unmined
+    # source → the LIVE loop row 47; (ii) nothing owed, built → the TERMINI
+    # 49–51, never a hand-off; (iii) owed + an unmined source → a hand-off
+    # 40–45 (the finding's fix). Rows 53–56 never fire in ANY walked cell.
     THETAS.each do |theta|
-      # shape 1: unmined source (remaining > 0) → the LIVE loop row fires
+      # probe (i): nothing owed + an unmined source → the LIVE loop row
+      user_id, quest_id, boundary, _atoms = mint_walker_quest("decompose", [], build: :clean)
+      OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
+                                       snapshot: "unmined probe bytes")
       conn.transaction(savepoint: true) do
-        OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
-                                         snapshot: "unmined bytes")
         conn[:quests].where(id: quest_id).update(theta: theta, stop: "churn")
         dry = @runner.preview_boundary(quest_id: quest_id, event: "phase_complete")
-        @matched_ordinals << dry.dig(:transition, :ordinal)
-        assert_equal "counter-exit",
-                     conn[:phase_transitions].where(ordinal: dry.dig(:transition, :ordinal))
-                                             .get(:phase_kind_exit),
-                     "θ=#{theta}: work remaining repeats the build through the LIVE loop row"
-        refute SHADOWED_ORDINALS.cover?(dry.dig(:transition, :ordinal)),
-               "θ=#{theta}: the shadowed block never fires"
+        ordinal = dry.dig(:transition, :ordinal)
+        @matched_ordinals << ordinal
+        assert_equal [47, "counter-exit", "decompose"],
+                     [ordinal, conn[:phase_transitions].where(ordinal: ordinal).get(:phase_kind_exit),
+                      dry.dig(:transition, :to_phase)],
+                     "θ=#{theta}: work remaining loops the build through the LIVE loop row 47"
+        refute SHADOWED_ORDINALS.cover?(ordinal), "θ=#{theta}: the shadowed block never fires"
         verdict = @runner.evaluate_boundary(
           quest: conn[:quests].where(id: quest_id).first,
           phase: conn[:phases].where(id: boundary).first,
@@ -718,17 +1115,40 @@ class StopDialWalkerTest < Minitest::Test
         @cells += 1
         raise Sequel::Rollback
       end
-      # shape 2: zeros holding, nothing owed → one of the THREE hand-offs
+      # probe (ii): nothing owed, the build done → the termini, never a hand-off
+      user_id, quest_id, boundary, _atoms = mint_walker_quest("decompose", [], build: :clean)
+      %w[scope-complete churn].each do |stop|
+        conn.transaction(savepoint: true) do
+          conn[:quests].where(id: quest_id).update(theta: theta, stop: stop)
+          dry = @runner.preview_boundary(quest_id: quest_id, event: "phase_complete")
+          ordinal = dry.dig(:transition, :ordinal)
+          row = conn[:phase_transitions].where(ordinal: ordinal).first
+          @matched_ordinals << ordinal
+          assert_includes %w[queue-drained-exit map-empty-exit], row[:phase_kind_exit],
+                          "θ=#{theta} #{stop}: nothing owed and built reaches a TERMINUS"
+          refute_equal "autonomy-handoff", row[:phase_kind_exit],
+                       "θ=#{theta} #{stop}: the base's probe expected a hand-off here — I57 routes to the termini"
+          assert_operator ordinal, :>, 48, "θ=#{theta} #{stop}: the terminus row is 49–51, never a hand-off"
+          refute SHADOWED_ORDINALS.cover?(ordinal), "θ=#{theta}: the shadowed block never fires"
+          @cells += 1
+          raise Sequel::Rollback
+        end
+      end
+      # probe (iii): owed + an unmined source → a hand-off (40–45) — the finding's fix
+      user_id, quest_id, boundary, _atoms = mint_walker_quest("decompose", %w[FU])
+      OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
+                                       snapshot: "unmined owed-probe bytes")
       conn.transaction(savepoint: true) do
         conn[:quests].where(id: quest_id).update(theta: theta, stop: "churn")
         dry = @runner.preview_boundary(quest_id: quest_id, event: "phase_complete")
         ordinal = dry.dig(:transition, :ordinal)
-        @matched_ordinals << ordinal
         row = conn[:phase_transitions].where(ordinal: ordinal).first
+        @matched_ordinals << ordinal
         assert_equal "autonomy-handoff", row[:phase_kind_exit],
-                     "θ=#{theta}: the zeros-holding clean shape hands off on θ"
+                     "θ=#{theta}: owed + unmined hands off — the base's probe expected the loop row here"
         assert_equal Kquest::Queries::Theta.new(conn: conn).band(theta).fetch(:kind),
                      row[:to_phase], "θ=#{theta}: the band θ selects"
+        assert_operator ordinal, :<=, 45, "θ=#{theta}: the hand-off rows are 40–45"
         refute SHADOWED_ORDINALS.cover?(ordinal), "θ=#{theta}: the shadowed block never fires"
         @cells += 1
         raise Sequel::Rollback
@@ -736,10 +1156,13 @@ class StopDialWalkerTest < Minitest::Test
     end
 
     # this test's own matched ordinals: the shadowed block never fired here.
-    assert_operator @matched_ordinals.compact.size, :>=, 6, "the probe matched real rows"
+    assert_operator @matched_ordinals.compact.size, :>=, 12, "the probes matched real rows"
     bad = @matched_ordinals.compact.select { |o| SHADOWED_ORDINALS.cover?(o) }
-    assert_empty bad, "the shadowed block (base 35–38) fired: #{bad.inspect}"
+    assert_empty bad, "the shadowed block (53–56) fired: #{bad.inspect}"
   end
 end
 
-Minitest.after_run { puts "STOP_DIAL_WALKER_OK" }
+Minitest.after_run do
+  puts "STOP_DIAL_WALKER_OK"
+  puts "BUILD_YIELD_WALKER_OK"
+end
