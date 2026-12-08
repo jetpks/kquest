@@ -262,6 +262,12 @@ export type ConsoleProps = {
   // refresh):
   session_transcript?: { lines: TranscriptLine[]; omitted: number }
   repair_preview?: RepairPreview | null
+  // THE PROPOSALS (I59 `rivals` §S1.6): the staged rows, the ONE count, the
+  // honest `more` and the console's one disposal door. Optional so a payload
+  // without it renders "0 proposed" — the block is rendered in every quest
+  // state and is NOT a steering control (the disablement law does not reach
+  // it).
+  proposals?: ProposalsPayload
   stream_url: string
   view_url: string
   briefing_url: string
@@ -387,6 +393,10 @@ export type BriefingProps = {
   // the briefing's derived state and its terminus (§S1.4) — `can_finalize` and
   // `finalize_refusal` come from the door's own four preconditions
   terminus: BriefingTerminus
+  // the ONE blind-spot payload (I59 `rivals` §S1.5), read over this page's one
+  // outline — optional so an older payload renders no line (the page invents
+  // no number)
+  blind_spot?: BlindSpot
   stream_url: string
   console_url: string
   view_url: string
@@ -626,7 +636,13 @@ export type OutlineLabels = {
   map: string
 }
 
-export type OutlineStagedRow = {
+// A staged row is a CHAPTER (the landed shape, `kind` optional so landed
+// literals without the key read as chapters) or a QUESTION (I59 `rivals`
+// §S1.6: addressed by `question=Q<n>` on the dispose door, its parent edge,
+// its inherited θ, its stance and its staging cell) — narrow on `kind`
+// before reading either arm's own cells.
+export type OutlineStagedChapterRow = {
+  kind?: 'chapter'
   position: number
   title: string
   intent: string | null
@@ -636,6 +652,49 @@ export type OutlineStagedRow = {
   // the stance — how the row stands to what it was cut from — or nil when the
   // proposer recorded none (the three columns are all-or-nothing)
   expansion: { kind: 'aspect' | 'refinement' | 'rival'; set_by: 'model' | 'operator'; reason: string } | null
+  theta?: OutlineTheta
+  staged?: { phase: string | null; at: string | null }
+}
+
+export type OutlineStagedQuestionRow = {
+  kind: 'question'
+  question_seq: number
+  need: string
+  state: 'proposed'
+  // filed beside a chapter (`chapter`) or under a question (`parent`) or
+  // neither (a map root)
+  on_map: boolean
+  parent: { question_seq: number; need: string } | null
+  chapter: { position: number; title: string } | null
+  // the BRANCH's resolved cell — the root chapter's, or the quest's for a map
+  // root — inherited, said so
+  theta: OutlineTheta
+  expansion: { kind: 'aspect' | 'refinement' | 'rival'; set_by: 'model' | 'operator'; reason: string } | null
+  staged: { phase: string | null; at: string | null }
+}
+
+export type OutlineStagedRow = OutlineStagedChapterRow | OutlineStagedQuestionRow
+
+// `Queries::BlindSpot#call` (I59 §S1.5) — the ONE blind-spot payload, read
+// whole and derived at read time; the pages render its cells and compute
+// nothing.
+export type BlindSpot = {
+  quest_id: string
+  quest: { questions: number; without_rival: number; considered: number }
+  sections: { address: string; kind: 'chapter' | 'question'; questions: number; without_rival: number }[]
+  map: { questions: number; without_rival: number }
+  whole_document: boolean
+  label: string
+}
+
+// `console_index.rb`'s `proposals` (I59 §S1.6): the staged rows from the ONE
+// read, the count from the ONE count reader (I56), the honest `more`, and the
+// console's one disposal door.
+export type ProposalsPayload = {
+  staged: OutlineStagedRow[]
+  more: number
+  total: number
+  door: string
 }
 
 export type Outline = {

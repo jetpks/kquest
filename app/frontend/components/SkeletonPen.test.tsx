@@ -1,6 +1,6 @@
 import { fireEvent, render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import type { BriefingTerminus, Outline, OutlineSection } from '@/types'
+import type { BlindSpot, BriefingTerminus, Outline, OutlineSection } from '@/types'
 
 import SkeletonPen from './SkeletonPen'
 
@@ -79,10 +79,10 @@ const terminus: BriefingTerminus = {
   },
 }
 
-function renderPen(over: { skeleton?: Partial<Outline>; terminus?: Partial<BriefingTerminus> } = {}) {
+function renderPen(over: { skeleton?: Partial<Outline>; terminus?: Partial<BriefingTerminus>; blindSpot?: BlindSpot } = {}) {
   return render(
     <SkeletonPen questId="q1" skeleton={{ ...skeleton, ...over.skeleton }}
-                 terminus={{ ...terminus, ...over.terminus }} />
+                 terminus={{ ...terminus, ...over.terminus }} blindSpot={over.blindSpot} />
   )
 }
 
@@ -453,5 +453,114 @@ describe('components/SkeletonPen — the fold (I58)', () => {
     // Finalize follows can_finalize — never the 60
     expect(container.querySelector('[data-testid="finalize"]')!.hasAttribute('disabled')).toBe(false)
     expect(container.querySelector('[data-testid="briefing-signal"]')!.textContent).toContain('60 staged')
+  })
+})
+
+// ── STAGED QUESTIONS AND THE BLIND SPOT (I59 `rivals` §S2.2) ──────────────
+// The staged block now lists QUESTIONS as well as chapters: a question row is
+// addressed by `question=Q<n>` on the pen's own dispose door (the console is
+// the door that is open while the agent works — these stay pen controls,
+// disabled off-turn, D16). The fixture is deliberately NOT derivable: a
+// question_seq (7) that matches no row index, a chapter filing at position 2
+// while a PARENT question hangs at seq 5, and a θ cell the quest's own θ
+// (depth, in the landed fixture above) disagrees with.
+describe('components/SkeletonPen — staged questions and the blind spot (I59)', () => {
+  const stagedQuestionRows: Outline['staged'] = [
+    // a CHAPTER row first (the server's order: chapters by position) — the
+    // landed shape, `kind` absent, position= stays its address
+    { position: 2, title: 'the accepted-order chapter', intent: null, state: 'proposed', expansion: null },
+    {
+      kind: 'question', question_seq: 7, need: 'the rival reading of the survivor', state: 'proposed',
+      on_map: false, parent: null, chapter: { position: 2, title: 'The two proof structures' },
+      theta: { value: 'breadth', set_by: 'operator', reason: null, set_on: 'quest', inherited: true },
+      expansion: { kind: 'rival', set_by: 'model', reason: 'the same evidence, read the other way' },
+      staged: { phase: 'decompose r2', at: '2026-12-08 15:41:12 -0700' },
+    },
+    {
+      kind: 'question', question_seq: 5, need: 'hangs under a question, not beside a chapter', state: 'proposed',
+      on_map: false, parent: { question_seq: 4, need: 'the parent question need' }, chapter: null,
+      theta: { value: 'balanced', set_by: 'operator', reason: null, set_on: 'quest', inherited: true },
+      expansion: null,
+      staged: { phase: 'decompose r1', at: '2026-12-08 15:39:10 -0700' },
+    },
+  ] as Outline['staged']
+
+  it('a staged question row renders its alias, parent and stance, and is addressed by question= on the pen’s dispose door', () => {
+    const { container } = renderPen({ skeleton: { staged: stagedQuestionRows } })
+    const rows = Array.from(container.querySelectorAll('[data-testid="staged-row"]'))
+    expect(rows).toHaveLength(3)
+    // the chapter row keeps its landed shape: data-position, position= on both doors
+    expect(rows[0].getAttribute('data-position')).toBe('2')
+    expect(rows[0].getAttribute('data-kind')).toBeNull()
+    for (const input of Array.from(rows[0].querySelectorAll('input[name="position"]'))) {
+      expect((input as HTMLInputElement).value).toBe('2')
+    }
+    expect(rows[0].querySelector('input[name="question"]')).toBeNull()
+
+    // the question row: the alias, the need, the parent edge, the stance
+    const rival = rows[1]
+    expect(rival.getAttribute('data-kind')).toBe('question')
+    expect(rival.getAttribute('data-question')).toBe('Q7')
+    expect(rival.getAttribute('data-position')).toBeNull()
+    expect(rival.textContent).toContain('Q7')
+    expect(rival.textContent).toContain('the rival reading of the survivor')
+    expect(rival.querySelector('[data-testid="staged-parent"]')!.textContent)
+      .toBe('beside ch.2 “The two proof structures”')
+    expect(rival.querySelector('[data-testid="staged-stance"]')!.textContent)
+      .toBe('stance rival · set by model — the same evidence, read the other way')
+
+    // its two forms address THE PEN'S OWN DOOR by question=Q7 — never position=
+    const forms = Array.from(rival.querySelectorAll('form'))
+    expect(forms.map((f) => f.getAttribute('action')))
+      .toEqual(['/quests/q1/briefing/dispose', '/quests/q1/briefing/dispose'])
+    expect(forms.map((f) => (f.querySelector('input[name="disposition"]') as HTMLInputElement).value))
+      .toEqual(['accept', 'reject'])
+    for (const form of forms) {
+      expect((form.querySelector('input[name="question"]') as HTMLInputElement).value).toBe('Q7')
+      expect(form.querySelector('input[name="position"]')).toBeNull()
+      expect(form.querySelector('input[name="_csrf_token"]')).not.toBeNull()
+    }
+
+    // the parent-question row says which question it hangs under
+    expect(rows[2].querySelector('[data-testid="staged-parent"]')!.textContent)
+      .toBe('under Q4 — the parent question need')
+    expect(rows[2].querySelector('[data-testid="staged-stance"]')!.textContent)
+      .toBe('no stance recorded')
+  })
+
+  it('the signal card carries the blind spot from the payload — N of M questions have no rival — and disables nothing', () => {
+    // deliberately NOT derivable: 3 of 5 while the landed fixture's terminus
+    // says "2 staged / 1 accepted" and the staged rows above count three —
+    // the headline is the payload's own pair, never a count the pen takes
+    const blindSpot: BlindSpot = {
+      quest_id: 'q1',
+      quest: { questions: 5, without_rival: 3, considered: 2 },
+      sections: [{ address: '2', kind: 'chapter', questions: 1, without_rival: 1 }],
+      map: { questions: 0, without_rival: 0 },
+      whole_document: true,
+      label: 'the server says what the number means',
+    }
+    const { container } = renderPen({ blindSpot })
+    const line = container.querySelector('[data-testid="blind-spot"]')!
+    expect(line.getAttribute('data-without-rival')).toBe('3')
+    expect(line.getAttribute('data-questions')).toBe('5')
+    expect(line.getAttribute('title')).toBe('the server says what the number means')
+    expect(line.querySelector('[data-testid="blind-spot-headline"]')!.textContent)
+      .toBe('3 of 5 questions have no rival')
+    // the signal card carries it BESIDE the counts and disables nothing
+    const card = container.querySelector('[data-testid="briefing-signal-card"]')!
+    expect(card.textContent).toContain('2 staged')
+    expect(card.textContent).toContain('3 of 5 questions have no rival')
+    expect(card.querySelector('[data-testid="blind-spot-section"]')).toBeNull()
+    for (const el of Array.from(card.querySelectorAll('[disabled]'))) {
+      throw new Error(`the signal card disabled something: ${(el as HTMLElement).outerHTML}`)
+    }
+
+    // NO payload → no line and nothing invented
+    const bare = renderPen()
+    expect(bare.container.querySelector('[data-testid="blind-spot"]')).toBeNull()
+    expect(bare.container.querySelector('[data-testid="blind-spot-headline"]')).toBeNull()
+    expect(bare.container.querySelector('[data-testid="briefing-signal"]')!.textContent)
+      .toContain('2 staged')
   })
 })

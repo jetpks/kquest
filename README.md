@@ -19,7 +19,7 @@ out at a typed terminal.
 - **31** registered tools, with **128** frozen refusal texts that each name the fix
 - **11** phase kinds · **88** transition rows · **19** stop rules — all data, none code
 - **43** migrations
-- **33** frontend test files
+- **34** frontend test files
 
 <!-- census:end -->
 

@@ -8,10 +8,12 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import Outline, { thetaCopy } from '@/components/Outline'
+import BlindSpotLine from '@/components/BlindSpotLine'
 import { THETAS, THETA_READINGS } from '@/components/QuestThetaSelect'
 import { csrfToken } from '@/lib/csrf'
 import { usePenDoor } from '@/lib/pen-door'
 import type {
+  BlindSpot,
   BriefingTerminus,
   Outline as OutlineDocument,
   OutlineSection,
@@ -78,10 +80,14 @@ import type {
 function chapterOrder(position: number, rank: number, field: string): string {
   return `chapter:${String(position).padStart(4, '0')}:${rank}:${field}`
 }
-export default function SkeletonPen({ questId, skeleton, terminus }: {
+export default function SkeletonPen({ questId, skeleton, terminus, blindSpot }: {
   questId: string
   skeleton: OutlineDocument
   terminus: BriefingTerminus
+  // the ONE blind-spot payload (I59 `rivals` §S2.2), read over this page's
+  // one outline; the signal card renders it beside the counts — no payload,
+  // no line and nothing invented
+  blindSpot?: BlindSpot
 }) {
   // The key is optional in the transcription (two landed fixtures outside this
   // lane's fence build `Outline` literals — see `types/index.ts`); the server
@@ -116,9 +122,11 @@ export default function SkeletonPen({ questId, skeleton, terminus }: {
             </p>
           ) : (
             staged.map((row) => (
-              // A staged row holds no draft, so its identity is still its
-              // position — only the chapter cards have text to misattribute.
-              <StagedRow key={row.position} questId={questId} row={row} />
+              // A staged row holds no draft, so its identity is its ADDRESS:
+              // a question's alias rank (`q<n>`), a chapter's position — the
+              // union's own narrowing, at the one place a key is picked.
+              <StagedRow key={row.kind === 'question' ? `q${row.question_seq}` : row.position}
+                         questId={questId} row={row} />
             ))
           )}
         </CardContent>
@@ -156,6 +164,11 @@ export default function SkeletonPen({ questId, skeleton, terminus }: {
             <span className="font-medium">{terminus.staged ?? '—'} staged</span>
             {' · '}
             {terminus.accepted ?? '—'} accepted
+            {' · '}
+            {/* THE BLIND SPOT (I59 `rivals` §S2.2): the server's own line —
+                N of M questions have no rival — beside the counts; it
+                disables nothing and invents nothing. */}
+            <BlindSpotLine blindSpot={blindSpot} />
             {' · '}
             budget {terminus.budget.web_calls ?? '—'} web calls · {terminus.budget.tokens ?? '—'} tokens
             {' · '}
@@ -209,22 +222,48 @@ export default function SkeletonPen({ questId, skeleton, terminus }: {
 // ONE staged row and its two disposals (§2.1/§2.8), lifted out of the map so
 // each door can hold its own hook (the rules of hooks). The DOM is identical to
 // the inline row it replaced — same wrapper, same testids, same two forms, same
-// hidden fields — and `key={row.position}` stays at the call site.
+// hidden fields — and the key is the ADDRESS at the call site.
+//
+// I59 `rivals` §S2.2: the staged block lists QUESTIONS too. A staged question
+// (`data-kind="question" data-question="Q<n>"`) renders the alias, the need
+// and its parent edge, and its two forms post `question=Q<n>`; a chapter row
+// keeps `position=`. Both stay PEN CONTROLS — disabled off-turn exactly as
+// every pen control (I58): the block is a listing, the console is the door
+// that is open while the agent works (D16).
 function StagedRow({ questId, row }: { questId: string; row: OutlineStagedRow }) {
+  // Narrow on BOTH sides — `position`/`title` exist only on a chapter row,
+  // `question_seq`/`need`/the parent edge only on a question row.
+  const question = row.kind === 'question' ? row : null
+  const chapter = row.kind === 'question' ? null : row
+  const alias = question ? `Q${question.question_seq}` : String(chapter?.position ?? '')
   // One hook per form, never one shared: two doors, two refusals, and the
   // refusal belongs to the control that was refused.
   const acceptDoor = usePenDoor(`/quests/${questId}/briefing/dispose`)
   const rejectDoor = usePenDoor(`/quests/${questId}/briefing/dispose`)
 
   return (
-    <div data-testid="staged-row" data-position={row.position}
+    <div data-testid="staged-row" data-position={chapter?.position}
+         data-kind={question ? 'question' : undefined}
+         data-question={question ? alias : undefined}
          className="space-y-1 border-b border-border/40 pb-2 last:border-0 last:pb-0">
       <div className="flex flex-wrap items-baseline gap-2 text-sm">
-        <span className="font-mono text-muted-foreground">{row.position}</span>
-        <span className="font-medium">{row.title}</span>
+        <span className="font-mono text-muted-foreground">{alias}</span>
+        <span className="font-medium">{question ? question.need : chapter?.title}</span>
         <Badge variant="secondary" data-testid="staged-state">{row.state}</Badge>
-        {row.intent && <span className="w-full text-muted-foreground">{row.intent}</span>}
+        {chapter?.intent && <span className="w-full text-muted-foreground">{chapter.intent}</span>}
       </div>
+      {/* the question row's parent edge — the filing it hangs beside, the
+          question it hangs under, or the map — the row's own cells, in the
+          same words the console's block uses for the same edge */}
+      {question && (
+        <p className="text-xs text-muted-foreground" data-testid="staged-parent">
+          {question.parent
+            ? `under Q${question.parent.question_seq} — ${question.parent.need}`
+            : question.chapter
+              ? `beside ch.${question.chapter.position} “${question.chapter.title}”`
+              : 'map root — beside no chapter'}
+        </p>
+      )}
       {/* the stance, whole: how it stands and WHO said why — the row's own
           triple, or the fact that none was recorded */}
       <p className="text-xs text-muted-foreground" data-testid="staged-stance">
@@ -236,7 +275,9 @@ function StagedRow({ questId, row }: { questId: string; row: OutlineStagedRow })
         <form method="post" action={`/quests/${questId}/briefing/dispose`} data-testid="staged-accept"
               onSubmit={acceptDoor.submit}>
           <input type="hidden" name="_csrf_token" value={csrfToken()} />
-          <input type="hidden" name="position" value={row.position} />
+          {question
+            ? <input type="hidden" name="question" value={alias} />
+            : <input type="hidden" name="position" value={String(chapter?.position ?? '')} />}
           <input type="hidden" name="disposition" value="accept" />
           <Button type="submit" size="sm" disabled={acceptDoor.offTurn || acceptDoor.posting}>Accept</Button>
           {acceptDoor.refusal && (
@@ -248,7 +289,9 @@ function StagedRow({ questId, row }: { questId: string; row: OutlineStagedRow })
         <form method="post" action={`/quests/${questId}/briefing/dispose`} data-testid="staged-reject"
               onSubmit={rejectDoor.submit}>
           <input type="hidden" name="_csrf_token" value={csrfToken()} />
-          <input type="hidden" name="position" value={row.position} />
+          {question
+            ? <input type="hidden" name="question" value={alias} />
+            : <input type="hidden" name="position" value={String(chapter?.position ?? '')} />}
           <input type="hidden" name="disposition" value="reject" />
           <Button type="submit" size="sm" variant="outline"
                   disabled={rejectDoor.offTurn || rejectDoor.posting}>Reject</Button>

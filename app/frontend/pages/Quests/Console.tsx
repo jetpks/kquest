@@ -30,6 +30,7 @@ import {
 import { useQuestStream } from '@/lib/use-quest-stream'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
+import ProposalsBlock from '@/components/ProposalsBlock'
 import RepairSessionPanel from '@/components/RepairSessionPanel'
 import ReopenQuest from '@/components/ReopenQuest'
 import { AgentTranscript } from '@/components/TranscriptChat'
@@ -604,6 +605,15 @@ export default function Console() {
             </Card>
           </div>
         </div>
+
+        {/* THE PROPOSALS (I59 `rivals` §S2.1): the staged rows, reviewable
+            and disposable WHILE THE QUEST RUNS — the ENTRY 3 amendment's
+            console block, fed from the server's ONE payload and disposed
+            through the ONE door the carve-out sits behind. NOT a steering
+            control: it renders in every quest state and the "disabled while
+            active" law does not reach it. The Frontier badge's anchor is
+            `#proposals`. */}
+        <ProposalsBlock proposals={p.proposals} />
 
         {/* The I06 RepairSession panel — under the console WHEN AN OPERATOR
             SESSION IS OPEN: the shared transcript box, the send box, and the

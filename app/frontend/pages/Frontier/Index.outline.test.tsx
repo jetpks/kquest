@@ -168,3 +168,88 @@ describe('Frontier/Index — the outline panel (I49)', () => {
     expect(absent.container.querySelector('[data-testid="skeleton"]')).not.toBeNull()
   })
 })
+
+// ── STAGED PROPOSALS AND THE BLIND SPOT (I59 `rivals` §S2.3) ──────────────
+// The page GAINS a staged-proposals badge in the header (the server's count,
+// one link to the console's #proposals anchor) and the blind-spot line inside
+// the outline panel — the payload's own cells in the payload's own order,
+// never a sum the page takes. The badge sits OUTSIDE the panel: the landed
+// read-only case above pins `a` absent inside it, and it must stay green.
+describe('Frontier/Index — staged proposals and the blind spot (I59)', () => {
+  // the page reads its quest id from location.pathname (trap measured at the
+  // base: an unset path reads '/quests//console#proposals')
+  const setQuestPath = () => window.history.replaceState({}, '', '/quests/q1/frontier')
+
+  // deliberately NOT derivable (this file's own posture): the quest's pair
+  // (4 of 11) is NOT the sections' sum (5 questions, 3 without) nor the map's;
+  // the rows are in no sortable order; the badge's total (7) matches nothing
+  // else on the page
+  const blindSpot = {
+    quest_id: 'q1',
+    quest: { questions: 11, without_rival: 4, considered: 7 },
+    sections: [
+      { address: '2.2', kind: 'question', questions: 2, without_rival: 2 },
+      { address: '2', kind: 'chapter', questions: 1, without_rival: 0 },
+      { address: '7.3', kind: 'question', questions: 2, without_rival: 1 },
+    ],
+    map: { questions: 1, without_rival: 1 },
+    whole_document: true,
+    label: 'a question has a rival when a rival child of it is in scope (open or closed)',
+  }
+
+  it('the staged-proposals badge carries the server’s total and links to the console’s Proposals block', () => {
+    setQuestPath()
+    const { container } = renderPage({ staged_total: 7, blind_spot: blindSpot })
+    const badge = container.querySelector('[data-testid="staged-proposals-badge"]') as HTMLAnchorElement
+    expect(badge).not.toBeNull()
+    expect(badge.getAttribute('href')).toBe('/quests/q1/console#proposals')
+    expect(badge.getAttribute('data-total')).toBe('7')
+    expect(badge.textContent).toBe('7 proposed — review and dispose on the console')
+    // OUTSIDE the read-only outline panel — the panel still carries no anchor
+    expect(panel(container).querySelector('a')).toBeNull()
+    expect(panel(container).contains(badge)).toBe(false)
+    // and the landed read-only pin re-reads green with the line mounted
+    expect(panel(container).querySelector('form, input, button, select, textarea, a')).toBeNull()
+  })
+
+  it('no badge when nothing is staged, and no number is invented when the prop is absent', () => {
+    setQuestPath()
+    const nothing = renderPage({ staged_total: 0, blind_spot: blindSpot })
+    expect(nothing.container.querySelector('[data-testid="staged-proposals-badge"]')).toBeNull()
+    nothing.unmount()
+    // BOTH props absent (an older payload): no badge, no blind-spot line, no
+    // invented number — the page renders neither
+    const absent = renderPage()
+    expect(absent.container.querySelector('[data-testid="staged-proposals-badge"]')).toBeNull()
+    expect(absent.container.querySelector('[data-testid="blind-spot"]')).toBeNull()
+    expect(absent.container.querySelector('[data-testid="blind-spot-headline"]')).toBeNull()
+    expect(absent.container.textContent).not.toContain('questions have no rival')
+    expect(absent.container.textContent).not.toContain('proposed — review and dispose')
+  })
+
+  it('the blind spot is the payload’s — the headline, the per-section rows in the server’s order, the map — never a sum the page takes', () => {
+    setQuestPath()
+    const { container } = renderPage({ blind_spot: blindSpot })
+    const line = container.querySelector('[data-testid="blind-spot"]')!
+    expect(line).not.toBeNull()
+    expect(line.getAttribute('data-without-rival')).toBe('4')
+    expect(line.getAttribute('data-questions')).toBe('11')
+    // THE HEADLINE IS THE PAYLOAD'S PAIR — 4 of 11, not the rows' sum
+    // (3 of 5) and not the map's
+    expect(line.querySelector('[data-testid="blind-spot-headline"]')!.textContent)
+      .toBe('4 of 11 questions have no rival')
+    // the per-section rows ride in the SERVER's order, then the map's row —
+    // every cell the payload's own
+    const rows = Array.from(line.querySelectorAll('[data-testid="blind-spot-section"]'))
+    expect(rows.map((r) => r.getAttribute('data-address'))).toEqual(['2.2', '2', '7.3', 'map'])
+    expect(rows.map((r) => r.getAttribute('data-without-rival'))).toEqual(['2', '0', '1', '1'])
+    expect(rows.map((r) => r.getAttribute('data-questions'))).toEqual(['2', '1', '2', '1'])
+    expect(rows[0].getAttribute('data-kind')).toBe('question')
+    expect(rows[1].getAttribute('data-kind')).toBe('chapter')
+    expect(rows[3].getAttribute('data-kind')).toBeNull()
+    expect(rows[0].textContent).toBe('§2.2 — 2 of 2 questions have no rival')
+    expect(rows[3].textContent).toBe('§map — 1 of 1 questions have no rival')
+    // the line lives INSIDE the outline panel, above the document
+    expect(panel(container).querySelector('[data-testid="blind-spot"]')).not.toBeNull()
+  })
+})

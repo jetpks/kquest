@@ -437,7 +437,8 @@ export default function Briefing() {
             </p>
           </header>
           <PenTurnContext.Provider value={turnContext}>
-            <SkeletonPen questId={p.quest.id} skeleton={p.skeleton} terminus={p.terminus} />
+            <SkeletonPen questId={p.quest.id} skeleton={p.skeleton} terminus={p.terminus}
+                         blindSpot={p.blind_spot} />
           </PenTurnContext.Provider>
         </section>
 

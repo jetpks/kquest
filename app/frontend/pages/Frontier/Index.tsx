@@ -6,7 +6,9 @@ import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
 import Outline from '@/components/Outline'
+import BlindSpotLine from '@/components/BlindSpotLine'
 import { CappedListing, GradeCounts, Outline as OutlineDocument, OverhangRow, SharedProps } from '@/types'
+import type { BlindSpot } from '@/types'
 
 // THE MAP (stage 1 step (3) of the quest restructure; space note
 // notes/plan-20261202T021930Z-quest-restructure.md §12). The frontier is the
@@ -104,6 +106,11 @@ export type FrontierProps = {
   // without it renders the component's absent state rather than crashing on
   // `undefined`
   outline?: OutlineDocument
+  // I59 `rivals` §S2.3: the ONE blind-spot payload (over the same outline)
+  // and the badge's count — both from the server, both optional, neither
+  // derived here; a payload without them renders neither
+  blind_spot?: BlindSpot
+  staged_total?: number
 }
 
 export default function Index() {
@@ -123,6 +130,19 @@ export default function Index() {
           <p className="text-sm text-muted-foreground">
             the field&apos;s open questions. Nothing here is owed — the queue is derived from the skeleton below.
           </p>
+          {/* THE STAGED-PROPOSALS BADGE (I59 `rivals` §S2.3, D18): the
+              server's count, one link to the console's block (#proposals).
+              It sits in the HEADER, OUTSIDE the read-only outline panel —
+              I49's law is pinned on `a` inside the panel. Not the `proposed`
+              FILING badge: that one (`FilingProvenance`, below) marks a
+              model filing of an OPEN row and is untouched. */}
+          {(p.staged_total ?? 0) > 0 && (
+            <a href={`/quests/${questId}/console#proposals`} data-testid="staged-proposals-badge"
+               data-total={p.staged_total}
+               className="inline-flex w-fit items-center rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:underline">
+              {p.staged_total} proposed — review and dispose on the console
+            </a>
+          )}
         </header>
 
         {/* THE OUTLINE (I49 `contracted-outline`; BRIEF §3, §6 L22): the
@@ -131,6 +151,11 @@ export default function Index() {
             — read-only, because the steer write does not exist yet (§S10). */}
         <section data-testid="outline-panel" className="space-y-2">
           <h2 className="text-lg font-semibold">Outline</h2>
+          {/* THE BLIND SPOT (I59 `rivals` §S2.3): the payload's own line —
+              headline, per-section rows in the server's order, the map —
+              above the document; span/ul/li only, so the panel stays
+              read-only. No payload → no line. */}
+          <BlindSpotLine blindSpot={p.blind_spot} sections />
           <Card>
             <CardContent className="pt-4">
               <Outline outline={p.outline} testId="outline-frontier" />
