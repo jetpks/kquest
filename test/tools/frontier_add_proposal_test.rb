@@ -126,10 +126,28 @@ class FrontierAddProposalTest < Minitest::Test
       execute_tool(agent_tool, need: "x", uncertainty: 4, relevance: 4)
     end
     assert_equal "NO-ANCHOR", err.error_class
-    # a stance with no parent is expansion-without-parent
+    # an AGENT's chapter filing with a stance is ADDITION-IS-A-PROPOSAL
+    # (§S7.2b: the stance is no longer the first fault — the agent's fix is
+    # `propose`; the map-root pose stays expansion-without-parent)
     err = assert_raises(Kquest::Engine::Error) do
       execute_tool(agent_tool, need: "x", uncertainty: 4, relevance: 4, expansion: "aspect",
                                chapter_position: 1)
+    end
+    assert_equal "ADDITION-IS-A-PROPOSAL", err.error_class
+    # ... and so is the agent's chapter filing with NO reason (§S7.2b: the
+    # agent gate precedes the filing's reason law, whatever the completeness)
+    err = assert_raises(Kquest::Engine::Error) do
+      execute_tool(agent_tool, need: "y", uncertainty: 4, relevance: 4, chapter_position: 1)
+    end
+    assert_equal "ADDITION-IS-A-PROPOSAL", err.error_class
+    # the map-root pose (neither parent= nor chapter_position=) stays
+    # expansion-without-parent — claim-anchored, the map root the first arm
+    # of the widened CHECK gives no triple
+    PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id, seq: 30,
+                                text: "the map-root pose's claim")
+    err = assert_raises(Kquest::Engine::Error) do
+      execute_tool(agent_tool, claim: "K30", need: "the map-root pose z", uncertainty: 4,
+                               relevance: 4, expansion: "aspect")
     end
     assert_equal "EXPANSION-WITHOUT-PARENT", err.error_class
     # and the NEW class fires only on a call that is otherwise well-formed

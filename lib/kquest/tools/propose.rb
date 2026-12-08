@@ -174,14 +174,19 @@ module Kquest
       # The question row's mass columns are NOT NULL and the proposal does not
       # name them: 3/3 is the scale's midpoint and, because `v_frontier_open`
       # filters `state='open'`, a staged row's mass is read by nothing until
-      # the operator accepts it. The stance has no column on this shape
-      # (`ck_frontier_expansion_provenance` requires a parent for one) — it is
-      # audited verbatim in the call, and the FILING carries the why.
-      def stage_root_question!(question, chapter, _stance, reason, actor)
+      # the operator accepts it. The ROOT FILING carries the mover's stance
+      # (I56 `stop-dial-conformance`, §S7.1 — migration 43's third arm made
+      # the triple representable on `parent_id IS NULL AND chapter_id IS NOT
+      # NULL`, the same all-or-nothing-with-a-why form the descent arm
+      # reads): the why travels with the value, beside the filing provenance
+      # the shape already carried. A MAP ROOT (neither parent nor chapter)
+      # still carries no triple — the CHECK's first arm.
+      def stage_root_question!(question, chapter, stance, reason, actor)
         insert_question!(question, state: "proposed",
                                    chapter_id: chapter.fetch(:id),
                                    chapter_set_by: actor,
-                                   chapter_reason: reason)
+                                   chapter_reason: reason,
+                                   **stance_columns(stance, set_by: actor, reason: reason))
       end
 
       # A descent records the edge's stance on the CHILD, `set_by=model`.
@@ -224,7 +229,10 @@ module Kquest
             "disposition=accept|reject — nothing owes it until then"
         else
           position = question_tree.position(entry_id: id)
-          "proposed: #{question_alias(position)} is STAGED (state=proposed) — " \
+          row = conn[:frontier_entries].where(id: id).first
+          stanced = row && row.fetch(:expansion_kind) ?
+            " (#{row.fetch(:expansion_kind)} by #{row.fetch(:expansion_set_by)})" : ""
+          "proposed: #{question_alias(position)} is STAGED (state=proposed)#{stanced} — " \
             "#{position[:on_map] ? 'a map root' : "beside ch.#{position[:root_position]} " \
               "\"#{position[:root_title]}\""}#{frozen}#{ask}\n" \
             "the operator disposes of it: dispose question=#{question_alias(position)} " \

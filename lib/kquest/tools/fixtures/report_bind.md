@@ -40,3 +40,11 @@ REFUSAL: HASH-TRANSCRIPTION: the body contains a kb: hash — the model never tr
 ```
 
 EVIDENCE: design/I02-cross-quest/DESIGN.md §9
+
+### refusal: finish-requires-bound-version
+
+```
+REFUSAL: FINISH-REQUIRES-BOUND-VERSION: finish requires a standing bound version — draft and bind one, then finish: report_draft each section of the report, then report_bind to stand and bound it, and only then end with your summary — a synthesis phase cannot complete without a standing bound version
+```
+
+EVIDENCE: BRIEF §4 What ends a quest / §6 L14 (a crossing never produces a reportless quest); notes/finding-20261207T1016Z-depth-synthesis-died-without-a-bound-report.md (the refusal was correct and only ever emitted after the attempt could no longer be saved); I50 `proposal-unit`'s `addition-is-a-proposal` shape (the agent's fix is named in the refusal, never a raw error)

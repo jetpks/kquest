@@ -70,7 +70,10 @@ class FrontierAddParentTest < Minitest::Test
     refute_nil kid
     assert_equal root[:id], kid[:parent_id], "the child hangs off the parent question"
     assert_equal "refinement", kid[:expansion_kind]
-    assert_equal "model", kid[:expansion_set_by], "the agent's own promotion"
+    # I56 §S7.2c: the stance's setter is the SESSION'S DRIVER on both edge
+    # shapes — this rig drives the operator's door, so the operator's own
+    # promotion records `operator` (an agent session records `model`).
+    assert_equal "operator", kid[:expansion_set_by]
     assert_equal "the parent's answer turns on whether the study separates the two", kid[:expansion_reason]
     assert_nil kid[:chapter_id], "a descent stores NO chapter — it inherits by the walk"
 

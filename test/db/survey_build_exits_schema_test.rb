@@ -32,6 +32,9 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
                    remediated-return survey-build explore-build].freeze
   RETIRED_LABELS = %w[survey-build explore-build].freeze
   NEW_LABELS = %w[theta-band-handoff map-promote].freeze
+  # I56 `stop-dial-conformance`'s two appended labels (§S1.5) — last, after
+  # I47's two, in that order.
+  LANE_LABELS = %w[map-empty-exit staged-wait].freeze
   BANDS = {"settle" => "v_settle_queue", "corroborate" => "v_corroborate_queue",
            "explore" => "v_explore_queue", "survey" => "v_survey_queue"}.freeze
 
@@ -69,9 +72,11 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
 
   def test_the_exit_enum_carries_the_base_labels_then_the_two_theta_labels
     labels = exit_labels
-    assert_equal 28, labels.size, "the base's 26 labels plus theta-band-handoff and map-promote"
+    assert_equal 30, labels.size,
+                 "the base's 26 labels plus theta-band-handoff and map-promote plus map-empty-exit and staged-wait"
     assert_equal BASE_LABELS, labels.first(26), "every earlier discipline survives, in its landed order"
-    assert_equal NEW_LABELS, labels.last(2), "appended last — a CHECK is widened, never narrowed"
+    assert_equal NEW_LABELS, labels[26, 2], "I47's two, in their landed order"
+    assert_equal LANE_LABELS, labels.last(2), "appended last — a CHECK is widened, never narrowed"
     RETIRED_LABELS.each { |label| assert_includes labels, label, "#{label}: still ADMITTED (history is not pruned)" }
   end
 
@@ -113,7 +118,12 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
 
   def test_the_drained_band_row_ends_the_work_and_sits_below_every_promote_row
     BANDS.each do |kind, queue|
-      drained = rows.find { |r| r[:from_phase] == kind && r[:event] == "phase_complete" && r[:guard] == "#{queue} = 0" }
+      # I56 §S1.2: the drained row reads the terminus axis, and the staged-wait
+      # (a staged row blocks a terminus, never work) sits directly above it.
+      drained = rows.find do |r|
+        r[:from_phase] == kind && r[:event] == "phase_complete" &&
+          r[:guard] == "#{queue} = 0 AND quest_stop = scope-complete"
+      end
       refute_nil drained, "#{kind}: the drained row"
       assert_equal ["synthesis", "queue-drained-exit"], [drained[:to_phase], drained[:phase_kind_exit]]
       promote = rows.find { |r| r[:from_phase] == kind && r[:phase_kind_exit] == "map-promote" }
@@ -121,6 +131,10 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
         assert_operator rows.index(promote), :<, rows.index(drained),
                         "#{kind}: the churn promote row is evaluated BEFORE the drained row"
       end
+      staged = rows.find { |r| r[:from_phase] == kind && r[:phase_kind_exit] == "staged-wait" }
+      refute_nil staged, "#{kind}: the staged-wait row"
+      assert_operator rows.index(staged), :<, rows.index(drained),
+                      "#{kind}: the staged-wait is evaluated BEFORE the drained row"
     end
   end
 
@@ -139,8 +153,8 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
     assert_includes dump, "('#{DR34_MIGRATION}'),", "no longer the dump's last row"
     assert_includes dump, "'budget-done'::text, 'graph-remediate'::text, 'remediated-return'::text, " \
                           "'survey-build'::text, 'explore-build'::text, 'theta-band-handoff'::text, " \
-                          "'map-promote'::text",
-                    "the widened CHECK's tail: the base's labels, then this iteration's two"
+                          "'map-promote'::text, 'map-empty-exit'::text, 'staged-wait'::text",
+                    "the widened CHECK's tail: the base's labels, I47's two, then this iteration's two"
     assert_includes dump, "('20261207120000_theta_replaces_mode.rb'),",
                     "the iteration's own migration row is in the dump (a later one follows it now)"
   end
@@ -154,7 +168,7 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
                    "the narrowed 24-label CHECK cannot be re-added over θ-band rows")
       raise Sequel::Rollback
     end
-    assert_equal 69, conn[:phase_transitions].count, "no row deleted — the refusal is atomic"
-    assert_equal 28, exit_labels.size, "no DDL landed"
+    assert_equal 77, conn[:phase_transitions].count, "no row deleted — the refusal is atomic"
+    assert_equal 30, exit_labels.size, "no DDL landed"
   end
 end

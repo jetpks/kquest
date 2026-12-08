@@ -146,7 +146,7 @@ class CoverageGateTest < Minitest::Test
     declare(conn[:chapters].where(quest_id: @quest_id, position: 3).first[:id], phase_id: completed_decompose)
 
     assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)]
-    assert_equal 29, matched.fetch(:ordinal), "the DR-31 coverage row fires (nothing unmined — DR-29's row is guard-false)"
+    assert_equal 37, matched.fetch(:ordinal), "the DR-31 coverage row fires (nothing unmined — DR-29's row is guard-false; I56's +8)"
 
     verdict = boundary(complete_round(1))
     assert_equal :entered, verdict
@@ -201,7 +201,7 @@ class CoverageGateTest < Minitest::Test
 
       assert_equal 0, Kquest::Queries::ChapterCoverage.new(conn: conn).count(quest_id: @quest_id), "#{signal} alone"
       assert_equal ["settle", "autonomy-handoff"], [matched.fetch(:to_phase), exit_label(matched)], signal
-      assert_equal 30, matched.fetch(:ordinal), "the θ hand-off row itself (not a repeat)"
+      assert_equal 38, matched.fetch(:ordinal), "the θ hand-off row itself (not a repeat; I56's +8)"
 
       assert_equal :entered, boundary(phase_id)
       assert_equal "settle", latest_kind, "#{signal}: one built chapter, nothing unmined → settle"
@@ -217,7 +217,7 @@ class CoverageGateTest < Minitest::Test
     declare(conn[:chapters].where(quest_id: @quest_id, position: 1).first[:id], phase_id: phase_id)
 
     assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)]
-    assert_equal 28, matched.fetch(:ordinal), "DR-29's unmined row STILL fires — the structural backstop stays"
+    assert_equal 36, matched.fetch(:ordinal), "DR-29's unmined row STILL fires — the structural backstop stays (I56's +8)"
 
     conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], reading: "a reading",
                            byte_start: 0, byte_end: 8, snapshot_byte_count: "an unmined primer".bytesize)
@@ -231,24 +231,24 @@ class CoverageGateTest < Minitest::Test
     phase_id = completed_decompose
 
     both = matched                                   # unbuilt + unmined → DR-29's row first (ordinal 19)
-    assert_equal [28, "decompose", "counter-exit"], [both[:ordinal], both[:to_phase], exit_label(both)]
+    assert_equal [36, "decompose", "counter-exit"], [both[:ordinal], both[:to_phase], exit_label(both)]
 
     declare(conn[:chapters].where(quest_id: @quest_id, position: 1).first[:id], phase_id: phase_id)
     unmined_only = matched                           # built + unmined → still DR-29's row
-    assert_equal [28, "decompose", "counter-exit"], [unmined_only[:ordinal], unmined_only[:to_phase], exit_label(unmined_only)]
+    assert_equal [36, "decompose", "counter-exit"], [unmined_only[:ordinal], unmined_only[:to_phase], exit_label(unmined_only)]
 
     conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id], reading: "a reading",
                            byte_start: 0, byte_end: 8, snapshot_byte_count: "an unmined primer".bytesize)
     conn[:chapters].where(quest_id: @quest_id).update(state: "retired")
     chapter(2)                                       # unbuilt + mined → the DR-31 row (ordinal 29)
     unbuilt_only = matched
-    assert_equal [29, "decompose", "counter-exit"], [unbuilt_only[:ordinal], unbuilt_only[:to_phase], exit_label(unbuilt_only)]
+    assert_equal [37, "decompose", "counter-exit"], [unbuilt_only[:ordinal], unbuilt_only[:to_phase], exit_label(unbuilt_only)]
     assert_equal [both[:to_phase], exit_label(both)], [unbuilt_only[:to_phase], exit_label(unbuilt_only)],
                  "whichever repeat row a state reaches first, the outcome is the same: → decompose, counter-exit"
 
     declare(conn[:chapters].where(quest_id: @quest_id, position: 2).first[:id], phase_id: phase_id)
     drained = matched                                # built + mined → the hand-off
-    assert_equal [30, "settle", "autonomy-handoff"], [drained[:ordinal], drained[:to_phase], exit_label(drained)]
+    assert_equal [38, "settle", "autonomy-handoff"], [drained[:ordinal], drained[:to_phase], exit_label(drained)]
   end
 
   # ── the depth band: the SAME loop, then its own hand-off ──────────────
@@ -259,23 +259,23 @@ class CoverageGateTest < Minitest::Test
     phase_id = completed_decompose
 
     assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)]
-    assert_equal 29, matched.fetch(:ordinal), "the ONE coverage row — the base's depth twin merged into it"
+    assert_equal 37, matched.fetch(:ordinal), "the ONE coverage row — the base's depth twin merged into it (I56's +8)"
     assert_equal :entered, boundary(phase_id)
     assert_equal "decompose", latest_kind, "the build REPEATS at depth"
 
     declare(cid, phase_id: phase_id)
     stage_unmined_source # the loop is θ-free: an unmined source repeats the build at EVERY θ
     assert_equal ["decompose", "counter-exit"], [matched.fetch(:to_phase), exit_label(matched)]
-    assert_equal 28, matched.fetch(:ordinal), "DR-29's unmined row — no θ exemption"
+    assert_equal 36, matched.fetch(:ordinal), "DR-29's unmined row — no θ exemption (I56's +8)"
 
     conn[:quest_sources].where(quest_id: @quest_id).delete
     assert_equal ["corroborate", "autonomy-handoff"], [matched.fetch(:to_phase), exit_label(matched)]
-    assert_equal 31, matched.fetch(:ordinal), "the depth band's hand-off"
+    assert_equal 39, matched.fetch(:ordinal), "the depth band's hand-off (I56's +8)"
   end
 
   # ── the breadth band: the loop applies HERE TOO (the failure this fixes) ──
 
-  [["breadth", "explore", 32], ["depth", "corroborate", 31]].each do |theta, kind, ordinal|
+  [["breadth", "explore", 40], ["depth", "corroborate", 39]].each do |theta, kind, ordinal|
     define_method("test_a_#{theta}_quest_with_an_unbuilt_chapter_loops_the_build_then_hands_off_to_#{kind}") do
       dial(theta: theta)
       cid = chapter(1)

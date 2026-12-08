@@ -42,12 +42,14 @@ module Kquest
     # question-level retirement has no door in this arc (`not-proposed`'s line
     # teaches both shapes).
     #
-    # A ROOT-LEVEL FILING IS NOT ONE OF THEM: `ck_frontier_expansion_provenance`
-    # makes the triple all-or-nothing WITH a parent (`parent_id IS NOT NULL`),
-    # and `propose chapter_position=` writes that shape with its
-    # `chapter_id`/`chapter_set_by`/`chapter_reason` as its provenance and the
-    # proposer's chosen stance audited verbatim in the call. There is no edge
-    # to override, so an override on that shape is REFUSED here — before the
+    # A MAP ROOT IS NOT ONE OF THEM (I56 §S7.3: the refusal NARROWED — before
+    # migration 43's third arm a root filing carried no triple either):
+    # `ck_frontier_expansion_provenance`'s three arms give the map root —
+    # `parent_id` AND `chapter_id` both NULL — no triple, while a ROOT FILING
+    # (chapter_id SET, parent_id NULL) carries the same all-or-nothing triple
+    # a descent does, so the operator's override is WRITTEN there with
+    # `expansion_set_by=operator`. There is no edge on the map root to
+    # override, so an override on that shape is REFUSED here — before the
     # write — with a frozen class that names the fix, never a raw CHECK
     # violation out of the UPDATE.
     class Dispose < Base
@@ -126,20 +128,27 @@ module Kquest
         stance_columns(value, set_by: "operator", reason: reason)
       end
 
-      # The override's ADDRESS law: a stance is stored on a PARENT EDGE, and
-      # only the root chapter and the descent have one. A staged row with no
-      # parent (`parent_id IS NULL` — the root-level filing) can carry no
-      # triple at all, so its override is refused here rather than thrown at
+      # The override's ADDRESS law (I56 §S7.3): a stance is stored on an EDGE
+      # or a filing — the root CHAPTER, the DESCENT (parent_id SET) and, since
+      # migration 43's third arm, the ROOT FILING (chapter_id SET, parent_id
+      # NULL) all carry the triple. Only the MAP ROOT (parent_id AND
+      # chapter_id both NULL) can carry no triple at all, so ITS override is
+      # refused here rather than thrown at
       # `ck_frontier_expansion_provenance` by the UPDATE (a raw
       # `Sequel::CheckConstraintViolation` names no fix and is not a frozen
       # class). `stance-unknown` is the class §S3.7 designates for an
-      # override; its line teaches both arms of the shape.
+      # override; its line teaches the three shapes that carry one and the
+      # map root that does not.
       def refuse_edgeless_override!(question, override)
-        return if override.empty? || !question[:parent_id].nil?
+        # `question` may arrive as a v_question row (the view names the
+        # BRANCH's chapter `root_chapter_id`, never the filing's own
+        # `chapter_id`) — the address law reads the TABLE's own columns.
+        row = conn[:frontier_entries].where(id: question.fetch(:id)).first
+        return if override.empty? || !(row[:parent_id].nil? && row[:chapter_id].nil?)
 
         refuse("dispose", "stance-unknown",
-               got: "expansion=#{override.fetch(:expansion_kind)} on the ROOT-LEVEL filing " \
-                    "#{question_alias(question)} (parent_id IS NULL)",
+               got: "expansion=#{override.fetch(:expansion_kind)} on the MAP ROOT " \
+                    "#{question_alias(question)} (parent_id IS NULL AND chapter_id IS NULL)",
                takes: ProposalCommon::STANCES.join(" | "))
       end
 

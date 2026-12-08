@@ -58,7 +58,8 @@ class CoverageRowsTest < Minitest::Test
     coverage = rows.find { |r| r[:guard] == COVERAGE_GUARD }
     refute_nil dr29, "DR-29's unmined backstop"
     refute_nil coverage, "the coverage row — ONE, θ-free (the base's mode split is gone)"
-    assert_equal [28, 29], [dr29[:ordinal], coverage[:ordinal]], "the loop leads the decompose block"
+    assert_equal [36, 37], [dr29[:ordinal], coverage[:ordinal]],
+                 "the loop leads the decompose block (I56's +8: two new rows per band above it)"
     assert_equal REPEAT, shape(dr29)
     assert_equal REPEAT, shape(coverage)
     assert_match(/design-law \(I01\/DR-29\)/, dr29[:evidence], "the row cites its decision")
@@ -68,24 +69,24 @@ class CoverageRowsTest < Minitest::Test
      coverage => /bare_claims|unreferenced|dual_arm_claims/}.each do |row, zeros|
       refute_match(zeros, row[:guard], "no zeros clause — the boundary's sweep owns the zeros for decompose")
     end
-    assert_equal [30, 31, 32], [row_at(30), row_at(31), row_at(32)].map { |r| r[:ordinal] },
+    assert_equal [38, 39, 40], [row_at(38), row_at(39), row_at(40)].map { |r| r[:ordinal] },
                  "the three θ hand-offs follow the loop"
-    assert_equal %w[settle corroborate explore], [30, 31, 32].map { |o| row_at(o)[:to_phase] },
+    assert_equal %w[settle corroborate explore], [38, 39, 40].map { |o| row_at(o)[:to_phase] },
                  "balanced → settle, depth → corroborate, breadth → explore"
     assert_equal ["quest_theta = balanced", "quest_theta = depth", "quest_theta = breadth"],
-                 [30, 31, 32].map { |o| row_at(o)[:guard] }
-    [30, 31, 32].each { |o| assert_equal "autonomy-handoff", row_at(o)[:phase_kind_exit] }
+                 [38, 39, 40].map { |o| row_at(o)[:guard] }
+    [38, 39, 40].each { |o| assert_equal "autonomy-handoff", row_at(o)[:phase_kind_exit] }
   end
 
   def test_the_table_closes_with_the_wildcards_and_the_loop_rows_are_the_only_ones
-    assert_equal 69, rows.size
-    assert_equal %w[decompose budget_exhausted paused], rows[32].values_at(:from_phase, :event, :to_phase),
-                 "the build's budget checkpoint closes the decompose block"
-    assert_equal %w[any-phase graph_invalid remediate], rows[61].values_at(:from_phase, :event, :to_phase)
+    assert_equal 77, rows.size
+    assert_equal %w[decompose budget_exhausted paused], rows[40].values_at(:from_phase, :event, :to_phase),
+                 "the build's budget checkpoint closes the decompose block (I56 re-guards it in place)"
+    assert_equal %w[any-phase graph_invalid remediate], rows[69].values_at(:from_phase, :event, :to_phase)
     assert_equal %w[any-phase any-phase any-phase any-phase any-phase any-work-phase any-finisher-phase any-work-phase],
-                 rows.last(8).map { |r| r[:from_phase] }, "ordinals 62..69 are the wildcard block"
+                 rows.last(8).map { |r| r[:from_phase] }, "ordinals 70..77 are the wildcard block"
     coverage = rows.select { |r| r[:guard].include?("v_unbuilt_chapters") }
-    assert_equal [29], coverage.map { |r| r[:ordinal] },
+    assert_equal [37], coverage.map { |r| r[:ordinal] },
                  "exactly ONE coverage row — every θ loops the build (BRIEF §6 L3)"
     refute rows.any? { |r| r[:guard].match?(/mode/) }, "no guard names a retired mode (AC1)"
   end

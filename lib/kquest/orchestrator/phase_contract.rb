@@ -53,14 +53,31 @@ module Kquest
       REPAIR_TEACH_CAP_DEFAULT = 2
 
       # The LoopDriver's respond_to?-guarded seam (the FM-27 teachable-moment
-      # shape): consulted BEFORE a phase-ending terminal is accepted. Under
-      # cap and zeros red → the remediation message (a USER message riding
-      # the conversation; the loop CONTINUES — the terminal is NOT accepted).
-      # zeros_ok → nil (accept); at/over cap → nil (accept — the boundary
-      # then refuses exactly as today). The consult is the ONE dry-run
-      # reader (PhaseRunner#preview_boundary — zero writes, zero publishes);
-      # the runner is built lazily over this contract's own connection.
+      # shape): consulted BEFORE a phase-ending terminal is accepted.
+      #
+      # I56 `stop-dial-conformance` (§S5.1): the IN-TURN FINISH REFUSAL comes
+      # FIRST — before the zeros logic, so the zeros cap cannot let an
+      # artifact-less terminal through. When the round's kind is `synthesis`
+      # and NO standing bound version exists for the quest, the refusal rides
+      # this seam (a USER message, a durable transcript `teaching` line, an
+      # assurance alert) and the loop CONTINUES — the model is told the
+      # finish condition while it can still act, which is the depth-synthesis
+      # finding's whole point (the correct refusal used to be emitted only
+      # after the attempt could no longer be saved). UNBOUNDED: the context
+      # window is the bound (BRIEF §6 L16) — `repair_teach_cap` bounds the
+      # zeros arm, never this one; `verification` is NEVER refused in-turn
+      # (its artifact is the runner's, landed after the loop — an arm there
+      # would refuse forever), and work kinds, BriefingContract and
+      # RepairContract have no arm. The predicate is ONE:
+      # `standing_bound_version?` — the synthesis arm of the runner's
+      # `terminal_artifact?`, never a second SQL copy; `mark_phase!` remains
+      # the write-time backstop (§S5.3 item 5).
       def terminal_remediation
+        if @phase&.fetch(:kind) == "synthesis" &&
+           !repair_runner.standing_bound_version?(quest_id: quest_id)
+          return Kquest::Tools::Texts.refusal("report_bind", "finish-requires-bound-version")
+        end
+
         @repair_teaches ||= 0
         return nil if @repair_teaches >= repair_teach_cap
 

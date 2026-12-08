@@ -210,6 +210,15 @@ class BriefingExchangeTest < Minitest::Test
     assert_equal 5, handoff.size,
                  "the two θ-free loop rows (DR-29, DR-31) + the three θ hand-offs (balanced, depth, breadth)"
     conn[:phase_transitions].where(ordinal: handoff.map { |r| r[:ordinal] }).delete
+    # I56 re-entry: the §S5.1 in-turn finish refusal refuses this rig's
+    # text-only synthesis ending by design (no standing bound version) and the
+    # exhausted script then answers empty completions — each retry slept the
+    # production drain window `engine.transport_drain_s` (45 s, seven of them
+    # ≈ the 317 s this file cost the I56 verdict). A hermetic mock has no
+    # pooled stream to drain: the window is 0 for the rig's duration
+    # (restored in ensure beside the hand-off rows).
+    drain_was = conn[:engine_config].where(key: "engine.transport_drain_s").get(:value)
+    conn[:engine_config].where(key: "engine.transport_drain_s").update(value: 0)
     conn[:quests].where(id: quest_id).update(theta: "breadth")
     user = conn[:users].where(id: @user_id).first
 
@@ -408,6 +417,10 @@ class BriefingExchangeTest < Minitest::Test
       handoff&.reverse_each do |r|
         conn[:phase_transitions].insert(r)
       end
+      # the drain window returns too (the row's landed value is the frozen 45;
+      # a nil means the set never ran and there is nothing to undo)
+      conn[:engine_config].where(key: "engine.transport_drain_s")
+                          .update(value: drain_was || 45) if drain_was
     end
     assert_equal 5, conn[:phase_transitions].where(from_phase: "decompose", event: "phase_complete")
                                          .exclude(Sequel.like(:guard, "bare_claims%")).count,

@@ -435,6 +435,20 @@ module Kquest
         fire_unmatched_pause(quest, phase, event)
       end
 
+      # The ONE standing-bound-version predicate (I56 `stop-dial-conformance`,
+      # §S5.1): the synthesis arm of `terminal_artifact?`, extracted so
+      # `mark_phase!`'s write-time backstop and `PhaseContract#
+      # terminal_remediation`'s in-turn refusal read the SAME SQL — the
+      # contract never carries a second copy. A standing bound version = a
+      # `report_versions` row with `standing = true AND bound_at IS NOT NULL`
+      # for the quest (EXISTENCE, never coverage — the citation-coverage
+      # reader's own precondition). Public: the contract is its second caller
+      # (the loop consults it mid-turn, before the boundary ever runs).
+      def standing_bound_version?(quest_id:)
+        @conn[:report_versions].where(quest_id: quest_id, standing: true)
+                               .exclude(bound_at: nil).count.positive?
+      end
+
       # ── the boundary dry-run reader (I06-RS A3 — the ONE reader) ────────
 
       # The ONE dry-run reader of the boundary's checks — the three-zeros
@@ -642,13 +656,40 @@ module Kquest
                      reason: drain_loud_reason(quest, row, config),
                      route_name: row.fetch(:phase_kind_exit), config: config)
         end
+        # I56's two row-shape keys (the drain-loud precedent — keyed on ROW
+        # SHAPE, rule_id and route_name both READ from the row's exit label,
+        # never a literal route): the table's new routes SPEAK through the
+        # same `fire_stop!` before the ordinary dispatch — the marker lands
+        # on the boundary phase's result, the `quest.stop` SSE event and the
+        # `assurance_alert` publish, and the synthesis prompt carries the
+        # marker through `carried_stop_markers`. The scope-complete drained
+        # row emits NO marker — it is a route, not a stop.
+        pause_reason = nil
+        if map_empty_firing?(row)
+          fire_stop!(quest: quest, phase: phase, rule_id: row.fetch(:phase_kind_exit),
+                     reason: map_empty_reason(quest, config),
+                     route_name: row.fetch(:phase_kind_exit), config: config)
+        elsif staged_wait_firing?(row)
+          pause_reason = staged_wait_reason(quest)
+          fire_stop!(quest: quest, phase: phase, rule_id: row.fetch(:phase_kind_exit),
+                     reason: pause_reason,
+                     route_name: row.fetch(:phase_kind_exit), config: config)
+        end
         target = row.fetch(:to_phase)
         case target
         when "quest-done"
           complete_quest!(quest, phase, row: row, rule_id: rule_id)
           :quest_done
         when "paused"
-          perform_pause!(quest, phase, rule_id, reason, row)
+          # The staged-wait's LEDGERED PAUSE (I56 §S2.3): the lifecycle note
+          # carries the exit label as the rule_id and the SAME frozen reason
+          # the marker carries — the quest waits with a stated reason, never
+          # a refusal. Every other pause keeps its landed shape.
+          if staged_wait_firing?(row)
+            perform_pause!(quest, phase, row.fetch(:phase_kind_exit), pause_reason, row)
+          else
+            perform_pause!(quest, phase, rule_id, reason, row)
+          end
           :paused
         when "stopped"
           perform_stop!(quest, phase, rule_id, reason, row)
@@ -672,6 +713,50 @@ module Kquest
 
         row.fetch(:phase_kind_exit) == "drain-entry" ||
           (row.fetch(:from_phase) == "descent-drain" && row.fetch(:to_phase) == "synthesis")
+      end
+
+      # I56's two row-shape keys (the drain-loud law's predicate shape): a
+      # phase_complete row whose EXIT label opens the churn terminus
+      # (map-empty-exit — the blind-spot note rides it) or the staged-wait
+      # (the ledgered pause). Keyed on the row's exit label — table data;
+      # the runner encodes no route.
+      def map_empty_firing?(row)
+        row.fetch(:event) == "phase_complete" && row.fetch(:phase_kind_exit) == "map-empty-exit"
+      end
+
+      def staged_wait_firing?(row)
+        row.fetch(:event) == "phase_complete" && row.fetch(:phase_kind_exit) == "staged-wait"
+      end
+
+      # The frozen map-empty reason (§S2.2): the blind-spot note the finding
+      # rules for — the unspent budget is named as the blind spot to read,
+      # never a license to wander, and `%{open}` names the worked-but-
+      # unclosed residue (v_frontier_open, read through the SAME GuardValues
+      # the guards read — never a second SQL copy).
+      MAP_EMPTY_REASON =
+        "map empty, budget unspent — churn's honest terminus (BRIEF §4: the map is empty and " \
+        "stop is churn): no unworked question remains on the map and no budget is crossed; " \
+        "%{open} open question(s) stand worked-but-unclosed; the report is owed over what was " \
+        "built, and the unspent budget is the blind spot to read — never a license to wander"
+
+      def map_empty_reason(quest, config)
+        values = GuardValues.new(conn: @conn, quest: quest, phase: nil, config: config,
+                                 session_id: nil, watcher: @watcher)
+        format(MAP_EMPTY_REASON, open: values.value("v_frontier_open"))
+      end
+
+      # The frozen staged-wait reason (§S2.3): the counts come from the ONE
+      # reader (Kquest::Queries::StagedProposals#counts). A pause with a
+      # stated reason — the θ-radius addendum's "a signal, never a refusal".
+      STAGED_WAIT_REASON =
+        "staged-wait: %{chapters} proposed chapter(s) and %{questions} proposed question(s) " \
+        "wait for the operator's disposal, and the owed set is empty — the quest waits here " \
+        "rather than ending over undisposed scope (BRIEF §4, §6 L15: the agent proposes, " \
+        "the operator disposes); dispose them (accept or reject) and resume"
+
+      def staged_wait_reason(quest)
+        counts = Kquest::Queries::StagedProposals.new(conn: @conn).counts(quest_id: quest.fetch(:id))
+        format(STAGED_WAIT_REASON, **counts)
       end
 
       # The trigger's rule_id is TABLE DATA, never a literal: the live
@@ -1375,8 +1460,7 @@ module Kquest
       def terminal_artifact?(phase)
         case phase.fetch(:kind)
         when "synthesis"
-          @conn[:report_versions].where(quest_id: phase.fetch(:quest_id), standing: true)
-                                 .exclude(bound_at: nil).count.positive?
+          standing_bound_version?(quest_id: phase.fetch(:quest_id))
         when "verification"
           text = @conn[:phases].where(id: phase.fetch(:id)).get(Sequel.lit("result::text"))
           return false unless text
@@ -1495,6 +1579,7 @@ module Kquest
         when "v_corroborate_queue" then corroborate_queue
         when "v_explore_queue" then explore_queue
         when "v_survey_queue" then survey_queue
+        when "v_staged_proposals" then staged_proposals
         when "v_decompose_remaining" then status[:decompose_remaining]
         when "v_unbuilt_chapters" then unbuilt_chapters
         when "v_remediate_streak" then remediate_streak
@@ -1563,6 +1648,17 @@ module Kquest
       def survey_queue
         @survey_queue ||= Kquest::Queries::SurveyQueue.new(conn: @conn)
                                               .count(quest_id: @quest.fetch(:id))
+      end
+
+      # The staged count (Kquest::Queries::StagedProposals — the ONE reader
+      # of the proposed rows, chapters + questions; I56 `stop-dial-
+      # conformance`). The `staged-wait` rows' guard resolves ONLY here:
+      # the table's name is data, and the frozen pause reason names the
+      # SAME pair the reader returns (a pause with a stated reason, never
+      # a refusal — the pace's anchored count is a different question).
+      def staged_proposals
+        @staged_proposals ||= Kquest::Queries::StagedProposals.new(conn: @conn)
+                                               .count(quest_id: @quest.fetch(:id))
       end
 
       # The citation index's ONE reader (Kquest::Queries::ReportBinding — the

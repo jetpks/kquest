@@ -197,29 +197,44 @@ class DisposeEditTest < Minitest::Test
     assert_equal "the operator's judgement", row[:expansion_reason]
   end
 
-  # D-J1 (the 2026-12-07 re-cut of AC3): the third shape — a root-level
-  # question filing (`chapter_id` set, `parent_id` NULL) — has NO edge for a
-  # stance to ride, so an override there is a REFUSAL carrying one of
-  # `dispose`'s frozen classes and its teaching line, not a raw
-  # `Sequel::CheckConstraintViolation` out of the UPDATE. The row keeps its
-  # state and the class is one the census already counts.
-  def test_an_override_on_a_root_level_filing_is_refused_and_names_the_fix
+  # I56 §S7.3: the refusal NARROWED to the MAP ROOT (parent_id AND chapter_id
+  # both NULL). A ROOT-LEVEL FILING (chapter_id SET, parent_id NULL) now
+  # carries the triple — the operator's override on it is WRITTEN with the
+  # accept (expansion_set_by=operator, the operator's own why). The map-root
+  # override is refused, its line naming the fix (L9).
+  def test_an_override_on_a_root_level_filing_is_written_with_the_accept
     accepted_chapter(position: 1)
     id = staged_question(need: "a staged root-level question",
                          chapter_id: chapter_row(1)[:id])
     alias_of_row = Kquest::Queries::QuestionTree.new(conn: conn)
                      .position(entry_id: id)[:question_seq]
 
+    out = dispose(question: "Q#{alias_of_row}", disposition: "accept", expansion: "rival",
+                  reason: "the operator judges it an alternative explanation")
+    assert_includes out.to_s, "OPEN", "the override rides the accept"
+    row = conn[:frontier_entries].where(id: id).first
+    assert_equal "open", row[:state]
+    assert_equal "rival", row[:expansion_kind], "the override's stance is written"
+    assert_equal "operator", row[:expansion_set_by], "the setter is the operator"
+    assert_equal "the operator judges it an alternative explanation", row[:expansion_reason]
+  end
+
+  def test_an_override_on_a_map_root_is_refused_and_names_the_fix
+    accepted_chapter(position: 1)
+    id = staged_question(need: "a staged map root")
+    alias_of_row = Kquest::Queries::QuestionTree.new(conn: conn)
+                     .position(entry_id: id)[:question_seq]
+
     refused = assert_refusal("dispose", "stance-unknown",
-                             slots: {got: "expansion=rival on the ROOT-LEVEL filing Q#{alias_of_row} " \
-                                         "(parent_id IS NULL)",
+                             slots: {got: "expansion=rival on the MAP ROOT Q#{alias_of_row} " \
+                                         "(parent_id IS NULL AND chapter_id IS NULL)",
                                      takes: Kquest::Tools::ProposalCommon::STANCES.join(" | ")}) do
       dispose(question: "Q#{alias_of_row}", disposition: "accept", expansion: "rival",
               reason: "the operator judges it an alternative explanation")
     end
     assert_includes Kquest::Tools::Texts.refusal_classes("dispose"), "stance-unknown",
                     "the class is one of dispose's frozen seven (§S3.7), not a generic backstop"
-    assert_includes refused.message, "ROOT-LEVEL filing", "the line locates the shape"
+    assert_includes refused.message, "MAP ROOT", "the line locates the shape"
     assert_includes refused.message, "no expansion= and no reason=",
                     "the line names the fix (L9), not just the fault"
 

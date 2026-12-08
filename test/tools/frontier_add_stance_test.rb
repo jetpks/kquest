@@ -62,12 +62,24 @@ class FrontierAddStanceTest < Minitest::Test
     end
   end
 
-  def test_a_stance_with_a_chapter_and_no_parent_is_refused
-    assert_stance_refusal("aspect") do
-      execute_tool(@tool, chapter_position: 1, expansion: "aspect", reason: "the one-line why",
-                    need: "a question filed beside a chapter, with a stance and no parent",
-                    uncertainty: 3, relevance: 3)
-    end
+  # I56 §S7.2: the chapter filing (chapter_position=) is an EDGE now — a
+  # stance rides it, with `reason=` required. The claim-anchored pose (no
+  # parent, no chapter) is the map root and stays refused.
+  def test_a_stance_with_a_chapter_filing_records_the_triple
+    answer = execute_tool(@tool, chapter_position: 1, expansion: "aspect",
+                          reason: "the one-line why",
+                          need: "a question filed beside a chapter, with a stance",
+                          uncertainty: 3, relevance: 3)
+    entry = conn[:frontier_entries].where(quest_id: @quest_id,
+                                          need: "a question filed beside a chapter, with a stance")
+                                   .first
+    refute_nil entry, "the pose lands"
+    assert_equal "aspect", entry[:expansion_kind], "the stance rides the filing"
+    assert_equal "operator", entry[:expansion_set_by],
+                 "the setter is the session's driver (§S7.2c)"
+    assert_equal "the one-line why", entry[:expansion_reason]
+    assert_equal "model", entry[:chapter_set_by], "the filing literal is landed and unmoved"
+    assert_includes answer, "frontier entry opened", "the pose answers with the opened row"
   end
 
   def test_a_stance_with_no_anchor_at_all_is_still_no_anchor
@@ -82,11 +94,13 @@ class FrontierAddStanceTest < Minitest::Test
     assert_equal before, rows, "nothing is written"
   end
 
-  # The frozen order (§S7.2), on the shape that could agree either way.
-  def test_a_bogus_stance_without_a_parent_is_the_new_class_not_expansion_unknown
+  # The frozen order (§S7.2), on the shape that could agree either way: a
+  # BOGUS stance on the MAP-ROOT pose is `expansion-without-parent` (the
+  # missing edge is the fault that matters), never `expansion-unknown`.
+  def test_a_bogus_stance_without_an_edge_is_the_new_class_not_expansion_unknown
     assert_stance_refusal("variation") do
-      execute_tool(@tool, chapter_position: 1, expansion: "variation", reason: "why",
-                    need: "a bogus stance with no parent", uncertainty: 3, relevance: 3)
+      execute_tool(@tool, claim: "K1", expansion: "variation", reason: "why",
+                    need: "a bogus stance on the map root", uncertainty: 3, relevance: 3)
     end
   end
 
@@ -172,8 +186,9 @@ class FrontierAddStanceTest < Minitest::Test
     assert_includes source, "ck_frontier_expansion_provenance",
                     "the DDL is still named — as the row-level BACKSTOP"
     fixture = File.read(File.expand_path("../../lib/kquest/tools/fixtures/frontier_add.md", __dir__))
-    assert_includes fixture, "`expansion=` names the edge's stance and is refused without `parent=`",
-                    "the fixture's header carries the one sentence (S7.3)"
+    assert_includes fixture,
+                    "`expansion=` names the edge's stance and rides BOTH edge shapes",
+                    "the fixture's header carries the amended sentence (§S7.4)"
   end
 end
 

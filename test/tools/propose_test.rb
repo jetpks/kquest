@@ -143,10 +143,13 @@ class ProposeTest < Minitest::Test
     assert_equal "model", row[:chapter_set_by]
     assert_equal "chapter 1's claim hinges on the window", row[:chapter_reason]
     assert_nil row[:parent_id]
-    # The stance has no column on this shape (`ck_frontier_expansion_provenance`
-    # requires a parent for one): the filing's reason is the recorded why.
-    assert_nil row[:expansion_kind]
+    # The ROOT FILING carries the stance it chose (I56 §S7.1 — migration 43's
+    # third arm): the triple beside the filing provenance, `set_by` the actor.
+    assert_equal "aspect", row[:expansion_kind]
+    assert_equal "model", row[:expansion_set_by]
+    assert_equal "chapter 1's claim hinges on the window", row[:expansion_reason]
     assert_includes out, "STAGED"
+    assert_includes out, "aspect by model", "the reply names the recorded stance and setter"
   end
 
   def test_a_child_proposal_carries_its_stance_and_is_in_no_queue
