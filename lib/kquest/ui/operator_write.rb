@@ -159,20 +159,78 @@ module Kquest
         dataset.order(Sequel.desc(:started_at), Sequel.desc(:id)).first
       end
 
+      # ── THE TURN GATE (I58 `pen-turn-and-fold`, ENTRY 2 — BRIEF §6 L20:
+      # the skeleton is one artefact fully editable by either party ON THEIR
+      # TURN; L15: the agent proposes, the operator disposes) ─────────────
+      #
+      # The operator's turn, stated once: no `enqueued` `briefing_turns` row
+      # for the session (`enqueue_turn!` is the web tree's only writer of one
+      # — an `enqueued` row IS a turn of the operator's the agent has not
+      # begun), AND the session's last PAGE line through the ONE reader is
+      # `final` (the agent's reply is in) OR the session has no page lines of
+      # its own (fresh — the reopened briefing's shape and the one-off doors').
+      # The reader is BriefingTranscript, the page's own parser; `cap: 1` is
+      # passed explicitly so the gate reads no config row; a tool-call-only
+      # `final` (the gem's tool-turn terminal) is dropped by the reader
+      # exactly as the page drops it — the RAW blob's last type says nothing
+      # the page would contradict.
+
+      # The predicate: reads exactly two things — the session's `enqueued`
+      # rows and its last PAGE line (`cap: 1`) — and nothing else. No
+      # `chapters` row, no count, no θ, no `quests.state`. An unreadable
+      # transcript is the reader's own error, never a silent pass.
+      def operators_turn?(conn, session:)
+        return false unless conn[:briefing_turns]
+                            .where(session_id: session.fetch(:id), state: "enqueued").empty?
+
+        lines = Kquest::Ui::BriefingTranscript.for_session(conn, session, cap: 1).fetch(:lines)
+        lines.empty? || lines.last.fetch(:kind) == "final"
+      end
+
+      # The gate `write!` calls (ONE line inside the transaction, after the
+      # landed WriteGuard, before the tool is built): raises the teaching
+      # refusal WITHOUT an audit row when it is not the operator's turn — no
+      # tool call was made, and the refusal names which condition held. The
+      # class comes from the fixture (Texts.error_class), never a Ruby copy.
+      # The verb and its args are in hand and this entry's predicate reads
+      # neither. THE ENTRY 3 SEAM (designed here, implemented there): the ONE
+      # exception a later entry may state directly under this line is the
+      # `dispose` verb on a `proposed` row being lawful while an orchestrator
+      # session is live — a single early `return if` naming dispose and the
+      # proposed row (by the args already in hand, or a row read), placed
+      # BEFORE the predicate is consulted. It must never need a change to the
+      # predicate, a move of this call, a second call site, or a widening of
+      # the unaudited set.
+      def operators_turn_gate!(conn, session:, tool_name:, args:)
+        return if operators_turn?(conn, session:)
+
+        why = if conn[:briefing_turns].where(session_id: session.fetch(:id),
+                                             state: "enqueued").empty?
+                "the agent's reply is not in yet"
+              else
+                "your turn is still enqueued"
+              end
+        raise Kquest::Engine::Error.new(
+          Kquest::Tools::Texts.refusal("harness", "turn-guard", why: why),
+          error_class: Kquest::Tools::Texts.error_class("harness", "turn-guard")
+        )
+      end
+
       # ONE Sequel transaction: the write-guard recheck (the FM-16 defense in
       # depth), then the LANDED tool. A tool refusal-that-teach
       # (Kquest::Engine::Error) is audited ok=false (the tool's census rule-id
       # as error_class) and returned as {ok: false, outcome:, error_class:} —
       # the action maps it to 422 carrying the refusal text. The pre-tool
-      # write-guard refusal is returned WITHOUT an audit row: no tool call was
-      # made, and the refusal names the OTHER holder session (the holder's own
-      # ledger is the record — I08 §5.2: not a second ledger).
+      # refusals are returned WITHOUT an audit row: no tool call was made
+      # (the write-guard's words are above; the turn gate's are the comment
+      # on `operators_turn_gate!`).
       def write!(conn, session:, tool_name:, args:)
         sup = supervisor(conn)
         result = nil
         begin
           conn.transaction do
             sup.write_guard_for(session).call
+            operators_turn_gate!(conn, session: session, tool_name: tool_name, args: args)
             ledger = Kquest::Engine::TranscriptLedger.new(conn: conn, session: session)
             tool = Kquest::Tools.build(tool_name, conn: conn, session: session,
                                                    ledger: ledger, config: Kquest::Tools.config(conn))
@@ -181,11 +239,15 @@ module Kquest
                                      result: {content: result, is_error: false}, ok: true)
           end
         rescue Kquest::Engine::Error => e
-          # The pre-tool write-guard refusal (FM-16): returned WITHOUT an
-          # audit row — no tool call was made, and the refusal names the
+          # The PRE-TOOL refusals, one set: the WriteGuard (FM-16) names the
           # OTHER holder session (the holder's own ledger is the record —
-          # I08 §5.2: not a second ledger).
-          return {ok: false, outcome: e.message, error_class: e.error_class} if e.error_class == "WriteGuard"
+          # I08 §5.2: not a second ledger); the TURN-GUARD names the turn.
+          # Both are returned WITHOUT an audit row — no tool call was made —
+          # and neither sentence is spelled here: the rescue names the CLASS
+          # TOKENS only (the words live in the fixture).
+          if %w[WriteGuard TURN-GUARD].include?(e.error_class)
+            return {ok: false, outcome: e.message, error_class: e.error_class}
+          end
 
           # A refusal-that-teach from the tool: the tool's own words, audited
           # ok=false in ONE transaction (refusal paths precede any write, so

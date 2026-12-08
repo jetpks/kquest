@@ -2,9 +2,10 @@
 
 The ToolHarness dispatch contract (I04 §2.4): wraps every registered
 tool with same-transaction audit, per-call deadline, result caps, budget
-guards, and profile restriction. Four harness-level frozen texts:
-unknown-tool (FM-12), the write-guard (FM-16), the tool deadline
-(FM-04), tool failure (the I15 never-raw backstop — BACKLOG H0).
+guards, and profile restriction. Five harness-level frozen texts:
+unknown-tool (FM-12), the write-guard (FM-16), the turn guard (I58
+`pen-turn-and-fold` — the operator writes only on their turn), the tool
+deadline (FM-04), tool failure (the I15 never-raw backstop — BACKLOG H0).
 
 ### canonical
 
@@ -27,6 +28,14 @@ REFUSAL: WRITE-GUARD: quest <quest-id> is held by live writer session <session-i
 ```
 
 EVIDENCE: design/I04-agent-loop/artifacts/failure-modes.tsv §FM-16
+
+### refusal: turn-guard
+
+```
+REFUSAL: TURN-GUARD: the agent holds the pen — %{why}; wait for its reply and write then (the pen is yours only on your turn: BRIEF §6 L20)
+```
+
+EVIDENCE: architecture/BRIEF.md §6 L20, L15 (I58 `pen-turn-and-fold` ENTRY 2 — the pen is enabled only on the operator's turn)
 
 ### refusal: tool-deadline
 

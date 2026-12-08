@@ -96,7 +96,10 @@ class TextsTest < Minitest::Test
     # 126 → 127 (I56 `stop-dial-conformance`): report_bind gains
     # `finish-requires-bound-version` (§S5.1) — the in-turn finish refusal's
     # frozen line, rendered only through Texts.refusal.
-    assert_equal 127, Kquest::Tools::Texts.tool_names
+    # 127 → 128 (I58 `pen-turn-and-fold`, ENTRY 2): harness.md gains
+    # `turn-guard` — the operator's turn gate in the one funnel
+    # (`OperatorWrite.write!` refuses off-turn), class TURN-GUARD.
+    assert_equal 128, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 
@@ -169,8 +172,8 @@ class TextsTest < Minitest::Test
     end
   end
 
-  def test_harness_fixture_carries_the_four_landed_texts
-    assert_equal %w[tool-deadline tool-failure unknown-tool write-guard], Kquest::Tools::Texts.refusal_classes("harness").sort
+  def test_harness_fixture_carries_the_five_landed_texts
+    assert_equal %w[tool-deadline tool-failure turn-guard unknown-tool write-guard], Kquest::Tools::Texts.refusal_classes("harness").sort
   end
 
   def test_error_class_is_the_census_token
