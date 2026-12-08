@@ -105,6 +105,14 @@ class ExplorePhaseTest < Minitest::Test
 
   def transition_row(dry) = conn[:phase_transitions].where(ordinal: dry.fetch(:transition).fetch(:ordinal)).first
 
+  # The boundary phase row's stop marker, {} when the row is silent (a route).
+  def transition_marker(phase_id)
+    text = conn[:phases].where(id: phase_id).get(Sequel.lit("result::text"))
+    text ? JSON.parse(text)["stop"] || {} : {}
+  end
+
+  def minted(kind) = conn[:phases].where(quest_id: @quest_id, kind: kind).count
+
   # The dial is written where the operator writes it (the column), and the
   # runner is rebuilt so its live re-read sees it.
   def dial(theta: "balanced", stop: "scope-complete")
@@ -140,6 +148,11 @@ class ExplorePhaseTest < Minitest::Test
   end
 
   # An OPEN need posed by `spawner`, filed beside a chapter when `beside`.
+  # I57: the claim is ANCHORED and TYPED-TERMINAL — `decompose` is not
+  # zeros-exempt, so a planted question must read zeros-clean at any
+  # decompose boundary (anchoring clears `unreferenced`; the typed terminal
+  # keeps `bare` false when the entry later closes). The queue readers read
+  # neither, so every queue count is unchanged.
   def plant_need(spawner:, beside: true, need: "a posed-but-untouched question", opened_at: nil)
     claim_id = claim
     row = {user_id: @user_id, quest_id: @quest_id, claim_id: claim_id,
@@ -157,6 +170,16 @@ class ExplorePhaseTest < Minitest::Test
     # production order the prompt-ordering assertions read (I29 ruling).
     row[:opened_at] = opened_at if opened_at
     id = conn[:frontier_entries].insert(row)
+    snapshot = "an anchored need's source".ljust(64, ".")
+    source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: snapshot)
+    evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                                         source_id: source[:id], reading: "a reading",
+                                         byte_start: 0, byte_end: 8, snapshot_byte_count: snapshot.bytesize)
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: claim_id, position: 1)
+    conn[:claims].where(id: claim_id).update(terminal_type: "primary-empirical",
+                                             terminal_basis: "fixture")
     conn[:frontier_entries].where(id: id).first
   end
 
@@ -224,9 +247,19 @@ class ExplorePhaseTest < Minitest::Test
 
   def test_a_completed_agenda_round_hands_every_theta_off_to_its_band
     BANDS.each do |theta, kind|
+      conn[:frontier_entries].where(quest_id: @quest_id).delete
+      conn[:evidence_edges].where(quest_id: @quest_id).delete
+      conn[:evidence].where(quest_id: @quest_id).delete
+      conn[:quest_sources].where(quest_id: @quest_id).delete
+      conn[:sources].where(user_id: @user_id).delete
+      conn[:claims].where(quest_id: @quest_id).delete
       conn[:phases].where(quest_id: @quest_id).delete
       dial(theta: theta)
-      plant("decompose", at: Time.now - 600)
+      spawner = plant("decompose", at: Time.now - 600)
+      # I57: the hand-off carries `v_<band>_queue > 0` — the band is entered
+      # only when it OWES work, so the plant files one owed question (whose
+      # claim reads zeros-clean at the decompose boundary)
+      plant_need(spawner: spawner, beside: true)
 
       dry = preview
       assert_equal kind, dry.fetch(:transition).fetch(:to_phase), theta
@@ -239,6 +272,38 @@ class ExplorePhaseTest < Minitest::Test
                    "#{theta}: the ONE agenda round, then the band"
       assert_equal 1, conn[:phases].where(quest_id: @quest_id, kind: "decompose").count,
                    "the legacy counter-exit never re-entered decompose"
+    end
+  end
+
+  # I57: nothing owed anywhere and nothing to build — the decompose boundary
+  # reaches the TERMINI (I56's form), never an empty band round: under
+  # scope-complete the drained route enters synthesis (queue-drained-exit,
+  # no marker — a route, not a stop); under churn with the map empty it ends
+  # at synthesis carrying the blind-spot marker.
+  def test_a_completed_agenda_round_with_nothing_owed_reaches_the_decompose_terminus
+    %w[scope-complete churn].each do |stop|
+      conn[:phases].where(quest_id: @quest_id).delete
+      conn[:quests].where(id: @quest_id).update(theta: "balanced", stop: stop)
+      fresh_runner
+      spawner = plant("decompose", at: Time.now - 600)
+
+      dry = preview
+      assert_equal "synthesis", dry.fetch(:transition).fetch(:to_phase),
+                   "#{stop}: nothing owed, nothing to build → the report"
+      assert_equal stop == "scope-complete" ? "queue-drained-exit" : "map-empty-exit",
+                   exit_label(dry), "#{stop}: the terminus row"
+      assert_equal :entered, @runner.evaluate_boundary(
+        quest: quest_row, phase: conn[:phases].where(id: spawner).first,
+        config: read_config, event: "phase_complete"
+      )
+      assert_equal 1, minted("synthesis"), "#{stop}: the report round is minted, never a band round"
+      if stop == "churn"
+        assert_equal "map-empty-exit", transition_marker(spawner).fetch("rule_id"),
+                     "#{stop}: churn's honest terminus carries the blind-spot marker"
+      else
+        assert_empty transition_marker(spawner), "#{stop}: the drained route is a route, NOT a stop"
+      end
+      assert_equal "active", quest_row[:state]
     end
   end
 

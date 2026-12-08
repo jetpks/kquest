@@ -3,18 +3,23 @@
 require_relative "../test_helper"
 
 # THE TABLE'S ORDERING LAWS (I21's reorder census, re-earned at I47
-# `theta-replaces-mode`; BRIEF §6 L3/L5/L6, §4.2). The base-SHA row-by-row
-# comparison this file used to carry died with the mode vocabulary — its
-# subject was the v2 table (eight mode-guarded rows, two `budget-done` rows,
-# two `*-build` rows), and the retired guards no longer exist to compare. What
-# SURVIVES is the law the census existed for, and it is re-earned here against
-# the 77-row table `config/db/seeds/transitions.tsv` seeds:
+# `theta-replaces-mode` and again at I57 `build-yields-to-owed`; BRIEF §6
+# L3/L4/L5/L6, §4.2). The base-SHA row-by-row comparison this file used to
+# carry died with the mode vocabulary — its subject was the v2 table (eight
+# mode-guarded rows, two `budget-done` rows, two `*-build` rows), and the
+# retired guards no longer exist to compare. What SURVIVES is the law the
+# census existed for, and it is re-earned here against the 88-row table
+# `config/db/seeds/transitions.tsv` seeds:
 #
 #   * evaluate_transition fires the FIRST applicable row in ordinal order, so
 #     every specific row sits ABOVE every `any-*` row and no specific row can
 #     be pre-empted by the wildcard it competes with;
-#   * the build's loop rows precede every θ hand-off (the loop is θ-free —
-#     BRIEF §6 L3), so no θ can hand off from a build that still owes work;
+#   * every row that targets a band from `decompose` — the three re-guarded θ
+#     hand-offs and the three θ-free owed-band rows — precedes both loop rows
+#     (the loop is the LAST resort — BRIEF §6 L3, I57's re-read), churn's
+#     map-promote precedes them, and the loop rows precede the termini and
+#     the shadowed block (BRIEF §6 L4 — a drained band returns to the build
+#     before it ends);
 #   * each θ entry row sits DIRECTLY above its own band's block, whose first
 #     row is that band's `> 0` repeat (the base's shape);
 #   * every re-guarded or new row declares the authority it serves — the
@@ -26,7 +31,7 @@ require_relative "../test_helper"
 class TransitionReorderCensusTest < Minitest::Test
   # The iteration base — the file every "byte-identical to the base" claim in
   # this lane reads (never this worktree's own edits).
-  BASE_SHA = "d2a71d7"
+  BASE_SHA = "280d3df"
   BASE_KINDS = %w[briefing-init decompose frontier-build descent descent-drain settle corroborate
                   synthesis verification].freeze
   EVENTS = %w[phase_complete graph_invalid transcript_ceiling slow_stall_unattended
@@ -66,20 +71,20 @@ class TransitionReorderCensusTest < Minitest::Test
     end
   end
 
-  def test_the_table_is_77_rows_and_the_base_is_the_69_row_file
-    assert_equal 69, base_rows.size, "the base commit's table (#{BASE_SHA})"
-    assert_equal 77, live_rows.size, "the frozen 77-row table (I56 §S1)"
+  def test_the_table_is_88_rows_and_the_base_is_the_77_row_file
+    assert_equal 77, base_rows.size, "the base commit's table (#{BASE_SHA})"
+    assert_equal 88, live_rows.size, "the frozen 88-row table (I57 §S1)"
     assert_equal 8, base_rows.count { |r| wildcard?(r) }
     assert_equal 8, live_rows.count { |r| wildcard?(r) }
   end
 
   def test_every_wildcard_row_sits_below_every_specific_row_in_its_base_order
     wild = live_rows.each_with_index.select { |row, _| wildcard?(row) }
-    assert_equal (69..76).to_a, wild.map(&:last), "ordinals 70..77 are the wildcard block"
+    assert_equal (80..87).to_a, wild.map(&:last), "ordinals 81..88 are the wildcard block"
     assert_equal base_rows.select { |r| wildcard?(r) }, wild.map(&:first),
                  "the eight base wildcard rows, byte-identical and in their base relative order"
     specifics = live_rows.reject { |r| wildcard?(r) }
-    assert_equal 69, specifics.size, "ordinals 1..69 are all specific rows"
+    assert_equal 80, specifics.size, "ordinals 1..80 are all specific rows"
   end
 
   # THE STRUCTURAL LAW the reorder exists for: at base no (kind, event) pair
@@ -104,21 +109,37 @@ class TransitionReorderCensusTest < Minitest::Test
     assert_operator pairs, :>=, 60, "the census compared real matches"
   end
 
-  # BRIEF §6 L3: the build's loop is θ-free, so its rows precede every θ
-  # hand-off — no θ hands off from a build that still owes work.
-  def test_the_builds_loop_rows_sit_above_every_theta_hand_off
-    loop_rows = live_rows.each_with_index.select do |r, _|
-      r[0] == "decompose" && r[1] == "phase_complete" && r[4] == "counter-exit" &&
+  # BRIEF §6 L3/L4, I57's re-read: the loop is the LAST resort. Every row
+  # that targets a band from decompose — the three re-guarded θ hand-offs and
+  # the three θ-free owed-band rows — precedes both loop rows (an owed band
+  # is entered before the build loops), churn's map-promote precedes them
+  # (I56's rule 3 holds at the decompose boundary too), and the loop rows
+  # precede the termini and the shadowed block (a terminus above the loop
+  # rows would end a quest over unbuilt or unmined work).
+  def test_every_band_targeting_decompose_row_precedes_the_loop_rows
+    decompose = live_rows.each_with_index.select do |r, _|
+      r[0] == "decompose" && r[1] == "phase_complete"
+    end
+    handoffs = decompose.select { |r, _| r[4] == "autonomy-handoff" }
+    loop_rows = decompose.select do |r, _|
+      r[4] == "counter-exit" &&
         (r[2] == "v_decompose_remaining > 0" || r[2] == "v_unbuilt_chapters > 0")
     end
+    promote = decompose.select { |r, _| r[4] == "map-promote" }
+    termini = decompose.select { |r, _| %w[staged-wait queue-drained-exit map-empty-exit].include?(r[4]) }
     refute_empty loop_rows, "the two θ-free loop rows"
-    handoffs = live_rows.each_with_index.select do |r, _|
-      r[0] == "decompose" && r[1] == "phase_complete" && r[4] == "autonomy-handoff"
+    assert_equal 6, handoffs.size, "the three θ hand-offs + the three θ-free owed-band rows"
+    assert_equal 1, promote.size, "churn's map-promote"
+    assert_equal 3, termini.size, "the three termini"
+    handoffs.each do |_row, i|
+      loop_rows.each { |_loop, j| assert_operator i, :<, j, "an owed band precedes the loop rows" }
     end
-    assert_equal 3, handoffs.size, "one hand-off per admitted θ"
+    promote.each do |_row, i|
+      loop_rows.each { |_loop, j| assert_operator i, :<, j, "the map-promote precedes the loop rows" }
+    end
     loop_rows.each do |_row, i|
-      handoffs.each do |_handoff, j|
-        assert_operator i, :<, j, "a loop row sits above every θ hand-off"
+      (termini + decompose.select { |_r, j| (53..56).cover?(j + 1) }).each do |_after, j|
+        assert_operator i, :<, j, "the loop rows precede the termini and the shadowed block"
       end
     end
   end
@@ -143,12 +164,12 @@ class TransitionReorderCensusTest < Minitest::Test
   # serves AND this iteration. The kept rows' cells are the base's, untouched.
   def test_every_new_or_re_guarded_row_declares_its_authority
     changed = live_rows.reject { |r| base_rows.include?(r) }
-    assert_equal 15, changed.size, "3 re-guarded + 4 drained rows replaced by 12 (I56 §S1.1/§S1.2/§S1.3)"
+    assert_equal 14, changed.size, "3 re-guarded + 11 new (I57 §S1.1: 74 kept, nothing deleted)"
     changed.each do |r|
       refute_match(/bare_claims/, r[2], "no changed row carries a zeros clause")
-      assert_match(/BRIEF §6 L(3|5|6|14)/, r[5],
+      assert_match(/BRIEF §6 L(3|4|5|6|14)/, r[5],
                    "#{r[0]} / #{r[1]} → #{r[3]}: the row cites the amended BRIEF law it serves")
-      assert_includes r[5], "I56 stop-dial-conformance",
+      assert_includes r[5], "I57 build-yields-to-owed",
                       "#{r[0]} / #{r[1]} → #{r[3]}: the row names this iteration"
       refute_match(/read exactly once at entry/, r[5],
                    "no evidence cell repeats the retired entry-once claim (AC5)")

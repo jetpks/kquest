@@ -148,6 +148,33 @@ class CorroboratePhaseTest < Minitest::Test
     claim_id
   end
 
+  # I57: an owed question whose claim reads zeros-clean at a DECOMPOSE
+  # boundary — anchored (an evidence edge) and typed-terminal (closing it
+  # later never makes it bare). The queue readers read neither, so the queues
+  # move exactly as the raw need would.
+  def file_owed_need(position: 1, need: "an owed question")
+    seq = conn[:claims].where(quest_id: @quest_id).max(:quest_seq).to_i + 1
+    claim_id = claim(seq: seq, text: "an owed need's claim")
+    snapshot = "an owed need's anchored source".ljust(64, ".")
+    minted = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: snapshot)
+    evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                                         source_id: minted[:id], reading: "a reading",
+                                         byte_start: 0, byte_end: 8, snapshot_byte_count: snapshot.bytesize)
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: claim_id, position: 1)
+    conn[:claims].where(id: claim_id).update(terminal_type: "primary-empirical",
+                                             terminal_basis: "fixture")
+    conn[:frontier_entries].insert(user_id: @user_id, quest_id: @quest_id,
+                                   claim_id: claim_id, need: "#{need} ##{claim_id[-8..]}",
+                                   uncertainty: 3, relevance: 3, state: "open",
+                                   spawned_by_phase_id: conn[:phases].where(quest_id: @quest_id)
+                                                                     .order(Sequel.desc(:created_at), Sequel.desc(:id)).first[:id],
+                                   chapter_id: chapter(position: position),
+                                   chapter_set_by: "operator")
+    claim_id
+  end
+
   # A claim linked under a chapter with neither terminal nor derivation —
   # the settle queue's claims side (also the bare-claim boundary fixture).
   def plant_open_claim(seq: 1, position: 1)
@@ -318,6 +345,10 @@ class CorroboratePhaseTest < Minitest::Test
                            reading: "a reading", byte_start: 0, byte_end: 5,
                            snapshot_byte_count: "agenda bytes".bytesize)
     plant_decompose
+    # I57: the hand-off carries `v_settle_queue > 0` — the band is entered
+    # only when it OWES work, so the plant files one owed question (anchored
+    # and typed-terminal: decompose is not zeros-exempt)
+    file_owed_need
 
     dry = preview
     assert_equal "settle", dry.fetch(:transition).fetch(:to_phase)
@@ -328,7 +359,7 @@ class CorroboratePhaseTest < Minitest::Test
     assert_equal :entered, verdict
     assert_equal %w[decompose settle], conn[:phases].where(quest_id: @quest_id)
                                                  .order(:created_at).select_map(:kind),
-                 "every staged source mined — one agenda round, then the band's kind"
+                 "the owed question entered, the mined agenda behind it — the band's kind"
   end
 
   def test_a_completed_decompose_round_hands_a_depth_quest_off_to_corroborate
@@ -339,6 +370,7 @@ class CorroboratePhaseTest < Minitest::Test
                            snapshot_byte_count: "agenda bytes".bytesize)
     plant_decompose
     conn[:quests].where(id: @quest_id).update(theta: "depth")
+    file_owed_need
     fresh_runner
 
     dry = preview
@@ -350,7 +382,7 @@ class CorroboratePhaseTest < Minitest::Test
     assert_equal :entered, verdict
     assert_equal %w[decompose corroborate], conn[:phases].where(quest_id: @quest_id)
                                                       .order(:created_at).select_map(:kind),
-                 "the depth band's hand-off row wins over the retired self-loop"
+                 "the owed question entered, the mined agenda behind it — the depth band's hand-off wins"
   end
 
   # ── (iii) the depth queue's two guards ───────────────────────────────

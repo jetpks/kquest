@@ -187,7 +187,12 @@ class StopDialBoundaryTest < Minitest::Test
   def test_the_staged_wait_pauses_names_the_counts_and_frees_on_a_reject
     dial(theta: "balanced", stop: "scope-complete")
     spawner = plant("decompose", at: Time.now - 300)
-    chapter(position: 1)
+    cid = chapter(position: 1)
+    # I57: a staged row blocks a TERMINUS, never WORK — with chapter 1 unbuilt
+    # the build-return would fire before the staged-wait, so the build is
+    # DECLARED done here (the twin below proves the unbuilt variant)
+    conn[:chapter_builds].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: cid,
+                                 phase_id: spawner, note: "worked it")
     plant_need(spawner: spawner, beside: false, state: "proposed") # a staged question
     chapter(position: 2, state: "proposed", title: "a staged chapter")
     explore_id = plant("explore", at: Time.now - 100)
@@ -230,6 +235,87 @@ class StopDialBoundaryTest < Minitest::Test
     assert_equal 1, minted("synthesis")
     assert_equal "staged-wait", stop_marker_of(explore_id)["rule_id"],
                  "the drained route adds no NEW marker — the staged-wait marker is durable provenance"
+  end
+
+  # I57's TWIN (AC5): with chapter 1 UNBUILT the same drained explore
+  # boundary RETURNS TO THE BUILD first (:entered, a decompose round, silent)
+  # — the build proceeds while the operator has nothing to dispose yet — and
+  # the staged-wait fires at the NEXT decompose boundary once the build is
+  # done, its note reading `at phase <n> (decompose)`.
+  def test_with_an_unbuilt_chapter_the_build_returns_first_and_the_staged_wait_fires_at_the_next_decompose_boundary
+    dial(theta: "balanced", stop: "scope-complete")
+    spawner = plant("decompose", at: Time.now - 300)
+    chapter(position: 1) # active, NO signal — the build still owes work
+    staged_q = planted_staged_question(spawner: spawner)
+    chapter(position: 2, state: "proposed", title: "a staged chapter")
+    explore_id = plant("explore", at: Time.now - 100)
+    fresh_runner
+    assert_equal 0, guard_value("v_explore_queue"), "the band is drained"
+    assert_equal 1, guard_value("v_unbuilt_chapters"), "the build owes a chapter"
+    assert_equal 2, Kquest::Queries::StagedProposals.new(conn: conn).counts(quest_id: @quest_id).values.sum
+
+    # the drained explore boundary RETURNS TO THE BUILD — a route, not a stop
+    dry = preview
+    assert_equal "decompose", dry.fetch(:transition).fetch(:to_phase),
+                 "the build-return precedes the staged-wait"
+    assert_equal "counter-exit", exit_label(dry)
+    assert_equal :entered, boundary(explore_id)
+    assert_equal 2, minted("decompose"), "the planted round + the minted build round"
+    assert_equal "pending", conn[:phases].where(quest_id: @quest_id, kind: "decompose")
+                                 .order(Sequel.desc(:id)).first[:state]
+    assert_empty stop_marker_of(explore_id), "no marker on the build-return"
+    assert_empty lifecycle_notes, "no lifecycle row"
+    assert_equal "active", quest_row[:state], "the build proceeds; nothing waits yet"
+
+    # the build round RUNS (the walker's build abstraction) and completes
+    build_phase = conn[:phases].where(quest_id: @quest_id, kind: "decompose")
+                               .order(Sequel.desc(:id)).first
+    conn[:chapter_builds].insert(user_id: @user_id, quest_id: @quest_id,
+                                 chapter_id: conn[:chapters].where(quest_id: @quest_id, position: 1).get(:id),
+                                 phase_id: build_phase[:id], note: "the build round worked it")
+    conn[:phases].where(id: build_phase[:id]).update(state: "complete", started_at: Time.now - 30,
+                                                     ended_at: Time.now - 20)
+    fresh_runner
+
+    # the staged-wait now fires at the DECOMPOSE boundary — the operator's
+    # undisposed scope is the only thing left
+    dry = preview
+    assert_equal "paused", dry.fetch(:transition).fetch(:to_phase)
+    assert_equal "staged-wait", exit_label(dry)
+    assert_equal :paused, boundary(build_phase[:id])
+    counts = Kquest::Queries::StagedProposals.new(conn: conn).counts(quest_id: @quest_id)
+    assert_equal({chapters: 1, questions: 1}, counts)
+    note = lifecycle_notes.last
+    rendered = format(Kquest::Orchestrator::PhaseRunner::STAGED_WAIT_REASON, **counts)
+    assert_equal "PROCESS_STOP: staged-wait at phase #{build_phase[:round_no]} (decompose) — #{rendered} — route: staged-wait",
+                 note, "the ledgered pause's note names the DECOMPOSE boundary"
+    assert_equal "staged-wait", stop_marker_of(build_phase[:id])["rule_id"]
+    assert_equal "paused", quest_row[:state]
+  end
+
+  # A STAGED question whose claim reads zeros-clean at a DECOMPOSE boundary:
+  # anchored and typed-terminal — closing or rejecting it never leaves a bare
+  # or unreferenced claim behind (I57 §S3.1's constraint at the boundary the
+  # twin evaluates).
+  def planted_staged_question(spawner:)
+    cid = claim
+    id = conn[:frontier_entries].insert(
+      user_id: @user_id, quest_id: @quest_id, claim_id: cid,
+      need: "a staged question ##{cid[-8..]}", uncertainty: 3, relevance: 3,
+      state: "proposed", spawned_by_phase_id: spawner,
+      chapter_id: nil
+    )
+    snapshot = "a staged question's anchored source".ljust(64, ".")
+    source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: snapshot)
+    evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                                         source_id: source[:id], reading: "a reading",
+                                         byte_start: 0, byte_end: 8, snapshot_byte_count: snapshot.bytesize)
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: cid, position: 1)
+    conn[:claims].where(id: cid).update(terminal_type: "primary-empirical",
+                                        terminal_basis: "fixture")
+    conn[:frontier_entries].where(id: id).first
   end
 
   def test_under_churn_with_a_non_empty_map_staged_rows_do_not_pause

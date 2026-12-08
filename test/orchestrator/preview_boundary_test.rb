@@ -79,10 +79,12 @@ class PreviewBoundaryTest < Minitest::Test
                    terminal: {type: "primary-empirical", basis: "the shakedown"})
     d = mint_claim(4, "the other grounding claim")
     derive(c, d)
-    # I47: every θ hands off, so a completed agenda round HAS a matched row
-    # (breadth → explore) — and the zeros still own the red: the boundary
-    # refuses at the sweep (step 1) before the table is consulted, whatever
-    # the matched row.
+    # I47: every θ hands off, so a completed agenda round HAS a matched row —
+    # and the zeros still own the red: the boundary refuses at the sweep (step
+    # 1) before the table is consulted, whatever the matched row. I57: with
+    # nothing owed and the build done the matched row is the decompose
+    # TERMINUS (the scope-complete drained route) — the θ hand-offs now carry
+    # `v_<band>_queue > 0`, so an empty band no longer matches.
     conn[:quests].where(id: @quest_id).update(theta: "breadth")
     complete_phase("decompose")
 
@@ -102,8 +104,9 @@ class PreviewBoundaryTest < Minitest::Test
     assert_includes failing.fetch(:values), "bare_claims=2"
     assert_includes failing.fetch(:values), "unreferenced=4"
     assert_nil p.fetch(:firing_rule), "no rule crossed — the zeros own the red"
-    assert_equal "explore", p.fetch(:transition).fetch(:to_phase),
-                 "a row matched (the breadth hand-off) — the red is the zeros', never no_transition"
+    assert_equal "synthesis", p.fetch(:transition).fetch(:to_phase),
+                 "a row matched (I57's decompose terminus — nothing owed, nothing to build) — " \
+                 "the red is the zeros', never no_transition"
     assert_equal "three_zeros", p.fetch(:failing).fetch(:check)
   end
 
@@ -169,11 +172,34 @@ class PreviewBoundaryTest < Minitest::Test
   # ── the GREEN shape ───────────────────────────────────────────────────
 
   def test_the_green_shape
-    # no unmined source: the build's loop is θ-free (BRIEF §6 L3), so a mined
-    # corpus is what lets the θ hand-off be the matched row. The breadth band's
-    # kind (explore) is the row a completed agenda round reaches — never the
-    # legacy counter-exit.
-    conn[:quests].where(id: @quest_id).update(theta: "breadth")
+    # no unmined source and an OWED question: the build's loop is θ-free
+    # (BRIEF §6 L3), the build is done, and I57's hand-off carries
+    # `v_settle_queue > 0` — the owed plant is what lets θ's hand-off be the
+    # matched row (the default θ=balanced enters settle). The claim reads
+    # zeros-clean (anchored, typed-terminal) so the zeros stay green.
+    seq = conn[:claims].where(quest_id: @quest_id).max(:quest_seq).to_i + 1
+    cid = conn[:claims].insert(user_id: @user_id, quest_id: @quest_id, quest_seq: seq,
+                               text: "an owed green-shape need ##{seq}",
+                               urn: "kb:claim:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10])
+    snapshot = "the green shape's anchored source".ljust(64, ".")
+    source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: snapshot)
+    evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                                         source_id: source[:id], reading: "a reading",
+                                         byte_start: 0, byte_end: 8, snapshot_byte_count: snapshot.bytesize)
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: cid, position: 1)
+    conn[:claims].where(id: cid).update(terminal_type: "primary-empirical",
+                                        terminal_basis: "fixture")
+    chapter_id = conn[:chapters].where(quest_id: @quest_id, position: 1).get(:id)
+    chapter_id ||= conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: 1,
+                                          title: "the green shape's chapter", state: "active",
+                                          source: "test")
+    conn[:frontier_entries].insert(user_id: @user_id, quest_id: @quest_id, claim_id: cid,
+                                   need: "an owed question ##{cid[-8..]}", uncertainty: 3,
+                                   relevance: 3, state: "open",
+                                   spawned_by_phase_id: complete_phase("decompose"),
+                                   chapter_id: chapter_id, chapter_set_by: "operator")
     complete_phase("decompose")
 
     p = preview
@@ -185,8 +211,9 @@ class PreviewBoundaryTest < Minitest::Test
     assert_empty p.fetch(:crossed_rules)
     assert_nil p.fetch(:firing_rule)
     transition = p.fetch(:transition)
-    refute_nil transition, "the breadth hand-off row matched"
-    assert_equal "explore", transition.fetch(:to_phase), "the ONE agenda round, then the band's kind"
+    refute_nil transition, "a row matched"
+    assert_equal "settle", transition.fetch(:to_phase),
+                 "the ONE agenda round, then the band's kind — the owed plant makes θ's hand-off fire"
     assert_equal "autonomy-handoff", conn[:phase_transitions].where(ordinal: transition.fetch(:ordinal)).first[:phase_kind_exit]
     assert_instance_of Integer, transition.fetch(:ordinal)
     assert_nil p.fetch(:failing)

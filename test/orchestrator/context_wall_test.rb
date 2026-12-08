@@ -334,6 +334,34 @@ class ContextWallTest < Minitest::Test
 
   # ── (iv) SR-16's boundary half: reported on a work phase, routed on a finisher ──
 
+  # I57: an owed question whose claim reads zeros-clean at a DECOMPOSE
+  # boundary — anchored and typed-terminal (the walker's §S3.1 constraint).
+  def file_owed_need(phase_id:)
+    seq = conn[:claims].where(quest_id: @quest_id).max(:quest_seq).to_i + 1
+    cid = conn[:claims].insert(user_id: @user_id, quest_id: @quest_id, quest_seq: seq,
+                               text: "an owed need's claim ##{seq}",
+                               urn: "kb:claim:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10])
+    snapshot = "an owed need's anchored source".ljust(64, ".")
+    source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: snapshot)
+    evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                                         source_id: source[:id], reading: "a reading",
+                                         byte_start: 0, byte_end: 8, snapshot_byte_count: snapshot.bytesize)
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: cid, position: 1)
+    conn[:claims].where(id: cid).update(terminal_type: "primary-empirical",
+                                        terminal_basis: "fixture")
+    chapter_id = conn[:chapters].where(quest_id: @quest_id, position: 1).get(:id)
+    chapter_id ||= conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: 1,
+                                          title: "the wall rig's chapter", state: "active",
+                                          source: "test")
+    conn[:frontier_entries].insert(user_id: @user_id, quest_id: @quest_id, claim_id: cid,
+                                   need: "an owed question ##{cid[-8..]}", uncertainty: 3,
+                                   relevance: 3, state: "open", spawned_by_phase_id: phase_id,
+                                   chapter_id: chapter_id, chapter_set_by: "operator")
+    cid
+  end
+
   def a_session_over_the_band(phase_id, peak: 950)
     conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id, phase_id: phase_id,
                            mode: "autonomous", driver: "orchestrator", model: "wall-rig-model",
@@ -342,6 +370,10 @@ class ContextWallTest < Minitest::Test
 
   def test_the_boundary_reports_sr16_on_a_work_phase_and_never_routes_it
     phase_id = plant("decompose", round_no: 1)
+    # I57: the decompose θ hand-off carries `v_settle_queue > 0` — the owed
+    # plant (zeros-clean: anchored, typed-terminal) is what keeps the hand-off
+    # the matched row and the minted round a settle round
+    file_owed_need(phase_id: phase_id)
     session_id = a_session_over_the_band(phase_id)
     fresh_runner
 
