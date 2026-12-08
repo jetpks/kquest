@@ -54,10 +54,11 @@ module Kquest
       # disagree).
       STANCES = Kquest::Queries::QuestionTree::EXPANSIONS
 
-      # One or two proposals per turn (note §2.2). A READING of the ruling,
-      # not a cap on the total: the total never refuses, because the
-      # operator's disposal is the count.
-      PACE_PER_TURN = 2
+      # One to three proposals per turn (BACKLOG §G V3 (1); the operator's
+      # ruling, arc 3 ENTRY 3 — "each rival counts as its own proposed … extend
+      # 1-2 per turn to 1-3"). A READING of the ruling, not a cap on the total:
+      # the total never refuses, because the operator's disposal is the count.
+      PACE_PER_TURN = 3
 
       # ── the actor (§S3.5) ────────────────────────────────────────────────
 
@@ -180,6 +181,100 @@ module Kquest
 
       def canonical_line(tool)
         Kquest::Tools::Texts.canonical_calls(tool).first.to_s
+      end
+
+      # ── the ONE chapter-order law (I59 `rivals` §S1.3) ───────────────
+
+      # `edit#move!`'s body, extracted VERBATIM so `edit` and the at-position
+      # staging renumber by ONE writer (the `creation_common.rb` precedent —
+      # one home for what more than one verb does). The target is `1..N` over
+      # the chapters in position order (ANY state), out of range is
+      # `position-unknown` (a class distinct from `unknown-chapter`, which is
+      # the row's ADDRESS), and every row is rewritten contiguously. The
+      # two-step renumber (+N, then 1..N) is what makes the write collision-free
+      # inside the lock: `uq_chapters_quest_position` is checked per STATEMENT
+      # as well as at commit, so a direct swap would raise on the intermediate
+      # state. `pg_advisory_xact_lock` is re-entrant within a transaction, so a
+      # caller that already holds the allocation lock (the at-position staging)
+      # may call this inside it — one renumber, never two.
+      def place_chapter_order!(chapter:, raw_target:, tool: "edit")
+        target = Integer(raw_target.to_s, 10) rescue nil
+        with_quest_allocation_lock do
+          rows = conn[:chapters].where(quest_id: quest_id).order(:position).to_a
+          total = rows.size
+          unless target && target.between?(1, total)
+            refuse(tool, "position-unknown", got: raw_target.to_s, range: "1..#{total}")
+          end
+          from = rows.index { |r| r.fetch(:id) == chapter.fetch(:id) }
+          if from.nil?
+            # The addressed row is not in the order (it was deleted under us):
+            # the same class teaches it, with the range it read.
+            refuse(tool, "position-unknown", got: raw_target.to_s, range: "1..#{total}")
+          end
+          if target - 1 == from
+            return {position: conn[:chapters].where(id: chapter.fetch(:id)).get(:position),
+                    total: total, unchanged: true}
+          end
+
+          order = rows.dup
+          moving = order.delete_at(from)
+          order.insert(target - 1, moving)
+          # Two steps, inside the lock: shift EVERY row into a disjoint band,
+          # then assign 1..N. `uq_chapters_quest_position` is checked per
+          # statement, so a direct rewrite would collide on the intermediate
+          # state (a swap is the smallest case).
+          conn[:chapters].where(quest_id: quest_id)
+                         .update(position: Sequel.lit("position + #{total + 1}"))
+          order.each_with_index do |row, i|
+            conn[:chapters].where(id: row.fetch(:id)).update(position: i + 1)
+          end
+          {position: target, total: total, unchanged: false}
+        end
+      end
+
+      # ── the ONE staged-question writer (I59 `rivals` §S1.4, R4) ──────
+
+      # The row `propose`'s child shape stages: `state='proposed'`, the parent
+      # edge, the stance triple on the CHILD with the setter. `propose`'s child
+      # shape and `frontier_add`'s `expansion=rival` staging both delegate here
+      # — one insert site, one pace, one reply shape (a rival is a proposal the
+      # operator disposes of, never a filing).
+      def stage_child_proposal!(need_text, parent, stance, reason, setter:)
+        insert_question!(need_text, state: "proposed", parent_id: parent.fetch(:id),
+                                    **stance_columns(stance, set_by: setter, reason: reason))
+      end
+
+      def insert_question!(need_text, **extra)
+        conn[:frontier_entries].insert_conflict(do_nothing: true).insert(
+          user_id: user_id, quest_id: quest_id, need: need_text, uncertainty: 3, relevance: 3,
+          spawned_by_phase_id: phase_id, **extra
+        ) || refuse_duplicate_need!(need_text)
+      end
+
+      # `uq_frontier_need` is (quest_id, need) in ANY state — a staged need is
+      # a need, and re-proposing one is the landed `duplicate-need` refusal
+      # (borrowed from `frontier_add`: the ONE frozen copy of that class).
+      def refuse_duplicate_need!(need_text)
+        existing = conn[:frontier_entries].where(quest_id: quest_id, need: need_text).first
+        refuse("frontier_add", "duplicate-need",
+               located: "\"#{need_text}\" on #{entry_ref(existing)}") if existing
+        raise Kquest::Engine::Error, "propose: the question row landed nothing and no survivor was found"
+      end
+
+      # The ONE staged-question reply: the row's alias, its stance cell read
+      # off the ROW (never off the argument), its tree position, and the
+      # disposal teaching. `propose`'s question shapes and `frontier_add`'s
+      # rival staging answer with the same shape, byte for byte.
+      def staged_reply(entry_id, frozen: "", ask: "")
+        position = question_tree.position(entry_id: entry_id)
+        row = conn[:frontier_entries].where(id: entry_id).first
+        stanced = row && row.fetch(:expansion_kind) ?
+          " (#{row.fetch(:expansion_kind)} by #{row.fetch(:expansion_set_by)})" : ""
+        "proposed: #{question_alias(position)} is STAGED (state=proposed)#{stanced} — " \
+          "#{position[:on_map] ? 'a map root' : "beside ch.#{position[:root_position]} " \
+            "\"#{position[:root_title]}\""}#{frozen}#{ask}\n" \
+          "the operator disposes of it: dispose question=#{question_alias(position)} " \
+          "disposition=accept|reject — nothing owes it until then"
       end
     end
   end

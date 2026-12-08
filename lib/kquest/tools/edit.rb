@@ -159,42 +159,13 @@ module Kquest
       # 1..N) is what makes the write collision-free inside the lock:
       # `uq_chapters_quest_position` is checked per STATEMENT as well as at
       # commit, so a direct swap would raise on the intermediate state.
+      # THE ONE CHAPTER-ORDER LAW (I59 §S1.3): the body moved VERBATIM to
+      # `ProposalCommon#place_chapter_order!` so the at-position staging and
+      # the move verb renumber by ONE writer; `edit` delegates. Behaviour is
+      # byte-for-byte the landed law (the `dispose_edit_test.rb` suite is the
+      # proof that it is).
       def move!(chapter, raw)
-        target = Integer(raw.to_s, 10) rescue nil
-        with_quest_allocation_lock do
-          rows = conn[:chapters].where(quest_id: quest_id).order(:position).to_a
-          total = rows.size
-          unless target && target.between?(1, total)
-            refuse("edit", "position-unknown", got: raw.to_s, range: "1..#{total}")
-          end
-          from = rows.index { |r| r.fetch(:id) == chapter.fetch(:id) }
-          if from.nil?
-            # The addressed row is not in the order (it was deleted under us):
-            # the same class teaches it, with the range it read.
-            refuse("edit", "position-unknown", got: raw.to_s, range: "1..#{total}")
-          end
-          if target - 1 == from
-            return {position: row_position(chapter), total: total, unchanged: true}
-          end
-
-          order = rows.dup
-          moving = order.delete_at(from)
-          order.insert(target - 1, moving)
-          # Two steps, inside the lock: shift EVERY row into a disjoint band,
-          # then assign 1..N. `uq_chapters_quest_position` is checked per
-          # statement, so a direct rewrite would collide on the intermediate
-          # state (a swap is the smallest case).
-          conn[:chapters].where(quest_id: quest_id)
-                         .update(position: Sequel.lit("position + #{total + 1}"))
-          order.each_with_index do |row, i|
-            conn[:chapters].where(id: row.fetch(:id)).update(position: i + 1)
-          end
-          {position: target, total: total, unchanged: false}
-        end
-      end
-
-      def row_position(chapter)
-        conn[:chapters].where(id: chapter.fetch(:id)).get(:position)
+        place_chapter_order!(chapter: chapter, raw_target: raw, tool: "edit")
       end
     end
   end

@@ -88,6 +88,12 @@ module Kquest
       # (the proofs do), and the payload echoes the cap it actually applied.
       OUTLINE_CAP = 200
 
+      # THE STAGED ROWS' cap (I59 §S1.6 — the successor of the private
+      # `staged_rows`, now a PUBLIC read: `{rows:, more:}` with the honest
+      # `more`). A constant beside `OUTLINE_CAP` for the same reason: the
+      # staged list is a document a page renders, not a config value.
+      STAGED_CAP = 200
+
       # The §S5.5 labels — FROZEN SENTENCES, rendered verbatim by the pages
       # (the house law: the server says the words, the page detects nothing).
       # Every one names what its number IS and, where it is a proxy, who owns
@@ -174,7 +180,7 @@ module Kquest
           # number above stays byte-identical (the identity is AC8's gate). The
           # briefing page renders these under "staged — not scope yet", with
           # Accept/Reject; the report tab and the frontier panel ignore the key.
-          staged: staged_rows(quest_id),
+          staged: staged(quest_id:).fetch(:rows),
           # The map is a state of QUESTIONS, not a synonym for them (BRIEF
           # §3): a branch whose root stands beside no chapter. Never a
           # section, and never owed.
@@ -183,20 +189,109 @@ module Kquest
         }
       end
 
+
+      # ── the staged rows (I59 §S1.6) ───────────────────────────────────
+
+      # THE STAGED ROWS — `proposed` CHAPTERS in `position` order (their
+      # landed keys, plus `kind: "chapter"`, the resolved θ cell, and the
+      # staging cell) THEN the `proposed` QUESTIONS in `question_seq` order
+      # (the alias rank: every review cell the console's door and the pen's
+      # listing render, every cell the SERVER's). PUBLIC: `{rows:, more:}`
+      # with the honest `more` (STAGED_CAP).
+      #
+      # THE COUNT IS NEVER TAKEN HERE (I56's ONE count reader,
+      # `Queries::StagedProposals#count`): this file LISTS proposed rows —
+      # chapters and questions — and counts nothing. The Frontier page's
+      # `staged_total` and the console's `proposals.total` read the count
+      # reader; `rows.size + more` equals it by construction, which the
+      # props proof asserts.
+      #
+      # `v_question` carries NO `created_at`, so a staged question's `at` is
+      # read from `frontier_entries.created_at` by id — one query — and its
+      # `phase` cell is the spawning phase's `"<kind> r<n>"` (nil when the
+      # phase row is gone). The θ of a staged question is its BRANCH's
+      # resolved cell — the root chapter's, or the quest's for a map root —
+      # inherited, said so (`set_on`), through the ONE resolver (I47).
+      def staged(quest_id:, cap: STAGED_CAP)
+        chapters = @conn[:chapters].where(quest_id: quest_id, state: "proposed")
+                                   .order(:position).to_a
+        questions = @conn[:v_question].where(quest_id: quest_id, state: "proposed")
+                                      .order(Sequel[:v_question][:question_seq]).to_a
+        rows = staged_chapter_rows(chapters, quest_id) + staged_question_rows(questions, quest_id)
+        {rows: rows.first(cap), more: [rows.size - cap, 0].max}
+      end
+
       private
 
-      # The `proposed` chapters in `position` order — the SAME table and the same
-      # order the `proposed` exclusion above already reads, so one query family,
-      # one order, no second reader. The stance rides whole (its three columns
-      # are all-or-nothing by `ck_chapters_expansion_provenance`), and nil when
-      # the proposer recorded none.
-      def staged_rows(quest_id)
-        @conn[:chapters].where(quest_id: quest_id, state: "proposed").order(:position).to_a.map do |c|
+      # The chapter rows: the LANDED keys byte-identical (position, title,
+      # intent, state, expansion) plus `kind`, the resolved θ cell, and the
+      # staging cell (`phase:` nil — a chapter has no phase row).
+      def staged_chapter_rows(chapters, quest_id)
+        theta_by_id = Kquest::Queries::Theta.new(conn: @conn)
+                                           .chapters(quest_id: quest_id, include_proposed: true)
+                                           .to_h { |t| [t.fetch(:id), t] }
+        chapters.map do |c|
+          theta = theta_by_id.fetch(c.fetch(:id))
           {position: c.fetch(:position), title: c.fetch(:title), intent: c[:intent],
            state: c.fetch(:state),
            expansion: c[:expansion_kind] && {kind: c.fetch(:expansion_kind),
                                              set_by: c.fetch(:expansion_set_by),
-                                             reason: c.fetch(:expansion_reason)}}
+                                             reason: c.fetch(:expansion_reason)},
+           kind: "chapter",
+           theta: theta_cell(theta, inherited: theta[:inherited]),
+           staged: {phase: nil, at: c.fetch(:created_at)}}
+        end
+      end
+
+      # The question rows: the alias rank first (the review order the console
+      # renders), then every cell the server holds — the parent edge, the
+      # filing, the inherited θ, the stance with its setter, the staging cell.
+      def staged_question_rows(questions, quest_id)
+        by_id = questions.to_h { |r| [r.fetch(:id), r] }
+        stage_cells = stage_cells(quest_id, questions.map { |r| r.fetch(:id) })
+        thetas = Kquest::Queries::Theta.new(conn: @conn)
+        quest_theta = thetas.quest(quest_id: quest_id)
+        theta_by_chapter = thetas.chapters(quest_id: quest_id, include_proposed: true)
+                                 .to_h { |t| [t.fetch(:id), t] }
+        questions.map do |r|
+          parent = r[:parent_id] && by_id.fetch(r[:parent_id], nil)
+          theta_row = if r[:root_chapter_id]
+                        theta_by_chapter.fetch(r[:root_chapter_id])
+                      else
+                        {theta: quest_theta.fetch(:theta), set_by: quest_theta.fetch(:set_by),
+                         reason: quest_theta.fetch(:reason), inherited: true}
+                      end
+          {
+            kind: "question",
+            question_seq: r.fetch(:question_seq),
+            need: r.fetch(:need),
+            state: r.fetch(:state),
+            on_map: r[:root_chapter_id].nil?,
+            parent: parent && {question_seq: parent.fetch(:question_seq), need: parent.fetch(:need)},
+            chapter: r[:root_chapter_id] &&
+                     {position: r[:root_chapter_position], title: r[:root_chapter_title]},
+            theta: theta_cell(theta_row, inherited: true),
+            expansion: r[:expansion_kind] && {kind: r.fetch(:expansion_kind),
+                                              set_by: r.fetch(:expansion_set_by),
+                                              reason: r.fetch(:expansion_reason)},
+            staged: stage_cells.fetch(r.fetch(:id))
+          }
+        end
+      end
+
+      # The staging cell: `frontier_entries.created_at` BY ID (the view names
+      # no `created_at`) and the spawning phase's `"<kind> r<n>"`.
+      def stage_cells(quest_id, ids)
+        return {} if ids.empty?
+
+        rows = @conn[:frontier_entries].where(quest_id: quest_id, id: ids)
+                                       .select(:id, :created_at, :spawned_by_phase_id).to_a
+        phase_by_id = @conn[:phases].where(id: rows.map { |r| r.fetch(:spawned_by_phase_id) })
+                                    .select(:id, :kind, :round_no)
+                                    .to_h { |p| [p.fetch(:id), "#{p.fetch(:kind)} r#{p.fetch(:round_no)}"] }
+        rows.to_h do |r|
+          [r.fetch(:id), {phase: phase_by_id.fetch(r.fetch(:spawned_by_phase_id), nil),
+                          at: r.fetch(:created_at)}]
         end
       end
 

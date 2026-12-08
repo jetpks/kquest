@@ -304,9 +304,12 @@ class OperatorWriteTurnTest < Minitest::Test
     assert_empty audits(session)
   end
 
-  # ── 10. the carve-out is not here (the test ENTRY 3's exception flips) ──
-
-  def test_dispose_of_a_proposed_row_mid_turn_is_refused_like_every_write
+  # ── 10. THE CARVE-OUT LANDED (I59 `rivals` §S1.7 — the ONE exception the
+  # ENTRY 3 seam carried): the pen's own dispose door is lawful MID-TURN for
+  # a disposal of a staged row — the turn gate's one early return admits it
+  # (keyed on the verb and the disposition only), the funnel audits it, and
+  # every other verb is still gated (the cases above are untouched).
+  def test_dispose_of_a_proposed_row_mid_turn_lands_the_one_exception
     session = open_briefing
     enqueue_and_consume(session)
     conn[:chapters].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
@@ -314,10 +317,12 @@ class OperatorWriteTurnTest < Minitest::Test
 
     outcome = write(session, tool_name: "dispose", args: {position: 1, disposition: "accept"})
 
-    refute outcome.fetch(:ok), "the ENTRY 3 carve-out is NOT this entry's"
-    assert_equal "TURN-GUARD", outcome.fetch(:error_class)
-    assert_equal "proposed", chapters.first.fetch(:state), "nothing moved"
-    assert_empty audits(session)
+    assert outcome.fetch(:ok), outcome.fetch(:outcome)
+    assert_nil outcome.fetch(:error_class)
+    assert_equal "active", chapters.first.fetch(:state), "the disposal landed"
+    rows = audits(session).to_a
+    assert_equal 1, rows.size, "the funnel's record is the audit row"
+    assert_equal true, rows.first.fetch(:ok)
   end
 end
 

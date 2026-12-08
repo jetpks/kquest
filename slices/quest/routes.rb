@@ -58,5 +58,10 @@ module Quest
     post "/quests/:quest_id/briefing/propose",     to: "briefing_propose"
     post "/quests/:quest_id/briefing/dispose",     to: "briefing_dispose"
     post "/quests/:quest_id/briefing/edit",        to: "briefing_edit"
+    # I59 `rivals` §S1.7: the console's PROPOSALS disposal door — the
+    # carve-out's audited arm (`dispose_staged!`), lawful while an
+    # orchestrator session is live; every other operator write keeps both
+    # gates through `write!`.
+    post "/quests/:quest_id/console/proposals/dispose", to: "console_proposal_dispose"
   end
 end

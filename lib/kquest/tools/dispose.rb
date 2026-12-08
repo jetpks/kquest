@@ -207,7 +207,18 @@ module Kquest
             "#{override_cell}; the alias is unchanged — it was ranked when the row was staged"
         else
           refuse_referenced!(question_alias(question), question_references(question))
-          conn[:frontier_entries].where(id: question.fetch(:id)).delete
+          begin
+            conn[:frontier_entries].where(id: question.fetch(:id)).delete
+          rescue Sequel::ForeignKeyConstraintViolation
+            # THE RACE'S BACKSTOP (I59 §S1.7.6, D12): `PROPOSAL-REFERENCED`
+            # read the children, then a child LANDED under the row before the
+            # delete — `fk_frontier_parent` is the arbiter and the operator
+            # never reads a raw error; the frozen class names the fix. The
+            # agent's side of the same race reads the harness's frozen
+            # TOOL-FAILURE line and retries into `PARENT-NOT-OPEN`.
+            refuse("dispose", "proposal-referenced", target: question_alias(question),
+                   held: "a descent that landed under it in the same instant (fk_frontier_parent)")
+          end
           "rejected: #{question_alias(question)} is DELETED — a staged row never became anything, " \
             "so nothing is retired; the audit row is the record"
         end

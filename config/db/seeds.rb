@@ -844,7 +844,7 @@ PHASE_TASK_TEXTS = {
      "Converse with the operator to decompose the quest's top-level question: " \
      "search the web with web_search and stage what you find as agenda " \
      "documents with agenda_stage (agenda sources are readable direction and " \
-     "citable corpus members); propose one or two questions at a time with " \
+     "citable corpus members); propose one to three questions at a time with " \
      "propose — each with the stance that explains how it decomposes the " \
      "topic — and freeze the topic when it settles; the operator disposes of " \
      "what you stage; address the operator's messages as they arrive and let " \
@@ -868,7 +868,8 @@ PHASE_TASK_TEXTS = {
      "the operator's pen at any level, and a close without Finalize leaving " \
      "the quest in briefing — note §2.6's terminus, BRIEF §6 L10's codebook " \
      "law: every seeded instrument edit is a logged change, and this is its " \
-     "record)"]
+     "record) + amended 2026-12-08 by I59 `rivals`, a logged instrument change: " \
+     "the pace widens 1–2 → 1–3 (operator ruling, arc 3 ENTRY 3)"]
 }.freeze
 
 # --- the I16 UI listing caps (L15: caps on EVERY listing surface) ------------

@@ -76,6 +76,14 @@ module Quest
                    kind: Kquest::Ui::OperatorWrite.reopen_kind_for(quest.fetch(:theta))},
           lifecycle: capped_lifecycle(qid, user_id),
           mutes: capped_mutes(qid, user_id),
+          # THE PROPOSALS (I59 `rivals` §S1.6; ENTRY 3's amendment — proposed
+          # questions reviewable and disposable while the quest is active):
+          # the staged rows from the ONE read (`ContractedOutline#staged`, the
+          # chapters in position order then the questions by alias) and the
+          # TOTAL from the ONE count reader (I56 — the outline never counts).
+          # The door is the console's own disposal door (the carve-out's
+          # audited arm), never a JSON side-channel.
+          proposals: proposals_props(qid),
           session: session_props(session),
           # The I06 RepairSession panel (Lane B): the open session's transcript
           # (the session-keyed reader, REUSED — BriefingTranscript.for_session)
@@ -173,6 +181,18 @@ module Quest
 
         {id: session.fetch(:id), model: session.fetch(:model),
          started_at: session.fetch(:started_at).iso8601, phase_id: session.fetch(:phase_id)}
+      end
+
+      # The Proposals payload (I59 §S1.6): the staged rows from the ONE read
+      # and the total from the ONE count reader (I56 — `ContractedOutline`
+      # lists, `StagedProposals` counts; `rows.size + more` equals the count
+      # by construction, which the props proof asserts). The door is the
+      # console's own — the carve-out's audited arm behind it (§S1.7).
+      def proposals_props(quest_id)
+        staged = Kquest::Queries::ContractedOutline.new(conn: conn).staged(quest_id: quest_id)
+        {staged: staged.fetch(:rows), more: staged.fetch(:more),
+         total: Kquest::Queries::StagedProposals.new(conn: conn).count(quest_id: quest_id),
+         door: "/quests/#{quest_id}/console/proposals/dispose"}
       end
 
       # The RepairSession panel's transcript: the open session's ledger blob

@@ -40,6 +40,10 @@ module Graph
         # counts over its linked claims (the map's own rollup scope) —
         # read from the ONE grade reader; additive, the rollup line stays.
         grades = Kquest::Queries::ClaimGrade.new(conn: conn).by_chapter(quest_id: quest_id)
+        # ONE read of the outline per request (I49's rule): the document, the
+        # blind spot over it, and the staged TOTAL from the ONE count reader
+        # (I56's law — the outline lists, `StagedProposals` counts; I59 §S1.6).
+        outline = Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: quest_id)
         {
           listing: listing,
           mass: mass_fuse(quest_id),
@@ -56,7 +60,13 @@ module Graph
           # quest's contracted outline from the ONE reader — the same value
           # the other page hands its page. Nothing here derives an address, a
           # θ, a partition or a count.
-          outline: Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: quest_id)
+          outline: outline,
+          # THE BLIND SPOT (I59 `rivals` §S1.6) and the staged total (the ONE
+          # count reader, I56) — the badge's number is the server's, never a
+          # count the page takes.
+          blind_spot: Kquest::Queries::BlindSpot.new(conn: conn)
+                                               .call(quest_id: quest_id, outline: outline),
+          staged_total: Kquest::Queries::StagedProposals.new(conn: conn).count(quest_id: quest_id)
         }
       end
 

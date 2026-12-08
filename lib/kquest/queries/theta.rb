@@ -37,14 +37,20 @@ module Kquest
       # instruction the agent reads; the numbers and the effort word are the
       # facts the composed prompt, the boundary state and the re-open door all
       # quote.
-      # `stance:` is the θ's PREFERENCE for how a proposal decomposes its mover
-      # (note §2.4), in the operator's own vocabulary — and it is a preference,
-      # never a gate: `rival` is legal at every θ, nothing refuses on θ, and
-      # this cell is the ONE owner of the preference (the briefing's `STANCE:`
-      # line renders it, the AC reads it, and a mutation of one cell moves the
-      # line — so the prompt cannot drift from the table). The prose beside each
-      # vocabulary ("strictly narrower", "same granularity") is part of the cell
-      # for the same reason: it is what the operator reads.
+      # `stance:` is the θ's PREFERENCE for how a proposal DECOMPOSES its
+      # mover (note §2.4, amended by BRIEF §6 L23 as amended — I59 `rivals`):
+      # the preference names ONE decomposition stance — depth → refinement,
+      # breadth → aspect, balanced is the agent's recorded choice between the
+      # two — and `rival` appears in NONE of the three strings, because a
+      # rival is a SEPARATE concern from the θ's preference (its own proposal
+      # at every θ, counted never owed — the statement beside this table is
+      # the ONE owner of that teaching). It is a preference, never a gate:
+      # nothing refuses on θ, and this cell is the ONE owner of the
+      # preference (the briefing's `STANCE:` line renders it, the AC reads
+      # it, and a mutation of one cell moves the line — so the prompt cannot
+      # drift from the table). The prose beside each vocabulary ("strictly
+      # narrower", "same granularity") is part of the cell for the same
+      # reason: it is what the operator reads.
       BAND = {
         "depth" => {kind: "corroborate", effort: "full", fan_out: 1,
                     order: "DFS (descend until the question's paths terminate, then unwind)",
@@ -53,12 +59,24 @@ module Kquest
         "balanced" => {kind: "settle", effort: "full", fan_out: 2,
                        order: "mixed (descend when the question is load-bearing for its parent's " \
                               "acceptance, fan out when its uncertainty is high — record one line of why)",
-                       stance: "aspect + refinement + rival (any — say in the reason how the new row " \
-                               "stands to its mover)"},
+                       stance: "aspect + refinement (your recorded choice between the two — say in " \
+                               "the reason how the new row stands to its mover)"},
         "breadth" => {kind: "explore", effort: "light", fan_out: 4,
                       order: "BFS (level-wise: siblings before descendants)",
-                      stance: "aspect + rival (same granularity, or an alternative explanation)"}
+                      stance: "aspect (the same granularity, another face of the mover's question)"}
       }.freeze
+
+      # THE RIVAL STATEMENT (I59 `rivals`, §S1.2) — the ONE owner of the rival
+      # teaching, beside `BAND` in the same file: the briefing's `stance_line`
+      # renders it as a second `RIVAL:` line, and nothing else in the tree
+      # restates it (the grep gate proves that). Rival is θ-INDEPENDENT — a
+      # fourth `:rival` cell would make it a preference per θ, which L23 as
+      # amended refuses.
+      RIVAL_STATEMENT = "a rival is its own proposal at every θ — an alternative reading of the " \
+                        "question, staged with expansion=rival and disposed on its own; propose a " \
+                        "question and, where a rival reading exists, the rival too (up to three " \
+                        "proposals per turn); never required and never owed: questions with no " \
+                        "rival are counted, never refused".freeze
 
       def initialize(conn:)
         @conn = conn

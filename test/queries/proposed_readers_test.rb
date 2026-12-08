@@ -216,6 +216,10 @@ class ProposedReadersTest < Minitest::Test
     with_staged_graph { assert true }
   end
 
+  # I59 §S1.6 (the ENTRY 3 amendment): the staged list now carries the staged
+  # QUESTIONS too — the CHAPTERS in position order (their landed keys) THEN
+  # the QUESTIONS by alias rank (`question_seq`) — and the DOCUMENT (every
+  # cell but the staged list) still carries neither.
   def test_the_outline_contains_no_staged_position_and_no_staged_question
     with_staged_graph do
       outline = Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: @quest_id)
@@ -228,13 +232,15 @@ class ProposedReadersTest < Minitest::Test
       refute_includes document, "a staged root"
       refute_includes document, "a staged child question"
 
-      # …and the staged CHAPTER is where the reader puts it: beside the
-      # document, under its own key, never among the sections (§S5.1 — a staged
-      # QUESTION has no such list, because a staged question is walked by
-      # nothing at all).
-      assert_equal [STAGED_POSITION], outline.fetch(:staged).map { |r| r.fetch(:position) }
-      assert_equal ["a staged root"], outline.fetch(:staged).map { |r| r.fetch(:title) }
-      refute_includes JSON.generate(outline.fetch(:staged)), "a staged child question"
+      # …and the staged rows are where the reader puts them: beside the
+      # document, chapters by position THEN questions by `question_seq`.
+      staged = outline.fetch(:staged)
+      assert_equal %w[chapter question], staged.map { |r| r.fetch(:kind) }
+      chapters_rows = staged.select { |r| r.fetch(:kind) == "chapter" }
+      assert_equal [STAGED_POSITION], chapters_rows.map { |r| r.fetch(:position) }
+      assert_equal ["a staged root"], chapters_rows.map { |r| r.fetch(:title) }
+      question_rows = staged.select { |r| r.fetch(:kind) == "question" }
+      assert_equal ["a staged child question"], question_rows.map { |r| r.fetch(:need) }
     end
   end
 

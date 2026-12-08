@@ -161,11 +161,16 @@ module Kquest
       # where the stance is chosen (`propose` records whatever stance it is
       # given; the operator may override at accept), so the preference for the
       # θ in force is named here — read out of `Queries::Theta::BAND`, never
-      # restated. Nothing refuses on it: `rival` is legal at every θ.
+      # restated. Nothing refuses on it. The SECOND line is the rival
+      # teaching, rendered from ITS one owner (`Theta::RIVAL_STATEMENT`, I59
+      # §S1.2) — the teaching rides the owner's cell, never this contract's
+      # own words; `boundary_state` joins the parts, so both lines ride the
+      # conversation's durable context.
       def stance_line
         values = Kquest::Queries::Theta.new(conn: @conn).values(quest_id: quest_id)
         "STANCE: theta=#{values.fetch(:theta)} prefers #{values.fetch(:band).fetch(:stance)} " \
-          "— a preference, never a gate: rival is legal at every θ"
+          "— a preference, never a gate: rival is legal at every θ\n" \
+          "RIVAL: #{Kquest::Queries::Theta::RIVAL_STATEMENT}"
       end
 
       # The staged agenda list (readable direction and citable corpus — the

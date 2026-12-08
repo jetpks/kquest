@@ -18,6 +18,10 @@ branch's chapter, so `chapter_position=` is refused with `parent=`.
 `expansion=` names the edge's stance and rides BOTH edge shapes — a descent
 (`parent=`) and a root filing (`chapter_position=`, with `reason=`) — and is
 refused only on the map root, the one shape with no edge.
+A `rival` descent is NEVER a filing: it STAGES a proposal the operator
+disposes of (state='proposed'), at every theta, never owed — counted against
+the propose pace (one to three per turn), beside the question it rivals,
+which is why the question and its rival can be proposed in the same turn.
 `claim=` is OPTIONAL: a question may be about a claim, about its parent
 question, or about the chapter it stands beside — but it must hang off at
 least one of the three.
@@ -37,7 +41,7 @@ least one of the three.
 ```
 
 ```json
-{"parent": "Q11", "expansion": "rival", "need": "the studies reporting that active allocation DOES persist, contra Q11's premise", "uncertainty": 5, "relevance": 4, "reason": "a rival line is owed wherever the parent's premise is contested"}
+{"parent": "Q11", "expansion": "rival", "need": "the studies reporting that active allocation DOES persist, contra Q11's premise", "uncertainty": 5, "relevance": 4, "reason": "an alternative reading wherever the parent's premise is contested"}
 ```
 
 ```json

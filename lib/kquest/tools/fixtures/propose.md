@@ -19,17 +19,25 @@ the reason is the one line of why. Nothing refuses you for the stance you
 choose: `rival` is legal at every θ, at any depth. `theta` prefers — it never
 gates.
 
-`parent=` stages a DESCENT (a child under an OPEN question). `chapter_position=`
-stages a ROOT-LEVEL question beside an ACCEPTED chapter — owed the moment it
-is open, which is why it is a proposal and not a `frontier_add`. `title=` with
-either of those is refused: a title belongs to the root-chapter shape alone,
-and a chapter is a ROOT (there is no nested chapter).
+`parent=` stages a DESCENT (a child under an OPEN question — or under one you
+staged in this same turn, a question and its rival proposed together).
+`chapter_position=` stages a ROOT-LEVEL question beside an ACCEPTED chapter —
+owed the moment it is open, which is why it is a proposal and not a
+`frontier_add`. `title=` with `chapter_position=` stages a ROOT CHAPTER AT
+that position (1..N+1, the end included; the chapters at and after it
+renumber) — the operator named the place, so the proposal lands there by the
+pen's own move law. `title=` with `parent=` is still refused: a title belongs
+to a ROOT, and a chapter is a ROOT (there is no nested chapter). Propose the
+question and, where a rival reading exists, its rival as its own proposal
+with `expansion=rival`; a rival is never required and never owed.
 
-One or two proposals per turn is the pace: the third in one turn is refused
-unless the operator asked for more, in which case re-submit with
-`operator_asked=true` — the ask is recorded verbatim in the audit, because the
-machine records and does not judge. The TOTAL never refuses: a quest may hold
-a hundred staged rows, and the operator's disposal is the count.
+One to three proposals per turn is the pace (a question plus up to two rivals
+is one legal turn — each rival its own proposal, disposed on its own): the
+fourth in one turn is refused unless the operator asked for more, in which
+case re-submit with `operator_asked=true` — the ask is recorded verbatim in
+the audit, because the machine records and does not judge. The TOTAL never
+refuses: a quest may hold a hundred staged rows, and the operator's disposal
+is the count.
 
 ### canonical
 
@@ -115,18 +123,18 @@ EVIDENCE: BRIEF §3 (the tree's Q-alias is the question's address)
 ### refusal: parent-not-open
 
 ```
-REFUSAL: PARENT-NOT-OPEN: %{alias} is %{state} — a staged child hangs under a question the operator ACCEPTED (state=open); a staged or a closed parent cannot carry a descent, so dispose of the parent first
+REFUSAL: PARENT-NOT-OPEN: %{alias} is %{state} — a staged child hangs under a question the operator ACCEPTED (state=open) or one staged in this same turn (state=proposed): a question and its rival are proposed together; a closed parent cannot carry a descent, so pose it at the root or under an open question
 ```
 
-EVIDENCE: BRIEF §6 L20 (a descent is inside an ACCEPTED question)
+EVIDENCE: BRIEF §6 L20 (a descent is inside an ACCEPTED question) + BRIEF §6 L23 as amended (a rival is its own proposal at any θ — a question and its rival are proposed together; I59 `rivals`)
 
 ### refusal: proposal-pace
 
 ```
-REFUSAL: PROPOSAL-PACE: %{count} proposals are already staged in this turn (anchor %{anchor}) — one or two per turn, and the operator's disposal is the count; if the operator asked for more, re-submit with operator_asked=true and the ask is recorded verbatim in the audit
+REFUSAL: PROPOSAL-PACE: %{count} proposals are already staged in this turn (anchor %{anchor}) — one to three per turn (a question plus up to two rivals), and the operator's disposal is the count; if the operator asked for more, re-submit with operator_asked=true and the ask is recorded verbatim in the audit
 ```
 
-EVIDENCE: notes/note-20261207T0414Z-arc-2-briefing-co-editing.md §2.2 (one or two per turn; runaway is a signal, never a refusal on the total)
+EVIDENCE: architecture/BACKLOG.md §G V3 (1) (each rival its own proposal against the pace, the pace widens 1–2 → 1–3 — operator ruling 2026-12-08, arc 3 ENTRY 3 / I59 `rivals`; history: notes/note-20261207T0414Z-arc-2-briefing-co-editing.md §2.2 — one or two per turn; runaway is a signal, never a refusal on the total)
 
 ### refusal: actor-unknown
 

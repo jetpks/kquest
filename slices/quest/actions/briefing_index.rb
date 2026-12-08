@@ -78,6 +78,13 @@ module Quest
                                           "(#{binding_phase.fetch(:round_no)}/" \
                                           "#{binding_phase.fetch(:attempt_no)})",
           skeleton: skeleton,
+          # THE BLIND SPOT (I59 `rivals` §S1.6; AC4's same-payload arm): the
+          # ONE metric over the ONE outline payload this page already
+          # computed — the reader derives from it, it never re-reads the
+          # document. The briefing and the Frontier page answer the SAME
+          # value for the same quest.
+          blind_spot: Kquest::Queries::BlindSpot.new(conn: conn)
+                                               .call(quest_id: qid, outline: skeleton),
           terminus: Kquest::Queries::BriefingState.new(conn: conn)
                                                    .terminus(quest_id: qid, outline: skeleton),
           stream_url: "/quests/#{qid}/stream",

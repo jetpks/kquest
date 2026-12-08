@@ -193,15 +193,17 @@ module Kquest
       # tool call was made, and the refusal names which condition held. The
       # class comes from the fixture (Texts.error_class), never a Ruby copy.
       # The verb and its args are in hand and this entry's predicate reads
-      # neither. THE ENTRY 3 SEAM (designed here, implemented there): the ONE
-      # exception a later entry may state directly under this line is the
-      # `dispose` verb on a `proposed` row being lawful while an orchestrator
-      # session is live — a single early `return if` naming dispose and the
-      # proposed row (by the args already in hand, or a row read), placed
-      # BEFORE the predicate is consulted. It must never need a change to the
-      # predicate, a move of this call, a second call site, or a widening of
-      # the unaudited set.
+      # neither. THE ENTRY 3 SEAM — TAKEN (I59 `rivals` §S1.7, D8): the ONE
+      # exception the amendment carved out is stated directly under this
+      # line, exactly where the seam was designed — `dispose` with
+      # `disposition=accept|reject` is lawful ON the operator's own turn
+      # (the pen's door mid-turn), keyed on the verb and the disposition
+      # ONLY: `dispose`'s own `not-proposed` check precedes every write, so
+      # the only rows this early return can admit are `proposed` ones. It
+      # never needed a change to the predicate (`operators_turn?`), a move
+      # of this call, a second call site, or a widening of the unaudited set.
       def operators_turn_gate!(conn, session:, tool_name:, args:)
+        return if operator_disposal?(tool_name, args)
         return if operators_turn?(conn, session:)
 
         why = if conn[:briefing_turns].where(session_id: session.fetch(:id),
@@ -216,6 +218,24 @@ module Kquest
         )
       end
 
+      # ── THE ONE-WRITER CARVE-OUT (I59 `rivals` §S1.7; the ENTRY 3
+      # amendment: the `dispose` verb on `proposed` rows is lawful while an
+      # orchestrator session is live, through the audited funnel, by a path
+      # that never undoes the landed gates) ────────────────────────────
+
+      # ONE predicate, the carve-out's whole law: `dispose` ∧
+      # `disposition ∈ {accept, reject}` — stated in TWO places that share
+      # it: the turn gate's ONE early `return if` (above, so the pen's own
+      # door is lawful mid-turn) and the gate-free arm `dispose_staged!`
+      # (the console's door). Keyed on the verb and the disposition ONLY —
+      # `dispose`'s own `not-proposed` check (`dispose.rb`) precedes every
+      # write, so the only rows this law can write are `proposed` rows;
+      # `retire`/`restore` are a chapter's lifecycle (a pen write on the
+      # work) and are NOT disposals of staged rows.
+      def operator_disposal?(tool_name, args)
+        tool_name == "dispose" && %w[accept reject].include?(args[:disposition].to_s.strip)
+      end
+
       # ONE Sequel transaction: the write-guard recheck (the FM-16 defense in
       # depth), then the LANDED tool. A tool refusal-that-teach
       # (Kquest::Engine::Error) is audited ok=false (the tool's census rule-id
@@ -226,11 +246,27 @@ module Kquest
       # on `operators_turn_gate!`).
       def write!(conn, session:, tool_name:, args:)
         sup = supervisor(conn)
+        funnel(conn, session: session, tool_name: tool_name, args: args) do
+          sup.write_guard_for(session).call
+          operators_turn_gate!(conn, session: session, tool_name: tool_name, args: args)
+        end
+      end
+
+      # THE FUNNEL'S AUDITED SEGMENT (I59 §S1.7 — `write!`'s body from
+      # `ledger = …` extracted BYTE-FOR-BYTE): ONE transaction {the caller's
+      # gates (a block), build, execute, record_tool_call!(… ok: true)}, the
+      # rescue returning a pre-tool refusal (WriteGuard/TURN-GUARD) UNAUDITED
+      # and a tool refusal AUDITED ok=false, the else {ok: true, …}.
+      # `write!` passes its two gate lines as the block — the guard first,
+      # the gate second, inside the one transaction: the landed law.
+      # `dispose_staged!` passes NO block — the carve-out's gate-free arm
+      # carries the SAME audit. PRIVATE: `write!` and `dispose_staged!` are
+      # its only public doors (one audit writer, I08 §5.2).
+      def funnel(conn, session:, tool_name:, args:, &gates)
         result = nil
         begin
           conn.transaction do
-            sup.write_guard_for(session).call
-            operators_turn_gate!(conn, session: session, tool_name: tool_name, args: args)
+            gates&.call
             ledger = Kquest::Engine::TranscriptLedger.new(conn: conn, session: session)
             tool = Kquest::Tools.build(tool_name, conn: conn, session: session,
                                                    ledger: ledger, config: Kquest::Tools.config(conn))
@@ -263,6 +299,51 @@ module Kquest
         else
           {ok: true, outcome: result, error_class: nil}
         end
+      end
+      private_class_method :funnel
+
+      # THE GATE-FREE AUDITED ARM (the amendment's second path — lawful
+      # wherever the holder IS visible, because the verb and the disposition
+      # name the only rows it can write): NO WriteGuard, NO turn gate — the
+      # SAME funnel, the SAME audit. The console's one door composes this
+      # and nothing else; it is the only public door beside `write!`.
+      # Anything but a disposal of a staged row raises ArgumentError — a
+      # programmer error the door makes unreachable.
+      def dispose_staged!(conn, user:, quest:, args:)
+        unless operator_disposal?("dispose", args)
+          raise ArgumentError,
+                "dispose_staged! is the staged-proposals disposal arm: dispose with " \
+                "disposition=accept|reject only — retire/restore are the briefing pen's"
+        end
+
+        funnel(conn, session: disposal_session!(conn, user: user, quest: quest),
+               tool_name: "dispose", args: args)
+      end
+
+      # THE DISPOSAL SESSION (D10): reuse the quest's OPEN operator session
+      # of ANY purpose when one exists (read-only — the audit row is its;
+      # no claim, no purpose change), otherwise mint an INERT
+      # `operator_write` row WITHOUT `launch` and WITHOUT a liveness claim —
+      # bound exactly as `open_session!` binds (the quest's latest phase,
+      # else the decompose round-1 mint; the quest's own model; interactive;
+      # operator). An unclaimed row is invisible to `live_holder` in every
+      # process (the gate answers the registry), so the orchestrator's next
+      # launch is as open as it was; the reaper never reaps an operator row
+      # (DR-04); a later door's reuse claims it; the sign-off ends it.
+      def disposal_session!(conn, user:, quest:)
+        if (open = current_session(conn, quest_id: quest.fetch(:id)))
+          return open
+        end
+
+        phase = conn[:phases].where(quest_id: quest.fetch(:id))
+                             .order(Sequel.desc(:created_at), Sequel.desc(:id)).first ||
+                mint_round_one_phase!(conn, user_id: user.fetch(:id), quest_id: quest.fetch(:id))
+        model = model_for(conn, quest, "decompose")
+        session_id = conn[:sessions].insert(
+          user_id: user.fetch(:id), quest_id: quest.fetch(:id), phase_id: phase.fetch(:id),
+          mode: "interactive", driver: "operator", model: model, purpose: "operator_write"
+        )
+        conn[:sessions].where(id: session_id).first
       end
 
       # The `tool_calls`-shaped audit for writes with NO landed tool (I08
