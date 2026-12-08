@@ -20,10 +20,19 @@ module Graph
         quest = Kquest::Ui::OperatorWrite.owner_quest!(conn, user_id: user.id, quest_id: quest_id)
         return halt_not_found(res) unless quest
 
-        session = Kquest::Ui::OperatorWrite.open_session!(
-          conn, user: {id: user.id, username: user.username}, quest: quest,
-          purpose: "operator_write"
-        )
+        # THE LAUNCH GATE'S WORDS, ANSWERED (I59 §S1.8; R3): `open_session!`
+        # RAISES the WriteGuard when a live holder of another session is
+        # visible — the house rescue (briefing_session.rb's four lines)
+        # renders it 422 verbatim instead of the raw 500.
+        session = begin
+          Kquest::Ui::OperatorWrite.open_session!(
+            conn, user: {id: user.id, username: user.username}, quest: quest,
+            purpose: "operator_write"
+          )
+        rescue Kquest::Engine::Error => e
+          res.flash["alert"] = e.message
+          halt_unprocessable(res, [e.message])
+        end
 
         hypothesis = req.params[:hypothesis].to_s.strip
         if hypothesis.empty?

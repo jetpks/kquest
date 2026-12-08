@@ -91,16 +91,21 @@ class StagedProposalsTest < Minitest::Test
 
   # ── the one-reader law: no second predicate of "all staged proposals" ─
 
+  # I59 §S1.6 re-aim (the ENTRY 3 amendment): the landed neighbour now LISTS
+  # the staged QUESTIONS too — two inclusive predicates, both feeding the
+  # capped `{rows:, more:}` LIST — and still COUNTS nothing: no count sits
+  # over an inclusive staged predicate anywhere in the outline, so the only
+  # COUNT of a quest's staged proposals over BOTH tables stays this reader
+  # (I56's one-count law, unchanged).
   def test_the_reader_is_the_only_inclusive_both_tables_staged_count
     # AC7's one-reader law. The AC's literal grep ("finds the reader alone")
     # cannot be read literally — the base tree already carries
     # `exclude(state: "proposed")` in the accepted-scope filters (the
-    # COMPLEMENT of this predicate) and `ContractedOutline#staged_rows`
-    # (chapters-only, named in Grounds §G3 as a different question). The
-    # property that holds, and is asserted here: the ONLY INCLUSIVE count
-    # of a quest's staged proposals over BOTH tables (chapters +
-    # frontier_entries) is this reader; every other match is an exclusion,
-    # and the one landed inclusive neighbour is chapters-only.
+    # COMPLEMENT of this predicate). The property that holds, and is asserted
+    # here: the ONLY INCLUSIVE count of a quest's staged proposals over BOTH
+    # tables (chapters + frontier_entries) is this reader; every other match
+    # is an exclusion or a LIST, and the one landed inclusive neighbour is
+    # the outline's `staged` read.
     inclusive = Dir[File.join(__dir__, "../../lib/kquest/queries/*.rb"),
                     File.join(__dir__, "../../lib/kquest/orchestrator/*.rb")]
                   .flat_map { |pattern| Dir[pattern] }
@@ -111,11 +116,15 @@ class StagedProposalsTest < Minitest::Test
                   File.expand_path("../../lib/kquest/queries/staged_proposals.rb", __dir__)].sort,
                  inclusive.sort,
                  "the reader and the landed chapters-only listing are the only inclusive predicates"
-    # the landed neighbour is chapters-ONLY (never frontier_entries) — a
-    # different question, named by the Grounds, not re-pointed.
-    refute File.read(File.expand_path("../../lib/kquest/queries/contracted_outline.rb", __dir__))
-               .match?(/frontier_entries[\s\S]{0,400}state: "proposed"|state: "proposed"[\s\S]{0,400}frontier_entries/),
-               "staged_rows lists proposed chapters only — it never counts questions"
+    # the landed neighbour LISTS both tables now (chapters by position, then
+    # questions by alias) and NEVER counts: no `.count` chains off an
+    # inclusive staged predicate in that file — the outline's numbers over
+    # staged rows are `rows.size + more`, never a query count.
+    text = File.read(File.expand_path("../../lib/kquest/queries/contracted_outline.rb", __dir__))
+    assert_operator text.scan(/state: "proposed"/).size, :>=, 2,
+                   "the staged read is two inclusive predicates (chapters AND questions)"
+    refute text.match?(/\.where\([^)]*state: "proposed"[^)]*\)\s*\.count/),
+           "no count over an inclusive staged predicate — the outline lists, never counts"
   end
 end
 

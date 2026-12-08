@@ -63,7 +63,14 @@ class ProposalReaderCensusTest < Minitest::Test
     # `proposed` PLUS frontier_entries in `proposed`; the pace's anchored
     # count is a different question and is not re-pointed). The
     # `staged-wait` rows' guard and the frozen pause reason both read it.
-    "lib/kquest/queries/staged_proposals.rb"              => [33]
+    "lib/kquest/queries/staged_proposals.rb"              => [33],
+    # I59 `rivals` (Spec §S1.5, AC4): THE BLIND-SPOT READER — "how many
+    # questions have no rival", counted never owed (L23 as amended). Row 34.
+    # Disposition **EXCL**: the metric reads the non-`proposed` members only
+    # (its exclusion mirrors the accepted-scope complement), takes the
+    # caller's ONE outline payload, and its public surface is `call` alone —
+    # no gate, no route, no reader-with-no-caller.
+    "lib/kquest/queries/blind_spot.rb"                    => [34]
   }.freeze
 
   DELETED = %w[lib/kquest/queries/chapter_seed.rb

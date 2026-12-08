@@ -239,26 +239,34 @@ class ProposeTest < Minitest::Test
 
   # ── the pace, with its own clock ───────────────────────────────────────
 
-  def test_two_proposals_land_and_the_third_refuses_writing_nothing
+  # BACKLOG §G V3 (1) — I59 `rivals` (operator ruling, arc 3 ENTRY 3): each
+  # rival its own proposal against the pace, the pace widens 1–2 → 1–3. Three
+  # land; the FOURTH is refused with count: 3, writing nothing.
+  def test_three_proposals_land_and_the_fourth_refuses_writing_nothing
     propose(question: "one", title: "One", expansion: "aspect", reason: "a")
     propose(question: "two", title: "Two", expansion: "aspect", reason: "b")
-    assert_equal 2, staged
+    propose(question: "three", title: "Three", expansion: "aspect", reason: "c")
+    assert_equal 3, staged
     assert_nothing_written do
       assert_refusal("propose", "proposal-pace",
-                     slots: {count: 2, anchor: build_tool("propose").turn_anchor.utc.iso8601}) do
-        propose(question: "three", title: "Three", expansion: "aspect", reason: "c")
+                     slots: {count: 3, anchor: build_tool("propose").turn_anchor.utc.iso8601}) do
+        propose(question: "four", title: "Four", expansion: "aspect", reason: "d")
       end
     end
-    assert_equal 2, staged
+    assert_equal 3, staged
   end
 
-  def test_a_new_consumed_turn_moves_the_anchor_and_allows_two_more
+  # BACKLOG §G V3 (1) — I59 `rivals`: a new consumed turn moves the anchor and
+  # allows THREE more (the pace is per turn, never a total).
+  def test_a_new_consumed_turn_moves_the_anchor_and_allows_three_more
     propose(question: "one", title: "One", expansion: "aspect", reason: "a")
     propose(question: "two", title: "Two", expansion: "aspect", reason: "b")
-    consumed_turn!(seq: 1, offset: "1 second")
     propose(question: "three", title: "Three", expansion: "aspect", reason: "c")
+    consumed_turn!(seq: 1, offset: "1 second")
     propose(question: "four", title: "Four", expansion: "aspect", reason: "d")
-    assert_equal 4, staged
+    propose(question: "five", title: "Five", expansion: "aspect", reason: "e")
+    propose(question: "six", title: "Six", expansion: "aspect", reason: "f")
+    assert_equal 6, staged
   end
 
   def test_operator_asked_escapes_the_pace_and_the_argument_is_audited_verbatim
@@ -317,15 +325,19 @@ class ProposeTest < Minitest::Test
     assert_equal [], chapters
   end
 
+  # I59 §S1.3 (the failed-tool-calls ruling §3.8): `title` + `chapter_position`
+  # is no longer ambiguous — the arm LANDS AT the position by the pen's own
+  # move law (the reply states the placement); the `title + parent` arm is
+  # STILL ambiguous, the class and its teaching byte-unchanged.
   def test_shape_ambiguous_refuses_a_title_on_a_question_shape
     propose(question: "the root chapter", title: "Root", expansion: "aspect", reason: "r")
     accept_chapter(1)
-    assert_refusal("propose", "shape-ambiguous",
-                   slots: {got: "title + chapter_position",
-                           shapes: "question+title for a root chapter; question+chapter_position " \
-                                   "for a root-level question; question+parent for a descent"}) do
-      propose(question: "q", title: "A title", chapter_position: 1, expansion: "aspect", reason: "r")
-    end
+    out = propose(question: "the placed chapter", title: "Placed", expansion: "aspect",
+                  reason: "the operator named the place", chapter_position: 1)
+    assert_equal "Placed", chapter_at(1).fetch(:title), "the at-position arm lands AT 1"
+    assert_equal [1, 2], chapters.map { |c| c[:position] }
+    assert_equal ["Placed", "Root"], chapters.map { |c| c[:title] }
+    assert_includes out, "placed at position 1 of 2"
     assert_refusal("propose", "shape-ambiguous",
                    slots: {got: "title + parent",
                            shapes: "question+title for a root chapter; question+chapter_position " \
@@ -391,7 +403,10 @@ class ProposeTest < Minitest::Test
     end
   end
 
-  def test_parent_not_open_for_a_staged_and_for_a_closed_parent
+  # L23 as amended (I59 `rivals`): a question and its rival are proposed
+  # TOGETHER — a descent may name a parent STAGED in this same turn
+  # (state=proposed); a CLOSED parent still refuses, with the re-worded text.
+  def test_a_staged_parent_carries_a_child_and_a_closed_parent_refuses
     propose(question: "the root chapter", title: "Root", expansion: "aspect", reason: "r")
     accept_chapter(1)
     propose(question: "a root-level question", chapter_position: 1, expansion: "aspect",
@@ -399,11 +414,14 @@ class ProposeTest < Minitest::Test
     parent = entries.first
     q = Kquest::Queries::QuestionTree.new(conn: conn).position(entry_id: parent[:id])[:question_seq]
 
-    # STAGED parent
-    assert_refusal("propose", "parent-not-open",
-                   slots: {alias: "Q#{q}", state: "proposed"}) do
-      propose(question: "a child of a staged row", parent: "Q#{q}", expansion: "aspect", reason: "r")
-    end
+    # STAGED parent — the child LANDS under it
+    propose(question: "a child of a staged row", parent: "Q#{q}", expansion: "rival",
+            reason: "the rival reading")
+    child = entries.find { |e| e[:parent_id] }
+    refute_nil child, "a staged parent carries a descent"
+    assert_equal "proposed", child[:state]
+    assert_equal parent[:id], child[:parent_id]
+    assert_equal "rival", child[:expansion_kind]
 
     # CLOSED parent
     conn[:frontier_entries].where(id: parent[:id]).update(
@@ -413,7 +431,7 @@ class ProposeTest < Minitest::Test
                    slots: {alias: "Q#{q}", state: "closed"}) do
       propose(question: "a child of a closed row", parent: "Q#{q}", expansion: "aspect", reason: "r")
     end
-    assert_equal 1, entries.size
+    assert_equal 2, entries.size
   end
   # ── I51 `briefing-pen`: the actor ─────────────────────────────────────
 
@@ -475,19 +493,22 @@ class ProposeTest < Minitest::Test
     assert_empty chapters, "a refused actor wrote nothing"
   end
 
+  # BACKLOG §G V3 (1) — I59 `rivals`: the agent's FOURTH is refused at count 3
+  # and the operator's hand is not paced.
   def test_the_operator_actor_escapes_the_pace_and_the_agent_does_not
     propose(question: "one", title: "one", expansion: "aspect", reason: "r")
     propose(question: "two", title: "two", expansion: "aspect", reason: "r")
-    # The agent's third is refused…
+    propose(question: "three", title: "three", expansion: "aspect", reason: "r")
+    # The agent's FOURTH is refused…
     assert_refusal("propose", "proposal-pace",
-                   slots: {count: 2, anchor: conn[:sessions].where(id: @session[:id])
+                   slots: {count: 3, anchor: conn[:sessions].where(id: @session[:id])
                                                     .get(:started_at).utc.iso8601}) do
-      propose(question: "three", title: "three", expansion: "aspect", reason: "r")
+      propose(question: "four", title: "four", expansion: "aspect", reason: "r")
     end
     # …and the operator's is not.
-    propose(question: "three", title: "three", expansion: "aspect", reason: "r",
+    propose(question: "four", title: "four", expansion: "aspect", reason: "r",
             actor: "operator")
-    assert_equal 3, staged
+    assert_equal 4, staged
   end
 
 end

@@ -2,8 +2,11 @@
 
 # The stance vocabulary is read at CLASS-BODY time (the parameter enum), so
 # the tree reader is required rather than autoloaded (the queries' own
-# require_relative pattern: chapter_map -> chapter_coverage).
+# require_relative pattern: chapter_map -> chapter_coverage). The ONE
+# staged-question writer rides `ProposalCommon` (I59 §S1.4: the rival
+# staging shares `propose`'s insert site and pace).
 require_relative "../queries/question_tree"
+require_relative "proposal_common"
 
 module Kquest
   module Tools
@@ -52,6 +55,8 @@ module Kquest
     # `reason=` (optional) without `parent=` is still the FILING's audit
     # trail; omitted, the provenance sentence names the pose.
     class FrontierAdd < Base
+      include ProposalCommon
+
       tool_name "frontier_add"
 
       parameters do
@@ -195,6 +200,25 @@ module Kquest
         end
         if chapter && args.key?(:expansion) && reason.empty?
           refuse("frontier_add", "expansion-reason-required", alias: "ch.#{chapter.fetch(:position)}")
+        end
+
+        # A RIVAL IS NEVER A FILING (I59 `rivals` §S1.4; R4 — the operator's
+        # principle: tools accept the model's natural shape before they teach).
+        # L23 as amended: a rival is its own proposal at any θ and is counted,
+        # never owed — so `parent=` + `expansion=rival` STAGES the same
+        # `proposed` row `propose` stages, through the ONE writer
+        # (`ProposalCommon#stage_child_proposal!`), under the ONE pace: the
+        # operator's hand is not paced, the agent's is, and the count is over
+        # rows, whichever verb staged them. The operator disposes of it —
+        # nothing owes it until then. The branch sits AFTER every landed
+        # pre-check (claim → no-anchor → score-range → expansion-without-
+        # parent → parent → stance → chapter → claim) and BEFORE the insert,
+        # so no landed class changes its meaning; `aspect`/`refinement`
+        # descents are unchanged — the work, filed open below.
+        if parent && args[:expansion] == "rival"
+          enforce_pace!("propose", operator_asked: session[:driver] == "operator")
+          entry_id = stage_child_proposal!(need, parent, stance, reason, setter: setter)
+          return staged_reply(entry_id)
         end
 
         id = conn[:frontier_entries].insert_conflict(do_nothing: true).insert(
