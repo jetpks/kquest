@@ -141,6 +141,34 @@ class RivalsPropsTest < Minitest::Test
     assert_equal count, frontier["staged_total"], "the badge's number is the server's"
   end
 
+  # THE PARENT EDGE (J1's repair, §S1.6): a staged child under an OPEN parent
+  # carries `parent: {question_seq:, need:}` naming that parent — the edge is
+  # the parent question whatever its state (§S2.2 renders "under Q<a> —
+  # <need>"), never nil because the parent is not itself staged.
+  def test_a_staged_child_under_an_open_parent_names_that_parent
+    build_staged_rows
+    parent = conn[:frontier_entries].insert(
+      user_id: @tenancy[:user_id], quest_id: qid, need: "the open parent question",
+      uncertainty: 3, relevance: 3, state: "open",
+      spawned_by_phase_id: conn[:phases].where(quest_id: qid).first[:id],
+      chapter_id: conn[:chapters].where(quest_id: qid, position: 1).first[:id],
+      chapter_set_by: "model", chapter_reason: "the parent's filing")
+    conn[:frontier_entries].insert(
+      user_id: @tenancy[:user_id], quest_id: qid, need: "the staged child",
+      uncertainty: 3, relevance: 3, state: "proposed", parent_id: parent,
+      spawned_by_phase_id: conn[:phases].where(quest_id: qid).first[:id],
+      expansion_kind: "rival", expansion_set_by: "model", expansion_reason: "the descent")
+
+    parent_seq = conn[:v_question].where(quest_id: qid, id: parent).first[:question_seq]
+    wire = briefing_props.dig("skeleton", "staged").find { |r| r["need"] == "the staged child" }
+    own = Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: qid)[:staged]
+                 .find { |r| r[:need] == "the staged child" }
+    assert_equal({"question_seq" => parent_seq, "need" => "the open parent question"}, wire["parent"],
+                 "the staged child hangs UNDER its open parent, not beside ch.1")
+    assert_equal({question_seq: parent_seq, need: "the open parent question"}, own[:parent],
+                 "the reader's own cell agrees with the wire")
+  end
+
   private
 
   # The props ride the wire as JSON (string keys); the reader answers Ruby

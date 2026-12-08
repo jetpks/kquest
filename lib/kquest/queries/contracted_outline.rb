@@ -247,7 +247,14 @@ module Kquest
       # renders), then every cell the server holds — the parent edge, the
       # filing, the inherited θ, the stance with its setter, the staging cell.
       def staged_question_rows(questions, quest_id)
-        by_id = questions.to_h { |r| [r.fetch(:id), r] }
+        # The parent edge is the parent QUESTION whatever its state (§S1.6;
+        # §S2.2 renders "under Q<a> — <need>"), so the index is taken over the
+        # in-scope parents of these staged rows — by id, through v_question —
+        # never from the staged list alone, where an open parent is absent.
+        parent_ids = questions.filter_map { |r| r[:parent_id] }.uniq
+        by_id = parent_ids.empty? ? {} : @conn[:v_question].where(quest_id: quest_id, id: parent_ids)
+                                          .select(:id, :question_seq, :need)
+                                          .to_h { |r| [r.fetch(:id), r] }
         stage_cells = stage_cells(quest_id, questions.map { |r| r.fetch(:id) })
         thetas = Kquest::Queries::Theta.new(conn: @conn)
         quest_theta = thetas.quest(quest_id: quest_id)
