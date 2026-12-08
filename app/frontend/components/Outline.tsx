@@ -126,8 +126,10 @@ export default function Outline({ outline, testId }: { outline?: OutlineDocument
 // file decides about a θ: WHOSE row holds the value it was handed. A value
 // stored on this section's own row says so; an inherited one names the row it
 // came from (`set_on` — the chapter's override or the quest's default) and who
-// set that. The value itself, and who set it, are the server's.
-function thetaCopy(t: OutlineTheta): string {
+// set that. The value itself, and who set it, are the server's. Exported since
+// I58: the chapter card's folded header renders THE SAME wording — one
+// sentence, never a second copy.
+export function thetaCopy(t: OutlineTheta): string {
   const whose = t.set_on === 'chapter' ? 'the chapter' : 'the quest'
   return t.inherited
     ? `θ ${t.value} · inherited from ${whose} (${t.set_by})`

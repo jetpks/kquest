@@ -1,5 +1,5 @@
 import { Head, usePage, router } from '@inertiajs/react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
 import {
   Card,
@@ -18,6 +18,7 @@ import { InputGroupAddon } from '@/components/ui/input-group'
 import { InputGroupButton } from '@/components/ui/input-group'
 import { InputGroupTextarea } from '@/components/ui/input-group'
 import { csrfToken } from '@/lib/csrf'
+import { PenTurnContext, type PenHandoffEntry } from '@/lib/pen-door'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
 import SkeletonPen from '@/components/SkeletonPen'
@@ -122,6 +123,22 @@ export default function Briefing() {
   // page names that door instead of pretending nothing is open.
   const inert = !!open && !live
 
+  // THE TURN (I58 §S2.1): ONE derivation from the three signals the page
+  // already reads — `open`/`inert`, `p.queued`, the last transcript line — and
+  // the status line and every pen control read this one value. A queued turn
+  // reads `turn queued` WHATEVER the last line says (the base derivation
+  // ignored `p.queued` and let a just-enqueued turn read `reply in`); a
+  // line-less session reads `your move` — nothing said yet, the pen is yours;
+  // steer the agent when you want a reply.
+  const lastLine = p.transcript.lines[p.transcript.lines.length - 1]
+  const turn: 'none' | 'inert' | 'queued' | 'operator' | 'working' = (() => {
+    if (!open) return 'none'
+    if (inert) return 'inert'
+    if (p.queued.length > 0 || lastLine?.kind === 'operator') return 'queued'
+    if (!lastLine || lastLine.kind === 'final') return 'operator'
+    return 'working'
+  })()
+
   // The draft + the Inertia send: preserveScroll keeps the page where it
   // was (the old native full-page POST landed at the top — the 2026-11-27
   // complaint); the shared box owns the show-me-the-newest half now (the
@@ -130,22 +147,73 @@ export default function Briefing() {
   // CSRF header.
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  // THE HAND-OFF (I58 §S2.4): the pen closes while it is in flight — the dirty
+  // forms' bytes were read in the synchronous block in `send` (a disabled
+  // field is EXCLUDED from FormData, so nothing is read from the DOM after
+  // that block), the saves go out one at a time, and the turn is enqueued only
+  // after the last save lands. A refused save stops the hand-off and the pen
+  // re-opens: the turn is still the operator's.
+  const [handoff, setHandoff] = useState(false)
+  const registry = useRef(new Map<string, PenHandoffEntry>())
+  const register = useCallback((entry: PenHandoffEntry) => {
+    registry.current.set(entry.order, entry)
+    return () => {
+      if (registry.current.get(entry.order) === entry) registry.current.delete(entry.order)
+    }
+  }, [])
+  // THE PEN IS THE OPERATOR'S (I58 §S2.1) iff the open conversation is a
+  // BRIEFING (under `repair` the doors refuse `no open briefing session`
+  // server-side, and the page already says why at the session card), the turn
+  // is `operator`, and no hand-off is in flight. The composer is NOT a pen
+  // control: it stays enabled whenever a conversation is live.
+  const operatorsTurn = !!open && open.purpose === 'briefing' && turn === 'operator' && !handoff
+  const turnContext = useMemo(() => ({ operatorsTurn, register }), [operatorsTurn, register])
 
   function send(e: FormEvent) {
     e.preventDefault()
     if (!live || !draft.trim() || sending) return
+    // THE HAND-OFF'S SYNCHRONOUS BLOCK (I58 §S2.4): everything below happens
+    // before the FIRST await — React renders nothing inside a handler, so the
+    // flip cannot disable a field before its bytes are read, and nothing is
+    // read from the DOM after the block.
+    const body = draft
+    const turnData = new FormData()
+    turnData.append('_csrf_token', csrfToken())
+    turnData.append('body', body)
     setSending(true)
-    const data = new FormData()
-    data.append('_csrf_token', csrfToken())
-    data.append('body', draft)
-    router.post(`/quests/${p.quest.id}/briefing/turns`, data, {
-      preserveScroll: true,
-      onSuccess: () => {
-        setDraft('')
-        setSending(false)
-      },
-      onError: () => setSending(false),
-    })
+    setHandoff(true)
+    const saves = [...registry.current.values()]
+      .filter((entry) => entry.dirty())
+      .sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0))
+      .map((entry) => ({ entry, data: entry.data() }))
+    void (async () => {
+      // One at a time, each awaited to its end — Inertia's sync visit stream
+      // is `maxConcurrent: 1, interruptible: true`, so a second `router.post`
+      // would CANCEL the one in flight. The first refused save stops the
+      // hand-off: the door's own line is already rendered under the refused
+      // form, the saves that landed stay landed, the composer keeps its draft,
+      // the pen re-opens.
+      for (const { entry, data } of saves) {
+        const landed = await entry.save(data)
+        if (!landed) {
+          setHandoff(false)
+          setSending(false)
+          return
+        }
+      }
+      // The last save has landed — and only then — the turn is posted exactly
+      // as before; on its success the composer's draft clears. A refused turn
+      // post leaves the saves landed and the pen re-open.
+      router.post(`/quests/${p.quest.id}/briefing/turns`, turnData, {
+        preserveScroll: true,
+        onFinish: () => setHandoff(false),
+        onSuccess: () => {
+          setDraft('')
+          setSending(false)
+        },
+        onError: () => setSending(false),
+      })
+    })()
   }
 
   useEffect(() => {
@@ -176,17 +244,18 @@ export default function Briefing() {
     const t = setInterval(() => setNow(Date.now()), 5_000)
     return () => clearInterval(t)
   }, [])
-  const lastLine = p.transcript.lines[p.transcript.lines.length - 1]
   const age = lastEventAt === null ? null : now - lastEventAt
   const status: { label: string; detail: string; dot: string } = (() => {
-    if (!open) return { label: 'no session', detail: 'open a briefing session to steer the agent', dot: 'bg-muted-foreground/40' }
+    if (turn === 'none') return { label: 'no session', detail: 'open a briefing session to steer the agent', dot: 'bg-muted-foreground/40' }
     // A session IS open here — never say "no session" over one (an inert row is
     // the stop, not an absence: the adopt door below is the next step).
-    if (inert) return { label: 'session inert', detail: 'no conversation to serve — open the briefing session to adopt it and the queued turns run', dot: 'bg-chart-5' }
-    if (!lastLine || lastLine.kind === 'operator')
+    if (turn === 'inert') return { label: 'session inert', detail: 'no conversation to serve — open the briefing session to adopt it and the queued turns run', dot: 'bg-chart-5' }
+    if (turn === 'queued')
       return { label: 'turn queued', detail: 'the worker picks it up on its next tick', dot: 'bg-chart-3' }
-    if (lastLine.kind === 'final')
+    if (turn === 'operator' && lastLine)
       return { label: 'reply in', detail: 'the agent is done — your move', dot: 'bg-chart-2' }
+    if (turn === 'operator')
+      return { label: 'your move', detail: 'nothing said yet — the pen is yours; steer the agent when you want a reply', dot: 'bg-chart-2' }
     if (age === null)
       return { label: 'working', detail: 'mid-turn — waiting for the first event', dot: 'bg-chart-3' }
     if (age < 120_000)
@@ -367,7 +436,9 @@ export default function Briefing() {
               the briefing&apos;s product — the same document the report and the frontier show.
             </p>
           </header>
-          <SkeletonPen questId={p.quest.id} skeleton={p.skeleton} terminus={p.terminus} />
+          <PenTurnContext.Provider value={turnContext}>
+            <SkeletonPen questId={p.quest.id} skeleton={p.skeleton} terminus={p.terminus} />
+          </PenTurnContext.Provider>
         </section>
 
         {/* The lower area's own sections: Context heads it (an h2 peer

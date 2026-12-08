@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { ChevronDownIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -6,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import Outline from '@/components/Outline'
+import Outline, { thetaCopy } from '@/components/Outline'
 import { THETAS, THETA_READINGS } from '@/components/QuestThetaSelect'
 import { csrfToken } from '@/lib/csrf'
 import { usePenDoor } from '@/lib/pen-door'
@@ -39,7 +40,9 @@ import type {
 // is a SIGNAL: `terminus.label.signal` says so, and no control here is disabled
 // by a count. The one control with a disabled arm is Finalize, and it follows
 // `terminus.can_finalize` — the server's own verdict, composed from the same
-// four preconditions the door raises on.
+// four preconditions the door raises on. A TURN IS NOT A COUNT either (I58):
+// off-turn the pen's controls close through the page's one turn derivation
+// (`PenTurnContext`), which is whose move it is, never a number rendered here.
 //
 // THE FOUR STATES (AGENTS.md), on a surface that is an Inertia server prop and
 // never fetches: success is the document + the pen below; empty is a skeleton
@@ -56,6 +59,25 @@ import type {
 // by the seam, and the visit carries `preserveScroll` so the operator's draft
 // in every OTHER field survives the write. This file adds SUBMISSION, not
 // derivation: no door, field, refusal text or cell is re-worded.
+//
+// THE TURN AND THE HAND-OFF (I58 `pen-turn-and-fold`). Every control reads
+// `offTurn` off its own door and is disabled with it — the ten doors' submit
+// buttons AND their text fields, selects and textareas; hidden inputs are
+// NEVER disabled (a disabled field leaves the FormData). The five hand-off
+// forms per card — title, intent, θ dial, stance dial — register
+// `{order, dirty, data, save}` with the page's context, and the composer
+// saves them through their own doors before it enqueues the turn. The move
+// arrows, the lifecycle pair, the staged disposals, Finalize and the add form
+// register nothing (D11): a half-typed proposal must not block a send.
+
+// THE HAND-OFF'S ORDER KEY (§S2.3, D9): the card's position (zero-padded, so
+// the keys sort as numbers) and a rank — intent 1, θ 2, stance 3, and the
+// title LAST in its card (4): the title's save re-keys the card
+// (`address\0title`) and remounts it, so every other draft in the card must
+// be saved before that happens.
+function chapterOrder(position: number, rank: number, field: string): string {
+  return `chapter:${String(position).padStart(4, '0')}:${rank}:${field}`
+}
 export default function SkeletonPen({ questId, skeleton, terminus }: {
   questId: string
   skeleton: OutlineDocument
@@ -162,7 +184,7 @@ export default function SkeletonPen({ questId, skeleton, terminus }: {
             <form method="post" action={door('finalize')} data-testid="finalize-form"
                   className="space-y-1" onSubmit={finalizeDoor.submit}>
               <input type="hidden" name="_csrf_token" value={csrfToken()} />
-              <Button type="submit" disabled={!terminus.can_finalize || finalizeDoor.posting}
+              <Button type="submit" disabled={!terminus.can_finalize || finalizeDoor.offTurn || finalizeDoor.posting}
                       data-testid="finalize">
                 Finalize — accept the skeleton and end the briefing
               </Button>
@@ -216,7 +238,7 @@ function StagedRow({ questId, row }: { questId: string; row: OutlineStagedRow })
           <input type="hidden" name="_csrf_token" value={csrfToken()} />
           <input type="hidden" name="position" value={row.position} />
           <input type="hidden" name="disposition" value="accept" />
-          <Button type="submit" size="sm" disabled={acceptDoor.posting}>Accept</Button>
+          <Button type="submit" size="sm" disabled={acceptDoor.offTurn || acceptDoor.posting}>Accept</Button>
           {acceptDoor.refusal && (
             <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
               {acceptDoor.refusal}
@@ -228,7 +250,8 @@ function StagedRow({ questId, row }: { questId: string; row: OutlineStagedRow })
           <input type="hidden" name="_csrf_token" value={csrfToken()} />
           <input type="hidden" name="position" value={row.position} />
           <input type="hidden" name="disposition" value="reject" />
-          <Button type="submit" size="sm" variant="outline" disabled={rejectDoor.posting}>Reject</Button>
+          <Button type="submit" size="sm" variant="outline"
+                  disabled={rejectDoor.offTurn || rejectDoor.posting}>Reject</Button>
           {rejectDoor.refusal && (
             <p role="alert" data-testid="door-refusal" className="text-xs text-destructive">
               {rejectDoor.refusal}
@@ -251,27 +274,71 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
   const position = section.chapter.position
   const state = section.chapter.state
   const action = `/quests/${questId}/briefing/edit`
+  // THE FOLD (I58 §S2.5): the card is COLLAPSED BY DEFAULT — the header is the
+  // toggle and the body stays MOUNTED under `hidden` (D7: a draft typed before
+  // a collapse is still there when the card reopens, and the page's form
+  // census does not move). The collapse is component state — nothing is
+  // persisted across visits. A title save re-keys the card, so a saved card
+  // folds again.
+  const [open, setOpen] = useState(false)
   // Five doors in one card, five hooks, all called unconditionally: the
   // lifecycle pair is rendered on mutually exclusive arms but a hook may never
-  // depend on one.
-  const titleDoor = usePenDoor(action)
-  const intentDoor = usePenDoor(action)
+  // depend on one. The title and the intent register for the hand-off (D9
+  // ranks the title LAST in its card); the move arrows and the lifecycle pair
+  // register nothing (D11). The dirty arms are handed the door's own form
+  // element — the title against the payload's cell, the intent when non-blank.
+  const titleDoor = usePenDoor(action, {
+    handoff: {
+      order: chapterOrder(position, 4, 'title'),
+      dirty: (form) =>
+        (form.querySelector('input[name="title"]') as HTMLInputElement).value !== section.title,
+    },
+  })
+  const intentDoor = usePenDoor(action, {
+    // the intent resets on a landed save (the add form's I54 precedent), so
+    // nothing dirty remains when the turn is enqueued
+    resetOnSuccess: true,
+    handoff: {
+      order: chapterOrder(position, 1, 'intent'),
+      dirty: (form) =>
+        (form.querySelector('textarea[name="intent"]') as HTMLTextAreaElement).value.trim() !== '',
+    },
+  })
   const moveDoor = usePenDoor(action)
   const restoreDoor = usePenDoor(`/quests/${questId}/briefing/dispose`)
   const retireDoor = usePenDoor(`/quests/${questId}/briefing/dispose`)
 
   return (
     <Card data-testid="chapter-pen" data-position={position} data-state={state}>
+      {/* THE FOLD's header IS the row: the address, the title, the state badge
+          and the θ cell — whose copy is the DOCUMENT's own `thetaCopy` (one
+          wording, exported from Outline.tsx), never a second sentence. The
+          toggle is reading, not writing: it carries no offTurn arm. */}
       <CardHeader>
-        <CardTitle className="flex flex-wrap items-baseline gap-2 text-sm">
+        <button type="button" data-testid="chapter-toggle" aria-expanded={open}
+                data-state={open ? 'open' : 'closed'} onClick={() => setOpen((o) => !o)}
+                className="group flex w-full flex-wrap items-baseline gap-2 rounded-md text-left text-sm hover:bg-muted/40">
           <span className="font-mono font-normal text-muted-foreground">{section.address}</span>
-          {section.title}
+          <span className="font-medium">{section.title}</span>
           <Badge variant="outline" data-testid="chapter-state">{state}</Badge>
-        </CardTitle>
+          <Badge
+            variant={section.theta.inherited ? 'secondary' : 'outline'}
+            data-testid="chapter-theta"
+            data-theta={section.theta.value}
+            data-theta-inherited={String(section.theta.inherited)}
+          >
+            {thetaCopy(section.theta)}
+          </Badge>
+          <ChevronDownIcon className="ml-auto size-3.5 shrink-0 self-center text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+        </button>
       </CardHeader>
-      <CardContent className="space-y-3">
+      {/* THE BODY STAYS MOUNTED (D7): `hidden` when collapsed — Radix's
+          Collapsible unmounts its content even with forceMount (measured), and
+          an unmount would discard every unsaved draft in the card. */}
+      <CardContent data-testid="chapter-body" data-state={open ? 'open' : 'closed'}
+                   hidden={!open} className="space-y-3">
         {/* the title: prefilled with the payload's own cell */}
-        <form method="post" action={action} data-testid="chapter-title-form"
+        <form ref={titleDoor.ref} method="post" action={action} data-testid="chapter-title-form"
               className="flex flex-wrap items-end gap-2" onSubmit={titleDoor.submit}>
           <input type="hidden" name="_csrf_token" value={csrfToken()} />
           <input type="hidden" name="position" value={position} />
@@ -279,9 +346,11 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
             <Label htmlFor={`title-${position}`} className="text-xs text-muted-foreground">
               title — the scope&apos;s own name
             </Label>
-            <Input id={`title-${position}`} name="title" defaultValue={section.title} required />
+            <Input id={`title-${position}`} name="title" defaultValue={section.title} required
+                   disabled={titleDoor.offTurn} />
           </div>
-          <Button type="submit" size="sm" variant="outline" disabled={titleDoor.posting}>
+          <Button type="submit" size="sm" variant="outline"
+                  disabled={titleDoor.offTurn || titleDoor.posting}>
             Save the title
           </Button>
           {titleDoor.refusal && (
@@ -294,7 +363,7 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
         {/* the intent: the whole question. The outline prop carries a chapter's
             TITLE, not its intent (the artefact is a document), so this field is
             write-only — the row keeps its intent unless this names a new one. */}
-        <form method="post" action={action} data-testid="chapter-intent-form" className="space-y-1"
+        <form ref={intentDoor.ref} method="post" action={action} data-testid="chapter-intent-form" className="space-y-1"
               onSubmit={intentDoor.submit}>
           <input type="hidden" name="_csrf_token" value={csrfToken()} />
           <input type="hidden" name="position" value={position} />
@@ -302,8 +371,10 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
             intent — the whole question this chapter answers
           </Label>
           <Textarea id={`intent-${position}`} name="intent" rows={2} required
+                    disabled={intentDoor.offTurn}
                     placeholder="write the intent as the row should carry it" />
-          <Button type="submit" size="sm" variant="outline" disabled={intentDoor.posting}>
+          <Button type="submit" size="sm" variant="outline"
+                  disabled={intentDoor.offTurn || intentDoor.posting}>
             Write the intent
           </Button>
           {intentDoor.refusal && (
@@ -336,11 +407,11 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
               turn both arrows into a `no-fields` refusal, a control that looks
               dead. */}
           <Button type="submit" size="sm" variant="outline" name="move_to" value={position - 1}
-                  data-testid="move-up" disabled={moveDoor.posting}>
+                  data-testid="move-up" disabled={moveDoor.offTurn || moveDoor.posting}>
             Move ↑
           </Button>
           <Button type="submit" size="sm" variant="outline" name="move_to" value={position + 1}
-                  data-testid="move-down" disabled={moveDoor.posting}>
+                  data-testid="move-down" disabled={moveDoor.offTurn || moveDoor.posting}>
             Move ↓
           </Button>
           <span className="text-xs text-muted-foreground">
@@ -362,7 +433,8 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
             <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <input type="hidden" name="position" value={position} />
             <input type="hidden" name="disposition" value="restore" />
-            <Button type="submit" size="sm" variant="outline" disabled={restoreDoor.posting}>
+            <Button type="submit" size="sm" variant="outline"
+                    disabled={restoreDoor.offTurn || restoreDoor.posting}>
               Restore
             </Button>
             <p className="text-xs text-muted-foreground">
@@ -380,7 +452,8 @@ function ChapterPen({ questId, section }: { questId: string; section: OutlineSec
             <input type="hidden" name="_csrf_token" value={csrfToken()} />
             <input type="hidden" name="position" value={position} />
             <input type="hidden" name="disposition" value="retire" />
-            <Button type="submit" size="sm" variant="outline" disabled={retireDoor.posting}>
+            <Button type="submit" size="sm" variant="outline"
+                    disabled={retireDoor.offTurn || retireDoor.posting}>
               Retire
             </Button>
             <p className="text-xs text-muted-foreground" data-testid="retire-limit">
@@ -431,13 +504,29 @@ function DialForm({ questId, position, field, legend, values, readings, initial,
   save: string
 }) {
   const [value, setValue] = useState<string | null>(initial)
+  // THE LAST VALUE THE SERVER CONFIRMED (D10): the dial is dirty only when the
+  // choice differs from it — a typed reason alone records nothing. On a landed
+  // save it moves to the saved choice, and the door's `resetOnSuccess` clears
+  // the why (the add form's precedent), so nothing dirty remains when the turn
+  // is enqueued. Both live in refs: the hand-off reads them at send time.
+  const confirmedRef = useRef(initial)
+  const valueRef = useRef(value)
+  valueRef.current = value
   const id = `${field}-${position}`
   // The hook lives INSIDE the dial (a component, so it is legal): θ and the
-  // stance are two instances of one control with two doors of their own.
-  const door = usePenDoor(`/quests/${questId}/briefing/edit`)
+  // stance are two instances of one control with two doors of their own. The
+  // dial registers for the hand-off — the θ ranked 2 in its card, the stance 3.
+  const door = usePenDoor(`/quests/${questId}/briefing/edit`, {
+    resetOnSuccess: true,
+    onSuccess: () => { confirmedRef.current = valueRef.current },
+    handoff: {
+      order: chapterOrder(position, field === 'theta' ? 2 : 3, field),
+      dirty: () => valueRef.current !== confirmedRef.current,
+    },
+  })
 
   return (
-    <form method="post" action={`/quests/${questId}/briefing/edit`}
+    <form ref={door.ref} method="post" action={`/quests/${questId}/briefing/edit`}
           data-testid={`chapter-${field}-form`} className="space-y-1" onSubmit={door.submit}>
       <input type="hidden" name="_csrf_token" value={csrfToken()} />
       <input type="hidden" name="position" value={position} />
@@ -446,7 +535,7 @@ function DialForm({ questId, position, field, legend, values, readings, initial,
       <div className="flex flex-wrap items-center gap-2">
         <Select value={value ?? undefined} onValueChange={setValue}>
           <SelectTrigger id={id} className="min-w-40" aria-label={legend}
-                         data-testid={`${field}-trigger`}>
+                         data-testid={`${field}-trigger`} disabled={door.offTurn}>
             <SelectValue placeholder="choose…" />
           </SelectTrigger>
           <SelectContent>
@@ -456,8 +545,9 @@ function DialForm({ questId, position, field, legend, values, readings, initial,
           </SelectContent>
         </Select>
         <Input name="reason" required placeholder="why — required" aria-label={`${legend} — why`}
-               data-testid={`${field}-reason`} className="min-w-48 flex-1" />
-        <Button type="submit" size="sm" variant="outline" disabled={value === null || door.posting}>
+               data-testid={`${field}-reason`} className="min-w-48 flex-1" disabled={door.offTurn} />
+        <Button type="submit" size="sm" variant="outline"
+                disabled={door.offTurn || value === null || door.posting}>
           {save}
         </Button>
       </div>
@@ -506,14 +596,14 @@ function AddChapter({ questId }: { questId: string }) {
             <Label htmlFor="add-title" className="text-xs text-muted-foreground">
               title — the scope&apos;s own name
             </Label>
-            <Input id="add-title" name="title" required placeholder="a chapter title" />
+            <Input id="add-title" name="title" required placeholder="a chapter title" disabled={door.offTurn} />
           </div>
           <div className="space-y-1">
             <Label htmlFor="add-question" className="text-xs text-muted-foreground">
               question — the whole question this chapter answers
             </Label>
             <Textarea id="add-question" name="question" rows={2} required
-                      placeholder="what should be answered, in full" />
+                      placeholder="what should be answered, in full" disabled={door.offTurn} />
           </div>
           <input type="hidden" name="expansion" value={stance ?? ''} data-testid="add-stance-value" />
           <div className="space-y-1">
@@ -522,7 +612,7 @@ function AddChapter({ questId }: { questId: string }) {
             </Label>
             <Select value={stance ?? undefined} onValueChange={setStance}>
               <SelectTrigger id="add-stance" className="min-w-40" aria-label="stance"
-                             data-testid="add-stance-trigger">
+                             data-testid="add-stance-trigger" disabled={door.offTurn}>
                 <SelectValue placeholder="choose…" />
               </SelectTrigger>
               <SelectContent>
@@ -536,9 +626,10 @@ function AddChapter({ questId }: { questId: string }) {
             <Label htmlFor="add-reason" className="text-xs text-muted-foreground">
               why — required
             </Label>
-            <Input id="add-reason" name="reason" required placeholder="why this chapter, and why this stance" />
+            <Input id="add-reason" name="reason" required placeholder="why this chapter, and why this stance"
+                   disabled={door.offTurn} />
           </div>
-          <Button type="submit" size="sm" disabled={stance === null || door.posting}>
+          <Button type="submit" size="sm" disabled={door.offTurn || stance === null || door.posting}>
             Stage the chapter
           </Button>
           {door.refusal && (

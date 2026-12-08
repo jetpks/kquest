@@ -21,7 +21,7 @@ vi.mock('@inertiajs/react', () => ({
 }))
 
 import SkeletonPen from './SkeletonPen'
-import { DOOR_REFUSAL_FALLBACK } from '@/lib/pen-door'
+import { DOOR_REFUSAL_FALLBACK, PenTurnContext } from '@/lib/pen-door'
 
 // Radix's select touches browser APIs jsdom lacks (the repo's own stubs, as in
 // `QuestThetaSelect.test.tsx:37`–`:45`): the stance dial and the add form's
@@ -437,5 +437,80 @@ describe('a stale field can never be written to a renumbered chapter (AC5)', () 
     expect((cards[0].querySelector('textarea[name="intent"]') as HTMLTextAreaElement).value)
       .toBe('INTENT DRAFT')
     expect(before.container.querySelectorAll('[data-testid="staged-row"]')).toHaveLength(3)
+  })
+})
+
+// ── THE PEN READS WHOSE TURN IT IS (I58 `pen-turn-and-fold`) ──────────────
+// Rule 5 lives in the seam, the fold is component state. These arms mount the
+// pen UNDER a provider the way the page provides it; the landed arms above
+// stay provider-less (the default reads as the operator's turn, D13).
+describe('the pen reads whose turn it is (I58)', () => {
+  beforeEach(() => { posted.length = 0 })
+
+  it('off-turn the pen posts nothing — every control is disabled and a dispatched submit is cancelled without a visit', () => {
+    const { container } = render(
+      <PenTurnContext.Provider value={{ operatorsTurn: false, register: () => () => {} }}>
+        {pen()}
+      </PenTurnContext.Provider>,
+    )
+    const forms = Array.from(container.querySelectorAll('form'))
+    // 2 staged rows × 2 disposals + one card's 6 + the terminus + the add form
+    expect(forms).toHaveLength(12)
+    for (const form of forms) {
+      // rule 5: preventDefault ran AND the visit was never posted — a
+      // dispatched submit is not stopped by a disabled button, the guard is
+      expect(fireEvent.submit(form), form.getAttribute('data-testid') ?? 'form').toBe(false)
+    }
+    expect(posted).toHaveLength(0)
+
+    // every control disabled: the ten doors' submit buttons and their text
+    // fields, selects and textareas
+    for (const el of Array.from(container.querySelectorAll(
+      'button[type="submit"], input:not([type="hidden"]), textarea',
+    )) as HTMLButtonElement[]) {
+      expect(el.disabled, (el.textContent ?? el.name ?? el.tagName).slice(0, 24)).toBe(true)
+    }
+    // the Radix select triggers (not type=submit buttons) are disabled too
+    for (const trigger of Array.from(container.querySelectorAll('[data-slot="select-trigger"]'))) {
+      expect((trigger as HTMLButtonElement).disabled, 'a select trigger').toBe(true)
+    }
+    // …and the hidden inputs are NEVER disabled — they carry the payload
+    for (const hidden of Array.from(container.querySelectorAll('input[type="hidden"]')) as HTMLInputElement[]) {
+      expect(hidden.disabled, hidden.name).toBe(false)
+    }
+  })
+
+  it('the collapse is component state — it survives a props merge and the door own re-render', () => {
+    const first = render(pen())
+    const toggle = () => first.container.querySelector('[data-testid="chapter-toggle"]') as HTMLButtonElement
+    // opened…
+    act(() => { fireEvent.click(toggle()) })
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+    // …it stays open across an unrelated props merge (a staged row lands)…
+    first.rerender(pen({
+      skeleton: {
+        staged: [...stagedRows, { position: 7, title: 'a newly staged row', intent: null, state: 'proposed', expansion: null }],
+      },
+      terminus: { staged: 3 },
+    }))
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+    // …and across a staged door's own visit and re-render
+    const accept = first.container.querySelector('[data-testid="staged-accept"]') as HTMLFormElement
+    const post = click(submits(accept)[0])
+    finish(post)
+    first.rerender(pen())
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+
+    // a title typed, collapsed and reopened reads back: the body stays
+    // mounted under `hidden`, so the draft survives the fold
+    const card = first.container.querySelector('[data-testid="chapter-pen"]')!
+    fireEvent.input(card.querySelector('input[name="title"]')!, { target: { value: 'TYPED WHILE OPEN' } })
+    act(() => { fireEvent.click(toggle()) })
+    expect((card.querySelector('[data-testid="chapter-body"]') as HTMLElement).hasAttribute('hidden'))
+      .toBe(true)
+    act(() => { fireEvent.click(toggle()) })
+    expect((card.querySelector('[data-testid="chapter-body"]') as HTMLElement).hasAttribute('hidden'))
+      .toBe(false)
+    expect((card.querySelector('input[name="title"]') as HTMLInputElement).value).toBe('TYPED WHILE OPEN')
   })
 })

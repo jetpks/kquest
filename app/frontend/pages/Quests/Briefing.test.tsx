@@ -212,8 +212,10 @@ describe('Quests/Briefing', () => {
   })
 
   it('renders the turn-status line: the tending answer, always visible', () => {
-    // reply-in: the transcript's last line is a final
-    const replied = renderPage()
+    // I58 re-aim: the ONE turn derivation reads the base fixture (a final last
+    // line AND a queued turn) as `turn queued` — the reply-in arm renders
+    // { queued: [] } so the derivation has a reply and nothing enqueued.
+    const replied = renderPage({ queued: [] })
     const status = replied.container.querySelector('[data-testid="turn-status"]')!
     expect(status.textContent).toContain('reply in')
     expect(status.textContent).toContain('your move')
@@ -399,14 +401,17 @@ describe('Quests/Briefing', () => {
   })
 
   it('the Finalize button follows can_finalize, never a staged count', () => {
-    // both arms of the server's verdict
-    const ready = renderPage()
+    // I58 re-aim: the count law is asserted on the OPERATOR'S TURN — the arms
+    // render { queued: [] }, because a queued turn now closes the pen for a
+    // reason that is not can_finalize's.
+    const ready = renderPage({ queued: [] })
     expect((ready.container.querySelector('[data-testid="finalize"]') as HTMLButtonElement)
       .hasAttribute('disabled')).toBe(false)
     expect(ready.container.querySelector('[data-testid="finalize-refusal"]')).toBeNull()
 
     const refusal = 'no chapter is accepted — a finalized skeleton with nothing accepted owes nothing'
     const blocked = renderPage({
+      queued: [],
       terminus: { ...terminus, can_finalize: false, finalize_refusal: refusal, accepted: 0 },
     })
     const button = blocked.container.querySelector('[data-testid="finalize"]') as HTMLButtonElement
@@ -415,7 +420,7 @@ describe('Quests/Briefing', () => {
       .toBe(refusal)
 
     // a huge staged count changes NOTHING: the count is a signal, never a refusal
-    const sixty = renderPage({ terminus: { ...terminus, staged: 60 } })
+    const sixty = renderPage({ queued: [], terminus: { ...terminus, staged: 60 } })
     expect((sixty.container.querySelector('[data-testid="finalize"]') as HTMLButtonElement)
       .hasAttribute('disabled')).toBe(false)
     expect(sixty.container.querySelector('[data-testid="briefing-signal"]')!.textContent)

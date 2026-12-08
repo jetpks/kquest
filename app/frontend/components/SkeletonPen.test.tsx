@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react'
+import { fireEvent, render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { BriefingTerminus, Outline, OutlineSection } from '@/types'
 
@@ -355,5 +355,103 @@ describe('components/SkeletonPen', () => {
     // the terminus is still rendered — an empty skeleton still has a door and
     // the server's own reason it cannot be finalized
     expect(container.querySelector('[data-testid="finalize"]')).not.toBeNull()
+  })
+})
+
+// ── THE FOLD (I58 `pen-turn-and-fold`) ────────────────────────────────────
+// Every chapter card is collapsed by default; the header is the toggle; the
+// body stays MOUNTED under `hidden` (D7 — Radix's Collapsible unmounts its
+// content even with forceMount, which would discard every unsaved draft and
+// move every form census). This file mounts the pen WITHOUT the page: the
+// provider-less default of `PenTurnContext` reads as the operator's turn
+// (D13), so the disabled arms below are the guards' own.
+describe('components/SkeletonPen — the fold (I58)', () => {
+  it('a chapter card is collapsed by default — the header carries address, title, state and theta, and the toggle opens the pen', () => {
+    const { container } = renderPen()
+    const card = container.querySelector('[data-testid="chapter-pen"]')!
+    const toggle = card.querySelector('[data-testid="chapter-toggle"]') as HTMLButtonElement
+    expect(toggle).not.toBeNull()
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.getAttribute('data-state')).toBe('closed')
+    // the header is the row: address, title, the state badge and the θ cell
+    expect(toggle.textContent).toContain('The two proof structures')
+    expect(toggle.querySelector('[data-testid="chapter-state"]')!.textContent).toBe('active')
+    const theta = toggle.querySelector('[data-testid="chapter-theta"]')!
+    expect(theta.getAttribute('data-theta')).toBe('depth')
+    expect(theta.getAttribute('data-theta-inherited')).toBe('false')
+    // ONE wording: the header's θ copy equals the document's own badge
+    const doc = container.querySelector('[data-testid="briefing-outline"]')!
+    const docTheta = doc.querySelector('[data-testid="briefing-outline-theta"]')!
+    expect(theta.textContent).toBe(docTheta.textContent)
+
+    // the body is hidden AND mounted — its forms are in the DOM
+    const body = card.querySelector('[data-testid="chapter-body"]') as HTMLElement
+    expect(body.hasAttribute('hidden')).toBe(true)
+    expect(body.querySelector('[data-testid="chapter-title-form"]')).not.toBeNull()
+    expect(body.querySelectorAll('form').length).toBeGreaterThan(0)
+
+    // the toggle flips both
+    fireEvent.click(toggle)
+    const reopened = container.querySelector('[data-testid="chapter-toggle"]') as HTMLButtonElement
+    expect(reopened.getAttribute('aria-expanded')).toBe('true')
+    expect(reopened.getAttribute('data-state')).toBe('open')
+    expect((card.querySelector('[data-testid="chapter-body"]') as HTMLElement).hasAttribute('hidden'))
+      .toBe(false)
+  })
+
+  it('staged rows are never collapsed — they are the workspace', () => {
+    const { container } = renderPen()
+    const rows = container.querySelectorAll('[data-testid="staged-row"]')
+    expect(rows).toHaveLength(2)
+    for (const row of Array.from(rows)) {
+      expect(row.querySelector('[data-testid="chapter-toggle"]')).toBeNull()
+      // no hidden ancestor: the workspace stays open and readable
+      let node: HTMLElement | null = row as HTMLElement
+      while (node && node !== container) {
+        expect(node.hasAttribute('hidden'), 'no hidden ancestor').toBe(false)
+        node = node.parentElement
+      }
+    }
+
+    // a retired card folds exactly like an active one and carries its θ
+    const retired = renderPen({
+      skeleton: { sections: [{ ...sections[0], chapter: { ...branch, state: 'retired' } }, ...sections.slice(1)] },
+    })
+    const card = retired.container.querySelector('[data-testid="chapter-pen"]')!
+    expect(card.getAttribute('data-state')).toBe('retired')
+    expect((card.querySelector('[data-testid="chapter-toggle"]') as HTMLButtonElement).getAttribute('aria-expanded'))
+      .toBe('false')
+    expect(card.querySelector('[data-testid="chapter-body"]')!.hasAttribute('hidden')).toBe(true)
+    expect(card.querySelector('[data-testid="chapter-theta"]')).not.toBeNull()
+  })
+
+  it('no pen control is disabled by a count — on the operator turn only the choice guards and can_finalize disable', () => {
+    // SIXTY staged and SIXTY accepted — and on the operator's turn (this file
+    // mounts the pen without the page: the provider-less default, D13) the
+    // only disabled submit buttons are the two choice guards' kinds
+    const sixty = Array.from({ length: 60 }, (_, i) => ({
+      ...sections[0],
+      address: String(i + 1),
+      title: `chapter ${i + 1}`,
+      chapter: { position: i + 1, title: `chapter ${i + 1}`, state: 'active' as const },
+    }))
+    const { container } = renderPen({
+      skeleton: { sections: sixty },
+      terminus: { staged: 60, accepted: 60 },
+    })
+    const buttons = Array.from(container.querySelectorAll('button[type="submit"]')) as HTMLButtonElement[]
+    expect(buttons.length).toBeGreaterThan(60)
+    const disabled = buttons.filter((b) => b.disabled)
+    expect(disabled.length).toBeGreaterThan(0)
+    for (const b of disabled) {
+      expect(['Set the stance', 'Stage the chapter']).toContain((b.textContent ?? '').trim())
+    }
+    // every θ save holds the payload's own choice — none of them is disabled
+    const thetaSaves = buttons.filter((b) => (b.textContent ?? '').trim() === 'Set the θ')
+    expect(thetaSaves).toHaveLength(60)
+    expect(thetaSaves.every((b) => !b.disabled)).toBe(true)
+    // Finalize follows can_finalize — never the 60
+    expect(container.querySelector('[data-testid="finalize"]')!.hasAttribute('disabled')).toBe(false)
+    expect(container.querySelector('[data-testid="briefing-signal"]')!.textContent).toContain('60 staged')
   })
 })
