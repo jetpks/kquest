@@ -298,9 +298,9 @@ module Kquest
 
         zeros = Kquest::Queries::StatusSnapshot.new(conn: conn)
                     .status_fields(user_id: rig_user(quest_id), quest_id: quest_id)
-        raise GateFailure, "GRAPH_INVALID shape at the boundary (the three zeros)" if
+        raise GateFailure, "GRAPH_INVALID shape at the boundary (the zeros)" if
           zeros[:bare_claims].positive? || zeros[:unreferenced].positive? ||
-          zeros[:dual_arm_claims].positive?
+          zeros[:dual_arm_claims].positive? || zeros[:under_parented].positive?
 
         peak = @evidence.fetch(session_id).fetch(:transcript_bytes)
         window = conn[:llm_providers].where(name: "ladder-provider").get(:context_window)

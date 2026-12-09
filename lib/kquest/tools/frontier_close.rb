@@ -12,9 +12,12 @@ module Kquest
     # to the landed behavior) and the two VERDICT closures a light pass
     # writes when it files a three-valued note (undetermined | not-checkable)
     # — a verdict closure CARRIES its note (what was found and what was not;
-    # the grade likely / possible / not-diagnostic), a mechanism closure
-    # carries none (ck_frontier_closure_note is the biconditional; the
-    # refusals below keep every write on the lawful side of that CHECK).
+    # the grade likely / possible / not-diagnostic), a mechanism closure may
+    # carry an OPTIONAL note (operator ruling (a), I60 D7 — how the need was
+    # resolved, plus what was found; a blank note stores none, and
+    # ck_frontier_closure_note's re-cut keeps every unrepresentable shape
+    # unrepresentable; the refusals below keep every write on the lawful
+    # side of that CHECK).
     #
     # ADDRESSING A QUESTION (I48 `question-tree`; BRIEF §3, §6 L20): exactly
     # ONE of `claim=` (byte-identical behaviour, the pre-I48 meaning) or
@@ -28,8 +31,8 @@ module Kquest
     # unsatisfied, so the contract is SKIPPED — not satisfied by an invented
     # terminal and not enforced into a refusal that would make every
     # claim-less question permanently unclosable. What remains is the note
-    # law above: a verdict closure carries its note, a mechanism closure
-    # carries none.
+    # law above: a verdict closure carries its note, a mechanism closure may
+    # carry one.
     class FrontierClose < Base
       tool_name "frontier_close"
 
@@ -38,11 +41,26 @@ module Kquest
 
       parameters do
         {"type" => "object",
-         "properties" => {"claim" => {"type" => "string"},
-                          "question" => {"type" => "string"},
-                          "closure_type" => {"type" => "string",
-                                             "enum" => MECHANISM_CLOSURES + VERDICT_CLOSURES},
-                          "closure_note" => {"type" => "string"}},
+         "properties" => {
+           "claim" => {"type" => "string",
+                       "description" => "the claim whose open frontier entry closes — its K-alias (K12) or " \
+                                        "kb:claim: urn; exactly ONE of claim and question, never both"},
+           "question" => {"type" => "string",
+                          "description" => "the question's own alias (Q9) — the only address a question " \
+                                           "WITHOUT a subject claim has; exactly ONE of claim and question, never both"},
+           "closure_type" => {"type" => "string",
+                              "enum" => MECHANISM_CLOSURES + VERDICT_CLOSURES,
+                              "description" => "the decision procedure: found something → undetermined with " \
+                                               "closure_note (the grade likely | possible | not-diagnostic, what you " \
+                                               "found, what you did not); could not check → not-checkable with " \
+                                               "closure_note (why); answered by reading a fetched source → fetch; " \
+                                               "answered from the corpus or your own reasoning → internal; declined → " \
+                                               "refusal. Omitted, the closure is internal"},
+           "closure_note" => {"type" => "string",
+                              "description" => "REQUIRED for undetermined | not-checkable (a verdict closure IS " \
+                                               "its note); OPTIONAL for fetch | internal | refusal (what was found — " \
+                                               "stored with the closure); a blank note stores none"}
+         },
          "required" => []}
       end
 
@@ -68,10 +86,13 @@ module Kquest
           refuse("frontier_close", "closure-note-required", type: closure_type,
                  alias: reference) if note.empty?
         elsif MECHANISM_CLOSURES.include?(closure_type)
-          # A note on a mechanism closure would violate the biconditional —
-          # refused in-band with the next step, never a DB CHECK 500.
-          refuse("frontier_close", "closure-note-forbidden", type: closure_type,
-                 alias: reference) unless note.empty? || args[:closure_note].nil?
+          # Ruling (a), I60 D7: a mechanism closure MAY carry an optional
+          # note — how the need was resolved, plus what was found. A blank
+          # note is no note (stored NULL; the blank-but-non-null shape stays
+          # unrepresentable by ck_frontier_closure_note's re-cut). The
+          # landed CLOSURE-NOTE-FORBIDDEN refusal retired with the branch
+          # that raised it (the finding §3.1: 96 failures, 3 % recovery, the
+          # dominant recovery mislabelling answered questions undetermined).
         else
           # The schema's enum is the registry's teaching, not a gate (the
           # harness validates no enum — I20's relation-unknown precedent):
@@ -99,9 +120,10 @@ module Kquest
 
         conn[:frontier_entries].where(id: open[:id]).update(
           state: "closed", closed_at: Time.now, closure_type: closure_type,
-          closure_note: VERDICT_CLOSURES.include?(closure_type) ? note : nil
+          closure_note: note.empty? ? nil : note
         )
-        "#{claim_alias(claim)} frontier entry closed (#{closure_type})"
+        note.empty? ? "#{claim_alias(claim)} frontier entry closed (#{closure_type})" :
+                      "#{claim_alias(claim)} frontier entry closed (#{closure_type}) — note: #{note}"
       end
 
       # The question's own alias (I48): the same five closure types; the
@@ -122,9 +144,10 @@ module Kquest
 
         conn[:frontier_entries].where(id: position.fetch(:id)).update(
           state: "closed", closed_at: Time.now, closure_type: closure_type,
-          closure_note: VERDICT_CLOSURES.include?(closure_type) ? note : nil
+          closure_note: note.empty? ? nil : note
         )
-        "#{question_cell(position)} frontier entry closed (#{closure_type})"
+        base = "#{question_cell(position)} frontier entry closed (#{closure_type})"
+        note.empty? ? base : "#{base} — note: #{note}"
       end
 
       # The closure contract (L6): closing the LAST open entry must leave the

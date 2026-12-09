@@ -72,10 +72,17 @@ class QuestHandleTest < Minitest::Test
   ADDED_BY_I55 = [["fk_report_baselines_quest",
                    "FOREIGN KEY (quest_id, user_id) REFERENCES quests(id, user_id)"]].freeze
 
+  # I60 `first-try-tools` adds the search-results ledger with an ON DELETE
+  # CASCADE single-column FK (the briefing_turns / cap_records precedent):
+  # a quest delete removes its ledger rows by construction — none of the 19
+  # quest-deleting fixture teardowns needs an edit (§S5).
+  ADDED_BY_I60 = [["search_results_quest_id_fkey",
+                   "FOREIGN KEY (quest_id) REFERENCES quests(id) ON DELETE CASCADE"]].freeze
+
   def test_the_foreign_keys_referencing_quests_are_the_bases_set
-    assert_equal (base_quest_fk_set + ADDED_BY_I55).sort, live_quest_fk_set,
+    assert_equal (base_quest_fk_set + ADDED_BY_I55 + ADDED_BY_I60).sort, live_quest_fk_set,
                  "the set of foreign keys referencing quests is #{BASE}'s set plus exactly the " \
-                 "promise's — every other FK is unlisted-but-still-compared"
+                 "promise's and the ledger's — every other FK is unlisted-but-still-compared"
   end
 
   # ── the refusals ────────────────────────────────────────────────────────

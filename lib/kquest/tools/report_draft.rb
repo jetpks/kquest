@@ -15,9 +15,19 @@ module Kquest
 
       parameters do
         {"type" => "object",
-         "properties" => {"version" => {"type" => "string"},
-                          "section" => {"type" => "string"},
-                          "body" => {"type" => "string"}},
+         "properties" => {
+           "version" => {"type" => "string",
+                         "description" => "\"draft\" (this session's draft) or the draft's sequence number " \
+                                          "(\"2\"); an explicit version must name THIS session's unbound draft " \
+                                          "or a bound version (refused — bound versions never change)"},
+           "section" => {"type" => "string",
+                         "description" => "the section the report's shape names (e.g. \"findings\"); sections " \
+                                          "accumulate on the draft"},
+           "body" => {"type" => "string",
+                      "description" => "the section's markdown body, ≤ 20,000 chars per call — inline " \
+                                       "citation ordinals [^n] only (never transcribe hashes); " \
+                                       "synthesis-phase sessions only"}
+         },
          "required" => %w[section body]}
       end
 

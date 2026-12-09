@@ -35,7 +35,7 @@ module Kquest
         "source_grep"    => %w[src pattern ignore_case context].freeze,
         "source_list"    => %w[after].freeze,
         "web_search"     => %w[query max_results].freeze,
-        "web_fetch"      => %w[url save].freeze,
+        "web_fetch"      => %w[url result save].freeze,
         "retrieve"       => %w[query kinds limit quest model].freeze,
         "report_draft"   => %w[version section body].freeze,
         "report_bind"    => %w[version].freeze,

@@ -206,8 +206,8 @@ class PreviewBoundaryTest < Minitest::Test
 
     assert_equal :green, p.fetch(:verdict)
     assert p.fetch(:zeros_ok)
-    assert_equal({bare_claims: 0, unreferenced: 0, dual_arm_claims: 0},
-                 p.fetch(:zeros))
+    assert_equal({bare_claims: 0, unreferenced: 0, dual_arm_claims: 0, under_parented: 0},
+                 p.fetch(:zeros), "the fourth zero rides the preview (I60 D3)")
     assert_empty p.fetch(:crossed_rules)
     assert_nil p.fetch(:firing_rule)
     transition = p.fetch(:transition)

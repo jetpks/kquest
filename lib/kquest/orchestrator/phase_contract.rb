@@ -43,6 +43,19 @@ module Kquest
         "carrying BOTH a terminal AND derives_from edges — a claim " \
         "TERMINATES or DERIVES, never both (clear the terminal via claim_set first)".freeze
 
+      # THE PARENT-COUNT LAW (I60 D4 — amended 2026-12-08, operator ruling (b);
+      # a logged instrument change): the fourth zero rides BESIDE the frozen
+      # definitions — byte-identity is the one-definition law (I06-RS A4:
+      # this constant is "never re-word it"), so the new condition is its own
+      # constant, rendered right after the definitions in every home that
+      # prints them (status_surface, terminal_remediation, and
+      # RepairContract#zero_laws).
+      UNDER_PARENTED_LAW =
+        "under_parented = a claim whose derivation kind is synthesis or accumulation with " \
+        "FEWER than two derives_from parents — the kind asserts two or more lines " \
+        "(edge_add accepts the kind on a first parent and names the count; add the rest " \
+        "before the boundary, or re-declare restatement on the existing edge)".freeze
+
       # ── the turn-end three-zeros guard (I06-RS A4) ────────────────────
 
       # The remediation cap: quest-local (`process_config["phase.repair_teach_
@@ -87,10 +100,14 @@ module Kquest
 
         @repair_teaches += 1
         zeros = preview.fetch(:zeros)
+        defects = Kquest::Queries::DefectsBlock.call(conn: @conn,
+                                                     quest_id: @session.fetch(:quest_id))
         "REMEDIATION: the three-zeros sweep is RED at the phase boundary — " \
           "bare_claims=#{zeros[:bare_claims]} unreferenced=#{zeros[:unreferenced]} " \
-          "dual_arm_claims=#{zeros[:dual_arm_claims]}.\n" \
+          "dual_arm_claims=#{zeros[:dual_arm_claims]} under_parented=#{zeros[:under_parented]}.\n" \
           "DEFINITIONS: #{THREE_ZERO_DEFINITIONS}\n" \
+          "#{UNDER_PARENTED_LAW}\n" \
+          "#{defects}\n" \
           "REPAIR DIRECTIVE: repair the graph now with your tools; end the phase " \
           "only when all three zeros hold (remediation #{@repair_teaches}/" \
           "#{repair_teach_cap})"
@@ -373,11 +390,14 @@ module Kquest
         quest_status = snapshot.quest_fields(user_id: @session.fetch(:user_id),
                                              quest_id: @session.fetch(:quest_id),
                                              session_id: @session.fetch(:id))
+        defects = Kquest::Queries::DefectsBlock.call(conn: @conn,
+                                                     quest_id: @session.fetch(:quest_id))
         "STATUS: #{status.map { |k, v| "#{k}=#{v}" }.join(' ')}\n" \
           "QUEST_STATUS: #{quest_status.map { |k, v| "#{k}=#{v}" }.join(' ')}\n" \
           "#{zero_laws_text} DEFINITIONS: " \
-          "#{THREE_ZERO_DEFINITIONS}. The STATUS line above carries all three " \
-          "values — read them, do not guess them.\n" \
+          "#{THREE_ZERO_DEFINITIONS}. #{UNDER_PARENTED_LAW} The STATUS line above carries " \
+          "all three values — read them, do not guess them.\n" \
+          "#{defects}\n" \
           "BUDGETS: the quest's web_calls=/tokens=/spend_usd= lines are the QUEST's " \
           "cumulative spend ledger — shared across every phase, generous by " \
           "design, and NOT yours to ration. YOUR constraint is THIS session's " \

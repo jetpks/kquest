@@ -16,8 +16,9 @@ class StatusSnapshotQueryTest < Minitest::Test
   def test_parity_field_sets
     fields = @query.status_fields(user_id: @user_id, quest_id: @quest_id)
     assert_equal %w[bare_claims claims decompose_remaining dual_arm_claims evidence
-                    frontier_mass frontier_open unreferenced],
-                 fields.keys.map(&:to_s).sort
+                    frontier_mass frontier_open under_parented unreferenced],
+                 fields.keys.map(&:to_s).sort,
+                 "the fourth zero rides status_fields (I60 D3 — the ninth field)"
     q = @query.quest_fields(user_id: @user_id, quest_id: @quest_id, session_id: @session[:id])
     assert_equal %w[phase quest spend_cap spend_used tokens_cap tokens_used web_cap web_used
                     writer],

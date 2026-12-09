@@ -1,7 +1,9 @@
 ## node_get
 
-One CLAIM node by K-alias or urn (evidence E-ordinals are listed, never
-resolved here), with its in/out edges and field values.
+One node by its alias or urn — a CLAIM by K-alias or kb:claim: urn, or
+ONE EVIDENCE by its E-ordinal (as list label:"evidence" prints them) —
+with its edges and field values (the evidence render carries its
+source, byte range, reading, and the source's declared independence).
 
 ### canonical
 
@@ -20,7 +22,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/2026-11-
 ### refusal: evidence-id
 
 ```
-REFUSAL: EVIDENCE-ID: %{id} is an evidence ordinal, not a claim — node_get resolves CLAIMS (K-alias or kb:claim: urn); evidence nodes are listed with their byte ranges and readings: list %{route}
+REFUSAL: EVIDENCE-ID: %{id} is not an evidence of this quest — node_get reads a claim by K-alias or kb:claim: urn, or ONE evidence by its E-ordinal (as list label:"evidence" prints them); list the evidence and copy the ordinal
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/architecture/BACKLOG.md §A H10 (the 2026-11-30 audit: four of eleven UNKNOWN-NODE rows passed an E-ordinal to node_get)

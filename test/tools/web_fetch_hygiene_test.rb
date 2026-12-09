@@ -48,8 +48,19 @@ class WebFetchHygieneTest < Minitest::Test
 
   # ── H9: the empty-content classification ────────────────────────────────
 
+  # I60 D11: the served gate is a LEDGER lookup — these tests seed the hit a
+  # web_search would have minted so the url door is served (the gate's own
+  # clauses are first_try_web_test's).
+  def mint_hit(url, seq: 1)
+    conn[:search_results].insert(user_id: @user_id, quest_id: @quest_id, result_seq: seq,
+                                 search_seq: 1, ord: seq, url: url,
+                                 canonical_url: Kquest::Pipeline::CanonicalUrl.call(url),
+                                 title: "A page", created_session_id: @session[:id])
+  end
+
   def test_an_empty_reply_refuses_empty_fetch_and_saves_nothing
     url = "https://example.test/empty"
+    mint_hit(url)
     @mock.script([{type: :results, results: []}])
 
     assert_refusal("web_fetch", "empty-fetch",
@@ -64,6 +75,8 @@ class WebFetchHygieneTest < Minitest::Test
   end
 
   def test_an_empty_or_whitespace_text_refuses_and_saves_nothing
+    mint_hit("https://example.test/zero", seq: 1)
+    mint_hit("https://example.test/ws", seq: 2)
     @mock.script([
       {type: :results, results: [{url: "https://example.test/zero", title: "Zero", text: ""}]},
       {type: :results, results: [{url: "https://example.test/ws", title: "WS",
@@ -86,6 +99,7 @@ class WebFetchHygieneTest < Minitest::Test
 
   def test_through_the_real_harness_the_empty_fetch_audits_its_census_token
     url = "https://example.test/harness-empty"
+    mint_hit(url)
     @mock.script([{type: :results, results: []}])
 
     outcome = Sync { @harness.invoke(build_tool("web_fetch"), audit_name: "web_fetch",
@@ -103,6 +117,7 @@ class WebFetchHygieneTest < Minitest::Test
 
   def test_agenda_stage_inherits_the_borrowed_line_and_audits_its_own_tool
     url = "https://example.test/agenda-empty"
+    mint_hit(url)
     @mock.script([{type: :results, results: []}])
 
     produced = assert_raises(Kquest::Engine::Error) do
@@ -130,6 +145,7 @@ class WebFetchHygieneTest < Minitest::Test
 
   def test_an_empty_wire_title_is_synthesized_and_quoted_everywhere
     url = "https://example.test/page"
+    mint_hit(url)
     @mock.script([{type: :results, results: [{url: url, title: "", text: "the saved body"}]}])
 
     answer = execute_tool(@tool, url: url)
@@ -151,6 +167,8 @@ class WebFetchHygieneTest < Minitest::Test
   end
 
   def test_a_whitespace_title_and_a_json_null_title_are_synthesized_too
+    mint_hit("https://example.test/ws-title", seq: 101)
+    mint_hit("https://example.test/null-title", seq: 102)
     @mock.script([
       {type: :results, results: [{url: "https://example.test/ws-title", title: "   ",
                                   text: "body"}]},
@@ -189,6 +207,7 @@ class WebFetchHygieneTest < Minitest::Test
   end
 
   def test_a_given_non_blank_title_is_stored_verbatim
+    mint_hit("https://example.test/kept", seq: 103)
     @mock.script([{type: :results, results: [{url: "https://example.test/kept", title: "Wire",
                                               text: "body"}]}])
 
@@ -200,6 +219,7 @@ class WebFetchHygieneTest < Minitest::Test
   end
 
   def test_the_dedup_path_returns_the_stored_title
+    mint_hit("https://example.test/dedup", seq: 104)
     @mock.script([{type: :results, results: [{url: "https://example.test/dedup", title: "First",
                                               text: "same bytes"}]}])
     first = execute_tool(@tool, url: "https://example.test/dedup")
@@ -232,6 +252,7 @@ class WebFetchHygieneTest < Minitest::Test
     assert_equal "example.test · %E3%81note",
                  Kquest::Pipeline::FetchBody.synthesize_title(truncated)
 
+    mint_hit(latin1, seq: 105)
     @mock.script([{type: :results, results: [{url: latin1, title: "", text: "the saved body"}]}])
     outcome = Sync { @harness.invoke(build_tool("web_fetch"), audit_name: "web_fetch",
                                                               url: latin1) }
@@ -245,6 +266,7 @@ class WebFetchHygieneTest < Minitest::Test
     assert_nil row[:error_class]
 
     # the second door inherits the same composer (no terminal path either)
+    mint_hit(truncated, seq: 106)
     @mock.script([{type: :results, results: [{url: truncated, title: "", text: "agenda body"}]}])
     staged = Sync { @harness.invoke(build_tool("agenda_stage"), audit_name: "agenda_stage",
                                                                url: truncated) }

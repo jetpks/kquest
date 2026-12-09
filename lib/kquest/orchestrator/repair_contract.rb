@@ -55,11 +55,14 @@ module Kquest
           .compact.join("\n")
       end
 
-      # The three-zero DEFINITIONS — referenced from PhaseContract, never
+      # The zero DEFINITIONS — referenced from PhaseContract, never
       # re-worded (the one definition, three consumers: the phase prompt,
-      # this contract, the turn-end remediation message).
+      # this contract, the turn-end remediation message). The parent-count
+      # law rides BESIDE it (I60 D4 — the third home; the frozen constant is
+      # not re-worded).
       def zero_laws
-        "GRAPH ZERO LAWS: #{PhaseContract::THREE_ZERO_DEFINITIONS}"
+        "GRAPH ZERO LAWS: #{PhaseContract::THREE_ZERO_DEFINITIONS}. " \
+          "#{PhaseContract::UNDER_PARENTED_LAW}"
       end
 
       # The carried STOP MARKERS as provenance (the PhaseContract pattern
@@ -100,7 +103,13 @@ module Kquest
       def status_surface
         snapshot = Kquest::Queries::StatusSnapshot.new(conn: @conn)
         status = snapshot.status_fields(user_id: user_id, quest_id: quest_id)
-        "STATUS: #{status.map { |k, v| "#{k}=#{v}" }.join(' ')}"
+        defects = Kquest::Queries::DefectsBlock.call(conn: @conn, quest_id: quest_id)
+        # I60 D5: the repair prompt OPENS to the list of the claims it was
+        # asked to fix (the finding §8: thirteen claims read one at a time
+        # because the counts named no claim) — the block rides the STATUS
+        # surface while a zero is red, never a second composer.
+        base = "STATUS: #{status.map { |k, v| "#{k}=#{v}" }.join(' ')}"
+        defects ? "#{base}\n#{defects}" : base
       end
     end
   end

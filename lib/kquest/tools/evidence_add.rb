@@ -54,15 +54,38 @@ module Kquest
       parameters do
         {"type" => "object",
          "properties" => {
-           "src" => {"type" => "string"},
-           "byte_start" => {"type" => "integer"},
-           "byte_end" => {"type" => "integer"},
-           "reading" => {"type" => "string"},
-           "independence" => {"type" => "string", "enum" => INDEPENDENCE_KINDS},
-           "independence_of" => {"type" => "string"},
-           "relation" => {"type" => "string", "enum" => EVIDENCE_RELATIONS},
-           "supports_new" => {},
-           "supports" => {}
+           "src" => {"type" => "string",
+                     "description" => "the cited source — its C-id (C13) or kb:src: urn (source_list shows " \
+                                      "the staged corpus)"},
+           "byte_start" => {"type" => "integer",
+                            "description" => "the citation's start byte — copied EXACTLY from a served chunk " \
+                                             "parcel's [byte_start, byte_end) header (0 ≤ start < end ≤ snapshot " \
+                                             "bytes); never guessed"},
+           "byte_end" => {"type" => "integer",
+                          "description" => "the citation's end byte (exclusive) — copied exactly from a served " \
+                                           "chunk parcel header; a range a serving tool actually rendered to this quest"},
+           "reading" => {"type" => "string",
+                         "description" => "what this range says, in your own words — one sentence that " \
+                                          "SUPPORTS the claim it wires; never a verbatim copy of the text"},
+           "independence" => {"type" => "string", "enum" => INDEPENDENCE_KINDS,
+                              "description" => "a claim about how the CITED source could err, declared ONCE on " \
+                                               "its row: independent | derives-from | same-sphere | unknown; the two " \
+                                               "referencing kinds name their source — the one-argument form " \
+                                               "\"derives-from:C7\" carries the pair in one argument; an omitted " \
+                                               "independence never clobbers a declaration"},
+           "independence_of" => {"type" => "string",
+                                 "description" => "the OTHER source (what the cited source derives from or " \
+                                                  "shares a sphere with) — its C-id or kb:src: urn; NEVER the " \
+                                                  "cited source itself, never an evidence id (E<n>)"},
+           "relation" => {"type" => "string", "enum" => EVIDENCE_RELATIONS,
+                          "description" => "what the cited evidence does to every claim this call wires: " \
+                                           "supports (default) | contradicts | undercuts | explains-away"},
+           "supports_new" => {"description" => "fuse new claims in ONE call — a non-empty array of field " \
+                                               "objects [{\"text\":\"…\",\"terminal\":{\"type\":…,\"basis\":\"…\"}}]; " \
+                                               "a JSON-encoded string that parses is coerced"},
+           "supports" => {"description" => "existing claims this evidence wires — an array of K-aliases " \
+                                           "([\"K7\"]); a bare alias (\"K7\") is coerced to [\"K7\"]; re-issuing a " \
+                                           "cited range with supports attaches to the existing evidence node"}
          },
          "required" => ["src", "byte_start", "byte_end", "reading"]}
       end
@@ -71,6 +94,9 @@ module Kquest
 
       def execute(**args)
         coerced = []
+        # D9 (I60): fused entries carry the terminal shorthand's coercion
+        # notes out of the funnel (the create and attach paths append).
+        @fused_terminal_notes = []
         # The boundary rule parses ONCE; the detection runs on the ORIGINAL
         # value (the rehash below replaces the string with the parsed object).
         %i[terminal supports_new supports].each do |key|
@@ -109,7 +135,17 @@ module Kquest
         fused = validate_fused!(args[:supports_new])
         supports = args[:supports] || []
         if supports.is_a?(String)
-          refuse("evidence_add", "fused-shape")
+          # D8 (I60): the model's natural shape — a bare claim reference —
+          # coerces into the one-element array (the finding §3.5: 32
+          # FUSED-SHAPE failures, 12 % recovery); any other String keeps
+          # the frozen fused-shape refusal.
+          if supports.match(/\AK\d+\z/) || supports.start_with?("kb:claim:")
+            args[:supports] = [supports]
+            coerced << "supports:string→array"
+            supports = args[:supports]
+          else
+            refuse("evidence_add", "fused-shape")
+          end
         end
         # The attach predicate (ENTRY 3), computed ONCE before the funnel:
         # edges are requested iff the call carries `supports` refs or fused
@@ -246,9 +282,10 @@ module Kquest
           created = []
           new_claims = Array(fused).map do |entry|
             terminal = entry.is_a?(Hash) ? entry["terminal"] : nil
-            validate_terminal!(terminal)
+            object, shorthand_note = validate_terminal!(terminal, basis: entry.is_a?(Hash) ? entry["basis"] : nil)
+            @fused_terminal_notes << shorthand_note if shorthand_note
             text = entry.is_a?(Hash) ? entry["text"] : entry
-            cid, seq = create_claim!(text, terminal)
+            cid, seq = create_claim!(text, object)
             created << "K#{seq}"
             [cid, seq]
           end
@@ -294,6 +331,7 @@ module Kquest
         # allocation funnel.
         notes << dedup_note(rendered_candidates(check_dedup_for_fused(fused))) if fused&.any?
         notes.concat(coerced.map { |w| coercion_note(w) })
+        notes.concat(@fused_terminal_notes.compact.map { |w| coercion_note(w) })
         notes << overlap_note if overlap_note
         notes.compact!
         notes.empty? ? answer_base : "#{answer_base} #{notes.join(' ')}"
@@ -336,9 +374,10 @@ module Kquest
         created = []
         new_claims = Array(fused).map do |entry|
           terminal = entry.is_a?(Hash) ? entry["terminal"] : nil
-          validate_terminal!(terminal)
+          object, shorthand_note = validate_terminal!(terminal, basis: entry.is_a?(Hash) ? entry["basis"] : nil)
+          @fused_terminal_notes << shorthand_note if shorthand_note
           text = entry.is_a?(Hash) ? entry["text"] : entry
-          cid, seq = create_claim!(text, terminal)
+          cid, seq = create_claim!(text, object)
           created << "K#{seq}"
           [cid, seq]
         end
@@ -383,15 +422,32 @@ module Kquest
 
       # The call's relation and its independence declaration, validated in
       # the fixture order — all BEFORE any write. `relation` defaults to
-      # supports; `independence` outside the enum refuses, the two
-      # REFERENCING kinds (derives-from, same-sphere) require independence_of
-      # and the other two forbid it; independence_of resolves through the
-      # quest-scoped source lookup (an unknown reference raises the same
-      # never-raw UNKNOWN-SOURCE error the src lookup raises) and must name
-      # ANOTHER source. Returns [relation, declaration] where the
-      # declaration is nil when `independence` is omitted (the source row is
-      # never touched) and otherwise {kind:, of: <uuid or nil>}.
+      # supports. I60 D8 (amended 2026-12-08, a logged instrument change):
+      # `independence` accepts the ONE-ARGUMENT form `"<kind>:<C-id>"` for
+      # the two referencing kinds (the model's natural pairing — the finding
+      # §3.4), split here into the pair; a call carrying BOTH the embedded
+      # reference and an explicit independence_of refuses
+      # independence-of-invalid naming both. independence_of is validated
+      # under INDEPENDENCE-OF-INVALID ALONE (R3 — the renamed class over
+      # three located defects; UNKNOWN-SOURCE is never raised for it again):
+      # the cited source itself; an evidence id (located with its source
+      # when the ordinal resolves); a source not staged in this quest.
+      # Returns [relation, declaration] where the declaration is nil when
+      # `independence` is omitted (the source row is never touched) and
+      # otherwise {kind:, of: <uuid or nil>}.
       def resolve_corroboration_args!(source, src_ref, independence:, independence_of:, relation:)
+        # the one-argument form first: `"<referencing kind>:<C-id>"` splits
+        # into the pair; anything else goes to the enum refusal unchanged
+        if independence.is_a?(String) && (pair = independence.match(/\A(derives-from|same-sphere):(.+)\z/))
+          if independence_of && independence_of.to_s != pair[2]
+            refuse("evidence_add", "independence-of-invalid",
+                   src: src_ref,
+                   defect: "the call names two different sources (`#{pair[2]}` inside independence, " \
+                           "`#{independence_of}` in independence_of) — pass one")
+          end
+          independence_of = pair[2]
+          independence = pair[1]
+        end
         unless independence.nil? || INDEPENDENCE_KINDS.include?(independence)
           refuse("evidence_add", "independence-unknown", got: independence)
         end
@@ -409,20 +465,46 @@ module Kquest
 
         of_id = nil
         unless independence_of.nil?
-          referenced = Kquest::Queries.resolve_source(conn, user_id: user_id, quest_id: quest_id,
-                                                      ref: independence_of.to_s)
-          unless referenced
-            raise Kquest::Engine::Error.new(
-              Texts.refusal("source_read", "unknown-source", src: independence_of.to_s),
-              error_class: "UNKNOWN-SOURCE"
-            )
-          end
-          if referenced.fetch(:id) == source.fetch(:id)
-            refuse("evidence_add", "independence-of-self", src: src_ref)
-          end
-          of_id = referenced.fetch(:id)
+          of_id = resolve_independence_of!(source, src_ref, independence_of.to_s)
         end
         [relation || "supports", {kind: independence, of: of_id}]
+      end
+
+      # The referenced source, validated under INDEPENDENCE-OF-INVALID
+      # alone (R3): the cited source itself; an evidence ordinal (located
+      # with its source when the E-id resolves); a source not staged in
+      # this quest. Returns the referenced source's id.
+      def resolve_independence_of!(source, src_ref, ref)
+        if ref.match(/\AE\d+\z/)
+          defect = "`#{ref}` is an evidence id — independence_of names a SOURCE by its " \
+                   "C-id or kb:src: urn"
+          if (row = evidence_by_ordinal(ref.delete_prefix("E").to_i))
+            cited = conn[:sources].where(id: row.fetch(:source_id)).first
+            defect += " (#{ref} cites C#{Kquest::Queries.source_index(conn, user_id: user_id,
+                                                          quest_id: quest_id)
+                                                          .index { |r| r[:id] == row.fetch(:source_id) }.to_i + 1})" if cited
+          end
+          refuse("evidence_add", "independence-of-invalid", src: src_ref, defect: defect)
+        end
+        referenced = Kquest::Queries.resolve_source(conn, user_id: user_id, quest_id: quest_id, ref: ref)
+        if referenced.nil?
+          refuse("evidence_add", "independence-of-invalid", src: src_ref,
+                 defect: "`#{ref}` is not a source staged in this quest — source_list shows the staged corpus")
+        end
+        if referenced.fetch(:id) == source.fetch(:id)
+          refuse("evidence_add", "independence-of-invalid", src: src_ref,
+                 defect: "`#{ref}` names the cited source itself — independence_of is the OTHER source")
+        end
+        referenced.fetch(:id)
+      end
+
+      # The E-ordinal's reverse lookup (the dense rank's nth row in the
+      # (created_at, id) order — evidence_ordinal's own ranking).
+      def evidence_by_ordinal(n)
+        return nil if n < 1
+
+        conn[:evidence].where(user_id: user_id, quest_id: quest_id)
+                       .order(:created_at, :id).offset(n - 1).first
       end
 
       # The cited source's independence declaration — written ONLY as part

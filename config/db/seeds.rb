@@ -790,11 +790,12 @@ PHASE_TASK_TEXTS = {
   # precedent — verification.spot_check_n, assurance.poll_interval_s).
   "phase_task_text.remediate" =>
     [nil,
-     "REMEDIATE — the boundary's three-zeros sweep refused the previous " \
+     "REMEDIATE — the boundary's zeros sweep refused the previous " \
      "phase. THIS phase is ONE context window with ONE goal: clear the " \
      "VIOLATIONS block below honestly, and fix whatever else you find broken " \
      "while you are in the graph. K-names are the claims' quest_seq (the " \
-     "status tool lists the same three counts). (1) UNREFERENCED — a claim " \
+     "status tool lists the same counts AND the offending claims; the DEFECTS " \
+     "block above names each with its fix). (1) UNREFERENCED — a claim " \
      "with NO evidence anchor (claims need at least 1 evidence node before " \
      "the phase gate; derived claims too): anchor it with an evidence node " \
      "on a saved source — a reading you have READ (read or grep the passage " \
@@ -810,12 +811,20 @@ PHASE_TASK_TEXTS = {
      "surface clears the terminal arm (set the claim's terminal to null and " \
      "it derives) and carries no edge-removal tool — a claim that should " \
      "TERMINATE keeps its terminal, and you report the edge you could not " \
-     "remove. FIX WHAT YOU FIND with the same tools — a wrong terminal, a " \
+     "remove. (4) UNDER-PARENTED — a claim whose derivation kind is synthesis " \
+     "or accumulation carries FEWER than two derives_from parents, and the " \
+     "kind asserts two or more lines: add each remaining parent (one edge per " \
+     "line, the count named on the reply), or re-declare the existing edge " \
+     "restatement (a restatement derives from exactly one). FIX WHAT YOU FIND with the same tools — a wrong terminal, a " \
      "mis-derived edge, a duplicate claim, a mis-cited reading; never delete " \
      "or re-word a claim only to silence a zero. END the phase with a text " \
      "REPAIR SUMMARY: what changed, claim by claim (K-name, what you did, " \
      "why), then what you could not fix and why.",
      "I01 DR-32 (I30 `remediate`, ENTRY 2 of notes/plan-20261205T0842Z-suite-" \
+     "amended 2026-12-08 by I60 first-try-tools — a logged instrument change: " \
+     "the sweep's fourth condition (under_parented) joins the three zeros — " \
+     "operator ruling (b), arc 3 ENTRY 4. I01 DR-32 (I30 `remediate`, ENTRY 2 " \
+     "of notes/plan-20261205T0842Z-suite-" \
      "remediate-wall.md) — operator rulings 2026-12-05, verbatim: \"preferably " \
      "it clears the violation by referencing the unreferenced, un-bare-ing " \
      "the bare, and fixing whatever the third one is. but we should also give " \

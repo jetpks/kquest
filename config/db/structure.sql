@@ -523,7 +523,7 @@ CREATE TABLE public.frontier_entries (
     expansion_kind text,
     expansion_set_by text,
     expansion_reason text,
-    CONSTRAINT ck_frontier_closure_note CHECK ((COALESCE((closure_type = ANY (ARRAY['undetermined'::text, 'not-checkable'::text])), false) = ((closure_note IS NOT NULL) AND (closure_note ~ '\S'::text)))),
+    CONSTRAINT ck_frontier_closure_note CHECK ((((closure_type IS NULL) AND ((closure_note IS NULL) OR (NOT (closure_note ~ '\S'::text)))) OR (COALESCE((closure_type = ANY (ARRAY['fetch'::text, 'internal'::text, 'refusal'::text])), false) AND ((closure_note IS NULL) OR (closure_note ~ '\S'::text))) OR (COALESCE((closure_type = ANY (ARRAY['undetermined'::text, 'not-checkable'::text])), false) AND ((closure_note IS NOT NULL) AND (closure_note ~ '\S'::text))))),
     CONSTRAINT ck_frontier_closure_pair CHECK ((((state = 'proposed'::text) AND (closed_at IS NULL) AND (closure_type IS NULL)) OR ((state = 'open'::text) AND (closed_at IS NULL) AND (closure_type IS NULL)) OR ((state = 'closed'::text) AND (closed_at IS NOT NULL) AND (closure_type IS NOT NULL)))),
     CONSTRAINT ck_frontier_closure_type CHECK ((closure_type = ANY (ARRAY['fetch'::text, 'internal'::text, 'refusal'::text, 'undetermined'::text, 'not-checkable'::text]))),
     CONSTRAINT ck_frontier_entries_chapter_provenance CHECK ((((chapter_id IS NULL) AND (chapter_set_by IS NULL)) OR ((chapter_id IS NOT NULL) AND (chapter_set_by IS NOT NULL)))),
@@ -826,6 +826,29 @@ CREATE TABLE public.resource_grants (
 
 CREATE TABLE public.schema_migrations (
     filename text NOT NULL
+);
+
+
+--
+-- Name: search_results; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.search_results (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    quest_id uuid NOT NULL,
+    result_seq integer NOT NULL,
+    search_seq integer NOT NULL,
+    ord integer NOT NULL,
+    url text NOT NULL,
+    canonical_url text NOT NULL,
+    title text,
+    created_session_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_search_results_ord CHECK ((ord >= 1)),
+    CONSTRAINT ck_search_results_result_seq CHECK ((result_seq >= 1)),
+    CONSTRAINT ck_search_results_search_seq CHECK ((search_seq >= 1)),
+    CONSTRAINT ck_search_results_url CHECK ((url ~ '^https?://'::text))
 );
 
 
@@ -2029,6 +2052,14 @@ ALTER TABLE ONLY public.schema_migrations
 
 
 --
+-- Name: search_results search_results_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.search_results
+    ADD CONSTRAINT search_results_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: serve_receipts serve_receipts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2429,6 +2460,22 @@ ALTER TABLE ONLY public.report_versions
 
 
 --
+-- Name: search_results uq_search_results_quest_result; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.search_results
+    ADD CONSTRAINT uq_search_results_quest_result UNIQUE (quest_id, result_seq);
+
+
+--
+-- Name: search_results uq_search_results_quest_search_ord; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.search_results
+    ADD CONSTRAINT uq_search_results_quest_search_ord UNIQUE (quest_id, search_seq, ord);
+
+
+--
 -- Name: serve_receipts uq_serve_receipts_id_quest; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2759,6 +2806,13 @@ CREATE INDEX idx_resource_grants_grantee_user ON public.resource_grants USING bt
 --
 
 CREATE INDEX idx_resource_grants_grantee_workspace ON public.resource_grants USING btree (grantee_workspace_id);
+
+
+--
+-- Name: idx_search_results_quest_canonical_url; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_search_results_quest_canonical_url ON public.search_results USING btree (quest_id, canonical_url);
 
 
 --
@@ -3631,6 +3685,14 @@ ALTER TABLE ONLY public.workspaces
 
 
 --
+-- Name: search_results search_results_quest_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.search_results
+    ADD CONSTRAINT search_results_quest_id_fkey FOREIGN KEY (quest_id) REFERENCES public.quests(id) ON DELETE CASCADE;
+
+
+--
 -- PostgreSQL database dump complete
 --
 
@@ -3680,4 +3742,6 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261211100000_report_identity_handles.rb'),
 ('20261212090000_report_baselines.rb'),
 ('20261213090000_stop_dial_exits.rb'),
-('20261213100000_root_filing_stance.rb');
+('20261213100000_root_filing_stance.rb'),
+('20261214090000_closure_note_optional.rb'),
+('20261214100000_search_results_ledger.rb');

@@ -99,7 +99,14 @@ class TextsTest < Minitest::Test
     # 127 → 128 (I58 `pen-turn-and-fold`, ENTRY 2): harness.md gains
     # `turn-guard` — the operator's turn gate in the one funnel
     # (`OperatorWrite.write!` refuses off-turn), class TURN-GUARD.
-    assert_equal 128, Kquest::Tools::Texts.tool_names
+    # 128 → 127 (I60 `first-try-tools`, R3): TWO leave — edge_add's
+    # `lines-required` (unreachable: the first-parent edge is accepted, D2)
+    # and frontier_close's `closure-note-forbidden` (ruling (a): a mechanism
+    # closure may carry its optional note, D7); ONE joins — web_fetch's
+    # `url-not-served` (the served gate, D11); ONE is RENAMED — evidence_add's
+    # `independence-of-self` → `independence-of-invalid` (R3: ONE class over
+    # three located defects). Refusal texts 128 → 127; migrations 43 → 45.
+    assert_equal 127, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 
