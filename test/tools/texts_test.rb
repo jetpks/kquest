@@ -115,7 +115,12 @@ class TextsTest < Minitest::Test
     # I62 `attach-saved-sources` (R2): web_fetch's `url-not-served` text is
     # RE-WORDED in place (E28: two slots, three arms) — COUNT-NEUTRAL; 132
     # stands.
-    assert_equal 132, Kquest::Tools::Texts.tool_names
+    # 132 → 140 (I63 `wire-error-arm`, E33): EIGHT join — FOUR on each wire
+    # door's fixture (web_search.md and web_fetch.md): provider-rate-limited,
+    # provider-credential-rejected, provider-request-refused, provider-failed
+    # (R2 — distinct teachings, distinct classes; the audit census is the
+    # operator's instrument) — and NONE leave.
+    assert_equal 140, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 
