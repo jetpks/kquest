@@ -112,6 +112,9 @@ class TextsTest < Minitest::Test
     # NONE leave (the `## <key>` grammar's three named lines die with their
     # file's rewrite, inside these same files' re-aims). A LITERAL on the
     # fixtures by design — every future refusal moves this line.
+    # I62 `attach-saved-sources` (R2): web_fetch's `url-not-served` text is
+    # RE-WORDED in place (E28: two slots, three arms) — COUNT-NEUTRAL; 132
+    # stands.
     assert_equal 132, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end

@@ -98,18 +98,9 @@ module Kquest
           # The requesting quest's membership still registers (one source
           # serves many quests); the blobs are already durable (same urn
           # ⇒ same snapshot bytes).
-          register_membership!(conn, quest_id, existing[:id], user_id)
-          mint_complete_row!(conn, Kquest::Identity.uuid_v7, user_id, quest_id, phase_id,
-            idem_key, existing[:id]) unless conn[:embed_jobs].where(idem_key: idem_key).first
-          # The production wiring (plan ENTRY 1 §1) on the DEDUP path too —
-          # BEFORE the early return: a re-stage of a pre-fix source self-heals
-          # through the door (agenda_stage re-staging is legal where
-          # web_fetch's DUPLICATE-FETCH refusal is not); an already-chunked
-          # source's mint is the idem noop (J-IDEM).
-          chunk_job_id = mint_chunk_job!(conn, user_id: user_id, quest_id: quest_id,
-                                         phase_id: phase_id, source_id: existing[:id])
-          return {source_id: existing[:id], urn: urn, created: false,
-                  title: existing[:title], chunk_job_id: chunk_job_id}
+          return stage_existing(conn, existing: existing, user_id: user_id,
+                                quest_id: quest_id, phase_id: phase_id,
+                                urn: urn, idem_key: idem_key)
         end
 
         fetch_id = Kquest::Identity.uuid_v7
@@ -145,7 +136,7 @@ module Kquest
         source_id = row.fetch(:id)
         created = row.fetch(:fetched_at) == fetched_at
         register_membership!(conn, quest_id, source_id, user_id)
-        mint_complete_row!(conn, fetch_id, user_id, quest_id, phase_id, idem_key, source_id)
+        mint_fetch_row!(conn, fetch_id, user_id, quest_id, phase_id, idem_key, source_id)
         # The production wiring (plan ENTRY 1 §1): the source's chunk job is
         # minted in the SAME ingestion transaction — a fetched source is
         # chunkable the moment the door returns; zero hand-minted jobs.
@@ -153,6 +144,55 @@ module Kquest
                                        phase_id: phase_id, source_id: source_id)
         {source_id: source_id, urn: urn, created: created, title: title,
          chunk_job_id: chunk_job_id}
+      end
+
+      # THE EXISTING-BRANCH's own lines — the ONE copy (I62 D1): the
+      # membership (insert_ignore on the pk — the race's arbiter), the fetch
+      # bookkeeping row (the idem noop when the user's row is already there;
+      # the conflict-tolerant mint otherwise — mint_fetch_row!), and the
+      # chunk job (minted unless a pending/running/complete row pins the
+      # SOURCE-scoped key — chunk:<strategy>:src:<id>: a source chunked in
+      # ANY quest is chunked; an un-chunked one gets its job minted, D3).
+      # `register`'s existing branch calls it; the attach door runs the same
+      # lines in its own transaction.
+      def stage_existing(conn, existing:, user_id:, quest_id:, phase_id:, urn:, idem_key:)
+        register_membership!(conn, quest_id, existing[:id], user_id)
+        # The fetch bookkeeping row: the idem noop when the user's row is
+        # already there; the conflict-tolerant mint otherwise (D10's
+        # measured race — the loser degrades to the noop, never a raw class).
+        mint_fetch_row!(conn, Kquest::Identity.uuid_v7, user_id, quest_id, phase_id,
+                        idem_key, existing[:id]) unless conn[:embed_jobs].where(idem_key: idem_key).first
+        # The production wiring (plan ENTRY 1 §1) on the DEDUP path too —
+        # BEFORE the return: a re-stage of a pre-fix source self-heals
+        # through the door (agenda_stage re-staging is legal where
+        # web_fetch's DUPLICATE-FETCH refusal is not); an already-chunked
+        # source's mint is the idem noop (J-IDEM).
+        chunk_job_id = mint_chunk_job!(conn, user_id: user_id, quest_id: quest_id,
+                                       phase_id: phase_id, source_id: existing[:id])
+        {source_id: existing[:id], urn: urn, created: false,
+         title: existing[:title], chunk_job_id: chunk_job_id}
+      end
+
+      # THE ATTACH DOOR (I62 D1 — operator ruling E26 (1)): a URL the user
+      # already saved — in ANOTHER quest — becomes THIS quest's source from
+      # the SAVED snapshot row: ONE transaction over stage_existing's own
+      # lines (the membership, the fetch bookkeeping row, the chunk job),
+      # the chunk job pushed after the commit exactly as `call` does. The
+      # saved row is found by (user_id, canonical_url) — never by a derived
+      # urn (the urn hashes the snapshot; the row already carries it).
+      def attach(user_id:, source:, quest_id:, phase_id:,
+                 conn: Kquest::App["db.gateway"].connection)
+        urn = source.fetch(:urn)
+        idem_key = "fetch:#{user_id}:#{urn}"
+        result = conn.transaction do
+          stage_existing(conn, existing: source, user_id: user_id, quest_id: quest_id,
+                         phase_id: phase_id, urn: urn, idem_key: idem_key)
+        end
+        # The chunk job rides `call`'s own law: minted inside the
+        # transaction with `push: false` and pushed ONLY after the commit (a
+        # queue body must never run against an uncommitted row).
+        push_chunk_job(result[:chunk_job_id]) if result[:chunk_job_id]
+        result
       end
 
       # The title composer (I15 D1, BACKLOG H6): pure, module_function —
@@ -227,6 +267,31 @@ module Kquest
             .first
           nil
         end
+      end
+
+      # The fetch bookkeeping row, CONFLICT-TOLERANT on BOTH branches (I62
+      # D10 — the measured race): once web_fetch's served gate died, two
+      # racing calls of one never-saved url both reach the fresh path with
+      # the race window open — each racer's top-of-register check runs
+      # BEFORE its sources insert (which serializes the racers on the
+      # winner's uncommitted tuple), so the LOSER still walks the fresh
+      # path — and its unguarded bookkeeping insert hit
+      # uq_embed_jobs_idem_active (a raw Sequel::UniqueConstraintViolation
+      # aborting the whole ingestion, reproduced RED before the fix). The
+      # mint rides a SAVEPOINT and rescues the violation — the race's loser
+      # degrades to the idem noop (the winner's row IS the bookkeeping;
+      # nothing of our own to mint or push — the fetch already happened) —
+      # mint_chunk_job!'s own shape. The ONE mint_complete_row! call.
+      def mint_fetch_row!(conn, job_id, user_id, quest_id, phase_id, idem_key, source_id)
+        conn.transaction(savepoint: true) do
+          mint_complete_row!(conn, job_id, user_id, quest_id, phase_id, idem_key, source_id)
+        end
+        job_id
+      rescue Sequel::UniqueConstraintViolation
+        # The race's loser: the winner's committed row is the fetch
+        # bookkeeping. Re-select for the record; nothing to push.
+        conn[:embed_jobs].where(idem_key: idem_key).first
+        nil
       end
 
       # The post-commit push. Inside an Async reactor (both tool doors are —

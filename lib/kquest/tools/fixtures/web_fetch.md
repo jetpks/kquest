@@ -3,11 +3,17 @@
 Fetch + save: snapshot blob, `sources` row (content-addressed URN), and
 `quest_sources` membership in ONE transaction — the source is
 anchorable in the SAME session (auto-indexing; the agent never writes
-corpus state). Never re-fetch a saved URL. Address the page by EXACTLY
-ONE of `result:"SR<n>"` (a hit exactly as a web_search line served it —
-the alias wins when a url rides beside it, visibly) or `url:"…"` copied
-verbatim from a served line or page; an invented URL is refused before
-any network call.
+corpus state). A URL the user already saved is never fetched twice: one
+already staged in THIS quest refuses `duplicate-fetch` naming its C-id;
+one saved in ANOTHER quest is ATTACHED from the saved snapshot —
+`web_fetch: attached C<n> [kb:src:…] "<saved title>" N bytes from your
+saved snapshot — no network request — anchorable now (…)` — the same
+success line through the alias with `SR<n> →` in front. Address the page
+by `result:"SR<n>"` (a hit exactly as a web_search line served it — a
+non-blank alias wins when a url rides beside it, visibly) or `url:"…"`
+— any absolute http(s) address the fetch wire can reach (a search hit, a
+link followed from a fetched page, one you were given); a blank or null
+value is absent.
 
 ### canonical
 
@@ -44,10 +50,10 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/hermit-k
 ### refusal: url-not-served
 
 ```
-REFUSAL: URL-NOT-SERVED: %{located} was never served to you — models fabricate URLs, URL variants, and result ids; web_search for the target, then web_fetch a hit exactly as served: {"tool":"web_fetch","result":"SR<n>"} or {"tool":"web_fetch","url":"<a hit's url copied verbatim>"} — never a URL re-typed from memory
+REFUSAL: URL-NOT-SERVED: %{located} — %{defect}; result ids are copied from web_search lines (result:"SR<n>"), and url:"…" takes any absolute http(s) address the fetch wire can reach — a search hit, a link followed from a fetched page, one you were given: {"tool":"web_fetch","result":"SR<n>"} or {"tool":"web_fetch","url":"<an address>"}
 ```
 
-EVIDENCE: notes/finding-20261208T0630Z-failed-tool-calls-first-try.md §3.3 (the Qwen-class URL hallucinations: 148 of 265 EMPTY-FETCH calls had neither the URL nor its host served; operator ruling (d), §7)
+EVIDENCE: notes/ledger-20261208T0805Z-tech-debt-post-arc-4.md §E28 (operator ruling 2026-12-09T07:0xZ — the served gate retires; the class keeps its ADDRESSING arms) and §E26 (attach instead of refuse across quests); notes/finding-20261208T0630Z-failed-tool-calls-first-try.md §3.3 (the never-minted result id)
 
 ### refusal: empty-fetch
 
