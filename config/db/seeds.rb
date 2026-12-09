@@ -795,7 +795,7 @@ PHASE_TASK_TEXTS = {
      "VIOLATIONS block below honestly, and fix whatever else you find broken " \
      "while you are in the graph. K-names are the claims' quest_seq (the " \
      "status tool lists the same counts AND the offending claims; the DEFECTS " \
-     "block above names each with its fix). (1) UNREFERENCED — a claim " \
+     "block below names each with its fix). (1) UNREFERENCED — a claim " \
      "with NO evidence anchor (claims need at least 1 evidence node before " \
      "the phase gate; derived claims too): anchor it with an evidence node " \
      "on a saved source — a reading you have READ (read or grep the passage " \
