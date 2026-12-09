@@ -99,7 +99,12 @@ class WebFetchShapeSweepTest < Minitest::Test
   end
 
   def test_every_wrong_shape_lands_in_band_and_writes_nothing_partial
-    assert_equal 4, census_tokens.size, "web_fetch's census classes (no class joins or leaves)"
+    # 4 → 8 (I63 `wire-error-arm`, E33): the FOUR wire provider-error classes
+    # join web_fetch's census (rate-limited, credential-rejected,
+    # request-refused, failed) — none leaves. The 28 cells and every other
+    # assertion are unchanged: the wire classes are no argument shape's
+    # outcome, so no cell below moves.
+    assert_equal 8, census_tokens.size, "web_fetch's census classes (no class joins or leaves)"
 
     cells = []
     SWEEP_VALUES.each { |tag, value| cells << ["url × #{tag}", { url: value }] }

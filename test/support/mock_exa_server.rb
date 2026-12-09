@@ -21,6 +21,8 @@ require "json"
 # Scripting: pass a list of response specs, each either
 #   {type: :results, results: [{url:, title:, text:}, …]}  (HTTP 200)
 #   {type: :error, status: 429, message: "..."}            (HTTP error)
+#   {type: :raw, status:, content_type:, body:}            (any status, a raw body)
+#   {type: :hang}                                          (read, never answered)
 # A script-less connection gets a default empty results reply.
 class MockExaServer
   attr_reader :port, :requests, :request_logs
@@ -32,6 +34,7 @@ class MockExaServer
     @request_logs = Queue.new
     @script = []
     @template = []
+    @hanging = []
   end
 
   def script(response_specs)
@@ -58,6 +61,7 @@ class MockExaServer
   end
 
   def stop
+    @hanging.each { |io| io.close rescue nil }
     @server.close
     @accept_thread&.join(1)
   rescue IOError
@@ -115,6 +119,8 @@ class MockExaServer
     case spec[:type]
     when :error then respond_error(io, spec)
     when :results then respond_results(io, spec.fetch(:results))
+    when :raw then respond_raw(io, spec)
+    when :hang then respond_hang(io)
     end
   rescue Errno::EPIPE
     nil
@@ -135,5 +141,22 @@ class MockExaServer
     status = spec[:status] || 400
     io.write("HTTP/1.1 #{status} Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n" \
       "Content-Length: #{payload.bytesize}\r\n\r\n#{payload}")
+  end
+
+  # I63 `wire-error-arm` (D9): any status with a RAW body — a 2xx whose body
+  # the wire cannot read (an HTML page, an empty body), a JSON reply in the
+  # wrong shape. The length is computed from the body, never hard-coded.
+  def respond_raw(io, spec)
+    payload = spec.fetch(:body).to_s
+    io.write("HTTP/1.1 #{spec.fetch(:status)} OK\r\nContent-Type: #{spec.fetch(:content_type)}\r\n" \
+      "Connection: close\r\nContent-Length: #{payload.bytesize}\r\n\r\n#{payload}")
+  end
+
+  # I63 `wire-error-arm` (D9): the request is READ (it counts in the wire
+  # log) and NEVER answered — only the client's own deadline/cancel gets out;
+  # `stop` closes the hanging sockets so teardown never leaks them.
+  def respond_hang(io)
+    @hanging << io
+    sleep(0.2) until io.closed?
   end
 end

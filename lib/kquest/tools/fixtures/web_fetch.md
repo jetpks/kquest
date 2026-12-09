@@ -62,3 +62,35 @@ REFUSAL: EMPTY-FETCH: %{url} returned no content to the fetch wire (%{reason}) �
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/architecture/BACKLOG.md §A H9 (the 2026-11-30 census: Kquest::Pipeline::Error "the fetch wire returned no content" — the most frequent raw class, web_fetch and agenda_stage alike — promoted to a frozen refusal teaching the alternates)
+
+### refusal: provider-rate-limited
+
+```
+REFUSAL: PROVIDER-RATE-LIMITED: the web provider rate-limited the fetch (HTTP %{status}) — nothing was saved; wait before retrying the call once, or narrow it; meanwhile work the saved corpus: source_list, source_grep, source_read, retrieve — never cite an unfetched page
+```
+
+EVIDENCE: notes/ledger-20261208T0805Z-tech-debt-post-arc-4.md §E33 (the I62 judge's finding F1, `build/judge/I62-verdict.md` §8 — the wire's non-2xx arm wedged the reactor and raised a raw class; a rate limit is transient: the LLM side's FM-07 vocabulary, `test/engine/retry_governor_test.rb`)
+
+### refusal: provider-credential-rejected
+
+```
+REFUSAL: PROVIDER-CREDENTIAL-REJECTED: the web provider rejected its credential (HTTP %{status}) — an operator matter (the web provider's key), not yours; nothing was saved; every web call fails until the operator fixes the key: stop calling the web tools, work the saved corpus: source_list, source_grep, source_read, retrieve, and say so in your next line so the operator sees it
+```
+
+EVIDENCE: notes/ledger-20261208T0805Z-tech-debt-post-arc-4.md §E33 (a provider 401 raised a raw class — L13); the plan ENTRY 1c (an auth failure → the provider rejected the credential — an operator matter, not the model's)
+
+### refusal: provider-request-refused
+
+```
+REFUSAL: PROVIDER-REQUEST-REFUSED: the web provider refused the fetch (HTTP %{status}) — nothing was saved; the request itself is the defect: re-check that the url is exactly as served (a web_search hit's url copied verbatim, a link followed from a fetched page, one you were given) — never a re-typed or guessed variant; web_search for the target when unsure — never cite an unfetched page
+```
+
+EVIDENCE: notes/ledger-20261208T0805Z-tech-debt-post-arc-4.md §E33 (a provider 400 raised a raw class); the plan ENTRY 1c (a bad request — the request was refused; for a fetch, the url is what to re-check)
+
+### refusal: provider-failed
+
+```
+REFUSAL: PROVIDER-FAILED: the web provider failed or did not answer the fetch (%{status}) — nothing was saved; retry the call later; meanwhile work the saved corpus: source_list, source_grep, source_read, retrieve — never cite an unfetched page
+```
+
+EVIDENCE: notes/ledger-20261208T0805Z-tech-debt-post-arc-4.md §E33 (a provider 5xx, a refused connection, a host that does not resolve, a reply the wire cannot read — one teaching: the provider did not answer; the LLM side's FM-08 server_error vocabulary, `test/engine/retry_governor_test.rb`); `architecture/BACKLOG.md` §A H23
