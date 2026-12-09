@@ -188,7 +188,61 @@ module Kquest
       end
 
       def instructions
-        [task_text, topic_text, overlay_text, status_surface, boundary_state].compact.join("\n")
+        [task_text, topic_text, sections_block, overlay_text, status_surface,
+         boundary_state].compact.join("\n")
+      end
+
+      # ── part 1.4: the SECTIONS block (I61 `section-drafts`, R10/D11) ────
+      #
+      # The contract's LISTING of the report's outline — never a tool (the
+      # census stays 31). Read at phase start from the ONE section reader
+      # (`Queries::SectionDrafts`); each `report_draft` reply and the bind's
+      # counts update the model's picture in-turn. SYNTHESIS-phase prompts
+      # only (L12's other face — a verification prompt carries no SECTIONS
+      # line), and ABSENT — no heading, no blank line (I60's finding E) —
+      # when the quest has no sections and no unplaced drafts.
+      SECTIONS_CAP = 20
+
+      def sections_block
+        return nil unless @phase[:kind] == "synthesis"
+
+        reader = Kquest::Queries::SectionDrafts.new(conn: @conn)
+                 .call(quest_id: quest_id, user_id: @quest.fetch(:user_id))
+        return nil if reader[:sections].empty? && reader[:unplaced].empty?
+
+        lines = ["SECTIONS (the report's outline — draft each by address: " \
+                 "report_draft section:\"<address>\" deliverable:… working:…; " \
+                 "only the deliverable binds):"]
+        shown = reader[:sections].first(SECTIONS_CAP)
+        shown.each do |cell|
+          alias_part = cell[:question_seq] ? " (Q#{cell[:question_seq]})" : ""
+          lines << "#{cell[:address]} \"#{cell[:title]}\"#{alias_part} — #{section_state(cell)}"
+        end
+        lines << "(+#{reader[:sections].size - shown.size} more)" if reader[:sections].size > shown.size
+        unless reader[:unplaced].empty?
+          keys = reader[:unplaced].first(SECTIONS_CAP)
+                                   .map { |r| "\"#{r[:key]}\" r#{r[:revision]}" }
+          unplaced_line = "UNPLACED (staged under a key that is no section — re-issue by " \
+                          "address): #{keys.join(', ')}"
+          unplaced_line += " (+#{reader[:unplaced].size - keys.size} more)" if reader[:unplaced].size > keys.size
+          lines << unplaced_line
+        end
+        lines.join("\n")
+      end
+
+      # The state cell of the listing: `undrafted` | `drafted r<n>
+      # (deliverable[, working])` | `bound v<seq>` — the reader's precedence
+      # (accepted > bound > drafted) renders verbatim.
+      def section_state(cell)
+        case cell[:state]
+        when "bound"   then "bound v#{cell[:bound_version_seq]}"
+        when "accepted" then "accepted"
+        when "drafted"
+          regions = [cell[:deliverable] && "deliverable", cell[:working] && "working"].compact
+          "drafted r#{cell[:revision]} (#{regions.join(', ')})"
+        else
+          "undrafted"
+        end
       end
 
       # ── part 1.5: the topic (the 2026-11-28 shakedown fix) ─────────────

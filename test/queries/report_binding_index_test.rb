@@ -6,8 +6,8 @@ require_relative "../support/identity_fixtures"
 # I23 `citation-index` (I02 DR-19) — the citation index over a FRESH quest:
 # a briefing stages every source as `agenda`, and the index must read them
 # (the pre-amendment `role = 'citable'` predicate emptied it, so no `[^n]`
-# resolved while source_list rendered C1..Cn). Plus the two PURE located
-# values the finisher's refusals carry — `ReportBinding.located` (the place
+# resolved while source_list rendered C1..Cn). Plus the PURE alias marker
+# the finisher's refusals carry — `ReportBinding.alias_marker` (the marker
 # a token first appears) and `ReportBinding.alias_marker` (a graph alias in
 # citation position) — no connection, exercised on strings.
 class ReportBindingIndexTest < Minitest::Test
@@ -92,45 +92,6 @@ class ReportBindingIndexTest < Minitest::Test
                  "and per user"
   end
 
-  # ── the located value of the %{section} slot (pure) ────────────────────
-
-  TWO_SECTIONS = "\n## ch1-findings\nfirst section cites[^1].\n\n## ch2-claims\nsecond section cites[^99]."
-  REWRITTEN = "\n## front-matter\nthe lead cites[^1].\n\n## front-matter\nthe lead cites nothing now."
-
-  def test_located_names_the_section_where_the_token_first_appears
-    assert_equal 'in section "ch2-claims"', Kquest::Queries::ReportBinding.located(TWO_SECTIONS, "[^99]")
-    assert_equal 'in section "ch1-findings"', Kquest::Queries::ReportBinding.located(TWO_SECTIONS, "[^1]")
-  end
-
-  def test_located_matches_the_exact_token_never_a_prefix
-    body = "\n## ch1\nthirty[^30]\n\n## ch2\nthree[^3]"
-    assert_equal 'in section "ch2"', Kquest::Queries::ReportBinding.located(body, "[^3]"),
-                 "[^3] does not match inside [^30]"
-  end
-
-  def test_located_takes_a_model_written_heading_as_the_place
-    body = "\n## ch4-bernstein\nintro\n\n## 4.2 The politics argument\ncites[^7]"
-    assert_equal 'in section "4.2 The politics argument"', Kquest::Queries::ReportBinding.located(body, "[^7]"),
-                 "a level-2 heading the model wrote inside a body names the place the same way"
-  end
-
-  def test_located_says_when_a_key_is_written_more_than_once
-    assert_equal 'in section "front-matter" (that key is written 2× in this draft — ' \
-                 'report_draft appends a re-write, it never replaces)',
-                 Kquest::Queries::ReportBinding.located(REWRITTEN, "[^1]")
-  end
-
-  def test_located_says_so_when_the_store_cannot_attribute_the_token
-    assert_equal "in a draft that carries no section headings — the place cannot be named",
-                 Kquest::Queries::ReportBinding.located("a body someone stored without sections[^1]", "[^1]")
-    assert_equal "before the first section heading",
-                 Kquest::Queries::ReportBinding.located("front matter cites[^1]\n\n## ch1\nbody", "[^1]")
-  end
-
-  def test_located_never_omits_the_clause_when_the_body_does_not_carry_the_token
-    assert_equal "in this draft", Kquest::Queries::ReportBinding.located(TWO_SECTIONS, "[^5]")
-  end
-
   # ── the alias marker (pure) ─────────────────────────────────────────────
 
   def test_alias_marker_finds_the_first_graph_alias_in_citation_position
@@ -140,5 +101,21 @@ class ReportBindingIndexTest < Minitest::Test
     assert_equal "C3", Kquest::Queries::ReportBinding.alias_marker("source [^C3]")
     assert_nil Kquest::Queries::ReportBinding.alias_marker("numeric [^37] and a literal [^n] and [^note]")
     assert_nil Kquest::Queries::ReportBinding.alias_marker("E37 and K12 without marker syntax")
+  end
+
+  # I61 `section-drafts` (D8): ALIAS_MARKER gains the `kq:` arm — a question
+  # handle in citation position does not resolve and is refused with the
+  # landed class; `[^n]` and `[^note]` literals stay NON-markers.
+  def test_alias_marker_gains_the_kq_question_handle_arm
+    assert_equal "kq:quest-AbCdEfGh12:claim-AbCdEfGh12",
+                 Kquest::Queries::ReportBinding.alias_marker(
+                   "x [^kq:quest-AbCdEfGh12:claim-AbCdEfGh12] y"
+                 ), "the two-colon handle form"
+    assert_equal "kq:claim-AbCdEfGh12",
+                 Kquest::Queries::ReportBinding.alias_marker("x [^kq:claim-AbCdEfGh12] y"),
+                 "the one-colon handle form"
+    assert_nil Kquest::Queries::ReportBinding.alias_marker("a literal [^note] stays out"),
+                 "a non-numeric, non-marker label is never a citation marker"
+    assert_nil Kquest::Queries::ReportBinding.alias_marker("numeric [^37] stays out")
   end
 end

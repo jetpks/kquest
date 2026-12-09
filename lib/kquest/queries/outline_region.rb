@@ -33,9 +33,11 @@ module Kquest
     # from the body). TWO facts make it a machine document that cannot collide with
     # the writer's grammar:
     #
-    #   * no line of it starts with `## `, so `ReportBinding::SECTION_HEADING`
-    #     (`/^## (.+)$/` — `report_draft`'s own `## <key>` grammar) finds nothing in
-    #     it: a reader scanning the bound artifact sees only the writer's headings.
+    #   * no line of it starts with `## `, so no line of the region can forge a
+    #     section heading line of the composed body that follows it (I61: a
+    #     bound body's headings are the binder's own render — one line per
+    #     rendered section): a reader scanning the bound artifact sees only
+    #     the writer's headings.
     #   * the marker lines are the only non-JSON lines, each alone on its line, and
     #     the payload is `JSON.pretty_generate` of ONE hash in a FROZEN key order.
     #

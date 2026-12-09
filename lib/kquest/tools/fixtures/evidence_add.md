@@ -102,3 +102,11 @@ REFUSAL: RELATION-UNKNOWN: %{got} is not an evidence relation — relation is on
 ```
 
 EVIDENCE: schema-law (ck_evidence_edges_relation)
+
+### refusal: container-not-evidence
+
+```
+REFUSAL: CONTAINER-NOT-EVIDENCE: %{ref} names a section's working container — the container is notes and reasoning kept as provenance, never a source: a claim's evidence cites a staged source's bytes (src:"C<n>" or "kb:src:…" with a reading you have READ); reference claims in the container by their K<n> alias, never as evidence
+```
+
+EVIDENCE: I61 §G4 R9 (the container cannot mint claims — θ note §8.7's two failure modes; D13: ONE predicate in the one place src is parsed)

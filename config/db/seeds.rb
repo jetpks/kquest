@@ -753,6 +753,13 @@ PHASE_TASK_TEXTS = {
      "as source_list lists it (the source_list order IS the citation index: " \
      "one quest-wide table, never a per-section count and never an evidence " \
      "E<n>); imports explicitly marked, never silent, R-026/R-027). " \
+     "The report is written PER SECTION of the outline (a section is a " \
+     "surviving question — BRIEF §6 L21/L22): report_draft section:\"<the " \
+     "outline's dotted address>\" deliverable:<the prose that binds> " \
+     "working:<the working container — notes and reasoning, kept as " \
+     "provenance, never bound; it cannot mint claims>; the SECTIONS block " \
+     "below lists every address and its state; a revise omits the region it " \
+     "keeps. " \
      "FINISH CONDITION: this phase ENDS only with a STANDING BOUND version — " \
      "report_draft each section, then report_bind, and only then end with " \
      "your summary; a text-only ending before a version is bound is refused " \
@@ -771,7 +778,11 @@ PHASE_TASK_TEXTS = {
      "nowhere, so the correct refusal landed only after the attempt could " \
      "no longer be saved): the FINISH CONDITION sentence names binding a " \
      "standing version as the condition of finishing — every other clause " \
-     "is byte-identical"],
+     "is byte-identical; amended 2026-12-09 by I61 section-drafts, a logged " \
+     "instrument change (BRIEF §6 L21, L22, L25; θ note §2.7, §7.7): the " \
+     "report is drafted per section of the outline with the two regions L25 " \
+     "names — the free-form “## <key>” whole-report draft is gone; every " \
+     "other clause is byte-identical"],
   "phase_task_text.verification" =>
     [nil,
      "Path-checking (sample derivation paths; every assertion's path reaches " \

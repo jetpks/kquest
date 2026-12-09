@@ -21,6 +21,15 @@ class ProposalReaderCensusTest < Minitest::Test
   # §S2's table, as files: the row numbers each one serves.
   READERS = {
     "lib/kquest/queries/contracted_outline.rb"            => [1],
+    # I61 `section-drafts`, R2: the ONE section reader's position→id map for
+    # the chapter identity — the outline payload names a chapter by position
+    # and title only (chapter_facts carries no id). Ruled in flight (I61).
+    "lib/kquest/queries/section_drafts.rb"                 => [33],
+    # I61 `section-drafts`, §S2.6: the probe and the scripted quest MINT
+    # CHAPTER 1 (their scripted report_draft calls address the chapter's
+    # position). Ruled in flight (I61).
+    "lib/kquest/orchestrator/ladder.rb"                     => [33],
+    "script/scripted_quest_run.rb"                          => [33],
     "lib/kquest/queries/chapter_coverage.rb"              => [2, 3, 4, 9],
     "lib/kquest/queries/settle_queue.rb"                  => [5],
     "lib/kquest/queries/corroborate_queue.rb"             => [6],

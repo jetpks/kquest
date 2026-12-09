@@ -120,7 +120,8 @@ class OutlineRegionTest < Minitest::Test
                  "the interior is exactly the JSON, line for line"
     assert_equal [], text.to_s.scan(/^## /), "no `## ` anywhere in the document"
     # the writer's own heading reader finds nothing in it
-    assert_equal [], text.scan(Kquest::Queries::ReportBinding::SECTION_HEADING)
+    assert_equal [], text.scan(/^## .+/),
+                 "the writer's own heading grammar (a literal `## ` line) finds nothing in it"
   end
 
   # ── 2. extract's three laws ────────────────────────────────────────────
@@ -229,23 +230,27 @@ class OutlineRegionTest < Minitest::Test
     mint_quest
     ProposalFixtures.chapter(conn, user_id: @user_id, quest_id: @quest_id, position: 1,
                                    title: "the scope the operator accepted", state: "active")
+    ProposalFixtures.question(conn, user_id: @user_id, quest_id: @quest_id,
+                                    phase_id: synthesis_phase_id, need: "the filed question",
+                                    chapter_id: conn[:chapters].where(quest_id: @quest_id).first
+                                                     .fetch(:id))
     source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                               snapshot: "the cited span")
 
-    draft_and_bind(section: "the-question", body: "A claim [^1] anchored in the corpus.")
+    draft_and_bind(body: "A claim [^1] anchored in the corpus.")
 
     bound = bound_artifact
     assert_equal Region::BEGIN_MARKER, bound.lines.first.chomp, "the region is at offset 0"
     assert_equal 1, conn[:report_citations].where(report_version_id: @version_id).count,
-                 "the region contributes no ordinal: one citation for one `[^1]` in the DRAFT body"
+                 "the region contributes no ordinal: one citation for one `[^1]` in the deliverable"
     assert_equal source[:id], conn[:report_citations].where(report_version_id: @version_id).get(:source_id)
 
-    assert_equal "in section \"the-question\"",
-                 Kquest::Queries::ReportBinding.located(bound, "[^1]"),
-                 "the writer's own section key, with the region already at the head"
-    assert_equal ["the-question"],
-                 bound.scan(Kquest::Queries::ReportBinding::SECTION_HEADING).map(&:first),
-                 "the only heading in the artifact is the writer's"
+    # The bound body's headings are the binder's own render (one line per
+    # bound section, D15) — the region's need-shaped text forges nothing.
+    assert_equal ["## 1 the scope the operator accepted",
+                  "### 1.1 the filed question"],
+                 bound.lines.grep(/^\#{2,4} /).map(&:chomp),
+                 "the only headings in the artifact are the binder's render"
   end
 
   def test_a_need_carrying_ordinals_and_hashes_is_frozen_text_not_a_citation_or_a_refusal
@@ -260,7 +265,7 @@ class OutlineRegionTest < Minitest::Test
 
     # the draft body names ONE ordinal; the tree's need carries one too, plus a
     # transcribed-looking hash. Neither is in the draft body, so neither is scanned.
-    result = draft_and_bind(section: "the-question", body: "the prose [^1] of the section.")
+    result = draft_and_bind(body: "the prose [^1] of the section.")
     assert_includes result, "citations=1",
                     "no refusal for the region's `kb:src:abc`, and no citation for its `[^1]`"
 
@@ -271,9 +276,10 @@ class OutlineRegionTest < Minitest::Test
 
     bound = bound_artifact
     assert_includes bound, "kb:src:abc", "the need rides inside the frozen document as text"
-    assert_equal ["the-question"],
-                 bound.scan(Kquest::Queries::ReportBinding::SECTION_HEADING).map(&:first),
-                 "and it forges no heading — a JSON string is never a line"
+    assert_equal ["## 1 the scope",
+                  "### 1.1 a need with a newline ## a-heading [^1] and kb:src:abc"],
+                 bound.lines.grep(/^\#{2,4} /).map(&:chomp),
+                 "and it forges no heading — a JSON string is never a line (D15 collapses it)"
     # the frozen payload carries the need VERBATIM, inside the region
     payload = Region.parse(bound)
     assert_equal HOSTILE_NEED, payload[:sections].find { |s| s[:kind] == "question" }[:title]
@@ -320,10 +326,15 @@ class OutlineRegionTest < Minitest::Test
                               config: Kquest::Tools::DEFAULT_CONFIG, runner: nil)
   end
 
-  def draft_and_bind(section:, body:)
-    tool("report_draft").execute(section: section, body: body)
-    @version_id = conn[:report_versions].where(quest_id: @quest_id).first.fetch(:id)
-    tool("report_bind").execute
+  # I61 `section-drafts` (R3b): the helper drafts by ADDRESS — the world's
+  # filed question contracts to section 1.1 — and returns the BIND's reply
+  # (the version is minted AT the bind; its id is read after).
+  def draft_and_bind(section: "1.1", body:)
+    tool("report_draft").execute(section: section, deliverable: body)
+    reply = tool("report_bind").execute
+    @version_id = conn[:report_versions].where(quest_id: @quest_id)
+                                .order(Sequel.desc(:version_seq)).first.fetch(:id)
+    reply
   end
 
   def bound_artifact

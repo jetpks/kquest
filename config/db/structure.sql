@@ -853,6 +853,32 @@ CREATE TABLE public.search_results (
 
 
 --
+-- Name: section_drafts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.section_drafts (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    quest_id uuid NOT NULL,
+    section_question_id uuid,
+    section_chapter_id uuid,
+    stage_key text,
+    deliverable text DEFAULT ''::text NOT NULL,
+    working text,
+    revision integer NOT NULL,
+    accepted_at timestamp with time zone,
+    bound_version_id text,
+    created_session_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_section_drafts_one_identity CHECK (((((((section_question_id IS NOT NULL))::integer + ((section_chapter_id IS NOT NULL))::integer) + ((stage_key IS NOT NULL))::integer) = 1) AND ((stage_key IS NULL) OR (stage_key ~ '\S'::text)))),
+    CONSTRAINT ck_section_drafts_region CHECK (((deliverable ~ '\S'::text) OR (COALESCE(working, ''::text) ~ '\S'::text))),
+    CONSTRAINT ck_section_drafts_revision CHECK ((revision >= 1)),
+    CONSTRAINT ck_section_drafts_unaccepted CHECK ((accepted_at IS NULL))
+);
+
+
+--
 -- Name: serve_receipts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2060,6 +2086,14 @@ ALTER TABLE ONLY public.search_results
 
 
 --
+-- Name: section_drafts section_drafts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_drafts
+    ADD CONSTRAINT section_drafts_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: serve_receipts serve_receipts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2473,6 +2507,30 @@ ALTER TABLE ONLY public.search_results
 
 ALTER TABLE ONLY public.search_results
     ADD CONSTRAINT uq_search_results_quest_search_ord UNIQUE (quest_id, search_seq, ord);
+
+
+--
+-- Name: section_drafts uq_section_drafts_quest_chapter; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_drafts
+    ADD CONSTRAINT uq_section_drafts_quest_chapter UNIQUE (quest_id, section_chapter_id);
+
+
+--
+-- Name: section_drafts uq_section_drafts_quest_question; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_drafts
+    ADD CONSTRAINT uq_section_drafts_quest_question UNIQUE (quest_id, section_question_id);
+
+
+--
+-- Name: section_drafts uq_section_drafts_quest_stage; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_drafts
+    ADD CONSTRAINT uq_section_drafts_quest_stage UNIQUE (quest_id, stage_key);
 
 
 --
@@ -3557,6 +3615,46 @@ ALTER TABLE ONLY public.resource_grants
 
 
 --
+-- Name: section_drafts fk_section_drafts_bound_version; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_drafts
+    ADD CONSTRAINT fk_section_drafts_bound_version FOREIGN KEY (bound_version_id, quest_id) REFERENCES public.report_versions(id, quest_id);
+
+
+--
+-- Name: section_drafts fk_section_drafts_chapter; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_drafts
+    ADD CONSTRAINT fk_section_drafts_chapter FOREIGN KEY (section_chapter_id, quest_id) REFERENCES public.chapters(id, quest_id) ON DELETE CASCADE;
+
+
+--
+-- Name: section_drafts fk_section_drafts_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_drafts
+    ADD CONSTRAINT fk_section_drafts_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: section_drafts fk_section_drafts_question; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_drafts
+    ADD CONSTRAINT fk_section_drafts_question FOREIGN KEY (section_question_id, quest_id) REFERENCES public.frontier_entries(id, quest_id) ON DELETE CASCADE;
+
+
+--
+-- Name: section_drafts fk_section_drafts_session; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_drafts
+    ADD CONSTRAINT fk_section_drafts_session FOREIGN KEY (created_session_id, quest_id) REFERENCES public.sessions(id, quest_id);
+
+
+--
 -- Name: serve_receipts fk_serve_receipts_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3744,4 +3842,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261213090000_stop_dial_exits.rb'),
 ('20261213100000_root_filing_stance.rb'),
 ('20261214090000_closure_note_optional.rb'),
-('20261214100000_search_results_ledger.rb');
+('20261214100000_search_results_ledger.rb'),
+('20261215090000_section_drafts.rb');

@@ -158,6 +158,10 @@ module PipelineFixtures
     # I55 `frozen-artifact`: the promise FKs onto quests (composite) AND sessions,
     # so it goes before both — one line, grouped with the other reverse-FK deletes.
     conn[:report_baselines].where(user_id: user_id).delete
+    # I61 `section-drafts` (R7): the two no-action FKs (created_session_id,
+    # bound_version_id) make a draft row block the sessions delete — one line,
+    # before the block's FIRST sessions/report_versions delete.
+    conn[:section_drafts].where(user_id: user_id).delete
     conn[:sessions].where(user_id: user_id).delete
     conn[:phases].where(user_id: user_id).delete
     conn[:quests].where(user_id: user_id).delete

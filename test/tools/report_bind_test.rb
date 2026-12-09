@@ -4,9 +4,10 @@ require_relative "../support/tool_rig"
 require_relative "../support/identity_fixtures"
 require "stringio"
 
-# report_bind — the deterministic finalization pass (I02 §9, transcribed):
-# citation index, ordinal extraction, binding rows, footnote block, hash
-# scan, standing flip — ONE transaction; same inputs = byte-equal output.
+# report_bind — the mechanical binding gate (I02 §9 + I61 `section-drafts`):
+# the unbound DELIVERABLES bind in outline order, the version is MINTED at
+# the bind, the citation index/ordinals/binding rows/footnote block/hash
+# scan/standing flip ride ONE transaction; same inputs = byte-equal output.
 class ReportBindTest < Minitest::Test
   include ToolRig
 
@@ -16,11 +17,21 @@ class ReportBindTest < Minitest::Test
     mint
     conn[:phases].where(id: @session[:phase_id]).update(kind: "synthesis")
     @tool = build_tool("report_draft")
+    # The outline the address resolves against (chapter 1; a filed question
+    # → section 1.1) — I61 §G5: the helper drafts by ADDRESS.
+    chapter = conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id,
+                                     position: 1, title: "the scope")
+    conn[:frontier_entries].insert(
+      user_id: @user_id, quest_id: @quest_id, need: "the filed question",
+      uncertainty: 3, relevance: 3, state: "open",
+      spawned_by_phase_id: @session.fetch(:phase_id), chapter_id: chapter,
+      chapter_set_by: "model"
+    )
   end
 
   def draft_with_body(body)
-    execute_tool(@tool, section: "findings/one", body: body)
-    conn[:report_versions].where(quest_id: @quest_id).first
+    execute_tool(@tool, section: "1.1", deliverable: body)
+    conn[:section_drafts].where(quest_id: @quest_id).first
   end
 
   def test_bind_flips_standing_and_binds_ordinals
@@ -37,8 +48,11 @@ class ReportBindTest < Minitest::Test
     citations = conn[:report_citations].where(report_version_id: version[:id]).to_a
     assert_equal [1, 2], citations.map { |c| c[:ordinal] }.sort
     assert_equal s1[:id], citations.find { |c| c[:ordinal] == 1 }[:source_id]
-    assert_match(/\Areport_bind: version 1 bound — citations=2 ordinals dense footnote block rendered standing=true\z/,
+    assert_match(/\Areport_bind: version 1 bound — citations=2 ordinals dense footnote block rendered standing=true — sections=1 bound of 2 in the outline; unplaced drafts not bound: 0\z/,
                  answer)
+    assert_equal version[:id],
+                 conn[:section_drafts].where(quest_id: @quest_id).first[:bound_version_id],
+                 "the bound version is set on exactly the bound rows"
   end
 
   def test_binding_determinism_byte_equal
@@ -62,12 +76,12 @@ class ReportBindTest < Minitest::Test
     mint_source(snapshot: "a", added_at: Time.now - 60)
 
     # I23 (I02 DR-19 / I05 DR-15): the refusals carry the PLACE — the
-    # %{section} slot's located value (the ONE amended slot + its planted
-    # pin; class and every other slot byte-identical).
+    # %{section} slot's value names the section by ADDRESS + title (I61 R8:
+    # `in section 1.1 "<title>"`, never a heading scan).
     assert_refusal("report_bind", "ordinal-unbound",
-                   slots: {ordinal: "[^3]", section: 'in section "findings/one"',
+                   slots: {ordinal: "[^3]", section: 'in section 1.1 "the filed question"',
                            corpus: "holds 1 sources (ordinals 1..1)", imports: "holds 0 more"},
-                   planted: ["[^3]", "1 sources", 'first appears in section "findings/one"']) do
+                   planted: ["[^3]", "1 sources", "first appears in section 1.1"]) do
       execute_tool(build_tool("report_bind"))
     end
   end
@@ -91,8 +105,8 @@ class ReportBindTest < Minitest::Test
 
     # I23 (I02 DR-19 / I05 DR-15): the located %{section} value names the place.
     assert_refusal("report_bind", "import-unmarked",
-                   slots: {ordinal: "[^2]", section: 'in section "findings/one"'},
-                   planted: ["[^2]", 'first appears in section "findings/one"']) do
+                   slots: {ordinal: "[^2]", section: 'in section 1.1 "the filed question"'},
+                   planted: ["[^2]", "first appears in section 1.1"]) do
       execute_tool(build_tool("report_bind"))
     end
   end

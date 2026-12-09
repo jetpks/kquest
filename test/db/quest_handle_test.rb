@@ -79,10 +79,20 @@ class QuestHandleTest < Minitest::Test
   ADDED_BY_I60 = [["search_results_quest_id_fkey",
                    "FOREIGN KEY (quest_id) REFERENCES quests(id) ON DELETE CASCADE"]].freeze
 
+  # I61 `section-drafts` adds the table's tenant FK in the composite house
+  # shape WITH the cascade (R7 — the report_baselines shape plus the ledger's
+  # delete rule): a quest delete removes its drafts by construction, so none
+  # of the 18 quest-deleting fixture teardowns needs an edit (§G5's census).
+  ADDED_BY_I61 = [["fk_section_drafts_quest",
+                   "FOREIGN KEY (quest_id, user_id) REFERENCES quests(id, user_id) " \
+                   "ON DELETE CASCADE"]].freeze
+
   def test_the_foreign_keys_referencing_quests_are_the_bases_set
-    assert_equal (base_quest_fk_set + ADDED_BY_I55 + ADDED_BY_I60).sort, live_quest_fk_set,
+    assert_equal (base_quest_fk_set + ADDED_BY_I55 + ADDED_BY_I60 + ADDED_BY_I61).sort,
+                 live_quest_fk_set,
                  "the set of foreign keys referencing quests is #{BASE}'s set plus exactly the " \
-                 "promise's and the ledger's — every other FK is unlisted-but-still-compared"
+                 "promise's, the ledger's and the drafts' — every other FK is " \
+                 "unlisted-but-still-compared"
   end
 
   # ── the refusals ────────────────────────────────────────────────────────

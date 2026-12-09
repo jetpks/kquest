@@ -106,7 +106,13 @@ class TextsTest < Minitest::Test
     # `url-not-served` (the served gate, D11); ONE is RENAMED — evidence_add's
     # `independence-of-self` → `independence-of-invalid` (R3: ONE class over
     # three located defects). Refusal texts 128 → 127; migrations 43 → 45.
-    assert_equal 127, Kquest::Tools::Texts.tool_names
+    # 127 → 132 (I61 `section-drafts`): FIVE join — report_draft's
+    # `empty-draft`; report_bind's `nothing-to-bind`, `version-standing` and
+    # `phase-not-synthesis`; evidence_add's `container-not-evidence` — and
+    # NONE leave (the `## <key>` grammar's three named lines die with their
+    # file's rewrite, inside these same files' re-aims). A LITERAL on the
+    # fixtures by design — every future refusal moves this line.
+    assert_equal 132, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 
@@ -153,6 +159,18 @@ class TextsTest < Minitest::Test
                                               ordinal: "[^3]", section: 'in section "ch1"',
                                               corpus: "holds 2 sources (ordinals 1..2",
                                               imports: "holds 1 more")
+
+    # R11 (I61, ruled in seat): the VERSION-STANDING template lost its
+    # leading word — the slot alone carries the shared `"version <n>"`
+    # convention (VERSION-FROZEN and VERSION-NOT-DRAFT use it), so the
+    # render reads "version 1 is standing", never "version version 1".
+    line = frozen_refusal("report_bind", "version-standing")
+    assert_includes line, "%{version}"
+    refute_includes line, "version %{version} is standing",
+                   "the duplicated word is gone (the slot names the version)"
+    assert_equal line.gsub("%{version}") { "version 1" },
+                 Kquest::Tools::Texts.refusal("report_bind", "version-standing",
+                                              version: "version 1")
   end
 
   # The template law's mechanical sweep (I07): EVERY refusal class renders

@@ -52,6 +52,10 @@ class FinishRefusalTest < Minitest::Test
     @phase_id = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: kind,
                                      round_no: 1, attempt_no: 1, state: "running",
                                      started_at: Time.now)
+    # I61 `section-drafts` (§S2.6): the scripted report_draft calls address
+    # the chapter's position — chapter 1 joins the rig's quest.
+    conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: 1,
+                           title: "the finish rig's scope")
     conn[:llm_providers].delete
     conn[:llm_providers].insert(name: "finish-test-provider", base_url: @completions.url,
                                 api_key_ref: nil, model_id: "finish-test-model",
@@ -173,7 +177,7 @@ class FinishRefusalTest < Minitest::Test
     @completions.script([
       {type: :text, content: "an early read-flavoured ending"},             # turn 0: not terminal
       {type: :tool_use, tool_calls: [
-        {id: "fr1", name: "report_draft", arguments: {section: "The answer", body: "The body of the section."}}
+        {id: "fr1", name: "report_draft", arguments: {section: "1", deliverable: "The body of the section."}}
       ]},                                                                   # turn 1: REFUSED, then the REAL draft
       {type: :tool_use, tool_calls: [
         {id: "fr2", name: "report_bind", arguments: {version: "draft"}}
@@ -234,7 +238,7 @@ class FinishRefusalTest < Minitest::Test
       {type: :text, content: "ending 1"},
       {type: :text, content: "ending 2"},
       {type: :tool_use, tool_calls: [{id: "fr3", name: "report_draft",
-                                      arguments: {section: "S", body: "B"}}]},
+                                      arguments: {section: "1", deliverable: "B"}}]},
       {type: :tool_use, tool_calls: [{id: "fr4", name: "report_bind",
                                       arguments: {version: "draft"}}]},
       {type: :text, content: "now accepted"}
@@ -261,7 +265,7 @@ class FinishRefusalTest < Minitest::Test
       {type: :text, content: "an early read-flavoured ending"},
       {type: :text, content: "ending over the red graph"},
       {type: :tool_use, tool_calls: [
-        {id: "fr5", name: "report_draft", arguments: {section: "S", body: "B"}}
+        {id: "fr5", name: "report_draft", arguments: {section: "1", deliverable: "B"}}
       ]},
       {type: :tool_use, tool_calls: [
         {id: "fr6", name: "report_bind", arguments: {version: "draft"}}

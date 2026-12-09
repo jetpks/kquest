@@ -24,7 +24,7 @@ class ParameterDescriptionsTest < Minitest::Test
     "claim_add" => %w[text terminal basis chapter_position],
     "web_fetch" => %w[url result save],
     "web_search" => %w[query max_results],
-    "report_draft" => %w[version section body],
+    "report_draft" => %w[version section deliverable working],
     "claim_set" => %w[node fields text terminal],
     "node_get" => %w[node],
     "source_read" => %w[chunk]

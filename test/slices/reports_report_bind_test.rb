@@ -8,7 +8,8 @@ require_relative "../support/orchestrator_fixtures"
 # over the operator session's draft (citations → ordinals → report_citations
 # rows → footnote block → the standing flip INSIDE the tool's own
 # transaction, I02 §9); the tool's refusals apply verbatim, audited; the
-# no-draft case is a teaching 422 with an audited ok=false row (never a 500).
+# no-draft case is the tool's NOTHING-TO-BIND teaching 422 with an audited
+# ok=false row (never a 500, never a separate precondition — I61 R5).
 class ReportsReportBindTest < Minitest::Test
   include ActionTestHelper
 
@@ -18,7 +19,9 @@ class ReportsReportBindTest < Minitest::Test
     setup_db
     OmniAuth.config.test_mode = true
     @tenancy = OrchestratorFixtures.mint_tenancy(conn)
-    conn[:phases].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], kind: "synthesis")
+    @phase_id = conn[:phases].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                                     kind: "synthesis")
+    mint_outline
     sign_in_as_owner
     @source = OrchestratorFixtures.mint_source(conn, user_id: @tenancy[:user_id],
                                                quest_id: @tenancy[:quest_id],
@@ -33,6 +36,18 @@ class ReportsReportBindTest < Minitest::Test
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
+  # The outline the door's address resolves against (chapter 1; a filed
+  # question → section 1.1).
+  def mint_outline
+    chapter = conn[:chapters].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                                     position: 1, title: "the scope")
+    conn[:frontier_entries].insert(
+      user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], need: "the filed question",
+      uncertainty: 3, relevance: 3, state: "open", spawned_by_phase_id: @phase_id,
+      chapter_id: chapter, chapter_set_by: "model"
+    )
+  end
+
   Owner = Struct.new(:id, :github_uid, :username, :name, :email, :avatar_url, keyword_init: true)
 
   def sign_in_as_owner
@@ -43,7 +58,7 @@ class ReportsReportBindTest < Minitest::Test
 
   def test_the_binding_pass_flips_standing_inside_the_tools_own_transaction
     post("/quests/#{@tenancy[:quest_id]}/report/draft",
-         params: {section: "the question", body: "a claim [^1] anchored in the corpus."})
+         params: {section: "1.1", deliverable: "a claim [^1] anchored in the corpus."})
     status, = post("/quests/#{@tenancy[:quest_id]}/report/bind", params: {})
     assert_equal 302, status
     version = conn[:report_versions].where(quest_id: @tenancy[:quest_id]).first
@@ -63,7 +78,8 @@ class ReportsReportBindTest < Minitest::Test
   def test_no_draft_is_a_teaching_422_with_an_audited_ok_false_row
     status, _, body = post("/quests/#{@tenancy[:quest_id]}/report/bind", params: {})
     assert_equal 422, status
-    assert_match(/no draft version to bind/, Array(body).join)
+    assert_match(/REFUSAL: NOTHING-TO-BIND: no section of this quest carries an unbound deliverable/,
+                 Array(body).join, "the tool's teaching line IS the 422 (R5)")
     session = Kquest::Ui::OperatorWrite.current_session(conn, quest_id: @tenancy[:quest_id])
     refute_nil session, "the session opened on demand even for the refusal"
     audit = conn[:tool_calls].where(session_id: session[:id], tool: "report_bind", ok: false).first
@@ -72,16 +88,15 @@ class ReportsReportBindTest < Minitest::Test
 
   def test_the_hash_transcription_refusal_applies_verbatim
     post("/quests/#{@tenancy[:quest_id]}/report/draft",
-         params: {section: "the question", body: "a claim citing kb:claim:abc123 directly."})
+         params: {section: "1.1", deliverable: "a claim citing kb:claim:abc123 directly."})
     status, _, body = post("/quests/#{@tenancy[:quest_id]}/report/bind", params: {})
     assert_equal 422, status
     assert_includes Array(body).join, "REFUSAL", "the tool's hash-transcription law verbatim"
     session = Kquest::Ui::OperatorWrite.current_session(conn, quest_id: @tenancy[:quest_id])
     refusal = conn[:tool_calls].where(session_id: session[:id], tool: "report_bind", ok: false).first
     refute_nil refusal
-    assert conn[:report_versions].where(quest_id: @tenancy[:quest_id]).first[:standing].nil? ||
-           conn[:report_versions].where(quest_id: @tenancy[:quest_id]).first[:standing] == false,
-           "nothing stands behind the refusal"
+    assert_empty conn[:report_versions].where(quest_id: @tenancy[:quest_id]),
+                 "nothing stands behind the refusal — no version was ever minted (R4)"
   end
 
   def test_non_owner_is_404

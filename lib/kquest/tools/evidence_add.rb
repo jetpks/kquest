@@ -119,6 +119,15 @@ module Kquest
           raise ArgumentError, "evidence_add requires src, byte_start, byte_end, reading"
         end
 
+        # A section's WORKING CONTAINER is provenance, never evidence (I61
+        # `section-drafts` R9): the ONE predicate in the one place `src` is
+        # parsed refuses it BEFORE the source lookup and before any write —
+        # the reads keep their landed UNKNOWN-SOURCE class (D13: one
+        # predicate, so the tools cannot drift).
+        if Fields.container_reference?(src_ref.to_s)
+          refuse("evidence_add", "container-not-evidence", ref: src_ref.to_s)
+        end
+
         source = Kquest::Queries.resolve_source(conn, user_id: user_id, quest_id: quest_id, ref: src_ref.to_s)
         unless source
           raise Kquest::Engine::Error.new(

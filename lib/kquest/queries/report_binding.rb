@@ -57,9 +57,15 @@ module Kquest
           .to_a
       end
 
-      # The import manifest (the synthesis phase's result.imports).
-      def import_manifest(version_row)
-        phase = @conn[:phases].where(id: version_row.fetch(:synthesis_phase_id)).first
+      # The import manifest (the synthesis phase's result.imports). The phase
+      # is the version row's own `synthesis_phase_id` — or, when called with
+      # NO version row (the ONE section reader's `citations_resolve` pass),
+      # the caller's `phase_id:` (the quest's newest synthesis phase, or nil:
+      # the manifest is then empty). The landed call shape and output are
+      # unchanged for version-row callers.
+      def import_manifest(version_row, phase_id: nil)
+        id = version_row ? version_row[:synthesis_phase_id] : phase_id
+        phase = id && @conn[:phases].where(id: id).first
         return [] unless phase && phase.fetch(:result)
 
         Array(phase.fetch(:result)).filter_map do |entry|
@@ -72,10 +78,11 @@ module Kquest
 
       # The deterministic pass over one body. Returns {citations:,
       # footnote_block:, body_sha256:}; inserts nothing — the caller (the
-      # tool) opens the ONE transaction.
-      def bind(user_id:, quest_id:, version_row:, body:)
+      # tool) opens the ONE transaction. `version_row` may be nil with the
+      # manifest's phase passed as `phase_id:` (the reader's resolve pass).
+      def bind(user_id:, quest_id:, version_row: nil, body:, phase_id: nil)
         index = citation_index(user_id: user_id, quest_id: quest_id)
-        manifest = import_manifest(version_row)
+        manifest = import_manifest(version_row, phase_id: phase_id)
         ordinals = body.scan(ORDINAL_TOKEN).map(&:first).map(&:to_i).sort.uniq
 
         citations = ordinals.map do |n|
@@ -105,57 +112,19 @@ module Kquest
       # ── the located values of the finisher's refusals (I02 DR-19) ────────
       # Pure functions of a draft body — no connection, no write.
 
-      # A graph ALIAS in citation position ([^E37], [^K12], [^C3]): a marker
-      # the pass cannot bind. ORDINAL_TOKEN extracts `[^n]` only, so the
-      # numeric grammar SKIPS an alias marker and the numeric tokens would
-      # bind standing beside it — never-silent (R-027) forbids that: the tool
-      # refuses it before the pass. Returns the alias ("E37") of the FIRST
-      # marker in the body, or nil.
-      ALIAS_MARKER = /\[\^([EKC][0-9]+)\]/.freeze
+      # A graph ALIAS in citation position ([^E37], [^K12], [^C3]) or a
+      # QUESTION HANDLE ([^kq:…], the ledger's grammar — D8's `kq:` arm): a
+      # marker the pass cannot bind. ORDINAL_TOKEN extracts `[^n]` only, so
+      # the numeric grammar SKIPS an alias marker and the numeric tokens
+      # would bind standing beside it — never-silent (R-027; I02 DR-19)
+      # forbids that: the tool refuses it before the pass. `[^n]` and
+      # `[^note]` literals stay NON-markers (the landed law). Returns the
+      # marker text ("E37", "kq:quest-AbCdEfGh12:claim-AbCdEfGh12") of the
+      # FIRST marker in the body, or nil.
+      ALIAS_MARKER = /\[\^((?:[EKC][0-9]+)|(?:kq:{1,2}[^\]\s]+))\]/.freeze
 
       def self.alias_marker(body)
         body[ALIAS_MARKER, 1]
-      end
-
-      # The section heading report_draft writes for every section key
-      # ("\n## <key>\n<body>", one per call).
-      SECTION_HEADING = /^## (.+)$/.freeze
-
-      # The %{section} slot's LOCATED value for a citation token in a draft
-      # body — WHERE the token first appears (I02 DR-19; the slot is named
-      # for what it accepts, ruling C): `in section "<key>"`, the nearest
-      # `## ` heading at or before its first occurrence (report_draft's own
-      # section key; a heading the model wrote inside a body reads the same
-      # way — both name a place the writer can find). A key written more
-      # than once says so: report_draft APPENDS a re-written key and never
-      # replaces it — the crypto synthesis re-wrote six chapters twice
-      # against that and could not see why the first copy still refused. A
-      # body the store cannot attribute says so in one clause — never a
-      # silent omission.
-      def self.located(body, token)
-        at = body.index(token)
-        return "in this draft" unless at
-
-        headings = []
-        pos = 0
-        while (m = SECTION_HEADING.match(body, pos))
-          headings << m
-          pos = m.end(0)
-        end
-        return "in a draft that carries no section headings — the place cannot be named" if headings.empty?
-
-        before = headings.select { |m| m.begin(0) <= at }
-        return "before the first section heading" if before.empty?
-
-        key = before.last[1].strip
-        writes = headings.count { |m| m[1].strip == key }
-        repeat = if writes > 1
-                   " (that key is written #{writes}× in this draft — " \
-                     "report_draft appends a re-write, it never replaces)"
-                 else
-                   ""
-                 end
-        "in section \"#{key}\"#{repeat}"
       end
 
       # The footnote block (deterministic; fetched = date-granular, I02 §9).
