@@ -37,6 +37,15 @@ module Kquest
     # disagree; the unplaced list in `(created_at, id)` order with its own
     # cap and `unplaced_more:`.
     class SectionDrafts
+      # I64 R3/D6: the accept-loop cap's CODE FALLBACK — ONE home (the runner's
+      # GuardValues constant is its ALIAS; a reader that names the runner's
+      # nested constant is a NameError wherever the runner is not loaded).
+      # The seeded `quest.section_review_max_rounds` row is the operator's
+      # handle and a quest's process_config override wins over both; the read
+      # is TOTAL over a bad override (a non-Integer or < 1 reads this).
+      SECTION_REVIEW_MAX_ROUNDS_DEFAULT = 3
+      SECTION_REVIEW_MAX_ROUNDS_KEY = "quest.section_review_max_rounds".freeze
+
       def initialize(conn:)
         @conn = conn
       end
@@ -108,6 +117,8 @@ module Kquest
           row = attached[i]
           deliverable = row && row[:deliverable].to_s
           working = row && row[:working].to_s
+          open = row ? open_defects(quest_id).fetch(row[:id], []) : []
+          rounds = row ? review_rounds(quest_id, cell[:address]) : 0
           {
             address: cell[:address],
             level: cell[:level],
@@ -129,8 +140,30 @@ module Kquest
             working: !working.nil? && !working.strip.empty?,
             revision: row && row[:revision],
             bound_version_seq: bound_version_seq(row),
-            citations_resolve: resolve.call(row && row[:deliverable])
+            citations_resolve: resolve.call(row && row[:deliverable]),
+            # I64 R1/D2/R8 — the loop's facts: the OPEN list of the draft row,
+            # the section's defect rounds (verification phases whose scoped
+            # section is this address and whose verdict on it is defects),
+            # the escalation flag against the effective cap, and the revision
+            # an acceptance froze. An undrafted cell carries the zero shapes.
+            defects_open: open.size,
+            review_rounds: rounds,
+            escalated: open.size.positive? && rounds >= max_rounds(quest_id),
+            accepted_revision: row && row[:accepted_at] ? row[:revision] : nil
           }
+        end
+
+        # The loop's totals over the WHOLE outline (§G4 D-T — the partition
+        # is TOTAL): every PLACED draft with a non-empty deliverable and no
+        # acceptance is owed exactly one of revise / review. to_revise: an
+        # open defect stands against the draft's CURRENT revision; to_review:
+        # every other one (never reviewed, or a stale list the next arm
+        # supersedes).
+        owed = cells.select { |c| c[:deliverable] && c[:state] != "accepted" }
+        to_revise = owed.count do |c|
+          open_defects(quest_id).fetch(c[:row_id], []).any? do |d|
+            d[:draft_revision] == c[:revision]
+          end
         end
 
         {
@@ -146,7 +179,9 @@ module Kquest
             with_deliverable: cells.count { |c| c[:deliverable] },
             working_only: cells.count { |c| c[:working] && !c[:deliverable] },
             unplaced: unplaced.size,
-            orphaned: orphaned.size
+            orphaned: orphaned.size,
+            to_revise: to_revise,
+            to_review: owed.size - to_revise
           },
           unplaced: unplaced.sort_by { |r| [r[:created_at], r[:id]] }.first(cap).map do |row|
             {
@@ -170,7 +205,78 @@ module Kquest
         }
       end
 
+      # The section's defect rounds (I64 R8; F1 REPAIR — one verdict, one
+      # round for EVERY section, the supervisor's ruling): this quest's
+      # verification phases whose verdict ON the address is `defects` — the
+      # verdicts map's entry, else the round's own verdict WHEN its
+      # verdict_section names the address. A defects verdict recorded inside
+      # a round SCOPED TO ANOTHER SECTION (the off-task verdict, D7's
+      # verdicts map) counts for the section it judges — never for the
+      # section the round was scoped to. Read as TEXT and JSON-parsed (the
+      # jsonb→ruby typing varies by connection).
+      def review_rounds(quest_id, address)
+        scoped_verifications(quest_id).count do |sv|
+          verdicts = sv["verdicts"].is_a?(Hash) ? sv["verdicts"] : {}
+          verdict = if verdicts.key?(address)
+                      verdicts[address]
+                    elsif sv["verdict_section"] == address
+                      sv["verdict"]
+                    end
+          verdict == "defects"
+        end
+      end
+
       private
+
+      # The OPEN list per draft row (resolved_at IS NULL) — the loop's fact
+      # (I64 D2); each entry carries its draft_revision so the totals can
+      # partition revise/review. One query per call, grouped by draft id.
+      def open_defects(quest_id)
+        @open_defects ||= {}
+        @open_defects[quest_id] ||= @conn[:section_defects]
+                                    .where(quest_id: quest_id, resolved_at: nil)
+                                    .select(:section_draft_id, :draft_revision)
+                                    .to_a
+                                    .group_by { |r| r[:section_draft_id] }
+      end
+
+      def scoped_verifications(quest_id)
+        @scoped_verifications ||= {}
+        @scoped_verifications[quest_id] ||= @conn[:phases]
+                                            .where(quest_id: quest_id, kind: "verification")
+                                            .select(Sequel.lit("result::text AS result_text"))
+                                            .to_a.filter_map do |r|
+          next unless r[:result_text]
+
+          JSON.parse(r[:result_text])["section_review"]
+        rescue JSON::ParserError
+          nil
+        end.compact
+      end
+
+      # The EFFECTIVE cap (I64 D6): the quest's process_config override, else
+      # the seeded row, else SECTION_REVIEW_MAX_ROUNDS_DEFAULT — TOTAL over a
+      # bad override (a non-Integer or < 1 reads the default; the landed
+      # resume door validates object-ness only).
+      def max_rounds(quest_id)
+        @max_rounds ||= {}
+        @max_rounds[quest_id] ||= begin
+          override = begin
+            cfg = @conn[:quests].where(id: quest_id)
+                                .get(Sequel.lit("process_config::text"))
+            cfg && JSON.parse(cfg)[SECTION_REVIEW_MAX_ROUNDS_KEY]
+          rescue JSON::ParserError
+            nil
+          end
+          seeded = @conn[:tool_config].where(key: SECTION_REVIEW_MAX_ROUNDS_KEY).get(:num_value)
+          n = begin
+            Integer(override || seeded || SECTION_REVIEW_MAX_ROUNDS_DEFAULT)
+          rescue StandardError
+            nil
+          end
+          n && n >= 1 ? n : SECTION_REVIEW_MAX_ROUNDS_DEFAULT
+        end
+      end
 
       # accepted > bound > drafted; nil when no row stands. `accepted_at` is
       # NULL by CHECK in THIS entry — ENTRY 2's `section_review` writes it.

@@ -16,7 +16,8 @@ class TextsTest < Minitest::Test
     # 28 → 31 (I50 `proposal-unit`): `propose` (9 classes), `dispose` (7) and
     # `edit` (5) arrive with their fixture files, and frontier_add gains ONE
     # (`addition-is-a-proposal`). 100 + 9 + 7 + 5 + 1 = 122.
-    assert_equal 31, Kquest::Tools::Texts.tool_names.size
+    # I64 section-review re-aim: 31 → 32 — the arc's one tool joins.
+    assert_equal 32, Kquest::Tools::Texts.tool_names.size
     # 26 → 27 / 77 → 80 (I05 DR-16, the map made readable): the 27th tool
     # frontier_list — one NEW section (filed-invalid; its cursor refusal is
     # list's frozen line, borrowed — no second copy) and two NEW sections on
@@ -120,7 +121,10 @@ class TextsTest < Minitest::Test
     # provider-credential-rejected, provider-request-refused, provider-failed
     # (R2 — distinct teachings, distinct classes; the audit census is the
     # operator's instrument) — and NONE leave.
-    assert_equal 140, Kquest::Tools::Texts.tool_names
+    # I64 section-review re-aim: 140 → 152 (eleven classes join
+    # section_review.md, one joins report_draft.md — the census asserts the
+    # shape by what joins, never a frozen total).
+    assert_equal 152, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

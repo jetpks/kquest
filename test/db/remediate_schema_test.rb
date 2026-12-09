@@ -122,11 +122,11 @@ class RemediateSchemaTest < Minitest::Test
     route = seeded.find { |r| r[:event] == "graph_invalid" }
     assert_equal %w[any-phase graph_invalid remediate graph-remediate],
                  [route[:from_phase], route[:event], route[:to_phase], route[:phase_kind_exit]]
-    assert_equal 81, route[:ordinal], "the route row leads the wildcard block, directly above the stop-loud row"
-    stop = conn[:phase_transitions].where(ordinal: 82).first
+    assert_equal 88, route[:ordinal], "the route row leads the wildcard block, directly above the stop-loud row" # I64: 81 → 88
+    stop = conn[:phase_transitions].where(ordinal: 89).first # I64: 82 → 89
     assert_equal %w[any-phase graph_invalid stopped stop-loud],
                  [stop[:from_phase], stop[:event], stop[:to_phase], stop[:phase_kind_exit]],
-                 "the stop-loud row, byte-unchanged, re-numbered by I47's 69-row table, I56's 77-row table and I57's 88-row table"
+                 "the stop-loud row, byte-unchanged, re-numbered by I47's 69-row table, I56's 77-row table, I57's 88-row table and I64's 95-row table"
   end
 
   # I47 `theta-replaces-mode` widened ck_phase_transitions_phase_kind_exit (28
@@ -144,7 +144,7 @@ class RemediateSchemaTest < Minitest::Test
                    "the narrowed CHECK cannot be re-added over θ-band rows")
       raise Sequel::Rollback
     end
-    assert_equal 88, conn[:phase_transitions].count, "no row deleted — the refusal is atomic"
+    assert_equal 95, conn[:phase_transitions].count, "no row deleted — the refusal is atomic" # I64: 88 → 95
     assert_equal 11, kinds.size, "no DDL landed"
   end
 

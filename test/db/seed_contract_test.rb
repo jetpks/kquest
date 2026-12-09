@@ -108,14 +108,16 @@ class SeedContractTest < Minitest::Test
   # wildcard block 81..88 (the route row still leads it at 81).
   def test_88_transition_rows_in_file_order
     rows = conn[:phase_transitions].order(:ordinal).to_a
-    assert_equal 88, rows.size
+    assert_equal 95, rows.size # I64 section-review re-aim: 88 → 95 (the seven loop rows join)
     rows.each_with_index do |row, i|
         assert_equal i + 1, row[:ordinal], "ordinal is not the file order at row #{i}"
     end
-    assert_equal 80, rows.first(80).count { |r| !r[:from_phase].start_with?("any-") },
-                "ordinals 1..80 are specific rows"
+    # I64 section-review re-aims: the specific block 80 → 87, the wildcard
+    # block 81..88 → 88..95 (the seven loop rows join at ordinals 72–78)
+    assert_equal 87, rows.first(87).count { |r| !r[:from_phase].start_with?("any-") },
+                "ordinals 1..87 are specific rows"
     assert rows.last(8).all? { |r| r[:from_phase].start_with?("any-") },
-           "ordinals 81..88 are the wildcard block"
+           "ordinals 88..95 are the wildcard block"
   end
 
   def test_the_graph_invalid_pair_leads_the_wildcard_block
@@ -126,12 +128,12 @@ class SeedContractTest < Minitest::Test
     # sits directly ABOVE the byte-unchanged stop-loud row. I47
     # (2026-12-07) puts the θ rows above it, and I56's +8 band insertions
     # moved the block to 70..77; I57's +11 decompose insertions move it to
-    # 81..88.
-    route = conn[:phase_transitions].where(ordinal: 81).first
+    # 81..88; I64's +7 accept-loop insertions move it to 88..95.
+    route = conn[:phase_transitions].where(ordinal: 88).first # I64: 81 → 88
     refute_nil route
     assert_equal %w[any-phase graph_invalid remediate graph-remediate],
                  [route[:from_phase], route[:event], route[:to_phase], route[:phase_kind_exit]]
-    stop = conn[:phase_transitions].where(ordinal: 82).first
+    stop = conn[:phase_transitions].where(ordinal: 89).first # I64: 82 → 89
     refute_nil stop
     assert_equal "any-phase", stop[:from_phase]
     assert_equal "graph_invalid", stop[:event]

@@ -157,14 +157,14 @@ class SectionDraftsSchemaTest < Minitest::Test
     assert_equal 0, draft_count, "the refused insert created nothing"
   end
 
-  def test_accepted_at_is_null_by_check_entry_two_owns_acceptance
-    assert_equal "c", constraint_type("ck_section_drafts_unaccepted")
-    assert_raises(Sequel::CheckConstraintViolation, "a pre-accepted draft refused (ENTRY 2's)") do
-      conn.transaction(savepoint: true) do
-        insert_draft(accepted_at: Time.now)
-      end
-    end
-    assert_equal 0, draft_count, "the refused insert created nothing"
+  # I64 section-review re-aim (§G6): the no-accept CHECK is DROPPED by
+  # I64's migration — `accepted_at` is writable and the loop's tool writes
+  # it; the acceptance law is the binding one (I64 §S2.6, D10).
+  def test_accepted_at_is_writable_the_no_accept_check_is_dropped
+    assert_nil constraint_type("ck_section_drafts_unaccepted"),
+               "ck_section_drafts_unaccepted is gone (I64 drops it)"
+    insert_draft(accepted_at: Time.now)
+    assert_equal 1, draft_count, "an accepted draft lands — ENTRY 2 owns acceptance"
   end
 
   def test_the_three_unique_indexes_key_the_quest_identity_pairs
@@ -287,6 +287,8 @@ class SectionDraftsSchemaTest < Minitest::Test
 
   def test_the_down_refuses_loudly_while_a_row_exists_and_drops_when_none_does
     require_relative "../../config/db/migrate/#{MIGRATION.delete_suffix('.rb')}"
+    # the I64 migration's constants load with it (the dependent table's down)
+    require_relative "../../config/db/migrate/20261216090000_section_defects"
     # The refusal arm (rollback: :always — the proposal_schema_test shape).
     insert_draft
     conn.transaction(rollback: :always) do
@@ -299,14 +301,33 @@ class SectionDraftsSchemaTest < Minitest::Test
     assert_equal 1, draft_count, "the refusal dropped nothing and created nothing"
 
     # With no rows the down runs and is exact; the replay restores the table.
+    # I64 section-review re-aim (§G6): the I64 migration's DEPENDENT table
+    # drops first — a rollback unwinds I64 before I61, and the I64 table's
+    # FK pins the drafts restore (PG::DependentObjectsStillExist otherwise).
+    conn[:section_defects].delete
     conn[:section_drafts].delete
     conn.transaction(rollback: :always) do
+      # I64's DOWN runs FIRST (a rollback unwinds I64 before I61): the
+      # seeded loop-labelled transition rows are the data decision a
+      # rollback owes (the I64 EXIT_CHECK_DOWN refuses over them) — cleared
+      # here, inside the same rolled-back transaction
+      conn[:phase_transitions].where(
+        phase_kind_exit: KquestSectionDefects::LOOP_EXIT_LABELS
+      ).delete
+      conn.run KquestSectionDefects::DDL_DOWN_REFUSAL
+      conn.run KquestSectionDefects::EXIT_CHECK_DOWN_REFUSAL
+      conn.run KquestSectionDefects::DDL_DOWN
+      conn.run KquestSectionDefects::EXIT_CHECK_DOWN
+      # …then the I61 down is unblocked (section_defects is gone)
       conn.run KquestSectionDrafts::DDL_DOWN_REFUSAL
       conn.run KquestSectionDrafts::DDL_DOWN
       assert_nil conn.fetch(
         "SELECT to_regclass('public.section_drafts') AS t"
       ).first[:t], "the table is gone"
+      # the replay: I61 up, then I64 up re-derives the migrated state
       conn.run KquestSectionDrafts::DDL_UP
+      conn.run KquestSectionDefects::DDL_UP
+      conn.run KquestSectionDefects::EXIT_CHECK_UP
     end
     assert_equal 0, draft_count, "the replay restored an empty table"
   end

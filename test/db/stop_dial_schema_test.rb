@@ -39,6 +39,11 @@ class StopDialSchemaTest < Minitest::Test
     explore-build theta-band-handoff map-promote
   ].freeze
   LANE_LABELS = %w[map-empty-exit staged-wait].freeze
+  # I64 section-review: the accept loop's seven exit labels APPEND (D18 —
+  # the labels are table vocabulary; the migration widens the CHECK).
+  LOOP_LABELS = %w[section-review-rearm section-escalate section-revise
+                   section-review-return section-review-recheck
+                   section-revise-reenter section-review-enter].freeze
   I47_LABELS = %w[theta-band-handoff map-promote].freeze
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
@@ -72,10 +77,13 @@ class StopDialSchemaTest < Minitest::Test
 
   def test_the_exit_check_carries_30_labels_the_bases_28_then_the_two_new
     live = labels("ck_phase_transitions_phase_kind_exit", "phase_transitions")
-    assert_equal 30, live.size, "the base's 28 + map-empty-exit + staged-wait"
+    # I64 section-review re-aim: 30 → 37 — the accept loop's seven labels
+    # append after the lane's two.
+    assert_equal 37, live.size, "the base's 28 + map-empty-exit + staged-wait + the seven loop labels"
     assert_equal EXIT_28, live.first(28), "every earlier discipline survives, in its landed order"
     assert_equal I47_LABELS, live[26, 2], "I47's two, in their landed order (the lane's two follow)"
-    assert_equal LANE_LABELS, live.last(2), "appended last — a CHECK is widened, never narrowed"
+    assert_equal LANE_LABELS, live[28, 2], "I56's two, in their landed place"
+    assert_equal LOOP_LABELS, live.last(7), "I64's seven appended last — a CHECK is widened, never narrowed"
   end
 
   def test_a_label_outside_the_widened_check_is_refused
@@ -96,8 +104,8 @@ class StopDialSchemaTest < Minitest::Test
       assert_match(/\d+ transition row\(s\) carry map-empty-exit or staged-wait/, error.message)
       raise Sequel::Rollback
     end
-    assert_equal 30, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
-                 "the refusal drops nothing — atomic"
+    assert_equal 37, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
+                 "the refusal drops nothing — atomic" # I64 section-review re-aim: 30 → 37
   end
 
   def test_the_down_restores_the_28_label_check_byte_exactly_once_the_labels_are_gone
@@ -106,8 +114,10 @@ class StopDialSchemaTest < Minitest::Test
                .split("CHECK ", 2).then { |parts| "CHECK #{parts.last.strip.sub(/,\z/, '')}" }
     conn.transaction do
       # the data decision a rollback owes: the labelled rows are the
-      # operator's to re-seed, so the restore proof clears them first
-      conn[:phase_transitions].where(phase_kind_exit: LANE_LABELS).delete
+      # operator's to re-seed, so the restore proof clears them first —
+      # I64's loop-labelled rows ride the same decision one widening later
+      # (the 28-label CHECK cannot re-add over THEM)
+      conn[:phase_transitions].where(phase_kind_exit: LANE_LABELS + LOOP_LABELS).delete
       conn.run(KquestStopDialExits::DDL_DOWN_REFUSAL) # zero rows → no refusal
       conn.run(KquestStopDialExits::DDL_DOWN)
       assert_equal base_def,
@@ -116,13 +126,16 @@ class StopDialSchemaTest < Minitest::Test
       assert_equal 28, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size
       raise Sequel::Rollback
     end
-    assert_equal 30, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
-                 "rolled back — the live DDL is untouched"
+    assert_equal 37, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
+                 "rolled back — the live DDL is untouched" # I64 section-review re-aim: 30 → 37
   end
 
   def test_the_up_re_widens_inside_the_rolled_back_transaction
     conn.transaction do
-      conn[:phase_transitions].where(phase_kind_exit: LANE_LABELS).delete
+      # I64's loop-labelled rows ride the clear-first decision one widening
+      # later (the stop-dial DOWN restores the 28-label CHECK, which cannot
+      # re-add over them)
+      conn[:phase_transitions].where(phase_kind_exit: LANE_LABELS + LOOP_LABELS).delete
       conn.run(KquestStopDialExits::DDL_DOWN_REFUSAL)
       conn.run(KquestStopDialExits::DDL_DOWN)
       conn.run(KquestStopDialExits::DDL_UP)
@@ -207,8 +220,11 @@ class StopDialSchemaTest < Minitest::Test
     assert_includes sql, "('20261214100000_search_results_ledger.rb'),",
                     "I60's ledger row is no longer the dump's LAST row — " \
                     "I61 `section-drafts` lands 46 after it"
-    assert_includes sql, "('20261215090000_section_drafts.rb');",
-                    "I61's section_drafts migration is the dump's LAST row"
+    assert_includes sql, "('20261215090000_section_drafts.rb'),",
+                    "I61's section_drafts migration is no longer the dump's LAST row — " \
+                    "I64 `section-review` lands 47 after it"
+    assert_includes sql, "('20261216090000_section_defects.rb');",
+                    "I64's section_defects migration is the dump's LAST row"
     defn = constraint_def("ck_frontier_expansion_provenance", "frontier_entries")
     assert_match(/parent_id IS NULL\) AND \(chapter_id IS NOT NULL\).*expansion_reason ~ '\\S'/, defn,
                  "the root-filing arm: chapter SET with the all-set triple and a non-blank reason")

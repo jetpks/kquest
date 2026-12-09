@@ -38,13 +38,15 @@ module Kquest
 
       module_function
 
-      # The ordered 31-name inventory (I05 §2's `tools` block, the census
+      # The ordered 32-name inventory (I05 §2's `tools` block, the census
       # order; the domain split opened the list with the three write names;
       # I05 DR-16 added `frontier_list` and I05 DR-17 `chapter_build` beside
       # their families). I50 `proposal-unit` removed `topic_questions` (it
       # never had a fixture — its canonical call was in-code) and added the
       # three proposal verbs beside the report pair: `propose` (the agent's
-      # staging verb), `dispose` and `edit` (the operator's).
+      # staging verb), `dispose` and `edit` (the operator's). I64
+      # `section-review` added `section_review` beside the report pair (the
+      # arc's one tool — the accept ladder's verifier verb).
       TOOL_NAMES = %w[
         claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
         frontier_file frontier_list
@@ -53,7 +55,7 @@ module Kquest
         source_read source_grep source_list
         web_search web_fetch
         retrieve
-        report_draft report_bind
+        report_draft report_bind section_review
         propose dispose edit
         harness quest_status subagent_spawn subagent_status
       ].freeze

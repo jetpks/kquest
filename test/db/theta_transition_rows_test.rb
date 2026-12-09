@@ -35,13 +35,18 @@ class ThetaTransitionRowsTest < Minitest::Test
   # hand-offs sit ABOVE the loop rows (base 36–37 → live 47–48) and +11 from
   # base ordinal 41 up (four build-returns + three re-guarded in place +
   # three θ-free + one map-promote + three termini below the loop rows).
+  # I64 section-review re-aim: the seven accept-loop rows join at live
+  # ordinals 72–78 (immediately above the landed synthesis row), so base
+  # ordinals ≥ 61 (the landed synthesis/verification block and upward) move
+  # from +11 to +18.
   KEPT = (1..7).to_a.zip(1..7).to_h
           .merge((8..15).to_a.zip(9..16).to_h)
           .merge((16..23).to_a.zip(18..25).to_h)
           .merge((24..31).to_a.zip(27..34).to_h)
           .merge((32..35).to_a.zip(36..39).to_h)
           .merge((36..37).to_a.zip(47..48).to_h)
-          .merge((41..77).to_a.zip(52..88).to_h)
+          .merge((41..60).to_a.zip(52..71).to_h)
+          .merge((61..77).to_a.zip(79..95).to_h)
           .freeze
 
   # live ordinal → [from, event, guard, to, exit] for the 3 re-guarded rows
@@ -134,15 +139,18 @@ class ThetaTransitionRowsTest < Minitest::Test
   # ── the count, the orders, and the file/database identity ─────────────
 
   def test_the_table_is_88_rows_in_file_order_in_the_file_and_in_the_database
-    assert_equal 88, file_rows.size, "config/db/seeds/transitions.tsv"
-    assert_equal 88, live_rows.size, "the seeded table"
+    # I64 section-review re-aims: 88 → 95 — the seven loop rows join (74
+    # kept + 3 re-guarded + 11 new + 7 loop = 95; the specific block 80 → 87).
+    assert_equal 95, file_rows.size, "config/db/seeds/transitions.tsv"
+    assert_equal 95, live_rows.size, "the seeded table"
     assert_equal file_rows, live_rows, "the loader is a delete+insert — the FILE is the law"
-    assert_equal (1..88).to_a, conn[:phase_transitions].order(:ordinal).select_map(:ordinal)
+    assert_equal (1..95).to_a, conn[:phase_transitions].order(:ordinal).select_map(:ordinal)
     assert_equal 74, KEPT.size
     assert_equal 3, REGUARDED.size
     assert_equal 11, NEW.size
-    assert_equal 88, KEPT.size + REGUARDED.size + NEW.size, "nothing deleted — 74 kept + 3 re-guarded + 11 new"
-    assert_equal 80, live_rows.reject { |r| r[0].start_with?("any-") }.size, "the specific block"
+    assert_equal 95, KEPT.size + REGUARDED.size + NEW.size + 7,
+                 "nothing deleted — 74 kept + 3 re-guarded + 11 new + the seven loop rows"
+    assert_equal 87, live_rows.reject { |r| r[0].start_with?("any-") }.size, "the specific block"
   end
 
   # ── the 74 kept rows, byte-identical to the iteration base ────────────
@@ -159,12 +167,14 @@ class ThetaTransitionRowsTest < Minitest::Test
   # byte-identical (I56 §G7 D7, re-pinned one iteration down); the walker
   # proves the shadowed block unreachable instead of re-cutting it.
   def test_the_shadowed_and_retired_blocks_are_untouched
+    # I64 section-review re-aim: base 61..69 → live 79..87 (the accept-loop
+    # block sits at live 72–78, immediately above the landed synthesis row)
     {42 => 53, 43 => 54, 44 => 55, 45 => 56,          # the shadowed decompose block
      46 => 57, 47 => 58, 48 => 59, 49 => 60, 50 => 61, 51 => 62, 52 => 63,
      53 => 64, 54 => 65, 55 => 66, 56 => 67, 57 => 68, 58 => 69, 59 => 70,
      60 => 71,                                        # the retired kinds
-     61 => 72, 62 => 73, 63 => 74,                    # synthesis / verification
-     64 => 75, 65 => 76, 66 => 77, 67 => 78, 68 => 79, 69 => 80}.each do |base_ordinal, live_ordinal| # the remediate returns
+     61 => 79, 62 => 80, 63 => 81,                    # synthesis / verification
+     64 => 82, 65 => 83, 66 => 84, 67 => 85, 68 => 86, 69 => 87}.each do |base_ordinal, live_ordinal| # the remediate returns
       assert_equal base_rows[base_ordinal - 1], live_rows[live_ordinal - 1],
                    "base ordinal #{base_ordinal} → live #{live_ordinal}: byte-identical (the Retire entry owns it)"
     end
@@ -263,9 +273,9 @@ class ThetaTransitionRowsTest < Minitest::Test
 
   def test_every_specific_row_sits_above_every_wildcard_row
     specifics, wildcards = live_rows.partition { |r| !r[0].start_with?("any-") }
-    assert_equal 80, specifics.size
+    assert_equal 87, specifics.size # I64 section-review re-aim: 80 → 87
     assert_equal 8, wildcards.size
-    assert_equal live_rows, specifics + wildcards, "the wildcard block closes the table (81..88)"
+    assert_equal live_rows, specifics + wildcards, "the wildcard block closes the table (88..95)"
   end
 
   # BRIEF §6 L3/L4 (I57's re-read of L3 — the loop is the LAST resort): every
@@ -333,8 +343,18 @@ class ThetaTransitionRowsTest < Minitest::Test
 
   def test_every_changed_row_carries_the_three_citations
     changed = live_rows.reject { |r| base_rows.include?(r) }
-    assert_equal 14, changed.size, "3 re-guarded + 11 new"
-    changed.each do |r|
+    # I64 section-review re-aim: 14 → 21 — the seven loop rows join (each
+    # carrying ITS entry's evidence law, the I64 §S3 prefix)
+    assert_equal 21, changed.size, "3 re-guarded + 11 new + the seven loop rows"
+    loop_rows, i57_rows = changed.partition { |r| r[4].start_with?("section-") }
+    assert_equal 7, loop_rows.size, "the accept loop's rows"
+    loop_rows.each do |r|
+      assert_includes r[5], "I64 section-review §S3 (θ note §2.7 — the accept loop; §G4 R2/R3)",
+                      "#{r[0]} / #{r[4]}: this entry's evidence law"
+      refute_match(/bare_claims|unreferenced|dual_arm_claims/, r[2],
+                   "no changed row carries a zeros clause")
+    end
+    i57_rows.each do |r|
       assert_includes r[5], "BRIEF §6 L3", "#{r[0]} / #{r[4]}: the law it serves"
       assert_includes r[5], LOOP_FINDING, "#{r[0]} / #{r[4]}: the finding by its file"
       assert_includes r[5], "I57 build-yields-to-owed", "#{r[0]} / #{r[4]}: this iteration"

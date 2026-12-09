@@ -86,12 +86,17 @@ class QuestHandleTest < Minitest::Test
   ADDED_BY_I61 = [["fk_section_drafts_quest",
                    "FOREIGN KEY (quest_id, user_id) REFERENCES quests(id, user_id) " \
                    "ON DELETE CASCADE"]].freeze
+  # I64 section-review re-aim (the synthetic tip's whole-suite hunt): the
+  # defects table's quest FK joins the set.
+  ADDED_BY_I64 = [["fk_section_defects_quest",
+                   "FOREIGN KEY (quest_id, user_id) REFERENCES quests(id, user_id) " \
+                   "ON DELETE CASCADE"]].freeze
 
   def test_the_foreign_keys_referencing_quests_are_the_bases_set
-    assert_equal (base_quest_fk_set + ADDED_BY_I55 + ADDED_BY_I60 + ADDED_BY_I61).sort,
+    assert_equal (base_quest_fk_set + ADDED_BY_I55 + ADDED_BY_I60 + ADDED_BY_I61 + ADDED_BY_I64).sort,
                  live_quest_fk_set,
                  "the set of foreign keys referencing quests is #{BASE}'s set plus exactly the " \
-                 "promise's, the ledger's and the drafts' — every other FK is " \
+                 "promise's, the ledger's, the drafts' and the defects' — every other FK is " \
                  "unlisted-but-still-compared"
   end
 

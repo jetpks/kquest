@@ -28,13 +28,15 @@ class RegistryTest < Minitest::Test
   end
 
   def test_inventory_is_the_ordered_25_name_list
+    # I64 section-review re-aim: `section_review` joins after `report_bind`
+    # (the census order — the arc's one tool).
     assert_equal %w[claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
                     frontier_file frontier_list chapter_build
                     status search list paths mass neighbors
                     source_read source_grep source_list
                     web_search web_fetch
                     retrieve
-                    report_draft report_bind
+                    report_draft report_bind section_review
                     propose dispose edit
                     harness quest_status subagent_spawn subagent_status],
                  Kquest::Tools::INVENTORY
@@ -52,17 +54,19 @@ class RegistryTest < Minitest::Test
     inventory = Kquest::Tools::INVENTORY.size
     callable = inventory - 1 # `harness` is a census name, never a tool
 
-    assert_equal 31, registered, "the registered surface"
-    assert_equal 31, inventory, "the ordered inventory"
-    assert_equal 30, callable, "the callable surface (all but the census name)"
+    # I64 section-review re-aims: 31 → 32 registered, 31 → 32 inventory,
+    # 30 → 31 callable (the arc's one tool joins; the comments move with it).
+    assert_equal 32, registered, "the registered surface"
+    assert_equal 32, inventory, "the ordered inventory"
+    assert_equal 31, callable, "the callable surface (all but the census name)"
 
     assert_equal registered, Kquest::Tools::Texts.tool_names.size,
                  "the inventory, the registry and the fixture census are ONE list"
-    assert_includes source, "The I05 tool surface (I14): 31 registered tools, of which 30 are callable",
+    assert_includes source, "The I05 tool surface (I14): 32 registered tools, of which 31 are callable",
                     "the module comment states the measured counts"
-    assert_includes source, "The ordered 31-name inventory"
-    assert_includes source, "The callable tool classes by name (the 31 rows"
-    assert_includes source, "The callable list for a surface (the 30"
+    assert_includes source, "The ordered 32-name inventory"
+    assert_includes source, "The callable tool classes by name (the 32 rows"
+    assert_includes source, "The callable list for a surface (the 31"
   end
 
   def test_descriptions_open_with_the_canonical_calls

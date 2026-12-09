@@ -182,8 +182,10 @@ class ReportIdentityMigrationTest < Minitest::Test
     # (20261212090000_report_baselines.rb); I56 `stop-dial-conformance` lands
     # 42 and 43. The pin is a LITERAL on a growing directory by design, so
     # every future migration moves this line too.
-    assert_equal 46, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
-                 "the migration census reads 46 (I56 lands 42 and 43; I60 `first-try-tools` lands 44/45; I61 `section-drafts` lands 46)"
+    # I64 section-review re-aim: 46 → 47 — `section-defects` lands 47
+    assert_equal 47, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
+                 "the migration census reads 47 (I56 lands 42 and 43; I60 `first-try-tools` lands 44/45; " \
+                 "I61 `section-drafts` lands 46; I64 `section-defects` lands 47)"
   end
 
   # I61 `section-drafts`: the drafts' bound_version FK sits ON

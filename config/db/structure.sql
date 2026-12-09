@@ -609,7 +609,7 @@ CREATE TABLE public.phase_transitions (
     CONSTRAINT ck_phase_transitions_from_phase CHECK ((from_phase = ANY (ARRAY['briefing-init'::text, 'decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'any-phase'::text, 'any-work-phase'::text, 'any-finisher-phase'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text]))),
     CONSTRAINT ck_phase_transitions_guard_nonempty CHECK ((char_length(btrim(guard)) > 0)),
     CONSTRAINT ck_phase_transitions_ordinal CHECK ((ordinal >= 1)),
-    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text, 'settle-repeat'::text, 'queue-drained-exit'::text, 'corroborate-repeat'::text, 'explore-repeat'::text, 'survey-repeat'::text, 'budget-done'::text, 'graph-remediate'::text, 'remediated-return'::text, 'survey-build'::text, 'explore-build'::text, 'theta-band-handoff'::text, 'map-promote'::text, 'map-empty-exit'::text, 'staged-wait'::text]))),
+    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text, 'settle-repeat'::text, 'queue-drained-exit'::text, 'corroborate-repeat'::text, 'explore-repeat'::text, 'survey-repeat'::text, 'budget-done'::text, 'graph-remediate'::text, 'remediated-return'::text, 'survey-build'::text, 'explore-build'::text, 'theta-band-handoff'::text, 'map-promote'::text, 'map-empty-exit'::text, 'staged-wait'::text, 'section-review-rearm'::text, 'section-escalate'::text, 'section-revise'::text, 'section-review-return'::text, 'section-review-recheck'::text, 'section-revise-reenter'::text, 'section-review-enter'::text]))),
     CONSTRAINT ck_phase_transitions_to_phase CHECK ((to_phase = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'quest-done'::text, 'paused'::text, 'stopped'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text])))
 );
 
@@ -853,6 +853,32 @@ CREATE TABLE public.search_results (
 
 
 --
+-- Name: section_defects; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.section_defects (
+    id uuid DEFAULT uuidv7() NOT NULL,
+    user_id uuid NOT NULL,
+    quest_id uuid NOT NULL,
+    section_draft_id uuid NOT NULL,
+    draft_revision integer NOT NULL,
+    kind text NOT NULL,
+    text text NOT NULL,
+    raised_by_phase_id uuid NOT NULL,
+    raised_by text NOT NULL,
+    resolved_at timestamp with time zone,
+    resolution text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_section_defects_kind CHECK ((kind = ANY (ARRAY['citation'::text, 'warrant'::text, 'rival'::text, 'intent'::text, 'prose'::text, 'consistency'::text]))),
+    CONSTRAINT ck_section_defects_machine_kinds CHECK (((raised_by = 'machine'::text) OR (kind <> ALL (ARRAY['citation'::text, 'warrant'::text])))),
+    CONSTRAINT ck_section_defects_raised_by CHECK ((raised_by = ANY (ARRAY['machine'::text, 'model'::text]))),
+    CONSTRAINT ck_section_defects_resolution CHECK ((((resolved_at IS NULL) = (resolution IS NULL)) AND ((resolution IS NULL) OR (resolution = 'superseded'::text)))),
+    CONSTRAINT ck_section_defects_revision CHECK ((draft_revision >= 1)),
+    CONSTRAINT ck_section_defects_text CHECK ((char_length(btrim(text)) > 0))
+);
+
+
+--
 -- Name: section_drafts; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -873,8 +899,7 @@ CREATE TABLE public.section_drafts (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_section_drafts_one_identity CHECK (((((((section_question_id IS NOT NULL))::integer + ((section_chapter_id IS NOT NULL))::integer) + ((stage_key IS NOT NULL))::integer) = 1) AND ((stage_key IS NULL) OR (stage_key ~ '\S'::text)))),
     CONSTRAINT ck_section_drafts_region CHECK (((deliverable ~ '\S'::text) OR (COALESCE(working, ''::text) ~ '\S'::text))),
-    CONSTRAINT ck_section_drafts_revision CHECK ((revision >= 1)),
-    CONSTRAINT ck_section_drafts_unaccepted CHECK ((accepted_at IS NULL))
+    CONSTRAINT ck_section_drafts_revision CHECK ((revision >= 1))
 );
 
 
@@ -2086,6 +2111,14 @@ ALTER TABLE ONLY public.search_results
 
 
 --
+-- Name: section_defects section_defects_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_defects
+    ADD CONSTRAINT section_defects_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: section_drafts section_drafts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2510,6 +2543,14 @@ ALTER TABLE ONLY public.search_results
 
 
 --
+-- Name: section_drafts uq_section_drafts_id_quest; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_drafts
+    ADD CONSTRAINT uq_section_drafts_id_quest UNIQUE (id, quest_id);
+
+
+--
 -- Name: section_drafts uq_section_drafts_quest_chapter; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2871,6 +2912,13 @@ CREATE INDEX idx_resource_grants_grantee_workspace ON public.resource_grants USI
 --
 
 CREATE INDEX idx_search_results_quest_canonical_url ON public.search_results USING btree (quest_id, canonical_url);
+
+
+--
+-- Name: idx_section_defects_draft_open; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_section_defects_draft_open ON public.section_defects USING btree (section_draft_id) WHERE (resolved_at IS NULL);
 
 
 --
@@ -3615,6 +3663,30 @@ ALTER TABLE ONLY public.resource_grants
 
 
 --
+-- Name: section_defects fk_section_defects_draft; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_defects
+    ADD CONSTRAINT fk_section_defects_draft FOREIGN KEY (section_draft_id, quest_id) REFERENCES public.section_drafts(id, quest_id) ON DELETE CASCADE;
+
+
+--
+-- Name: section_defects fk_section_defects_phase; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_defects
+    ADD CONSTRAINT fk_section_defects_phase FOREIGN KEY (raised_by_phase_id, quest_id) REFERENCES public.phases(id, quest_id) ON DELETE CASCADE;
+
+
+--
+-- Name: section_defects fk_section_defects_quest; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.section_defects
+    ADD CONSTRAINT fk_section_defects_quest FOREIGN KEY (quest_id, user_id) REFERENCES public.quests(id, user_id) ON DELETE CASCADE;
+
+
+--
 -- Name: section_drafts fk_section_drafts_bound_version; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3843,4 +3915,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261213100000_root_filing_stance.rb'),
 ('20261214090000_closure_note_optional.rb'),
 ('20261214100000_search_results_ledger.rb'),
-('20261215090000_section_drafts.rb');
+('20261215090000_section_drafts.rb'),
+('20261216090000_section_defects.rb');

@@ -104,8 +104,11 @@ class SectionDraftsReaderTest < Minitest::Test
     assert_equal "drafted", second[:state]
     assert_equal false, second[:citations_resolve], "[^9] does not resolve — the same pass"
 
+    # I64 section-review re-aim: the totals gain the loop's partition
+    # (to_review: 2, to_revise: 0 — every earlier key unchanged)
     assert_equal({sections: 3, drafted: 2, bound: 0, accepted: 0, with_deliverable: 2,
-                  working_only: 0, unplaced: 1, orphaned: 0}, payload[:totals])
+                  working_only: 0, unplaced: 1, orphaned: 0, to_review: 2, to_revise: 0},
+                 payload[:totals])
     assert_equal "9.9", payload[:unplaced].first[:key]
     assert_equal "unplaced prose", payload[:unplaced].first[:deliverable]
     assert_equal 1, payload[:unplaced].first[:revision]

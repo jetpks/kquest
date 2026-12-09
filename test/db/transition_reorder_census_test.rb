@@ -73,18 +73,19 @@ class TransitionReorderCensusTest < Minitest::Test
 
   def test_the_table_is_88_rows_and_the_base_is_the_77_row_file
     assert_equal 77, base_rows.size, "the base commit's table (#{BASE_SHA})"
-    assert_equal 88, live_rows.size, "the frozen 88-row table (I57 §S1)"
+    # I64 section-review re-aim: 88 → 95 — the seven accept-loop rows join
+    assert_equal 95, live_rows.size, "the frozen 88-row table + the seven loop rows (I57 §S1; I64 §S3)"
     assert_equal 8, base_rows.count { |r| wildcard?(r) }
     assert_equal 8, live_rows.count { |r| wildcard?(r) }
   end
 
   def test_every_wildcard_row_sits_below_every_specific_row_in_its_base_order
     wild = live_rows.each_with_index.select { |row, _| wildcard?(row) }
-    assert_equal (80..87).to_a, wild.map(&:last), "ordinals 81..88 are the wildcard block"
+    assert_equal (87..94).to_a, wild.map(&:last), "ordinals 88..95 are the wildcard block (I64: +7)"
     assert_equal base_rows.select { |r| wildcard?(r) }, wild.map(&:first),
                  "the eight base wildcard rows, byte-identical and in their base relative order"
     specifics = live_rows.reject { |r| wildcard?(r) }
-    assert_equal 80, specifics.size, "ordinals 1..80 are all specific rows"
+    assert_equal 87, specifics.size, "ordinals 1..87 are all specific rows (I64: 80 → 87)"
   end
 
   # THE STRUCTURAL LAW the reorder exists for: at base no (kind, event) pair
@@ -164,8 +165,18 @@ class TransitionReorderCensusTest < Minitest::Test
   # serves AND this iteration. The kept rows' cells are the base's, untouched.
   def test_every_new_or_re_guarded_row_declares_its_authority
     changed = live_rows.reject { |r| base_rows.include?(r) }
-    assert_equal 14, changed.size, "3 re-guarded + 11 new (I57 §S1.1: 74 kept, nothing deleted)"
-    changed.each do |r|
+    # I64 section-review re-aim: 14 → 21 — the seven loop rows join, each
+    # carrying the I64 §S3 evidence prefix (its own entry's law)
+    assert_equal 21, changed.size,
+                 "3 re-guarded + 11 new (I57 §S1.1) + the seven loop rows (I64 §S3)"
+    loop_rows, i57_rows = changed.partition { |r| r[4].start_with?("section-") }
+    assert_equal 7, loop_rows.size, "the accept loop's rows"
+    loop_rows.each do |r|
+      refute_match(/bare_claims/, r[2], "no changed row carries a zeros clause")
+      assert_includes r[5], "I64 section-review §S3",
+                      "#{r[0]} / #{r[1]} → #{r[3]}: the row names this entry"
+    end
+    i57_rows.each do |r|
       refute_match(/bare_claims/, r[2], "no changed row carries a zeros clause")
       assert_match(/BRIEF §6 L(3|4|5|6|14)/, r[5],
                    "#{r[0]} / #{r[1]} → #{r[3]}: the row cites the amended BRIEF law it serves")
@@ -193,9 +204,14 @@ class TransitionReorderCensusTest < Minitest::Test
     (RETIRED_LABELS + NEW_LABELS + LANE_LABELS).each do |label|
       assert_includes labels, label, "#{label}: the widened CHECK admits it"
     end
-    assert_equal 30, labels.size,
-                 "the base's 26 labels + theta-band-handoff + map-promote + map-empty-exit + staged-wait"
-    assert_equal LANE_LABELS, labels.last(2), "I56's two labels are appended last"
+    # I64 section-review re-aim: the accept loop's seven exit labels APPEND
+    # (D18 — the labels are table vocabulary; the migration widens the CHECK)
+    assert_equal 37, labels.size,
+                 "the base's 30 labels + the seven accept-loop labels (section-review-rearm … section-review-enter)"
+    assert_equal LANE_LABELS, labels[28, 2], "I56's two labels stay appended in their landed place"
+    assert_equal %w[section-review-rearm section-escalate section-revise section-review-return
+                    section-review-recheck section-revise-reenter section-review-enter],
+                 labels.last(7), "I64's seven labels are appended last (D18)"
   end
 
   def test_quest_done_keeps_its_single_remaining_route

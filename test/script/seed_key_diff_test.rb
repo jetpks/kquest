@@ -34,12 +34,13 @@ class SeedKeyDiffScriptTest < Minitest::Test
     out, rc = run_script(env: { "SEED_KEY_DIFF_COLLECT" => "1" })
     assert_equal 0, rc, "the collector phase exits 0"
     keys = JSON.parse(out)
-    assert_equal 40, keys.fetch("tool_config").size,
-                 "the seeds ship 40 tool_config keys (the prepared-scratch census; " \
+    # I64 section-review re-aim: 40 → 41 — quest.section_review_max_rounds joins
+    assert_equal 41, keys.fetch("tool_config").size,
+                 "the seeds ship 41 tool_config keys (the prepared-scratch census; " \
                  "33 + the I19 phase_task_text.settle and system-preamble rows + the I20 " \
                  "phase_task_text.corroborate row + the I21 phase_task_text.explore and " \
                  "phase_task_text.survey rows + the I30 phase_task_text.remediate and " \
-                 "quest.remediate_max_rounds rows)"
+                 "quest.remediate_max_rounds rows + the I64 quest.section_review_max_rounds row)"
     assert_equal 18, keys.fetch("engine_config").size,
                  "the seeds ship 18 engine_config keys"
     # derived from the seeds source, not hand-copied: spot-pinned rows ride along

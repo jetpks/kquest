@@ -785,13 +785,29 @@ PHASE_TASK_TEXTS = {
      "other clause is byte-identical"],
   "phase_task_text.verification" =>
     [nil,
-     "Path-checking (sample derivation paths; every assertion's path reaches " \
-     "a typed terminal or an explicit uncertainty flag) + spot checks (cited " \
-     "byte ranges slice cleanly from their snapshot blobs; readings faithful " \
-     "to their cited ranges).",
+     "SECTION REVIEW when the prompt carries a SECTION UNDER REVIEW block: this " \
+     "round judges exactly that section's draft and edits nothing — read the " \
+     "deliverable, the working container (where the rivals-addressed reading " \
+     "lives), the intent and the WARRANTING CLAIMS line; the MECHANICAL CHECKS " \
+     "line is the machine's typed list (citations resolve; every assertion " \
+     "carries a warranting claim) — never re-derive it and never list a " \
+     "citation or warrant defect; then record ONE verdict: section_review " \
+     "section:\"<address>\" verdict:\"accept\", or verdict:\"defects\" with " \
+     "defects:[{kind, text}] over rival, intent, prose, consistency — a defects " \
+     "verdict with an empty list stands when the machine's list stands. A round " \
+     "with NO SECTION UNDER REVIEW block is the quest-level audit: Path-checking " \
+     "(sample derivation paths; every assertion's path reaches a typed terminal " \
+     "or an explicit uncertainty flag) + spot checks (cited byte ranges slice " \
+     "cleanly from their snapshot blobs; readings faithful to their cited " \
+     "ranges).",
      "I06 §9.5 (the verification Task line; I07 DR-01 ruling A cadence) — " \
      "amended 2026-11-29 (byte-citations): the mechanical spot check proves " \
-     "the cited byte range against the snapshot blob, not a reproduced span"],
+     "the cited byte range against the snapshot blob, not a reproduced span; " \
+     "amended 2026-12-09 by I64 section-review, a logged instrument change " \
+     "(BRIEF §6 L10, L12; θ note §2.7 — the accept ladder: mechanical before " \
+     "judgment, always): the section-scoped review is named — one verdict per " \
+     "round, the machine's typed list, the four model kinds; the quest-level " \
+     "audit clauses are byte-identical"],
   # I30 `remediate` (ENTRY 2 of the suite-remediate-wall plan; I01 DR-32): the
   # eleventh kind's task text — the operator's standing manual recovery step
   # (a repair session over the refused graph) automated as ONE bounded round,
@@ -854,6 +870,20 @@ PHASE_TASK_TEXTS = {
              "consecutive-round cap the transition guard v_remediate_streak < " \
              "quest.remediate_max_rounds reads (quest-local via process_config); " \
              "the code fallback REMEDIATE_MAX_ROUNDS_DEFAULT mirrors it"],
+  # I64 `section-review` §G4 R3/D6 — the accept loop's OWN cap row beside the
+  # remediate cap (a different loop's number, never reused): at most 3
+  # consecutive defect rounds (each a synthesis revise and a verification
+  # review — two context windows) before the section escalates and the quest
+  # pauses for the operator (L15: a tripwire, never a silent halt).
+  "quest.section_review_max_rounds" =>
+    [3, nil, "I64 section-review §G4 R3 — the per-section accept loop's cap: at " \
+             "most 3 consecutive defect rounds (each a synthesis revise and a " \
+             "verification review — two context windows) before the section " \
+             "escalates and the quest pauses for the operator (L15: a tripwire, " \
+             "never a silent halt); the boundary guard v_section_defect_rounds >= " \
+             "quest.section_review_max_rounds reads it (quest-local via " \
+             "process_config, beside quest.remediate_max_rounds); the code " \
+             "fallback SECTION_REVIEW_MAX_ROUNDS_DEFAULT mirrors it"],
   "verification.spot_check_n" =>
     [20, nil, "I07 DR-02 ruling A (fixed n = 20, seeded, stratified per " \
               "verification phase)"],

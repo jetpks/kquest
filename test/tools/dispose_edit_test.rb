@@ -345,14 +345,15 @@ class DisposeEditTest < Minitest::Test
   # ── the census's name set and its two readings ─────────────────────────
 
   def test_the_registered_name_set_is_exactly_the_base_minus_one_plus_three
+    # I64 section-review re-aim: `section_review` joins beside the report pair
     expected = (%w[claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
                    frontier_file frontier_list chapter_build status search list paths mass neighbors
                    source_read source_grep source_list web_search web_fetch agenda_stage retrieve
-                   report_draft report_bind quest_status subagent_spawn subagent_status] +
+                   report_draft report_bind section_review quest_status subagent_spawn subagent_status] +
                 %w[propose dispose edit]).sort
     assert_equal expected, Kquest::Tools::TOOL_CLASSES.keys.sort,
                  "the set is the property; the count is a reading (§G10)"
-    assert_equal 31, Kquest::Tools::TOOL_CLASSES.size
+    assert_equal 32, Kquest::Tools::TOOL_CLASSES.size # I64 section-review re-aim: 31 → 32
     refute_includes Kquest::Tools::TOOL_CLASSES.keys, "topic_questions"
   end
 

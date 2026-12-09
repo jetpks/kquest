@@ -337,6 +337,33 @@ class ReportBindSectionsTest < Minitest::Test
     assert_instance_of String, out, "the landed canonical binds: #{out.inspect}"
     assert_includes out, "report_bind: version 1 bound", "the reply names the MINTED version"
   end
+
+  # ── I64 `section-review` (AC8, R10/D10): acceptance is NOT binding's —
+  # an ACCEPTED-unbound section stays IN the bind's set; a drafted one binds
+  # exactly as landed — proven BOTH ways in one artifact.
+  def test_an_accepted_section_still_binds_and_a_drafted_one_binds_as_landed
+    draft_two_sections
+    # the ACCEPT: 1.1's row is frozen for its version (the loop accepted it)
+    accepted = drafts.where(deliverable: DELIVERABLE_1).first
+    conn[:section_drafts].where(id: accepted[:id]).update(accepted_at: Time.now)
+
+    out = invoke("report_bind")
+    assert_instance_of String, out, "the bind succeeds with an accepted section in the set"
+    assert_includes out, "sections=2 bound of", "the reply counts the accepted section beside the drafted one"
+
+    version = versions.order(Sequel.desc(:version_seq)).first
+    artifact = Kquest::Pipeline::ReadReport.call(conn: conn, report_version_id: version[:id])
+    assert_includes artifact, DELIVERABLE_1, "the ACCEPTED section binds (R10 — never dropped)"
+    assert_includes artifact, DELIVERABLE_2, "the drafted section binds exactly as landed"
+
+    reader = Kquest::Queries::SectionDrafts.new(conn: conn).call(quest_id: @quest_id,
+                                                                 user_id: @user_id)
+    states = reader[:sections].to_h { |c| [c[:address], c[:state]] }
+    assert_equal "accepted", states["1.1"], "the reader's state stays accepted — precedence unchanged"
+    assert_equal "bound", states["1.2"]
+    bound_seq = reader[:sections].find { |c| c[:address] == "1.1" }&.dig(:bound_version_seq)
+    assert_equal 1, bound_seq, "the accepted section carries the version it binds into"
+  end
 end
 
 Minitest.after_run { puts "SECTION_BINDER_OK" }

@@ -172,9 +172,11 @@ class ReportBaselinesMigrationTest < Minitest::Test
     assert_includes sql,
                     "CREATE UNIQUE INDEX uq_report_baselines_id_lower ON public.report_baselines " \
                     "USING btree (lower(id));"
-    assert_equal 46, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
-                 "the migration census reads 46 (I56 lands 42 and 43; I60 `first-try-tools` lands " \
-                 "44 the closure-note re-cut and 45 the search-results ledger; I61 `section-drafts` lands 46 — a LITERAL on a growing " \
+    # I64 section-review re-aim: 46 → 47 — `section-defects` lands 47
+    assert_equal 47, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
+                 "the migration census reads 47 (I56 lands 42 and 43; I60 `first-try-tools` lands " \
+                 "44 the closure-note re-cut and 45 the search-results ledger; I61 `section-drafts` lands 46; " \
+                 "I64 `section-defects` lands 47 — a LITERAL on a growing " \
                  "directory by design: every future migration moves this line)"
   end
 

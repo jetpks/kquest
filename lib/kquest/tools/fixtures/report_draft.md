@@ -56,3 +56,11 @@ REFUSAL: EMPTY-DRAFT: a section draft is section:"<an outline address>" plus at 
 ```
 
 EVIDENCE: I61 section-drafts §G4 R1 (the call carries too little to be a draft — never the raw ArgumentError; L9: a refusal teaches)
+
+### refusal: section-accepted
+
+```
+REFUSAL: SECTION-ACCEPTED: section %{section} "%{title}" is accepted at revision %{revision} — an accepted section is frozen for its version; it re-opens only through a defect a chapter or report review names (the downward route), never by a write; draft another section by its address
+```
+
+EVIDENCE: I64 section-review §G4 (acceptance is binding on the write — D10); BRIEF §6 L12
