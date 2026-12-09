@@ -95,12 +95,12 @@ class CoverageRowsTest < Minitest::Test
   end
 
   def test_the_table_closes_with_the_wildcards_and_the_loop_rows_are_the_only_ones
-    assert_equal 95, rows.size # I64 section-review re-aim: 88 → 95
+    assert_equal 102, rows.size # I64 re-aim: 88 → 95; I65 §G6 re-aim: 95 → 102 (the seven ladder rows join)
     assert_equal %w[decompose budget_exhausted paused], rows[51].values_at(:from_phase, :event, :to_phase),
                  "the build's budget checkpoint follows the termini (I56 re-guarded it; I57 moved the termini above it)"
-    assert_equal %w[any-phase graph_invalid remediate], rows[87].values_at(:from_phase, :event, :to_phase) # I64: rows[80] → rows[87]
+    assert_equal %w[any-phase graph_invalid remediate], rows[94].values_at(:from_phase, :event, :to_phase) # I64: rows[80] → rows[87]; I65 §G6: rows[87] → rows[94]
     assert_equal %w[any-phase any-phase any-phase any-phase any-phase any-work-phase any-finisher-phase any-work-phase],
-                 rows.last(8).map { |r| r[:from_phase] }, "ordinals 81..88 are the wildcard block"
+                 rows.last(8).map { |r| r[:from_phase] }, "ordinals 95..102 are the wildcard block (I65 §G6: 88..95 → 95..102)"
     coverage = rows.select { |r| r[:from_phase] == "decompose" && r[:guard] == "v_unbuilt_chapters > 0" }
     assert_equal [48], coverage.map { |r| r[:ordinal] },
                  "exactly ONE decompose row whose guard IS the counter — the loop row (BRIEF §6 L3)"

@@ -11,6 +11,12 @@ require_relative "../support/tool_rig"
 # verdict, the two racing pairs, the stale draft, the unscoped round's own
 # arm; report_draft's section-accepted. The proof file's ONE refusal helper
 # is assert_harness_refusal(class_id, slots:) — the I62 shape.
+#
+# I65 ladder-assembly §G6 re-aim (the tool's parameter set gains `level`):
+# the tool's parameter table now carries "level" ("chapter" | "report" —
+# section_review.rb :47), and the S-a/S-b + level cases this file's chassis
+# would carry join `test/tools/section_review_levels_test.rb` BY NAME (the
+# landed cases here stay byte-untouched — the landed suits' law).
 class SectionReviewTest < Minitest::Test
   non_transactional! "the racing pairs drive the harness beside its transaction"
 
@@ -464,6 +470,15 @@ class SectionReviewTest < Minitest::Test
   end
 
   # ── AC8: acceptance is binding on the WRITE ───────────────────────────
+
+  # I65 §G6 re-aim: the tool's parameter set gains `level` — the landed
+  # cases stay byte-untouched; the S-a/S-b + level cases join
+  # section_review_levels_test.rb BY NAME.
+  def test_the_parameter_set_gains_level
+    level = Kquest::Tools::SectionReview.parameters.dig("properties", "level")
+    refute_nil level, "the tool's parameter set gains `level`"
+    assert_equal "string", level["type"]
+  end
 
   def test_report_draft_on_an_accepted_section_refuses_and_writes_nothing
     draft_via_writer(section: "2.1", deliverable: "the policy prose.")

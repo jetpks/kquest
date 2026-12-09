@@ -192,13 +192,31 @@ class SectionDraftsReaderTest < Minitest::Test
     land_the_ac_rows
     invoke("report_draft", section: "1.1", deliverable: "the bound prose[^1]")
     invoke("report_draft", section: "1.2", deliverable: "the resolvable second prose[^1]")
+    # I65 §S2.5 §G6 re-aim: the bind's set is the ACCEPTED set only — the
+    # accepted rows read `accepted` (the landed precedence) with their
+    # bound_version_seq beside; the reader's `bound` state stays the
+    # bound-but-unaccepted shape (planted directly — the loop never writes
+    # it: the R6 re-open clears accepted_at AND bound_version_id together)
+    conn[:section_drafts].where(deliverable: "the resolvable second prose[^1]")
+                         .update(accepted_at: Time.now)
     invoke("report_bind")
+    payload = read
+    accepted_cell = payload[:sections].find { |c| c[:address] == "1.2" }
+    assert_equal "accepted", accepted_cell[:state],
+                 "the accepted row reads accepted (the precedence stands)"
+    assert_equal 1, accepted_cell[:bound_version_seq],
+                 "the version it bound into rides beside the accepted state"
+    assert_equal "drafted", payload[:sections].find { |c| c[:address] == "1.1" }[:state],
+                 "the unaccepted section reads drafted (it binds never — §S2.5)"
+    version_id = conn[:report_versions].where(quest_id: @quest_id, standing: true).get(:id)
+    conn[:section_drafts].where(deliverable: "the bound prose[^1]")
+                         .update(accepted_at: nil, bound_version_id: version_id)
     payload = read
     placed = payload[:sections].find { |c| c[:address] == "1.1" }
     assert_equal "bound", placed[:state]
     assert_equal 1, placed[:bound_version_seq]
-    assert_equal 2, payload[:totals][:bound],
-                 "the bind carries BOTH unbound deliverables (D6: the unbound set)"
+    assert_equal 1, payload[:totals][:bound],
+                 "the bound-but-unaccepted shape is the reader's bound state"
     assert_equal 0, payload[:totals][:drafted]
   end
 end

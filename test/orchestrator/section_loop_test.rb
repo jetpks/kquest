@@ -188,6 +188,19 @@ class SectionLoopTest < Minitest::Test
                 verdict: "accept", verdict_section: address)
   end
 
+  # The LEVEL accept (I65 §S2.3/L7 — the record the tool writes through the
+  # harness; planted here byte-for-byte): verdict + verdict_level on the
+  # level's phase row, NO section write.
+  def record_level_accept!(phase_id, level, chapter)
+    state = JSON.parse(conn[:phases].where(id: phase_id).get(Sequel.lit("result::text")))
+                .fetch("section_review", {})
+    state["verdict"] = "accept"
+    state["verdict_level"] = level
+    conn[:phases].where(id: phase_id).update(
+      result: Sequel.lit("?::jsonb", JSON.generate("section_review" => state))
+    )
+  end
+
   def config_for(quest_id)
     quest = conn[:quests].where(id: quest_id).first
     {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
@@ -700,13 +713,30 @@ class SectionLoopTest < Minitest::Test
     verdict, matched, quest_level = run_boundary!(quest_id, recheck[:id])
     assert_equal "section-review-return", matched[:phase_kind_exit]
     assert_equal "verification", quest_level[:kind]
-    assert_nil state_of(quest_level[:id]), "nothing owed — NO scope key"
-
+    # I65 ladder-assembly §G6 re-aim (R7/D6): with BOTH sections accepted and
+    # nothing owed to any section, the terminus pick mints the CHAPTER round
+    # (the level carrier rides where the quest-level round stood — §S3), not
+    # the unscoped quest-level round. The carrier: level chapter, chapter 1,
+    # the two accepted sections assembled, section nil.
+    carrier = state_of(quest_level[:id])
+    assert_nil carrier["section"], "the level carrier has NO section scope"
+    assert_equal "chapter", carrier["level"]
+    assert_equal "1", carrier["chapter"]
+    assert_equal %w[1.1 1.2], carrier["assembled"].map { |a| a["address"] }
+    # the chapter round ends only with its verdict (AC2): record the level
+    # accept, then chapter-next mints the REPORT round.
+    record_level_accept!(quest_level[:id], "chapter", "1")
     complete_phase!(quest_level[:id])
-    conn[:phases].where(id: quest_level[:id]).update(
+    verdict, matched, report_round = run_boundary!(quest_id, quest_level[:id])
+    assert_equal "chapter-next", matched[:phase_kind_exit]
+    assert_equal "report", state_of(report_round[:id])["level"]
+
+    record_level_accept!(report_round[:id], "report", nil)
+    complete_phase!(report_round[:id])
+    conn[:phases].where(id: report_round[:id]).update(
       result: Sequel.lit("coalesce(result, '{}'::jsonb) || '{\"verification\":{\"clean\":true}}'::jsonb")
     )
-    verdict, matched, = run_boundary!(quest_id, quest_level[:id])
+    verdict, matched, = run_boundary!(quest_id, report_round[:id])
     assert_equal :quest_done, verdict
     assert_equal "verification-terminal", matched[:phase_kind_exit]
     assert_equal "complete", conn[:quests].where(id: quest_id).get(:state)
@@ -856,7 +886,17 @@ class SectionLoopTest < Minitest::Test
                      "#{sect} × #{bound}: the next minted phase"
         got_scope = state&.dig("section")
         if expected[:scope].nil?
-          assert_nil got_scope, "#{sect} × #{bound}: the mint's scope (the quest-level round is UNSCOPED)"
+          assert_nil got_scope, "#{sect} × #{bound}: the mint's scope"
+          # I65 §G6 re-aim: the changed cells mint the chapter round — the
+          # level carrier rides where the quest-level round stood.
+          if expected[:level]
+            assert_equal expected[:level], state&.dig("level"),
+                         "#{sect} × #{bound}: the level carrier (the chapter round)"
+            assert_equal expected[:chapter], state&.dig("chapter"),
+                         "#{sect} × #{bound}: the carrier's chapter"
+            assert state["assembled"].is_a?(Array) && !state["assembled"].empty?,
+                   "#{sect} × #{bound}: the carrier's assembled set"
+          end
         else
           assert_equal expected[:scope], got_scope,
                        "#{sect} × #{bound}: the mint's scope"
@@ -893,19 +933,43 @@ class SectionLoopTest < Minitest::Test
     assert_operator checked_one_list, :>=, 19,
                    "the invariant was checkable in every shape but the five D7-admitted " \
                    "two-list ones (24 cells − 5 off-task × defects)"
+    # I65 ladder-assembly §G6: the changed-cell count is PRINTED, never
+    # patched silently — four cells now mint a chapter round (R7/D6).
+    puts "CHANGED_CELLS=#{CHANGED_CELLS.size} of 24: " \
+         "#{CHANGED_CELLS.map { |a, b| "#{a}×#{b}" }.join(', ')} — each mints the owed " \
+         "chapter's round at the old step (4) (a level with accepted material is owed " \
+         "until an accept newer than its stamp stands)"
+    $stdout.flush
   end
 
   # The expectation table (states × boundaries → the minted phase). B=accept:
   # 1.1's round accepted 1.1; B=defects: 1.1's own verdict drives (the landed
   # section-revise); B=unscoped_synthesis: 1.1 already accepted, the unscoped
   # synthesis completes (D-T case 3's shape).
+  #
+  # I65 ladder-assembly re-aims (Grounds §G6, R7/D6 — a level with accepted
+  # material is owed until an accept newer than its stamp stands): FOUR of
+  # the 24 cells change — each whose quest holds an ACCEPTED section at the
+  # old step (4) (nothing owed to any section) now mints a CHAPTER round:
+  #   (:accept, :no_draft)      exit section-review-return (unchanged) — the
+  #                             mint becomes the chapter-1 round (level carrier,
+  #                             scope nil — the mint rewritten in place, §S3);
+  #   (:accept, :accepted)      same law — chapter 1 (both sections accepted);
+  #   (:unscoped_synthesis, :no_draft) exit citation-coverage-exit →
+  #                             chapter-assemble (row 79, first match, §S3);
+  #   (:unscoped_synthesis, :accepted) same law.
+  # Every other cell's law is untouched (a section owed a revise/review is
+  # served BEFORE any level round — the terminus order).
+  CHANGED_CELLS = [[:accept, :no_draft], [:accept, :accepted],
+                   [:unscoped_synthesis, :no_draft], [:unscoped_synthesis, :accepted]].freeze
+
   def expectation_for(sect, bound)
     case bound
     when :accept
       case sect
       when :no_draft, :accepted
         {verdict: :entered, exit: "section-review-return", kind: "verification",
-         scope: nil, paused: false}
+         scope: nil, level: "chapter", chapter: "1", paused: false} # I65: the chapter round (R7/D6)
       when :drafted_no_list, :superseded_by_newer_revision
         {verdict: :entered, exit: "section-review-return", kind: "verification",
          scope: "1.2", paused: false}
@@ -925,8 +989,8 @@ class SectionLoopTest < Minitest::Test
         {verdict: :entered, exit: "section-revise-reenter", kind: "synthesis",
          scope: "1.2", paused: false}
       elsif sect == :no_draft || sect == :accepted
-        {verdict: :entered, exit: "citation-coverage-exit", kind: "verification",
-         scope: nil, paused: false}
+        {verdict: :entered, exit: "chapter-assemble", kind: "verification",
+         scope: nil, level: "chapter", chapter: "1", paused: false} # I65: the chapter round (R7/D6, §S3 row 79)
       else
         {verdict: :entered, exit: "section-review-enter", kind: "verification",
          scope: "1.2", paused: false}

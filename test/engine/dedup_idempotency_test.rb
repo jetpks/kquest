@@ -362,6 +362,10 @@ class DedupIdempotencyTest < Minitest::Test
     body = "cites the first staged source[^1] and the second[^2]."
     placed = execute_tool(build_tool("report_draft"), section: "1.1", deliverable: body)
     assert_instance_of String, placed, "the placed draft stands (the race needs a REAL bind)"
+    # I65 §S2.5 §G6 re-aim: the bind's set is the ACCEPTED set only — the
+    # raced deliverable plants an ACCEPT first (a direct accepted_at plant,
+    # R6's write)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     mint_source(snapshot: "a", title: "First", added_at: Time.now - 60)
     mint_source(snapshot: "b", title: "Second", added_at: Time.now - 30)
 
@@ -387,9 +391,15 @@ class DedupIdempotencyTest < Minitest::Test
     assert_equal 1, refusals.size, "exactly one call loses the race"
     assert_equal [:error], refusals.first.keys,
                  "the loser completed IN BAND (no rig_error, no raw escape)"
-    assert_equal Kquest::Tools::Texts.refusal("report_bind", "nothing-to-bind"),
+    # I65 §S2.5 §G6 re-aim: the ACCEPTED row reads `accepted` even after the
+    # winner's marking (the reader's precedence), so the loser's fresh read
+    # finds the accepted set NON-empty — its in-band reading is the CURRENT
+    # standing's frozen VERSION-STANDING (nothing-to-bind stays what fires
+    # when nothing accepted stands at all)
+    assert_equal Kquest::Tools::Texts.refusal("report_bind", "version-standing",
+                                              version: "version 1"),
                  refusals.first.fetch(:error),
-                 "the racing loser reads NOTHING-TO-BIND — the §G5 row's frozen line, byte-identical"
+                 "the racing loser reads VERSION-STANDING — the current standing's frozen line, byte-identical"
 
     # the end-state law: deterministic across every interleaving
     assert_equal 1, conn[:report_versions].where(quest_id: @quest_id).count,
@@ -409,9 +419,9 @@ class DedupIdempotencyTest < Minitest::Test
     assert_equal 2, rows.size, "exactly the in-harness calls audited"
     assert_equal rows.size, rows.map { |r| r[:seq] }.uniq.size, "unique seq values (gaps legal)"
     assert_equal 1, rows.count { |r| r[:ok] }, "the winner audited ok=true"
-    assert_equal "NOTHING-TO-BIND",
+    assert_equal "VERSION-STANDING",
                  rows.reject { |r| r[:ok] }.first[:error_class],
-                 "the loser's audit row carries the census class, never a raw exception class"
+                 "the loser's audit row carries the census class, never a raw exception class (I65 §G6: version-standing)"
     refute_raw_outcomes(*outcomes)
     assert_audit_clean(rows)
   end
@@ -444,6 +454,12 @@ class DedupIdempotencyTest < Minitest::Test
     )
     body = "cites the first staged source[^1] and the second[^2]."
     execute_tool(build_tool("report_draft"), section: "1.1", deliverable: body)
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds — the deliverable
+    # plants an ACCEPT first; the accepted row reads `accepted` after the bind
+    # (the reader's precedence), so the re-bind's in-band reading is the
+    # CURRENT standing's frozen VERSION-STANDING (the supersession is the
+    # STALE arm's — I65 R6b)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     mint_source(snapshot: "a", title: "First", added_at: Time.now - 60)
     mint_source(snapshot: "b", title: "Second", added_at: Time.now - 30)
 
@@ -451,9 +467,10 @@ class DedupIdempotencyTest < Minitest::Test
     assert_includes answer, "citations=2", "the winner bound"
 
     outcome = Sync { @harness.invoke(build_tool("report_bind"), audit_name: "report_bind") }
-    assert_equal Kquest::Tools::Texts.refusal("report_bind", "nothing-to-bind"),
+    assert_equal Kquest::Tools::Texts.refusal("report_bind", "version-standing",
+                                              version: "version 1"),
                  outcome.fetch(:error),
-                 "the re-bind reads NOTHING-TO-BIND, byte-matched, IN BAND (R5)"
+                 "the re-bind reads VERSION-STANDING, byte-matched, IN BAND (R6's current arm)"
 
     # the SAME end-state law the racing amendment asserts
     version = conn[:report_versions].where(quest_id: @quest_id).first
@@ -472,7 +489,7 @@ class DedupIdempotencyTest < Minitest::Test
     rows = audit_rows
     assert_equal 2, rows.size, "the loser's refusal IS audited (in-band, ok=false)"
     assert_equal 1, rows.count { |r| r[:ok] }
-    assert_equal "NOTHING-TO-BIND", rows.max_by { |r| r[:seq] }[:error_class]
+    assert_equal "VERSION-STANDING", rows.max_by { |r| r[:seq] }[:error_class]
     refute_raw_outcomes
     assert_audit_clean(rows)
   end
@@ -525,21 +542,33 @@ class DedupIdempotencyTest < Minitest::Test
     composed = "the composed prose[^1]"
     execute_tool(build_tool("report_draft"), section: "1.1", deliverable: composed)
     execute_tool(build_tool("report_draft"), section: "1.2", deliverable: "the settled prose[^1]")
+    # I65 §S2.5 §G6 re-aim: BOTH rows plant an ACCEPT — the bind's compose
+    # reads the accepted set; the raced write below is the LOOP's own
+    # re-open+revise (a direct report_draft revise on an ACCEPTED row is
+    # refused — SECTION-ACCEPTED), performed by the arbiter INSIDE its
+    # tuple-lock transaction, R6's shape
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     mint_source(snapshot: "a", title: "First", added_at: Time.now - 60)
 
     outcomes = Array.new(2)
     starts = Async::Queue.new
     Sync do
-      # THE ARBITER: 1.1's row tuple lock held until BOTH racing fibers are
-      # running — the revise is then queued at its UPDATE before the bind's
-      # marking can ever reach the row (arrival order), so the revise COMMITS
-      # first and the marking re-evaluates the NEWER revision.
+      # THE ARBITER: 1.1's row tuple lock held until the racing bind is
+      # running — I65 §G6 re-aim: the raced write is the LOOP's own
+      # re-open+revise (a direct report_draft revise on an ACCEPTED row is
+      # refused), performed INSIDE this tuple-lock transaction (still holding
+      # the tuple): the bind's marking queues at the row, the write commits
+      # first, and the marking re-evaluates the NEWER revision (arrival order,
+      # READ COMMITTED — the landed determinism, one widening later).
       arbiter = Async do
         conn.transaction do
           conn[:section_drafts].where(quest_id: @quest_id, section_question_id: raced)
                                .for_update.select(:id).all
-          2.times { starts.dequeue }
+          starts.dequeue
           sleep 0.5 # sequences the fixture's OWN release (never contention)
+          conn[:section_drafts].where(quest_id: @quest_id, section_question_id: raced)
+                               .update(accepted_at: nil, bound_version_id: nil,
+                                       revision: 2, deliverable: "the revised v2[^1]")
         end
         :released
       end
@@ -547,15 +576,6 @@ class DedupIdempotencyTest < Minitest::Test
       barrier.async do
         starts << true
         outcomes[0] = begin
-          @harness.invoke(build_tool("report_draft"), audit_name: "report_draft",
-                          section: "1.1", deliverable: "the revised v2[^1]")
-        rescue StandardError => e
-          {rig_error: "#{e.class}: #{e.message}"}
-        end
-      end
-      barrier.async do
-        starts << true
-        outcomes[1] = begin
           @harness.invoke(build_tool("report_bind"), audit_name: "report_bind")
         rescue StandardError => e
           {rig_error: "#{e.class}: #{e.message}"}
@@ -565,9 +585,7 @@ class DedupIdempotencyTest < Minitest::Test
       arbiter.wait
     end
 
-    draft_out, bind_out = outcomes
-    assert_instance_of String, draft_out, "the revise succeeded: #{draft_out.inspect}"
-    assert_includes draft_out, "revision 2 written"
+    bind_out = outcomes.compact.first
     assert_instance_of String, bind_out,
                        "the bind SUCCEEDED in band (a signal, never a block): #{bind_out.inspect}"
     assert_equal "report_bind: version 1 bound — citations=1 ordinals dense footnote " \
@@ -600,18 +618,23 @@ class DedupIdempotencyTest < Minitest::Test
                  "the left-unbound section reads drafted in the ONE reader"
 
     # a LATER bind carries the newer revision (the standing pointer released
-    # first — D41's console flip door)
+    # first — D41's console flip door); the loop's re-accept freezes the
+    # revised row first (I65 §G6: a drafted section binds never — the revise
+    # is served by its verification round before the re-bind)
     conn.transaction do
       conn[:report_versions].where(quest_id: @quest_id, standing: true).update(standing: false)
     end
+    conn[:section_drafts].where(quest_id: @quest_id, section_question_id: raced)
+                         .update(accepted_at: Time.now)
     again = Sync { @harness.invoke(build_tool("report_bind"), audit_name: "report_bind") }
     assert_instance_of String, again, "the later bind succeeded: #{again.inspect}"
     assert_equal "report_bind: version 2 bound — citations=1 ordinals dense footnote " \
-                 "block rendered standing=true — sections=1 bound of 3 in the outline; " \
+                 "block rendered standing=true — sections=2 bound of 3 in the outline; " \
                  "unplaced drafts not bound: 0", again
     v2 = conn[:report_versions].where(quest_id: @quest_id, version_seq: 2).first
     artifact2 = Kquest::Pipeline::ReadReport.call(conn: conn, report_version_id: v2.fetch(:id))
     assert_includes artifact2, "the revised v2[^1]", "the later bind carries the NEWER text"
+    assert_includes artifact2, "the settled prose[^1]", "the accepted set re-composes complete (§S2.5)"
     refute_includes artifact2, composed
     assert_equal v2.fetch(:id),
                  conn[:section_drafts].where(quest_id: @quest_id,

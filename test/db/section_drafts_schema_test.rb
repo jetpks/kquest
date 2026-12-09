@@ -289,6 +289,7 @@ class SectionDraftsSchemaTest < Minitest::Test
     require_relative "../../config/db/migrate/#{MIGRATION.delete_suffix('.rb')}"
     # the I64 migration's constants load with it (the dependent table's down)
     require_relative "../../config/db/migrate/20261216090000_section_defects"
+    require_relative "../../config/db/migrate/20261217090000_ladder_assembly"
     # The refusal arm (rollback: :always — the proposal_schema_test shape).
     insert_draft
     conn.transaction(rollback: :always) do
@@ -307,6 +308,16 @@ class SectionDraftsSchemaTest < Minitest::Test
     conn[:section_defects].delete
     conn[:section_drafts].delete
     conn.transaction(rollback: :always) do
+      # I65's DOWN runs FIRST (a rollback unwinds I65 before I64): the
+      # seeded ladder-labelled transition rows are the data decision a
+      # rollback owes (the ladder's 37-label restore refuses over them) —
+      # I65 ladder-assembly §G6 re-aim, cleared here inside the same
+      # rolled-back transaction
+      conn[:phase_transitions].where(
+        phase_kind_exit: KquestLadderAssembly::LADDER_EXIT_LABELS
+      ).delete
+      conn.run KquestLadderAssembly::EXIT_CHECK_DOWN_REFUSAL
+      conn.run KquestLadderAssembly::EXIT_CHECK_DOWN
       # I64's DOWN runs FIRST (a rollback unwinds I64 before I61): the
       # seeded loop-labelled transition rows are the data decision a
       # rollback owes (the I64 EXIT_CHECK_DOWN refuses over them) — cleared

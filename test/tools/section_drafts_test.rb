@@ -225,6 +225,12 @@ class SectionDraftsWriterTest < Minitest::Test
   def test_g_version_frozen_guards_the_bound_label_and_the_bound_section_stays_revisable
     invoke("report_draft", section: "1.1", deliverable: "the bound prose[^1]")
     invoke("report_draft", section: "1.2", deliverable: "the second bound prose[^1]")
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds — 1.2 plants an
+    # ACCEPT (a direct accepted_at plant, R6's write); 1.1 stays DRAFTED, so
+    # the revise leg below revises it freely (a drafted write never refuses;
+    # an accepted section's revise IS refused — SECTION-ACCEPTED)
+    conn[:section_drafts].where(deliverable: "the second bound prose[^1]")
+                         .update(accepted_at: Time.now)
     invoke("report_bind")
     assert conn[:report_versions].where(quest_id: @quest_id, standing: true).first,
            "v1 bound standing"

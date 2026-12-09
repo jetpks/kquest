@@ -96,7 +96,13 @@ module Kquest
         when :claim
           @conn[:claims].where(quest_id: quest_id).select(:id, :text).to_a.map { |r| {id: r[:id], text: clip(r[:text])} }
         when :frontier_need
-          @conn[:frontier_entries].where(quest_id: quest_id, state: "open").select(:id, :need).to_a
+          # I65-R13's sibling (the chapter leg's own precedent below): this
+          # leg's payload is compared WHOLE by AC2's identity, so the read's
+          # order must be the outline's own rank law (opened_at, id —
+          # ContractedOutline's question_seq rank), never the planner's
+          # (the serial's first exercise served [descent, root] once).
+          @conn[:frontier_entries].where(quest_id: quest_id, state: "open")
+              .order(Sequel[:opened_at], :id).select(:id, :need).to_a
               .map { |r| {id: r[:id], text: clip(r[:need])} }
         when :chapter
           # EXCL (§S2 row 15): no vector for a row no reader can consume —

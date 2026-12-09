@@ -43,7 +43,11 @@ module Kquest
            "defects" => {"type" => "array",
                          "description" => "with verdict:\"defects\": [{kind, text}] where kind is one " \
                                           "of rival, intent, prose, consistency — citation and " \
-                                          "warrant are the machine's to judge, never yours"}
+                                          "warrant are the machine's to judge, never yours"},
+           "level" => {"type" => "string",
+                       "description" => "\"chapter\" | \"report\" — the assembly levels, judged in their own " \
+                                        "rounds (the route assembles them once their sections are " \
+                                        "accepted); absent or \"section\" is a section round's verdict"}
          },
          "required" => []}
       end
@@ -58,6 +62,18 @@ module Kquest
           refuse("section_review", "phase-not-verification",
                  phase: "#{phase.fetch(:kind)}(#{phase.fetch(:round_no)}/" \
                         "#{phase.fetch(:attempt_no)})")
+        end
+
+        # (L1 — I65 ladder-assembly §S2.3, S-a) a NON-level round refuses a
+        # level: call — the section arms follow byte-for-byte otherwise. The
+        # LEVEL-UNJUDGED shape teaches the round's own ending; here the
+        # wrong door is named before any resolution runs.
+        state = section_review_state
+        if level_round?(state)
+          return execute_level(args, state)
+        end
+        if !args[:level].nil? && args[:level] != "section"
+          refuse("section_review", "level-round-required", level: args[:level])
         end
 
         # (2) The address resolves through the ONE locator (R9/D9).
@@ -325,6 +341,265 @@ module Kquest
           end
           line += " (verdict inferred: defects)" if coerced
           line
+        end
+      end
+
+      # ── THE LEVEL ARM (I65 `ladder-assembly` §S2.3; rulings R1–R8, S-b) ──
+      #
+      # A level round is a `verification` phase whose `section_review` state
+      # carries `level` (and, for a chapter, `chapter`) and NO `section` —
+      # the landed loop rows never match it. ONE verdict per round; a
+      # `defects` verdict over {consistency, intent}; an entry carrying
+      # `section:` names an ACCEPTED section OF THIS ROUND'S ASSEMBLED set
+      # and re-opens it (the defect rows staged FIRST, then ONE update clears
+      # accepted_at AND bound_version_id — `Queries::SectionReopen`); an
+      # entry without one is the level's own (`level_defects`). An `accept`
+      # over an unresolved MECHANICAL list is refused.
+      LEVEL_KINDS = %w[consistency intent].freeze
+
+      def level_round?(state)
+        state.is_a?(Hash) && state["level"].is_a?(String) && !state["level"].empty?
+      end
+
+      def execute_level(args, state)
+        level = state["level"]
+        chapter = state["chapter"]
+        assembled = state["assembled"].is_a?(Array) ? state["assembled"] : []
+        mechanical = state["mechanical"].is_a?(Array) ? state["mechanical"] : []
+
+        # (L2) S-b: the model's SECTION-shaped call inside a level round is
+        # COERCED to the level's named-defect shape (the top-level `section`
+        # as the default for every list item that carries none; an `accept`
+        # so shaped is the level's accept); the reply names the coercion.
+        coerced = false
+        named_level = args[:level]
+        if named_level.nil? || named_level == "section"
+          if args[:section]
+            coerced = true
+            entries = args[:defects].is_a?(Array) ? args[:defects].map do |e|
+              e.is_a?(Hash) && e[:section].nil? ? e.merge(section: args[:section]) : e
+            end : nil
+            verdict_infer = args[:verdict]
+            verdict_infer = "defects" if verdict_infer.nil? && entries.is_a?(Array) && !entries.empty?
+            args = args.merge(verdict: verdict_infer, defects: entries)
+          end
+        elsif named_level != level
+          # the OTHER level named in this round
+          refuse("section_review", "verdict-malformed",
+                 defect: "level \"#{named_level}\" in a #{level} round")
+        end
+
+        # (L3) the verdict's shape (the landed coercion and verdict-malformed
+        # arms; a level admits accept and defects over the two kinds).
+        verdict = args[:verdict]
+        unless %w[accept defects].include?(verdict)
+          defect = verdict.nil? ? "no verdict and no defects list" : "verdict \"#{verdict}\""
+          defect = "an accept carrying a defects list" if verdict == "accept" && args.key?(:defects)
+          refuse("section_review", "verdict-malformed", defect: defect)
+        end
+        entries = args[:defects].is_a?(Array) ? args[:defects] : nil
+        if verdict == "defects" && !entries
+          refuse("section_review", "verdict-malformed", defect: "a defects value that is not a list")
+        end
+
+        # (L5) each entry: the kind vocabulary, the text, the section
+        # resolution — the assembled set decides (a level defect re-opens an
+        # ASSEMBLED section; anything else teaches why it is not one).
+        entries&.each_with_index do |entry, i|
+          kind = entry.is_a?(Hash) ? entry[:kind] : nil
+          unless entry.is_a?(Hash) && LEVEL_KINDS.include?(kind)
+            refuse("section_review", "level-kind", kind: kind.to_s, level: level)
+          end
+          unless entry[:text].is_a?(String) && !entry[:text].strip.empty?
+            refuse("section_review", "verdict-malformed", defect: "defect #{i + 1} without text")
+          end
+          next unless entry[:section]
+
+          input = entry[:section].to_s.strip
+          located = Kquest::Queries::SectionLocator.call(conn: conn, quest_id: quest_id,
+                                                         user_id: user_id, input: input)
+          refuse("section_review", "unknown-section", section: input) if located.nil?
+          refuse("section_review", "section-unplaced", section: input) if located.key?(:unplaced)
+          cell = located[:cell]
+          address = cell[:address]
+          armed = assembled.find { |a| a.is_a?(Hash) && a["address"] == address }
+          if armed.nil?
+            refuse("section_review", "level-section-not-accepted",
+                   section: address, title: cell[:title], level: level,
+                   why: assembled_why(cell, level, chapter))
+          end
+          row = conn[:section_drafts].where(id: armed.fetch("draft_row_id")).first
+          if row.nil?
+            refuse("section_review", "level-section-not-accepted",
+                   section: address, title: cell[:title], level: level,
+                   why: "it has no draft")
+          end
+          if row[:revision] != armed.fetch("draft_revision")
+            refuse("section_review", "section-revised", section: address,
+                   now: row[:revision], armed: armed.fetch("draft_revision"))
+          end
+        end
+
+        # (L4) ONE verdict per round — the ROUND's phase row FOR UPDATE lock
+        # decides inside the harness's transaction (the landed racing law;
+        # the racing loser of a same-batch pair reads the winner's verdict).
+        conn[:phases].where(id: phase_id).for_update.first
+        state = section_review_state
+        if state.is_a?(Hash) && state["verdict"]
+          refuse("section_review", "verdict-recorded", verdict: state["verdict"],
+                 section: level == "chapter" ? chapter : "the report")
+        end
+
+        c = mechanical.count { |d| d["kind"] == "citation" }
+        w = mechanical.count { |d| d["kind"] == "warrant" }
+
+        # (L6) an accept over an unresolved MECHANICAL list teaches the list.
+        if verdict == "accept" && !mechanical.empty?
+          counts = Kquest::Queries::SectionReviewArm::MACHINE_KINDS.map do |k|
+            n = mechanical.count { |d| d["kind"] == k }
+            n.positive? ? "#{n} #{k}" : nil
+          end.compact
+          refuse("section_review", "mechanical-defects-open",
+                 section: mechanical.first["section"] || (chapter || "the report"),
+                 n: mechanical.size, revision: assembled.map { |a| a["draft_revision"] }.max || 1,
+                 list: counts.join(", "))
+        end
+
+        # (L7) RECORD — inside the harness's one transaction. The NAMED
+        # entries re-open their sections through `SectionReopen` (the defect
+        # rows staged FIRST, then ONE update clears both columns), grouped
+        # by section in outline order; the un-named entries are the LEVEL's
+        # (`level_defects`); either verdict writes verdict + verdict_level.
+        named_rows = []
+        if verdict == "defects"
+          named = entries.select { |e| e[:section] }
+          grouped = named.group_by do |e|
+            armed = assembled.find { |a| a["address"] == e[:section].to_s.strip }
+            armed.fetch("address")
+          end
+          order = assembled.map { |a| a["address"] }
+          grouped.keys.sort_by { |addr| order.index(addr) }.each do |address|
+            armed = assembled.find { |a| a["address"] == address }
+            row = conn[:section_drafts].where(id: armed.fetch("draft_row_id")).first
+            list = grouped.fetch(address).map { |e| {kind: e[:kind], text: e[:text]} }
+            Kquest::Queries::SectionReopen.call(conn: conn, user_id: user_id,
+                                                quest_id: quest_id, phase_id: phase_id,
+                                                row: row, entries: list)
+            named_rows << {address: address, title: armed["title"], entries: list}
+          end
+        end
+        un_named = verdict == "defects" ? entries.reject { |e| e[:section] }
+                                        .map { |e| {"kind" => e[:kind], "text" => e[:text]} } : []
+        record_level_verdict!(state, level, chapter, verdict, un_named)
+
+        level_reply(level, chapter, verdict, assembled, mechanical, c, w,
+                    named_rows, un_named, coerced)
+      end
+
+      # The %{why} values of level-section-not-accepted (§S1), from the
+      # section's READER state — never guessed: undrafted · drafted-unaccepted
+      # · escalated · another chapter, in that order.
+      def assembled_why(cell, level, chapter)
+        return "it has no draft" unless cell[:row_id]
+
+        # An ACCEPTED section the round did not assemble is one of ANOTHER
+        # chapter's (a report round assembles every accepted section — the
+        # case cannot arise there); the accepted-but-not-assembled reading
+        # says so in the frozen vocabulary.
+        "it belongs to another chapter" if cell[:state] == "accepted"
+
+        return "it is escalated" if cell[:escalated]
+
+        "it is drafted-unaccepted"
+      end
+
+      # The verdict into the LEVEL's phase row: verdict + verdict_level (the
+      # verdicts map stays empty — one verdict per round; the named sections'
+      # re-open is legible from the minted revise's `reopened_by`, never
+      # duplicated here). I65-R13's sibling: the UN-NAMED list rides the
+      # round's state as `level_defects` — the redraft's mint and the return
+      # pick read it from HERE (R1: the list is served once, by the unscoped
+      # redraft round, then the level re-runs). The landed record never
+      # wrote it, so the redraft was unreachable (the level-redraft row
+      # itself never fired before R12 — the first exercise of the route
+      # found both).
+      def record_level_verdict!(state, level, chapter, verdict, un_named)
+        merged = (state || {}).slice("level", "chapter", "assembled", "mechanical")
+        merged["level_defects"] = un_named unless un_named.empty?
+        merged["verdict"] = verdict
+        merged["verdict_level"] = level
+        conn[:phases].where(id: phase_id).update(
+          result: Sequel.lit("coalesce(result, '{}'::jsonb) || ?::jsonb",
+                             JSON.generate("section_review" => merged))
+        )
+        nil
+      end
+
+      # The level's ONE-line reply (§S1). %{level} = `chapter <address>
+      # "<title>"` or `the report`; %{next} is the boundary's pick, read from
+      # the SAME owed reader the mint uses (GuardValues).
+      def level_reply(level, chapter, verdict, assembled, mechanical, c, w,
+                      named_rows, un_named, coerced)
+        name = if level == "chapter"
+                 title = conn[:chapters].where(quest_id: quest_id,
+                                              position: chapter.to_i).get(:title) || chapter
+                 "chapter #{chapter} \"#{title}\""
+               else
+                 "the report"
+               end
+        if verdict == "accept"
+          list_addrs = assembled.map { |a| a["address"] }
+          shown = list_addrs.first(20)
+          list = " (#{shown.join(', ')})"
+          list += " (+#{list_addrs.size - shown.size} more)" if list_addrs.size > shown.size
+          "#{name} assembled and ACCEPTED — #{assembled.size} accepted section(s)#{list}; " \
+            "mechanical checks: #{c} citation, #{w} warrant; model defects this round: none; " \
+            "#{level_next(level)}"
+        else
+          mine = LEVEL_KINDS.map do |k|
+            n = named_rows.flat_map { |r| r[:entries] }.count { |e| e[:kind].to_s == k } +
+                un_named.count { |e| e["kind"] == k }
+            n.positive? ? "#{n} #{k}" : nil
+          end.compact
+          named = named_rows.map do |r|
+            counts = r[:entries].group_by { |e| e[:kind] }
+                                .map { |k, es| "#{k} \u00d7#{es.size}" }.join(", ")
+            n = r[:entries].size
+            "#{r[:address]} \"#{r[:title]}\" (#{n} defect#{n == 1 ? '' : 's'}: #{counts})"
+          end.join(", ")
+          redraft = un_named.empty? ? "" : " — a drafting round follows"
+          line = "#{name} — verdict: defects — mechanical (the machine's): #{c} citation, " \
+                 "#{w} warrant; model (yours): #{mine.empty? ? 'none' : mine.join(', ')}"
+          line += " — RE-OPENED: #{named} — their loops re-enter at a synthesis revise" unless named.empty?
+          line += "; un-named (the level's): #{un_named.size}#{redraft}" unless un_named.empty?
+          line += " (coerced to the #{level} round's verdict: a section-shaped call)" if coerced
+          line
+        end
+      end
+
+      # The boundary's pick, from the same owed reader the mint uses — the
+      # chapter-next mint picks the next owed chapter, else the report round
+      # assembles (I65-R9); the report's accept binds the accepted set when
+      # the standing version is stale, else the quest's closing audit.
+      def level_next(level)
+        # GuardValues rides inside phase_runner.rb (a nested class, not a
+        # Zeitwerk path): load the runner before the reply reads the owed
+        # facts (the mint's own reader).
+        unless defined?(Kquest::Orchestrator::GuardValues)
+          require_relative "../orchestrator/phase_runner"
+        end
+        values = Kquest::Orchestrator::GuardValues.new(
+          conn: conn, quest: conn[:quests].where(id: quest_id).first,
+          phase: conn[:phases].where(id: phase_id).first,
+          config: {engine: {}, tools: {}, process: {}, stop_rules: []},
+          session_id: nil, watcher: nil
+        )
+        if level == "chapter"
+          values.value("v_chapters_to_assemble").positive? ? "the next chapter assembles" : "the report assembles"
+        elsif values.value("v_stale_standing").positive?
+          "the accepted set binds"
+        else
+          "the quest's closing audit follows"
         end
       end
     end

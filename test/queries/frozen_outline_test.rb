@@ -262,7 +262,15 @@ class FrozenOutlineTest < Minitest::Test
   # I61 `section-drafts` (R3b): the helper drafts by ADDRESS — the world's
   # filed question contracts to section 1.1 — and the deliverable binds.
   def draft_and_bind(section: "1.1", body:)
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds. A row standing
+    # from an earlier bind re-opens FIRST (R6's write: accepted_at AND
+    # bound_version_id cleared, the revision kept — the accepted section's
+    # own draft would refuse SECTION-ACCEPTED), the revise lands, and the
+    # re-accept freezes the new revision before the bind.
+    conn[:section_drafts].where(quest_id: @quest_id)
+                         .update(accepted_at: nil, bound_version_id: nil)
     tool("report_draft").execute(section: section, deliverable: body)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     tool("report_bind").execute
   end
 

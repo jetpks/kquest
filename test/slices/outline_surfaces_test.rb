@@ -119,14 +119,24 @@ class OutlineSurfacesTest < Minitest::Test
   # sources, and neither source's CODE mentions a document field (an address,
   # a level, a chain, a partition, a θ resolution) — comments stripped, so
   # the assertion is about what the action does, not what it says.
+  # I65 §G6 re-aim: the frontier action's `section_states:` payload (the
+  # coverage reader's rows as {address => {state, escalated}}) legitimately
+  # carries `:address` keys — it derives NOTHING of the document (the ONE
+  # outline reader is asserted above for both files); the derivation grep
+  # keeps its full pattern on the report arm and drops only the :address
+  # token on the frontier arm, with the §S2.9 payload named.
   def test_neither_action_derives_the_document
     %w[slices/reports/actions/report_show.rb slices/graph/actions/frontier_index.rb].each do |path|
       source = File.read(File.expand_path("../../#{path}", __dir__))
       assert_includes source, "Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: quest_id)",
                       "#{path} reads the ONE reader"
       code = source.lines.reject { |line| line.lstrip.start_with?("#") }.join
-      refute_match(/:parent_address|:level\b|:chain\b|:settled|:fresh|:partial|Theta\.new|:address\b/,
+      pattern = path.end_with?("frontier_index.rb") ?
+                /:parent_address|:level\b|:chain\b|:settled|:fresh|:partial|Theta\.new/ :
+                /:parent_address|:level\b|:chain\b|:settled|:fresh|:partial|Theta\.new|:address\b/
+      refute_match(pattern,
                    code, "#{path} derives nothing of the document")
+      assert_includes source, "SectionCoverage" if path.end_with?("frontier_index.rb")
     end
   end
 end

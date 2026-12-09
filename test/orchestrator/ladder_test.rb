@@ -8,6 +8,12 @@ require_relative "../../lib/kquest/orchestrator/ladder"
 # REAL tools over the in-process mock wires (the mock IS the wire — the
 # machinery proof), the PASS record seeds `ladder_passes`, and the live leg
 # LOUD-SKIPS keyless (never a silent pass, never fabricated numbers).
+#
+# I65 ladder-assembly §G6 re-aim (the binder's accepted-set law reaches the
+# probe): the probe rig's synthesis leg plants the loop's accepted section
+# (the direct accepted_at plant, R6's write — lib/kquest/orchestrator/
+# ladder.rb :181-196), without which the scripted REAL report_bind refuses
+# NOTHING-ACCEPTED and the probe gate fails; the rungs' laws are unchanged.
 class LadderTest < Minitest::Test
   # ladder — the smoke gate reads a state the runner wrote from its own thread/connection
   non_transactional! "the smoke gate reads a state the runner wrote from its own thread/connection"
@@ -33,6 +39,11 @@ class LadderTest < Minitest::Test
   end
 
   def test_probe_rung_passes_and_seeds_ladder_passes
+    # I65 §G6: the probe's synthesis leg plants the loop's ACCEPTED section
+    # (the bind's set is the accepted set only) — the probe PASSING is the
+    # assertion: without the plant the scripted REAL report_bind refuses
+    # NOTHING-ACCEPTED and this rung fails loudly (the rig cleans its own
+    # tenancy on success, so no row can be read after the run).
     Sync do
       evidence_ref = @ladder.probe
 

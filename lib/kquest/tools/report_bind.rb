@@ -90,14 +90,39 @@ module Kquest
                  .call(quest_id: quest_id, user_id: user_id)
         unbound = unbound_cells(reader)
         if unbound.empty?
+          # I65 §S2.5 — NOTHING-ACCEPTED is checked BEFORE nothing-to-bind
+          # when drafted-unaccepted sections stand (the accepted set is what
+          # binds); nothing-to-bind stays FIRST when nothing is drafted at
+          # all (the landed teaching unchanged).
+          drafted_stand = reader[:sections].any? do |c|
+            %w[drafted].include?(c[:state]) && c[:deliverable]
+          end
+          refuse("report_bind", "nothing-accepted") if drafted_stand
           refuse("report_bind", "nothing-to-bind")
         end
 
-        # (3) A standing version blocks the bind IN FRONT of the unique index
-        # (R6) — the frozen teaching text, never a raw UniqueConstraintViolation.
-        if (standing = conn[:report_versions].where(quest_id: quest_id, standing: true).first)
+        # (3) A CURRENT standing version blocks the bind IN FRONT of the
+        # unique index (R6) — the frozen teaching text byte-for-byte. A
+        # STALE one (a row it marked has accepted_at IS NULL, or an accepted
+        # placed section unbound) is superseded INSIDE the mint below.
+        if (standing = conn[:report_versions].where(quest_id: quest_id, standing: true).first) &&
+           !stale_standing_version?(standing)
           refuse("report_bind", "version-standing", version: "version #{standing.fetch(:version_seq)}")
         end
+
+        # (3b — I65 §S2.5/AC10) THE FRAME: machine-written from the ONE
+        # coverage payload, composed BEFORE the scans and NEVER scanned
+        # (the outline region's law). The frontier heading and lines are
+        # composed beside it (unplaced drafts named by count and key).
+        coverage = Kquest::Queries::SectionCoverage.new(conn: conn)
+                   .call(quest_id: quest_id, user_id: user_id)
+        quest_row = conn[:quests].where(id: quest_id).first
+        theta = Kquest::Queries::Theta.new(conn: conn).quest(quest_id: quest_id)
+        frame = Kquest::Queries::HonestyFrame.render(
+          coverage: coverage, topic: quest_row.fetch(:topic),
+          quest_theta: theta.fetch(:theta), quest_stop: theta.fetch(:stop)
+        )
+        frontier_block = compose_frontier_block(coverage)
 
         # (4) The composed section body: ONE line per heading (D15 — a need
         # carrying a newline forges nothing), a chapter's heading renders iff
@@ -165,6 +190,7 @@ module Kquest
         region = nil
         version_seq = nil
         version_id = nil
+        superseded_seq = nil
         begin
           with_quest_allocation_lock do
             # THE RE-CHECK, INSIDE THE LOCK (the racing law restored over REAL
@@ -180,11 +206,26 @@ module Kquest
             # does its own lookup.
             fresh = Kquest::Queries::SectionDrafts.new(conn: conn)
                      .call(quest_id: quest_id, user_id: user_id)
-            refuse("report_bind", "nothing-to-bind") if unbound_cells(fresh).empty?
+            if unbound_cells(fresh).empty?
+              drafted_stand = fresh[:sections].any? do |c|
+                %w[drafted].include?(c[:state]) && c[:deliverable]
+              end
+              refuse("report_bind", "nothing-accepted") if drafted_stand
+              refuse("report_bind", "nothing-to-bind")
+            end
 
+            # THE STANDING LAW (R6): a CURRENT standing version refuses the
+            # frozen line byte-for-byte; a STALE one is superseded HERE —
+            # the flip's one-transaction law inside the mint — and the reply
+            # names it (L13; the audit row carries it).
             if (standing = conn[:report_versions].where(quest_id: quest_id, standing: true).first)
-              refuse("report_bind", "version-standing",
-                     version: "version #{standing.fetch(:version_seq)}")
+              if stale_standing_version?(standing)
+                superseded_seq = standing.fetch(:version_seq)
+                conn[:report_versions].where(id: standing.fetch(:id)).update(standing: false)
+              else
+                refuse("report_bind", "version-standing",
+                       version: "version #{standing.fetch(:version_seq)}")
+              end
             end
 
             seq = (conn[:report_versions].where(quest_id: quest_id).max(:version_seq) || 0) + 1
@@ -215,7 +256,12 @@ module Kquest
             # the hash scan never see it (ORDER IS THE LAW HERE).
             outline = Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: quest_id)
             region = Kquest::Queries::OutlineRegion.render(outline)
-            bound_body = "#{region}\n#{sections_body}\n\n#{result[:footnote_block]}"
+            # THE ORDER IS THE ARTIFACT (§S2.5/AC10): the honesty frame,
+            # the frozen outline region, the ACCEPTED set's body, the
+            # labelled open frontier, the footnotes. The frame and the
+            # frontier are never scanned (composed before the scans).
+            bound_body = "#{frame}\n#{region}\n#{sections_body}\n\n#{frontier_block}" \
+                         "\n\n#{result[:footnote_block]}"
             Kquest::BlobUploader.store(StringIO.new(bound_body), kind: :report,
                                                                  quest_handle: quest_handle,
                                                                  report_handle: handle,
@@ -271,6 +317,7 @@ module Kquest
                 "citations=#{result[:citations].size} ordinals dense footnote block rendered standing=true" \
                 " — sections=#{marked.size} bound of #{reader[:totals][:sections]} in the outline; " \
                 "unplaced drafts not bound: #{reader[:totals][:unplaced]}"
+        reply = "superseded version #{superseded_seq} — #{reply}" if superseded_seq
         unless moved.empty?
           named = moved.map do |address|
             row = draft_rows.fetch(address)
@@ -310,9 +357,44 @@ module Kquest
       # binder's — the landed `state == "drafted"` read would DROP an
       # accepted section out of the artifact; ENTRY 3 narrows the bind).
       def unbound_cells(payload)
+        # I65 §S2.5 — the ACCEPTED set only (the landed `drafted` arm is
+        # DELETED): a drafted section binds never (its loop is
+        # synthesis(section) → verification(section)); the frontier is
+        # labelled in the bound body instead.
         payload[:sections].select do |cell|
-          %w[drafted accepted].include?(cell[:state]) && cell[:deliverable]
+          cell[:state] == "accepted" && cell[:deliverable]
         end
+      end
+
+      # THE STALENESS MEASURE (R6) — DELEGATED (I65 R6b): ONE definition in
+      # `Queries::StaleStanding` (the runner's `v_stale_standing` reads the
+      # SAME answer through it); never a second copy that can drift.
+      def stale_standing_version?(standing)
+        Kquest::Queries::StaleStanding.new(conn: conn)
+                                      .call(quest_id: quest_id, standing: standing)
+      end
+
+      # THE LABELLED OPEN FRONTIER (§S1): one line per promised section not
+      # accepted, in outline order — state ∈ drafted · escalated · undrafted
+      # · retired — then the unplaced drafts named by count and key. A
+      # machine-written heading over the ONE payload's rows, never the
+      # model's prose.
+      def compose_frontier_block(coverage)
+        lines = ["## Open frontier — not accepted"]
+        rows = coverage[:chapters].flat_map { |ch| ch[:sections] }
+        shown = rows.first(200)
+        shown.each do |r|
+          next if r[:state] == "accepted" || r[:state] == "bound"
+
+          state = r[:state] == "retired" ? "retired" : (r[:escalated] ? "escalated" : r[:state] || "undrafted")
+          lines << "- #{r[:address]} \"#{r[:title]}\" — #{state}"
+        end
+        if coverage[:unplaced].positive?
+          keys = coverage[:unplaced_keys].map { |k| "\"#{k}\"" }.join(", ")
+          more = coverage[:unplaced_more].positive? ? "; +#{coverage[:unplaced_more]} more" : ""
+          lines << "- #{coverage[:unplaced]} unplaced draft(s) not bound (keys: #{keys}#{more})"
+        end
+        lines.join("\n")
       end
 
       # The draft ROWS of the unbound cells, by address — read THROUGH the

@@ -15,6 +15,7 @@ require_relative "../tools"
 require_relative "../queries/status_snapshot"
 require_relative "../queries/theta"
 require_relative "../queries/report_binding"
+require_relative "../queries/section_coverage"
 require_relative "phase_contract"
 require_relative "briefing_executor"
 require_relative "verification_phase"
@@ -82,6 +83,11 @@ module Kquest
       # to itself (the `resumes_kind = <kind>` precedent) so `compare`
       # string-compares the recorded verdict.
       SECTION_REVIEW_VERDICT_LITERALS = %w[accept defects].freeze
+      # The ladder's two level literals (I65 §S3): a row's
+      # `section_review_level = chapter` / `= report` clause resolves its
+      # literal RHS to itself, and the bare `section_review_level` reads the
+      # carrier (set = truthy).
+      LADDER_LEVEL_LITERALS = %w[chapter report].freeze
 
       # The drain loud law (I06 §4.3 ENDGAME DRAIN, I12 — the dead loud-exits
       # constant superseded at its own site): the drain firings are LOUD
@@ -703,6 +709,12 @@ module Kquest
             mint_pending_section_revise!(quest, phase)
             perform_pause!(quest, phase, row.fetch(:phase_kind_exit),
                            section_escalate_reason(quest, phase, config), row)
+          elsif level_escalate_firing?(row)
+            # I65 §S3 — the level cap (R1): the ledgered pause with the
+            # LEVEL_ESCALATE note; NO pre-minted round (the resume
+            # re-evaluates the boundary and the level rows re-fire).
+            perform_pause!(quest, phase, row.fetch(:phase_kind_exit),
+                           level_escalate_reason(quest, phase, config), row)
           else
             perform_pause!(quest, phase, rule_id, reason, row)
           end
@@ -907,8 +919,32 @@ module Kquest
 
       def perform_pause!(quest, phase, rule_id, reason, row)
         note = rule_id ? loud_note(rule_id, phase, reason, row) : "phase boundary pause"
+        note = synthesis_retry_cap_note(note, quest, phase, rule_id)
         @supervisor.pause_quest!(user_id: quest.fetch(:user_id), quest_id: quest.fetch(:id),
                                  actor: "orchestrator", note: note)
+      end
+
+      # I65-R11 — the SR-08 pause note in a synthesis phase CARRIES the
+      # coverage and the frontier (§S2.7/AC12): the stored note is the landed
+      # loud line UNCHANGED, then the payload appended in the SAME note —
+      # `accepted coverage: A of P` and the not-accepted promised sections'
+      # addresses (the binder's frontier set), both read from the ONE
+      # coverage reader the console's SR-08 presentation reads
+      # (console_index's `coverage:` prop — I49: one reader, many
+      # presentations, never a second computation); `frontier: none` when
+      # the set is empty. The loud line's bytes for every other phase kind
+      # and every other rule are UNCHANGED (the ledgered pauses pass the
+      # exit label as rule_id — never "SR-08" — so they are untouched).
+      def synthesis_retry_cap_note(note, quest, phase, rule_id)
+        return note unless rule_id == "SR-08" && phase && phase.fetch(:kind) == "synthesis"
+
+        payload = Kquest::Queries::SectionCoverage.new(conn: @conn)
+                   .call(quest_id: quest.fetch(:id), user_id: quest.fetch(:user_id))
+        frontier = payload[:chapters].flat_map { |ch| ch[:sections] }
+                                     .reject { |s| s[:state] == "accepted" }
+                                     .map { |s| s[:address] }
+        "#{note} — accepted coverage: #{payload[:accepted]} of #{payload[:promised]} — " \
+          "frontier: #{frontier.empty? ? "none" : frontier.join(", ")}"
       end
 
       def perform_stop!(quest, phase, rule_id, reason, row)
@@ -993,6 +1029,11 @@ module Kquest
         # model turn. An unscoped round (section-review-return with nothing
         # owed) mints exactly as before.
         arm_section_loop_mint!(quest, row, config, refused_phase, phase_id) if section_loop_exit?(row.fetch(:phase_kind_exit))
+        # I65 §S3: the ladder's mints — keyed on the row's exit label, the
+        # landed row-shape precedent. The landed loop arms stay keyed on
+        # THEIRS (a level round has NO `section` scope — the loop rows never
+        # match it).
+        arm_ladder_mint!(quest, row, phase_id) if LADDER_MINT_ARMS.include?(row.fetch(:phase_kind_exit))
         if row.fetch(:phase_kind_exit) == "mass-floor-gate"
           values = GuardValues.new(conn: @conn, quest: quest, phase: nil, config: config,
                                    session_id: nil, watcher: @watcher)
@@ -1013,6 +1054,13 @@ module Kquest
       SECTION_LOOP_REVIEW_ARMS = %w[section-review-enter section-review-return
                                     section-review-recheck section-review-rearm].freeze
       SECTION_LOOP_REVISE_ARMS = %w[section-revise section-revise-reenter].freeze
+      # The ladder's mint arms (I65 §S3 — keyed on ROW SHAPE, the landed
+      # precedent): the level rounds mint their carrier + the mechanical arm
+      # at the MINT (L8), the re-open's revise carries `reopened_by`, the
+      # redraft carries the level's un-named list. `level-escalate` is a
+      # PAUSE arm (fire_transition), never a mint.
+      LADDER_MINT_ARMS = %w[chapter-assemble report-assemble chapter-next
+                            level-reopen level-redraft report-bind].freeze
 
       def section_loop_exit?(label)
         SECTION_LOOP_REVIEW_ARMS.include?(label) || SECTION_LOOP_REVISE_ARMS.include?(label)
@@ -1044,9 +1092,19 @@ module Kquest
         # default verification mint with the loop's own round for THAT
         # section (the off-task verdict's service); the landed shapes follow.
         if label == "section-review-return" && owed.is_a?(Hash) && owed[:return_pick]
+          # I65 §S3 — the ladder's picks (:level / :redraft) rewrite the
+          # default mint by their own arm; the landed loop picks (:revise /
+          # :escalate) keep the landed replace.
+          if %i[level redraft].include?(owed[:return_pick])
+            return replace_return_mint_with_level!(quest, phase_id, owed)
+          end
           return replace_return_mint_with_section_loop!(quest, row, config,
                                                         boundary_phase, phase_id, owed)
         end
+        # I65 §S3 — the ladder's return picks rewrite the default
+        # verification mint IN PLACE (the landed idiom): the level round
+        # keeps the kind and carries the carrier; the redraft becomes an
+        # UNSCOPED synthesis carrying the list.
 
         section = owed[:cell][:address]
         draft_revision = owed[:row][:revision]
@@ -1061,6 +1119,204 @@ module Kquest
           result: Sequel.lit("?::jsonb", JSON.generate("section_review" => state))
         )
         nil
+      end
+
+      # I65 §S3 — the level cap's pause predicate (the
+      # section_escalate_firing? precedent — keyed on ROW SHAPE).
+      def level_escalate_firing?(row)
+        row.fetch(:event) == "phase_complete" && row.fetch(:phase_kind_exit) == "level-escalate"
+      end
+
+      # The loud §S3 note (R1): the level, the chapter, the count, the cap,
+      # the un-named open count and the kinds — read from the boundary
+      # phase's state and the ledger, never a guess.
+      LEVEL_ESCALATE_REASON =
+        "LEVEL_ESCALATE: %{level} round%{chapter_cell} reached %{count} consecutive defect " \
+        "rounds (cap %{cap}) with %{u} un-named open defect(s): %{kinds} — resume to run " \
+        "another round, or raise the cap (process_config {\"quest.section_review_max_rounds\": " \
+        "%{n}}) and resume".freeze
+
+      def level_escalate_reason(quest, boundary_phase, config)
+        state = phase_section_review_state(boundary_phase)
+        level = state.is_a?(Hash) ? state["level"] : nil
+        chapter = state.is_a?(Hash) ? state["chapter"] : nil
+        values = GuardValues.new(conn: @conn, quest: quest, phase: boundary_phase,
+                                 config: config, session_id: nil, watcher: @watcher)
+        cap = values.config_value("quest.section_review_max_rounds") ||
+              GuardValues::SECTION_REVIEW_MAX_ROUNDS_DEFAULT
+        title = level == "chapter" ? outline_title_of(quest, chapter) : nil
+        chapter_cell = chapter ? ", chapter #{chapter} \"#{title}\"" : ""
+        un = state.is_a?(Hash) && state["level_defects"].is_a?(Array) ? state["level_defects"] : []
+        counts = un.group_by { |d| d["kind"] }.map { |k, ds| "#{ds.size} #{k}" }.join(", ")
+        format(LEVEL_ESCALATE_REASON,
+               level: level, chapter_cell: chapter_cell,
+               count: values.value("v_level_defect_rounds"), cap: cap,
+               u: un.size, kinds: counts.empty? ? "none" : counts,
+               n: cap + 1)
+      end
+
+      # The outline title of a chapter address (the mint's and the note's
+      # fact — read, never guessed).
+      def outline_title_of(quest, address)
+        return nil unless address
+
+        conn = @conn
+        conn[:chapters].where(quest_id: quest.fetch(:id),
+                              position: address.to_s.split(".").first.to_i).get(:title)
+      end
+
+      # ── the ladder's mints (I65 §S3) ────────────────────────────────────
+      #
+      # `chapter-assemble` mints the FIRST owed chapter's round;
+      # `chapter-next` the next owed chapter, else the report round;
+      # `report-assemble` the report round. The carrier is
+      # `{level:, chapter:, assembled: [{address, draft_row_id,
+      # draft_revision, title}]}` — the level's material, the accepted
+      # question sections in outline order — and the MECHANICAL ARM runs at
+      # the MINT over each assembled section (the landed
+      # run_mechanical_arm!, rows raised_by "machine", raised_by_phase_id
+      # the level phase), plus the DROPPED-SECTION check (D3): an accepted
+      # draft row whose identity is in no listed section is a machine-raised
+      # UN-NAMED `consistency` entry in `mechanical`. `level-reopen` mints
+      # the scoped synthesis revise of the first section owed a revise,
+      # carrying `reopened_by`; `level-redraft` an UNSCOPED synthesis
+      # carrying the level's un-named list; `report-bind` a plain unscoped
+      # synthesis (the bind's own phase guard does the rest).
+      def arm_ladder_mint!(quest, row, phase_id)
+        label = row.fetch(:phase_kind_exit)
+        case label
+        when "chapter-assemble", "report-assemble", "chapter-next"
+          values = ladder_values(quest)
+          level, chapter = if label == "chapter-assemble"
+                             ["chapter", values.value("v_chapters_to_assemble") ? ladder_chapters(values).first : nil]
+                           elsif label == "chapter-next"
+                             next_owed = ladder_chapters(values).first
+                             next_owed ? ["chapter", next_owed] : ["report", nil]
+                           else
+                             ["report", nil]
+                           end
+          return unless level
+
+          mint_level_round!(quest, phase_id, values, level, chapter)
+        when "level-reopen"
+          mint_level_reopen!(quest, phase_id)
+        when "level-redraft"
+          mint_level_redraft!(quest, phase_id)
+        end
+        nil
+      end
+
+      def ladder_values(quest)
+        GuardValues.new(conn: @conn, quest: quest, phase: nil, config: read_config(quest),
+                        session_id: nil, watcher: @watcher)
+      end
+
+      # The owed chapters in outline order (the SAME reader the guard reads
+      # — never a second copy).
+      def ladder_chapters(values)
+        values.chapters_to_assemble
+      end
+
+      # The level round's carrier + the machine's arm at the mint (L8).
+      def mint_level_round!(quest, phase_id, values, level, chapter)
+        cells = values.accepted_question_cells
+        cells = cells.select { |c| values.chapter_address_of(c) == chapter } if level == "chapter"
+        assembled = cells.map do |c|
+          {address: c[:address], draft_row_id: c[:row_id], draft_revision: c[:revision],
+           title: c[:title]}
+        end
+        mechanical = []
+        assembled.each do |a|
+          row = @conn[:section_drafts].where(id: a[:draft_row_id]).first
+          next unless row
+
+          run_mechanical_arm!(row, phase_id).each do |d|
+            mechanical << d.merge("section" => a[:address])
+          end
+        end
+        # THE DROPPED-SECTION CHECK (D3): an accepted draft row whose
+        # identity is in no listed section — the reader's `orphaned`
+        # restricted to accepted rows — a machine-raised UN-NAMED entry.
+        reader = Kquest::Queries::SectionDrafts.new(conn: @conn)
+                 .call(quest_id: quest.fetch(:id), user_id: quest.fetch(:user_id))
+        reader[:orphaned].each do |o|
+          row = @conn[:section_drafts]
+                .where(quest_id: quest.fetch(:id), section_question_id: o[:question_id])
+                .exclude(accepted_at: nil).first
+          next unless row
+
+          mechanical << {"kind" => "consistency",
+                         "text" => "an accepted draft stands outside the outline " \
+                                   "(question #{o[:question_id]}, revision #{row[:revision]}) — " \
+                                   "no listed section carries its identity",
+                         "section" => nil}
+        end
+        @conn[:phases].where(id: phase_id).update(
+          result: Sequel.lit("?::jsonb", JSON.generate("section_review" => {
+            level: level, chapter: chapter, assembled: assembled, mechanical: mechanical
+          }))
+        )
+        nil
+      end
+
+      # The re-open's revise: the landed scoped-synthesis mint's shape, plus
+      # `reopened_by` beside the scope keys (S2.4 — legible from the minted
+      # revise, L13).
+      def mint_level_reopen!(quest, phase_id)
+        values = ladder_values(quest)
+        owed = first_owed_section(quest, :revise)
+        return unless owed
+
+        level_state = level_phases_of(quest).select { |r| r[:state]["verdict"] == "defects" }.last
+        defect_ids = level_state ? @conn[:section_defects]
+                     .where(section_draft_id: owed[:row][:id],
+                            raised_by_phase_id: level_state[:id], resolved_at: nil)
+                     .select_map(:id) : []
+        @conn[:phases].where(id: phase_id).update(
+          result: Sequel.lit("?::jsonb", JSON.generate("section_review" => {
+            section: owed[:cell][:address], draft_row_id: owed[:row][:id],
+            draft_revision: owed[:row][:revision],
+            reopened_by: {phase_id: level_state&.fetch(:id), level: level_state&.dig(:state, "level"),
+                          chapter: level_state&.dig(:state, "chapter"), defect_ids: defect_ids}
+          }))
+        )
+        nil
+      end
+
+      # The redraft round: an UNSCOPED synthesis carrying the level's latest
+      # un-named list (R1 — the visibility is proven in the contract).
+      def mint_level_redraft!(quest, phase_id)
+        latest = level_phases_of(quest).select { |r| r[:state]["verdict"] == "defects" }.last
+        return unless latest
+
+        list = latest[:state]["level_defects"].is_a?(Array) ? latest[:state]["level_defects"] : []
+        @conn[:phases].where(id: phase_id).update(
+          result: Sequel.lit("?::jsonb", JSON.generate("section_review" => {
+            level: latest[:state]["level"], chapter: latest[:state]["chapter"],
+            level_defects: list
+          }))
+        )
+        nil
+      end
+
+      # The quest's level rounds — the GuardValues reader's shape, read
+      # here for the mints (the mint runs before any GuardValues instance
+      # exists on a phase).
+      def level_phases_of(quest)
+        @conn[:phases]
+          .where(quest_id: quest.fetch(:id), kind: "verification")
+          .order(:id)
+          .select(Sequel.lit("id, result::text AS result_text")).to_a
+          .filter_map do |r|
+          next unless r[:result_text]
+
+          state = JSON.parse(r[:result_text])["section_review"]
+          next unless state.is_a?(Hash) && state["level"].is_a?(String) && !state["level"].empty?
+
+          {id: r[:id], state: state}
+        end
+      rescue JSON::ParserError
+        []
       end
 
       # ── the return's ordered fallback (I64 F1 REPAIR — the supervisor's
@@ -1097,9 +1353,9 @@ module Kquest
       # silent — the zero-delta law), and `section-review-return` stands
       # only when a review or the quest-level round is actually next.
       def section_review_return_pick(quest, config)
-        cap = GuardValues.new(conn: @conn, quest: quest, phase: nil, config: config,
-                              session_id: nil, watcher: @watcher)
-                          .value("quest.section_review_max_rounds")
+        values = GuardValues.new(conn: @conn, quest: quest, phase: nil, config: config,
+                                 session_id: nil, watcher: @watcher)
+        cap = values.value("quest.section_review_max_rounds")
         reader = Kquest::Queries::SectionDrafts.new(conn: @conn)
         qid = quest.fetch(:id)
         pending = pending_scoped_addresses(qid)
@@ -1119,8 +1375,63 @@ module Kquest
         end
         return {cell: escalate[:cell], row: escalate[:row], return_pick: :escalate} if escalate
 
+        # (2a — I65 §S3) a LEVEL round owed a RE-RUN whose service is
+        # complete → that level round; (2b) an un-served un-named list of
+        # the latest level verdict → the level-redraft round; (2c) nothing
+        # owed to any section and the stamp rule owes a level → that level
+        # round (the terminus pick — the old step (4)'s case).
+        level_pick = level_return_pick(quest, values, owed)
+        return level_pick if level_pick
+
         # (3) else the next reviewable section — the landed pick
         first_owed_section(quest, :review)
+      end
+
+      # The ladder's half of the return pick (I65 §S3), ordered: service-
+      # complete re-run, un-served redraft, the terminus pick (owed via the
+      # stamp rule when NO section is owed a revise or a review). The pick
+      # returns {return_pick: :level | :redraft, level:, chapter:} — the
+      # replace arm rewrites the default mint in place (the landed idiom).
+      def level_return_pick(quest, values, owed)
+        values ||= ladder_values(quest)
+        rounds = level_phases_of(quest)
+        latest_defects = rounds.select { |r| r[:state]["verdict"] == "defects" }.last
+        if latest_defects
+          # I65-R13: the service answer reads through the SAME GuardValues
+          # instance the caller passed — `level_report_service_complete?`
+          # lives on GuardValues (`:2864`), and the bare call was a
+          # NoMethodError on the runner (unreachable before R12 made the
+          # level rows fire; the first exercise of the route found it).
+          served = values.level_report_service_complete?(latest_defects)
+          redraft_done = @conn[:phases]
+                         .where(quest_id: quest.fetch(:id), kind: "synthesis", state: "complete")
+                         .where(Sequel[:id] > latest_defects[:id])
+                         .select(Sequel.lit("result::text AS result_text")).to_a
+                         .any? do |r|
+            next unless r[:result_text]
+
+            st = JSON.parse(r[:result_text])["section_review"]
+            st.is_a?(Hash) && st["level_defects"].is_a?(Array) && !st["level_defects"].empty?
+          end
+          if redraft_done && served
+            return {return_pick: :level, level: latest_defects[:state]["level"],
+                    chapter: latest_defects[:state]["chapter"]}
+          end
+          unless redraft_done
+            list = latest_defects[:state]["level_defects"].is_a?(Array) ? latest_defects[:state]["level_defects"] : []
+            return {return_pick: :redraft, level: latest_defects[:state]["level"],
+                    chapter: latest_defects[:state]["chapter"], level_defects: list} unless list.empty?
+          end
+        end
+        # (2c) the terminus pick: NO section owed anything and a level is
+        # owed by the stamp rule.
+        if owed.empty? && values.value("v_sections_to_review").zero?
+          chapters = values.chapters_to_assemble
+          return {return_pick: :level, level: "chapter", chapter: chapters.first} unless chapters.empty?
+
+          return {return_pick: :level, level: "report", chapter: nil} if values.report_owed?
+        end
+        nil
       end
 
       # The default verification mint REPLACED in place by the loop's own
@@ -1150,6 +1461,27 @@ module Kquest
         perform_pause!(quest, boundary_phase, "section-escalate",
                        section_escalate_reason(quest, boundary_phase, config, owed: owed),
                        row.merge(phase_kind_exit: "section-escalate"))
+        nil
+      end
+
+      # I65 §S3 — the ladder's return-pick mint rewrite (the landed idiom's
+      # shape): the LEVEL round keeps `kind: "verification"` and carries the
+      # carrier; the redraft becomes an unscoped `synthesis` carrying the
+      # level's un-named list.
+      def replace_return_mint_with_level!(quest, phase_id, pick)
+        if pick[:return_pick] == :redraft
+          round = @conn[:phases].where(quest_id: quest.fetch(:id), kind: "synthesis").count + 1
+          @conn[:phases].where(id: phase_id).update(
+            kind: "synthesis", round_no: round,
+            result: Sequel.lit("?::jsonb", JSON.generate("section_review" => {
+              level: pick[:level], chapter: pick[:chapter], level_defects: pick[:level_defects]
+            }))
+          )
+          return
+        end
+
+        values = ladder_values(quest)
+        mint_level_round!(quest, phase_id, values, pick[:level], pick[:chapter])
         nil
       end
 
@@ -1536,8 +1868,17 @@ module Kquest
         end
       end
 
+      # I65-R12: a bare clause over a STRING-valued slot is truthy iff the
+      # string is non-blank — the bare `section_review_level` reads the
+      # carrier (set = truthy, the lane's own law at LADDER_LEVEL_LITERALS
+      # above); the landed predicate admitted only true and non-zero
+      # numerics, so the three DEFECT-side level rows (level-reopen,
+      # level-escalate, level-redraft — the table's only string-valued bare
+      # clauses) never fired. Booleans, numerics, nil, blank and every other
+      # type behave exactly as landed. ONE caller: evaluate_clause.
       def truthy?(v)
-        v == true || (v.is_a?(Numeric) && !v.zero?)
+        v == true || (v.is_a?(Numeric) && !v.zero?) ||
+          (v.is_a?(String) && !v.strip.empty?)
       end
 
       # ── the live config re-read (P-REREAD, I06 §6.2) ────────────────────
@@ -1798,6 +2139,9 @@ module Kquest
           scoped = phase_section_review_state(phase)
           missing = if kind == "synthesis"
                       "a standing, bound report version"
+                    elsif level_round_state?(scoped)
+                      "the level round's verdict (LEVEL-UNJUDGED — a #{scoped['level']} round " \
+                      "ends only with section_review level:\"#{scoped['level']}\" verdict:… — I65 §S3)"
                     elsif scoped_section_review?(scoped)
                       "the scoped round's verdict on section #{scoped['section']} " \
                       "(a scoped review round ends only with a verdict — I64 D8)"
@@ -1835,6 +2179,12 @@ module Kquest
           # boundary re-arms at the new revision, AC6(h)). An unscoped round
           # keeps the landed artifact (the machinery's result key).
           scoped = phase_section_review_state(phase)
+          if level_round_state?(scoped)
+            # I65 §S3/AC2 — a verdict-less LEVEL round would complete today
+            # (the unscoped arm reads the `verification` key); it ends ONLY
+            # with its verdict.
+            return !scoped["verdict"].nil?
+          end
           if scoped_section_review?(scoped)
             return scoped_verdict_recorded?(scoped) || scoped_draft_stale?(scoped)
           end
@@ -1846,6 +2196,13 @@ module Kquest
         end
       rescue JSON::ParserError
         false
+      end
+
+      # The phase carries a LEVEL round (I65 D1): a `section_review` state
+      # whose `level` is set — `section` stays nil, so the landed scoped
+      # predicate reads false and the seven loop rows never match it.
+      def level_round_state?(state)
+        state.is_a?(Hash) && state["level"].is_a?(String) && !state["level"].empty?
       end
 
       # The phase carries a scoped accept-loop round (I64 D12): a
@@ -1997,6 +2354,11 @@ module Kquest
         when "resumes_kind" then resumes_kind
         when "quest.remediate_max_rounds" then config_key("quest.remediate_max_rounds") || REMEDIATE_MAX_ROUNDS_DEFAULT
         when "section_review_scope" then section_review_scope?
+        when "section_review_level" then section_review_level
+        when "v_chapters_to_assemble" then chapters_to_assemble.size
+        when "v_report_to_assemble" then report_owed? ? 1 : 0
+        when "v_level_defect_rounds" then level_defect_rounds
+        when "v_stale_standing" then stale_standing_version? ? 1 : 0
         when "section_review_verdict" then section_review_verdict
         when "section_review_stale" then section_review_stale?
         when "v_section_defect_rounds" then section_defect_rounds
@@ -2034,6 +2396,7 @@ module Kquest
           name # an entry row's `quest_theta = <θ>` / `quest_stop = <stop>` literal
         when *PhaseRunner::PHASE_KIND_LITERALS then name # a return row's `resumes_kind = <kind>` literal (I01 DR-32)
         when *PhaseRunner::SECTION_REVIEW_VERDICT_LITERALS then name # a loop row's `section_review_verdict = <verdict>` literal (I64 §S3)
+        when *PhaseRunner::LADDER_LEVEL_LITERALS then name # a ladder row's `section_review_level = <level>` literal (I65 §S3)
         else raise Kquest::Engine::Error,
                   "unresolvable guard identifier #{name.inspect} — the I06 §3 vocabulary, a " \
                   "config key, or a law view are the legal resolutions"
@@ -2349,6 +2712,222 @@ module Kquest
         end
         n && n >= 1 ? n : SECTION_REVIEW_MAX_ROUNDS_DEFAULT
       end
+
+
+      # The ladder's owed readers are PUBLIC: the mint, the tool's reply
+      # and the thin-set line read the same GuardValues facts (one reader).
+      public
+
+      # ── the ladder's vocabulary (I65 `ladder-assembly`, §S3) ─────────────
+
+      # The level carrier on the boundary phase (`chapter` | `report` | nil):
+      # the address-free neighbour of the landed section carrier.
+      def section_review_level
+        state = section_review_state
+        state.is_a?(Hash) ? state["level"] : nil
+      end
+
+      # The quest's LEVEL rounds (D6): verification phases whose
+      # `section_review` state carries a level, id order — the ledger the
+      # stamp rule and the consecutive count read (TEXT read + JSON parse,
+      # the landed idiom).
+      def level_phases
+        @level_phases ||= @conn[:phases]
+                          .where(quest_id: @quest.fetch(:id), kind: "verification")
+                          .order(:id)
+                          .select(Sequel.lit("id, result::text AS result_text")).to_a
+                          .filter_map do |r|
+          next unless r[:result_text]
+
+          state = JSON.parse(r[:result_text])["section_review"]
+          next unless state.is_a?(Hash) && state["level"].is_a?(String) && !state["level"].empty?
+
+          {id: r[:id], state: state}
+        end
+      rescue JSON::ParserError
+        []
+      end
+
+      # The accepted QUESTION cells in outline order (the reader's cells, the
+      # ONE section reader — never a second SQL copy): the level rounds'
+      # material (R3 — chapter-keyed drafts are never in it).
+      def accepted_question_cells
+        reader = sections_owed
+        reader[:sections].select { |c| c[:kind] == "question" && c[:state] == "accepted" && c[:row_id] }
+      end
+
+      # A cell's chapter address: the dotted address minus its last hop.
+      def chapter_address_of(cell)
+        cell[:address].split(".")[0...-1].join(".")
+      end
+
+      # THE STAMPS (D6): per chapter address, the greatest id over {the
+      # accepting verification phase of each of its accepted sections} ∪
+      # {every level phase whose named defects re-opened one of its
+      # sections}. The accepting phase: the newest verification round whose
+      # verdict on the address is `accept`; the re-openers: the level phases
+      # that raised a defect row on one of the chapter's draft rows.
+      def chapter_stamps
+        @chapter_stamps ||= begin
+          stamps = Hash.new
+          accepted_question_cells.each do |c|
+            addr = c.fetch(:address)
+            accept_id = @conn[:phases]
+                        .where(quest_id: @quest.fetch(:id), kind: "verification")
+                        .order(Sequel.desc(:id))
+                        .select(Sequel.lit("id, result::text AS result_text")).to_a
+                        .filter_map do |r|
+              next unless r[:result_text]
+
+              st = JSON.parse(r[:result_text])["section_review"]
+              next unless st.is_a?(Hash)
+
+              verdicts = st["verdicts"].is_a?(Hash) ? st["verdicts"] : {}
+              on_addr = verdicts[addr] ||
+                        (st["verdict"] if st["verdict_section"] == addr)
+              r[:id] if on_addr == "accept"
+            end.max
+            stamps[chapter_address_of(c)] = [stamps[chapter_address_of(c)], accept_id].compact.max
+          end
+          level_ids = level_phases.map { |r| r[:id] }
+          unless level_ids.empty?
+            @conn[:section_defects]
+              .join(:section_drafts, Sequel[:section_drafts][:id] => Sequel[:section_defects][:section_draft_id])
+              .where(Sequel[:section_defects][:quest_id] => @quest.fetch(:id))
+              .where(Sequel[:section_defects][:raised_by_phase_id] => level_ids)
+              .select(Sequel[:section_defects][:raised_by_phase_id],
+                      Sequel[:section_drafts][:section_question_id]).to_a.each do |row|
+              cell = accepted_question_cells.find do |c|
+                c[:question_id] == row[:section_question_id]
+              end
+              next unless cell
+
+              ch = chapter_address_of(cell)
+              stamps[ch] = [stamps[ch], row[:raised_by_phase_id]].compact.max
+            end
+          end
+          stamps
+        end
+      rescue JSON::ParserError
+        Hash.new
+      end
+
+      # OWED, exactly (R7/D6): a chapter is owed iff it has >= 1 accepted
+      # question section AND no chapter round for it with verdict `accept`
+      # has an id GREATER than the chapter's stamp — outline order.
+      def chapters_to_assemble
+        @chapters_to_assemble ||= begin
+          accepted = accepted_question_cells
+          by_chapter = accepted.group_by { |c| chapter_address_of(c) }
+          accept_ids = Hash.new
+          level_phases.each do |r|
+            st = r[:state]
+            next unless st["level"] == "chapter" && st["verdict"] == "accept" && st["chapter"].is_a?(String)
+
+            accept_ids[st["chapter"]] = [accept_ids[st["chapter"]], r[:id]].compact.max
+          end
+          stamps = chapter_stamps
+          by_chapter.keys.select do |addr|
+            newest = accept_ids[addr]
+            stamp = stamps[addr]
+            newest.nil? || stamp.nil? || newest < stamp
+          end
+        end
+      end
+
+      # The report is OWED iff it has accepted material AND (no `accept`
+      # round, OR its stamp is greater than its latest accept round, OR its
+      # latest verdict is `defects` with its service complete — every named
+      # section accepted again and its un-named list carried by a completed
+      # `level-redraft` round). After a report-level redraft that changed no
+      # chapter's accepted set NO chapter is owed — the report re-runs.
+      def report_owed?
+        @report_owed ||= begin
+          return false if accepted_question_cells.empty?
+
+          accepts = level_phases.select { |r| r[:state]["level"] == "report" && r[:state]["verdict"] == "accept" }
+          return true if accepts.empty?
+
+          latest_accept = accepts.max_by { |r| r[:id] }
+          stamps = chapter_stamps
+          report_stamp = [stamps.values.compact.max,
+                          level_phases.select { |r| r[:state]["level"] == "chapter" }
+                                      .map { |r| r[:id] }.max].compact.max
+          return true if report_stamp.nil? || report_stamp > latest_accept[:id]
+
+          defects_rounds = level_phases.select { |r| r[:state]["level"] == "report" && r[:state]["verdict"] == "defects" }
+          return false if defects_rounds.empty?
+
+          latest = defects_rounds.max_by { |r| r[:id] }
+          level_report_service_complete?(latest)
+        end
+      end
+
+      # A defects round's SERVICE (R1/D5): every section its named entries
+      # re-opened is accepted again, AND the un-named list it carried is
+      # carried by a COMPLETED `level-redraft` round minted after it.
+      def level_report_service_complete?(round)
+        named_ids = @conn[:section_defects]
+                    .where(quest_id: @quest.fetch(:id), raised_by_phase_id: round[:id])
+                    .select(:section_draft_id).to_a.map { |r| r[:section_draft_id] }.uniq
+        named_ok = named_ids.all? do |id|
+          row = @conn[:section_drafts].where(id: id).first
+          row && row[:accepted_at]
+        end
+        redrafts = @conn[:phases]
+                   .where(quest_id: @quest.fetch(:id), kind: "synthesis", state: "complete")
+                   .where(Sequel[:id] > round[:id])
+                   .order(Sequel.desc(:id))
+                   .select(Sequel.lit("id, result::text AS result_text")).to_a
+        redraft_done = redrafts.any? do |r|
+          next unless r[:result_text]
+
+          st = JSON.parse(r[:result_text])["section_review"]
+          st.is_a?(Hash) && st["level_defects"].is_a?(Array) && !st["level_defects"].empty?
+        end
+        named_ok && redraft_done
+      rescue JSON::ParserError
+        false
+      end
+
+      # This level's — and, for a chapter, this chapter's — CONSECUTIVE
+      # `defects` verdicts in phase-id order with no `accept` between.
+      def level_defect_rounds
+        @level_defect_rounds ||= begin
+          level = section_review_level
+          return 0 unless level
+
+          chapter = section_review_state.is_a?(Hash) ? section_review_state["chapter"] : nil
+          rounds = level_phases.select do |r|
+            st = r[:state]
+            next false unless st["level"] == level
+
+            level != "chapter" || st["chapter"] == chapter
+          end
+          count = 0
+          rounds.reverse_each do |r|
+            case r[:state]["verdict"]
+            when "defects" then count += 1
+            when "accept" then break
+            end
+          end
+          count
+        end
+      end
+
+      # STALENESS IS MEASURED (R6) — DELEGATED (I65 R6b): ONE definition in
+      # `Queries::StaleStanding`, the same home the binder's STALE arm reads;
+      # never a flag the model sets, never a second copy that can drift.
+      def stale_standing_version?
+        @stale_standing_version ||= begin
+          standing = @conn[:report_versions].where(quest_id: @quest.fetch(:id), standing: true)
+                                            .order(Sequel.desc(:version_seq)).first
+          Kquest::Queries::StaleStanding.new(conn: @conn)
+                                        .call(quest_id: @quest.fetch(:id), standing: standing)
+        end
+      end
+
+      private
 
       # The reader's totals (D-T — the partition over the WHOLE outline;
       # the ONE reader, never a second SQL copy).

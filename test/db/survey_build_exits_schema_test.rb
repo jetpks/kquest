@@ -72,16 +72,21 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
 
   def test_the_exit_enum_carries_the_base_labels_then_the_two_theta_labels
     labels = exit_labels
-    # I64 section-review re-aim: 30 → 37 — the accept loop's seven labels append
-    assert_equal 37, labels.size,
+    # I64 section-review re-aim: 30 → 37 — the accept loop's seven labels append.
+    # I65 ladder-assembly §G6 re-aim: 37 → 44 — the accept ladder's seven append
+    # after the loop's.
+    assert_equal 44, labels.size,
                  "the base's 26 labels plus theta-band-handoff and map-promote plus map-empty-exit " \
-                 "and staged-wait plus the seven accept-loop labels"
+                 "and staged-wait plus the seven accept-loop labels plus the seven ladder labels"
     assert_equal BASE_LABELS, labels.first(26), "every earlier discipline survives, in its landed order"
     assert_equal NEW_LABELS, labels[26, 2], "I47's two, in their landed order"
     assert_equal LANE_LABELS, labels[28, 2], "I56's two, in their landed place"
     assert_equal %w[section-review-rearm section-escalate section-revise section-review-return
                     section-review-recheck section-revise-reenter section-review-enter],
-                 labels.last(7), "I64's seven appended last — a CHECK is widened, never narrowed"
+                 labels[30, 7], "I64's seven, in their landed place"
+    assert_equal %w[chapter-assemble report-assemble chapter-next level-reopen
+                    level-escalate level-redraft report-bind],
+                 labels.last(7), "I65's seven appended last — a CHECK is widened, never narrowed"
     RETIRED_LABELS.each { |label| assert_includes labels, label, "#{label}: still ADMITTED (history is not pruned)" }
   end
 
@@ -173,7 +178,7 @@ class SurveyBuildExitsSchemaTest < Minitest::Test
                    "the narrowed 24-label CHECK cannot be re-added over θ-band rows")
       raise Sequel::Rollback
     end
-    assert_equal 95, conn[:phase_transitions].count, "no row deleted — the refusal is atomic" # I64: 88 → 95
-    assert_equal 37, exit_labels.size, "no DDL landed" # I64: 30 → 37
+    assert_equal 102, conn[:phase_transitions].count, "no row deleted — the refusal is atomic" # I64: 88 → 95; I65 §G6: 95 → 102
+    assert_equal 44, exit_labels.size, "no DDL landed" # I64: 30 → 37; I65 §G6: 37 → 44
   end
 end

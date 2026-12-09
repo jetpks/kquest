@@ -61,6 +61,9 @@ class ReportDraftTest < Minitest::Test
 
   def test_version_frozen_refusal_byte_matched_over_a_bound_label
     execute_tool(@tool, section: "1.1", deliverable: "the bound prose[^1]")
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds (a direct
+    # accepted_at plant — the section_review accept arm's own write, R6)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     mint_source(snapshot: "a", added_at: Time.now - 60)
     execute_tool(build_tool("report_bind"))
     version = conn[:report_versions].where(quest_id: @quest_id).first
@@ -97,6 +100,9 @@ class ReportDraftTest < Minitest::Test
 
   def test_the_v_label_on_a_bound_version_refuses_frozen
     execute_tool(@tool, section: "1.1", deliverable: "the bound prose[^1]")
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds (a direct
+    # accepted_at plant — the section_review accept arm's own write, R6)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     mint_source(snapshot: "a", added_at: Time.now - 60)
     execute_tool(build_tool("report_bind"))
     version = conn[:report_versions].where(quest_id: @quest_id).first
@@ -126,6 +132,11 @@ class ReportDraftTest < Minitest::Test
   def test_body_sha256_is_the_binders_middle
     require "digest"
     execute_tool(@tool, section: "1.1", deliverable: "a pinned body[^1]")
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds (a direct
+    # accepted_at plant — the section_review accept arm's own write, R6);
+    # body_sha256 stays SHA-256 of the composed SECTION body (the frame and
+    # the frontier are never in it)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     mint_source(snapshot: "a", added_at: Time.now - 60)
     execute_tool(build_tool("report_bind"))
 

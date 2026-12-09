@@ -62,11 +62,13 @@ class SectionReviewRowsTest < Minitest::Test
   # itself (E34).
   def test_the_seven_rows_carry_their_cells_at_ordinals_73_to_79
     live = conn[:phase_transitions].order(:ordinal).to_a
-    assert_equal 95, live.size, "88 landed rows + the seven loop rows"
+    assert_equal 102, live.size, "88 landed rows + the seven loop rows + the seven ladder rows (I65 §G6: 95 → 102)"
     assert_equal "descent-repeat", live[70][:phase_kind_exit],
                  "the row ABOVE the block is the landed descent-repeat (ordinal 71)"
-    assert_equal "citation-coverage-exit", live[78][:phase_kind_exit],
-                 "the row BELOW the block is the landed citation-coverage-exit (ordinal 79)"
+    assert_equal "chapter-assemble", live[78][:phase_kind_exit],
+                 "the row BELOW the loop block is now the ladder block's first row (I65 §G6: the seven ladder rows sit at 79–85)"
+    assert_equal "citation-coverage-exit", live[85][:phase_kind_exit],
+                 "the row BELOW the ladder block is the landed citation-coverage-exit (I65 §G6: ordinal 86)"
     LOOP_ROWS.each_with_index do |cells, i|
       row = live[71 + i] # ordinal 72..78
       refute_nil row, "the loop block's row #{i + 1} stands at ordinal #{72 + i}"
@@ -81,21 +83,21 @@ class SectionReviewRowsTest < Minitest::Test
   def test_the_landed_synthesis_and_verification_rows_are_byte_identical
     live = conn[:phase_transitions].order(:ordinal).to_a
     LANDED_ROWS.each_with_index do |cells, i|
-      row = live[78 + i] # ordinals 79..81 — the landed 72–74 shifted +7
+      row = live[85 + i] # ordinals 86..88 — the landed 72–74 shifted +14 (I64's +7, I65 §G6's +7)
       got = [row[:from_phase], row[:event], row[:guard], row[:to_phase],
              row[:phase_kind_exit]]
       assert_equal cells, got,
-                   "the landed row #{i + 1} (ordinal #{79 + i}) is byte-identical: " \
+                   "the landed row #{i + 1} (ordinal #{86 + i}) is byte-identical: " \
                    "#{cells.zip(got).reject { |a, b| a == b }.inspect}"
     end
-    assert_equal 95, live.last[:ordinal], "the last ordinal is 95"
+    assert_equal 102, live.last[:ordinal], "the last ordinal is 102 (I65 §G6: 95 → 102)"
     assert_equal 1, live[0][:ordinal], "the first ordinal is 1"
   end
 
   def test_the_file_rows_agree_with_the_seeded_table_ordinal_for_ordinal
     file = file_rows
     live = conn[:phase_transitions].order(:ordinal).to_a
-    assert_equal 95, file.size
+    assert_equal 102, file.size # I65 §G6: 95 → 102
     file.each_with_index do |cells, i|
       row = live[i]
       got = [row[:from_phase], row[:event], row[:guard], row[:to_phase],

@@ -240,17 +240,26 @@ class OutlineRegionTest < Minitest::Test
     draft_and_bind(body: "A claim [^1] anchored in the corpus.")
 
     bound = bound_artifact
-    assert_equal Region::BEGIN_MARKER, bound.lines.first.chomp, "the region is at offset 0"
+    # I65 §G6 re-aim: the machine-written FRAME precedes the region (composed
+    # before the scans, never scanned); the region's own bytes ride whole
+    # after it
+    assert_equal "<!-- kq:frame:v1:begin -->", bound.lines.first.chomp,
+                 "the frame is the artifact's head (§S2.5)"
+    region_at = bound.index(Region::BEGIN_MARKER)
+    refute_nil region_at, "the region rides whole"
+    assert region_at.positive?, "the region rides after the frame"
     assert_equal 1, conn[:report_citations].where(report_version_id: @version_id).count,
                  "the region contributes no ordinal: one citation for one `[^1]` in the deliverable"
     assert_equal source[:id], conn[:report_citations].where(report_version_id: @version_id).get(:source_id)
 
-    # The bound body's headings are the binder's own render (one line per
+    # The bound body's headings are the machine's own render (one line per
     # bound section, D15) — the region's need-shaped text forges nothing.
-    assert_equal ["## 1 the scope the operator accepted",
-                  "### 1.1 the filed question"],
+    assert_equal ["## What this report is",
+                  "## 1 the scope the operator accepted",
+                  "### 1.1 the filed question",
+                  "## Open frontier — not accepted"],
                  bound.lines.grep(/^\#{2,4} /).map(&:chomp),
-                 "the only headings in the artifact are the binder's render"
+                 "the only headings in the artifact are the machine's frame + render + frontier"
   end
 
   def test_a_need_carrying_ordinals_and_hashes_is_frozen_text_not_a_citation_or_a_refusal
@@ -276,10 +285,12 @@ class OutlineRegionTest < Minitest::Test
 
     bound = bound_artifact
     assert_includes bound, "kb:src:abc", "the need rides inside the frozen document as text"
-    assert_equal ["## 1 the scope",
-                  "### 1.1 a need with a newline ## a-heading [^1] and kb:src:abc"],
+    assert_equal ["## What this report is",
+                  "## 1 the scope",
+                  "### 1.1 a need with a newline ## a-heading [^1] and kb:src:abc",
+                  "## Open frontier — not accepted"],
                  bound.lines.grep(/^\#{2,4} /).map(&:chomp),
-                 "and it forges no heading — a JSON string is never a line (D15 collapses it)"
+                 "the only headings are the machine's — and it forges no heading — a JSON string is never a line (D15 collapses it)"
     # the frozen payload carries the need VERBATIM, inside the region
     payload = Region.parse(bound)
     assert_equal HOSTILE_NEED, payload[:sections].find { |s| s[:kind] == "question" }[:title]
@@ -331,6 +342,9 @@ class OutlineRegionTest < Minitest::Test
   # (the version is minted AT the bind; its id is read after).
   def draft_and_bind(section: "1.1", body:)
     tool("report_draft").execute(section: section, deliverable: body)
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds — the drafted row
+    # plants an ACCEPT first (a direct accepted_at plant, R6's write)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     reply = tool("report_bind").execute
     @version_id = conn[:report_versions].where(quest_id: @quest_id)
                                 .order(Sequel.desc(:version_seq)).first.fetch(:id)

@@ -107,9 +107,20 @@ class SectionsBlockTest < Minitest::Test
                  "the regions' presence renders"
 
     invoke("report_draft", section: "1.2", deliverable: "the second prose[^1]")
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds — both rows plant
+    # an ACCEPT first (a direct accepted_at plant, R6's write); an accepted
+    # row reads `accepted` (the reader's landed precedence)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     invoke("report_bind")
     lines = block.split("\n")
-    assert_includes lines[2], "1.1 \"the survivor need\" (Q2) — bound v1"
+    assert_includes lines[2], "1.1 \"the survivor need\" (Q2) — accepted"
+    assert_includes lines[3], "1.2 \"the second question\" (Q3) — accepted"
+    # the landed `bound v<seq>` render: the bound-but-unaccepted shape
+    # (cleared acceptance, the pointer kept — the loop never writes it, the
+    # R6 re-open clears both fields together)
+    conn[:section_drafts].where(deliverable: "the second prose[^1]")
+                         .update(accepted_at: nil)
+    lines = block.split("\n")
     assert_includes lines[3], "1.2 \"the second question\" (Q3) — bound v1"
   end
 

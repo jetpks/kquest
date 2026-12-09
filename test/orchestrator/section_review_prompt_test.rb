@@ -167,8 +167,11 @@ class SectionReviewPromptTest < Minitest::Test
   end
 
   def test_the_verification_instrument_is_the_frozen_text_and_the_synthesis_one_is_untouched
+    # I65 §G6 re-aim: the §S1 amendment joins the LEVEL ASSEMBLY sentence and
+    # the machine-judged closing-audit sentence (the model-judged audit
+    # sentence is deleted) — the frozen instrument, byte for byte, as amended
     frozen = <<~TEXT.strip
-      SECTION REVIEW when the prompt carries a SECTION UNDER REVIEW block: this round judges exactly that section's draft and edits nothing — read the deliverable, the working container (where the rivals-addressed reading lives), the intent and the WARRANTING CLAIMS line; the MECHANICAL CHECKS line is the machine's typed list (citations resolve; every assertion carries a warranting claim) — never re-derive it and never list a citation or warrant defect; then record ONE verdict: section_review section:"<address>" verdict:"accept", or verdict:"defects" with defects:[{kind, text}] over rival, intent, prose, consistency — a defects verdict with an empty list stands when the machine's list stands. A round with NO SECTION UNDER REVIEW block is the quest-level audit: Path-checking (sample derivation paths; every assertion's path reaches a typed terminal or an explicit uncertainty flag) + spot checks (cited byte ranges slice cleanly from their snapshot blobs; readings faithful to their cited ranges).
+      SECTION REVIEW when the prompt carries a SECTION UNDER REVIEW block: this round judges exactly that section's draft and edits nothing — read the deliverable, the working container (where the rivals-addressed reading lives), the intent and the WARRANTING CLAIMS line; the MECHANICAL CHECKS line is the machine's typed list (citations resolve; every assertion carries a warranting claim) — never re-derive it and never list a citation or warrant defect; then record ONE verdict: section_review section:"<address>" verdict:"accept", or verdict:"defects" with defects:[{kind, text}] over rival, intent, prose, consistency — a defects verdict with an empty list stands when the machine's list stands. LEVEL ASSEMBLY when the prompt carries a CHAPTER ASSEMBLY or REPORT ASSEMBLY block: this round judges the level and edits nothing — the mechanical checks over the accepted set are the machine's (never re-derive them); judge whether the sections cohere and none contradicts another (consistency) and whether the chapter's question — the quest's, at the report level — is actually answered (intent); record ONE verdict: section_review level:"chapter" verdict:"accept" (or level:"report"), or verdict:"defects" with defects:[{kind, text, section}] — section: names the accepted section a defect re-opens; omit it for a gap no accepted section owns. A round with NO SECTION UNDER REVIEW and NO LEVEL block is the quest's closing audit: its checks are the machine's (run at the round's end and written to the phase) — end with a short text summary; never re-derive them.
     TEXT
     row = conn[:tool_config].where(key: "phase_task_text.verification").first
     assert_equal frozen, row[:text_value].strip,
@@ -177,6 +180,8 @@ class SectionReviewPromptTest < Minitest::Test
                     "amended 2026-12-09 by I64 section-review, a logged instrument change"
     assert_includes row[:provenance],
                     "the quest-level audit clauses are byte-identical"
+    assert_includes row[:provenance],
+                    "amended 2026-12-09 by I65 ladder-assembly, a logged instrument change"
 
     synthesis = conn[:tool_config].where(key: "phase_task_text.synthesis").first
     assert_includes synthesis[:text_value],

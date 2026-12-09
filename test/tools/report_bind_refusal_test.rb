@@ -54,6 +54,15 @@ class ReportBindRefusalTest < Minitest::Test
     execute_tool(build_tool("report_bind"))
   end
 
+  # I65 §S2.5 §G6 re-aim — the bind's set is the ACCEPTED set only: the
+  # case's drafted deliverables plant an ACCEPT first (a direct accepted_at
+  # plant — the section_review accept arm's own write, R6), so the bind's
+  # citation pass still scans exactly these deliverables and refuses with
+  # the landed strength.
+  def accept_all
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
+  end
+
   # The user's tenancy stages a source in ANOTHER quest — the condition that
   # made the base's import-unmarked heuristic trivially true on an empty index.
   def plant_other_quest_source(role: "citable")
@@ -80,6 +89,7 @@ class ReportBindRefusalTest < Minitest::Test
 
   def test_an_empty_corpus_refuses_ordinal_unbound_with_the_cause_never_import_unmarked
     draft("1.1", "the report opens with a claim[^1] before any source is staged.")
+    accept_all # I65 §G6 re-aim: the accepted set is what binds
     plant_other_quest_source
 
     assert_refusal("report_bind", "ordinal-unbound",
@@ -96,6 +106,7 @@ class ReportBindRefusalTest < Minitest::Test
   def test_an_ordinary_ordinal_unbound_keeps_the_landed_corpus_bytes_and_gains_the_place
     draft("1.1", "clean so far[^1]")
     draft("1.2", "beyond the corpus[^99]")
+    accept_all # I65 §G6 re-aim: the accepted set is what binds
     mint_source(snapshot: "a", added_at: Time.now - 60)
 
     assert_refusal("report_bind", "ordinal-unbound",
@@ -109,6 +120,7 @@ class ReportBindRefusalTest < Minitest::Test
 
   def test_import_unmarked_needs_a_non_empty_index_and_names_the_place
     draft("1.1", "out of corpus[^2]")
+    accept_all # I65 §G6 re-aim: the accepted set is what binds
     mint_source(snapshot: "a", added_at: Time.now - 60)
     plant_other_quest_source
 
@@ -120,6 +132,7 @@ class ReportBindRefusalTest < Minitest::Test
 
   def test_an_out_of_range_ordinal_with_no_other_quest_is_a_plain_ordinal_unbound
     draft("1.1", "beyond[^2]")
+    accept_all # I65 §G6 re-aim: the accepted set is what binds
     mint_source(snapshot: "a", added_at: Time.now - 60)
 
     assert_refusal("report_bind", "ordinal-unbound",
@@ -134,6 +147,7 @@ class ReportBindRefusalTest < Minitest::Test
                                              added_at: Time.now - 900 + i) }
     draft("1.1", "the first staged source carries this[^1] and the last carries " \
                   "this[^27] and the first again[^1].")
+    accept_all # I65 §G6 re-aim: the accepted set is what binds
 
     answer = bind
 
@@ -150,6 +164,7 @@ class ReportBindRefusalTest < Minitest::Test
   def test_the_place_is_the_section_where_the_bad_ordinal_first_appears
     draft("1.1", "cites the staged source[^1].")
     draft("1.2", "cites something that was never staged[^99].")
+    accept_all # I65 §G6 re-aim: the accepted set is what binds
     mint_source(snapshot: "a", added_at: Time.now - 60)
 
     produced = assert_refusal("report_bind", "ordinal-unbound",
@@ -168,6 +183,7 @@ class ReportBindRefusalTest < Minitest::Test
 
   def test_a_graph_alias_in_citation_position_is_refused_before_the_pass
     draft("1.1", "numeric tokens would bind[^1], but an evidence alias is not a citation[^E37].")
+    accept_all # I65 §G6 re-aim: the accepted set is what binds
     mint_source(snapshot: "a", added_at: Time.now - 60)
 
     produced = assert_refusal("report_bind", "ordinal-unbound",
@@ -179,6 +195,7 @@ class ReportBindRefusalTest < Minitest::Test
 
   def test_the_alias_refusal_outranks_an_unresolvable_numeric_ordinal
     draft("1.1", "beyond[^99] and an alias[^K12].")
+    accept_all # I65 §G6 re-aim: the accepted set is what binds
 
     assert_refusal("report_bind", "ordinal-unbound",
                    slots: {ordinal: "[^K12]", section: 'in section 1.1 "the filed question"',
@@ -187,6 +204,7 @@ class ReportBindRefusalTest < Minitest::Test
 
   def test_the_hash_scan_stays_first
     draft("1.1", "a hash kb:src:AAAAAAAAA1 and an alias[^E37].")
+    accept_all # I65 §G6 re-aim: the accepted set is what binds
 
     assert_refusal("report_bind", "hash-transcription", slots: {}, planted: []) { bind }
   end
@@ -194,6 +212,7 @@ class ReportBindRefusalTest < Minitest::Test
   def test_a_literal_grammar_echo_is_not_an_alias_and_the_numeric_tokens_bind
     draft("1.1", "citations in this report are corpus ordinals of the form [^n], one per source.")
     draft("1.2", "the staged source says so[^1].")
+    accept_all # I65 §G6 re-aim: the accepted set is what binds
     mint_source(snapshot: "a", added_at: Time.now - 60)
 
     assert_match(/\Acitations=1 ordinals dense footnote block rendered standing=true — sections=2 bound of 3 in the outline; unplaced drafts not bound: 0\z/,

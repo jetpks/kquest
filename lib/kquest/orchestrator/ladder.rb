@@ -176,8 +176,26 @@ module Kquest
         # position is its address, R1) and only deliverables bind — so the
         # probe quest mints CHAPTER 1 (a chapter IS a root question — L26;
         # D2). The corpus rungs never draft a report and keep the base shape.
-        conn[:chapters].insert(user_id: user_id, quest_id: quest_id, position: 1,
-                               title: "the probe's scope") if phase_kind == "synthesis"
+        ch1 = conn[:chapters].insert(user_id: user_id, quest_id: quest_id, position: 1,
+                                     title: "the probe's scope") if phase_kind == "synthesis"
+        # I65 §S2.5 §G6 re-aim: the bind's set is the ACCEPTED set only — the
+        # probe rig plants the loop's ACCEPTED section (a direct accepted_at
+        # plant, R6's write) beside the chapter; the scripted report_bind
+        # binds it (the drafted chapter-keyed row the script writes never
+        # binds — it stays on the frontier), and its [^1] resolves against the
+        # source the scripted fetch stages.
+        if phase_kind == "synthesis"
+          need_id = conn[:frontier_entries].insert(
+            user_id: user_id, quest_id: quest_id, need: "the probe's accepted question",
+            uncertainty: 3, relevance: 3, state: "open",
+            spawned_by_phase_id: phase_id, chapter_id: ch1,
+            chapter_set_by: "model", chapter_reason: "the probe's section"
+          )
+          conn[:section_drafts].insert(user_id: user_id, quest_id: quest_id,
+                                       section_question_id: need_id,
+                                       deliverable: "The mechanism's gear train models the lunar cycle. [^1]",
+                                       revision: 1, accepted_at: Time.now)
+        end
         sources = []
         if corpus
           sources << OrchestratorFixtures.mint_source(

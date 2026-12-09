@@ -213,9 +213,10 @@ class PreArc2QuestTest < Minitest::Test
     # 77 → 88 (four build-returns, three θ-free owed rows, the churn
     # map-promote, the three termini); the kinds and stop rules do not move.
     # I64 section-review re-aim: 88 → 95 — the seven accept-loop rows join;
-    # no new phase kind and no stop rule moves.
-    assert_equal [11, 95, 19], [kinds, transitions, stops],
-                 "no new phase kind or stop rule; the transition census reads 95 (§AC9's census)"
+    # no new phase kind and no stop rule moves. I65 ladder-assembly §G6
+    # re-aim: 95 → 102 — the seven ladder rows join; kinds and stops hold.
+    assert_equal [11, 102, 19], [kinds, transitions, stops],
+                 "no new phase kind or stop rule; the transition census reads 102 (§AC9's census)"
   end
 end
 

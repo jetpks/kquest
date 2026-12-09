@@ -94,6 +94,12 @@ module Kquest
         # judge here).
         if @phase&.fetch(:kind) == "verification"
           state = section_review_state
+          # I65 §S1/AC2 — a verdict-less LEVEL round is refused in-turn
+          # (LEVEL-UNJUDGED; the section-unjudged shape).
+          if level_round_state?(state) && state["verdict"].nil?
+            return Kquest::Tools::Texts.refusal("section_review", "level-unjudged",
+                                                level: state["level"])
+          end
           if scoped_section_review?(state) && !scoped_verdict?(state) && !scoped_stale?(state)
             return Kquest::Tools::Texts.refusal("section_review", "section-unjudged",
                                                 section: state["section"])
@@ -202,8 +208,8 @@ module Kquest
       end
 
       def instructions
-        [task_text, topic_text, section_review_block, sections_block, overlay_text,
-         status_surface, boundary_state].compact.join("\n")
+        [task_text, topic_text, section_review_block, level_assembly_block, sections_block,
+         overlay_text, status_surface, boundary_state].compact.join("\n")
       end
 
       # ── part 1.4a: the accept loop's blocks (I64 `section-review`, §S2.5)
@@ -280,6 +286,159 @@ module Kquest
         lines << "INTENT: #{intent_of(cell)}"
         lines << "DELIVERABLE (revision #{row[:revision]}):"
         lines << row[:deliverable].to_s
+        lines.join("\n")
+      end
+
+
+      # ── part 1.4b: the ladder's level blocks (I65 `ladder-assembly`) ────
+      #
+      # THE ONE FROZEN TABLE (§S2.2): each criterion with its SIDE — the
+      # model's judgment vs the machine's checks — ONE row per criterion,
+      # four per level. The gate counts the `side:` sites; the prompt
+      # renders the table (the codebook law) and never re-derives a side.
+      LEVEL_CRITERIA = [
+        {level: "chapter", criterion: "sections cohere", side: :model},
+        {level: "chapter", criterion: "no cross-section contradiction", side: :model},
+        {level: "chapter", criterion: "the chapter's question is actually answered", side: :model},
+        {level: "chapter", criterion: "no accepted question silently dropped", side: :mechanical},
+        {level: "report", criterion: "cross-chapter consistency", side: :model},
+        {level: "report", criterion: "duplicate claims reconciled", side: :model},
+        {level: "report", criterion: "every report claim traces to the graph", side: :mechanical},
+        {level: "report", criterion: "the front matter honest", side: :mechanical}
+      ].freeze
+
+      def level_assembly_block
+        state = section_review_state
+        return nil unless level_round_state?(state)
+
+        if state["level_defects"].is_a?(Array) && !state["level_defects"].empty?
+          return level_redraft_block(state)
+        end
+
+        state["level"] == "chapter" ? chapter_assembly_block(state) : report_assembly_block(state)
+      end
+
+      # The criteria table's rendered half for the round's level.
+      def level_criteria_lines(level)
+        LEVEL_CRITERIA.select { |row| row[:level] == level }.map do |row|
+          "- #{row[:criterion]} (#{row[:side]})"
+        end
+      end
+
+      def chapter_assembly_block(state)
+        chapter = state["chapter"]
+        cell = Kquest::Queries::ContractedOutline.new(conn: @conn).call(quest_id: quest_id)
+                                                  .dig(:sections)&.find do |c|
+          c[:kind] == "chapter" && c[:address] == chapter
+        end
+        title = cell ? cell[:title] : chapter
+        rounds = state["assembled"].is_a?(Array) && state["assembled"].any? ? 1 : 1
+        cap = Kquest::Queries::SectionDrafts::SECTION_REVIEW_MAX_ROUNDS_DEFAULT
+        lines = [
+          "CHAPTER ASSEMBLY: #{chapter} \"#{title}\" — round #{rounds} of at most #{cap}.",
+          "INTENT: #{cell ? chapter_intent(cell) : "the chapter's question"}",
+        ]
+        lines.concat(assembled_lines(state))
+        lines.concat(not_assembled_line(chapter))
+        lines.concat(mechanical_line(state))
+        lines.concat(level_criteria_lines("chapter").map { |l| "CRITERION #{l}" })
+        lines << "YOUR VERDICT: section_review level:\"chapter\" verdict:\"accept\", or " \
+                 "verdict:\"defects\" with defects:[{kind, text, section}] over consistency " \
+                 "and intent"
+        lines.join("\n")
+      end
+
+      def report_assembly_block(state)
+        outline = Kquest::Queries::ContractedOutline.new(conn: @conn).call(quest_id: quest_id)
+        chapters = outline[:sections].select { |c| c[:kind] == "chapter" }
+        lines = ["REPORT ASSEMBLY: the accepted set, grouped by chapter.",
+                 "INTENT: the quest's — #{@quest.fetch(:topic)}"]
+        lines.concat(assembled_lines(state))
+        chapters.each do |ch|
+          lines.concat(not_assembled_line(ch[:address]))
+        end
+        lines.concat(mechanical_line(state))
+        coverage = Kquest::Queries::SectionCoverage.new(conn: @conn)
+                     .call(quest_id: quest_id, user_id: @quest.fetch(:user_id))
+        lines << "COVERAGE: accepted coverage: #{coverage[:accepted]} of #{coverage[:promised]} " \
+                 "promised sections accepted"
+        theta = theta_reader.chapters(quest_id: quest_id)
+        lines << "THETA PER CHAPTER (root question, with provenance): " \
+                 "#{theta.map { |c| "\"#{c.fetch(:title)}\" — #{c.fetch(:theta)}, set by #{c.fetch(:set_by)}" }.join('; ')}"
+        lines.concat(level_criteria_lines("report").map { |l| "CRITERION #{l}" })
+        lines << "YOUR VERDICT: section_review level:\"report\" verdict:\"accept\", or " \
+                 "verdict:\"defects\" with defects:[{kind, text, section}] over consistency " \
+                 "and intent"
+        lines.join("\n")
+      end
+
+      # The ASSEMBLED listing: one block per section — its line then its
+      # deliverable, capped at 20 lines per section with the honest
+      # (+N more) (L17).
+      def assembled_lines(state)
+        lines = ["ASSEMBLED (accepted, in outline order):"]
+        (state["assembled"] || []).each do |a|
+          lines << "#{a["address"]} \"#{a["title"]}\" — revision #{a["draft_revision"]}"
+          row = @conn[:section_drafts].where(id: a["draft_row_id"]).first
+          next unless row
+
+          text = row[:deliverable].to_s
+          shown = text.lines.first(20)
+          lines.concat(shown.map(&:chomp))
+          more = text.lines.size - shown.size
+          lines << "(+#{more} more)" if more.positive?
+        end
+        lines
+      end
+
+      # The NOT ASSEMBLED line: the chapter's non-accepted promised sections
+      # by address and state (a gap here is recorded without section:).
+      def not_assembled_line(chapter)
+        reader = Kquest::Queries::SectionDrafts.new(conn: @conn)
+                 .call(quest_id: quest_id, user_id: @quest.fetch(:user_id))
+        cells = reader[:sections].select do |c|
+          c[:kind] != "chapter" && c[:address].start_with?("#{chapter}.") &&
+            c[:state] != "accepted"
+        end
+        named = cells.map { |c| "#{c[:address]} (#{c[:state] || 'undrafted'})" }
+        if named.empty?
+          ["NOT ASSEMBLED (promised, not accepted — a gap here is recorded without section:): none"]
+        else
+          ["NOT ASSEMBLED (promised, not accepted — a gap here is recorded without section:): " +
+           named.join(", ")]
+        end
+      end
+
+      def mechanical_line(state)
+        mechanical = state["mechanical"].is_a?(Array) ? state["mechanical"] : []
+        c = mechanical.count { |d| d["kind"] == "citation" }
+        w = mechanical.count { |d| d["kind"] == "warrant" }
+        return ["MECHANICAL CHECKS (the machine's — never re-derive them): clean"] if mechanical.empty?
+
+        lines = ["MECHANICAL CHECKS (the machine's — never re-derive them): " \
+                 "#{c} citation, #{w} warrant"]
+        shown = mechanical.first(SECTION_REVIEW_CAP)
+        shown.each do |d|
+          lines << "   - #{d['kind']}#{d['section'] ? " (#{d['section']})" : ''}: #{d['text']}"
+        end
+        lines << "   (+#{mechanical.size - shown.size} more)" if mechanical.size > shown.size
+        lines
+      end
+
+      def chapter_intent(cell)
+        intent = cell[:chapter_id] && @conn[:chapters].where(id: cell[:chapter_id]).get(:intent)
+        intent.to_s.strip.empty? ? "the chapter's title is its intent: #{cell[:title]}" : intent
+      end
+
+      # THE REDRAFT ROUND (R1 — an unscoped synthesis carrying the level's
+      # un-named list; each entry counted ONCE): the visibility is the
+      # point — the drafting round sees exactly the level's list.
+      def level_redraft_block(state)
+        label = state["level"] == "chapter" ? "chapter #{state['chapter']}" : "report"
+        lines = ["LEVEL DEFECTS TO ANSWER (#{label}):"]
+        state["level_defects"].each do |d|
+          lines << "[#{d['kind']}] #{d['text']}"
+        end
         lines.join("\n")
       end
 
@@ -365,6 +524,12 @@ module Kquest
         JSON.parse(text)["section_review"]
       rescue JSON::ParserError
         nil
+      end
+
+      # The phase carries a LEVEL round (I65 D1) — `section` nil, so the
+      # scoped predicate reads false and the landed loop blocks never fire.
+      def level_round_state?(state)
+        state.is_a?(Hash) && state["level"].is_a?(String) && !state["level"].empty?
       end
 
       def scoped_section_review?(state)
@@ -822,9 +987,57 @@ module Kquest
           # SAME GuardValues the boundary reads), never a guessed kind.
           parts.concat(violations_lines)
         end
+        # THE THIN-SET SIGNAL (I65 §S2.8 — D9: a VALUE in the boundary
+        # state, never a guard, never a pause; signals never act — L15).
+        thin_set_line = thin_set_signal_line
+        parts << thin_set_line if thin_set_line
         markers = carried_stop_markers
         parts << "STOP MARKERS: #{markers.join(' | ')}" unless markers.empty?
         parts.join("\n")
+      end
+
+      # The thin-set signal (I65 §S2.8): ONE line when sections are still
+      # unaccepted AND the greatest of the four budgets' spent fractions is
+      # >= 0.80 (a 0 budget is OFF and skipped). NO guard reads it — the
+      # transition table's greps prove that (thin_set is NOT a vocabulary
+      # word).
+      def thin_set_signal_line
+        coverage = Kquest::Queries::SectionCoverage.new(conn: @conn)
+                     .call(quest_id: quest_id, user_id: @quest.fetch(:user_id))
+        return nil unless coverage[:promised] - coverage[:accepted] > 0
+
+        fraction = budget_spent_fractions.compact.max
+        return nil unless fraction && fraction >= BigDecimal("0.80")
+
+        format("SIGNAL: %d sections draftable, budget at %d %%",
+               coverage[:promised] - coverage[:accepted], (fraction * 100).round)
+      end
+
+      def budget_spent_fractions
+        budgets = {
+          "quest.web_call_budget" => values_for_signal.value("web_calls_used"),
+          "quest.token_budget" => values_for_signal.value("tokens_used"),
+          "quest.spend_budget_usd" => values_for_signal.value("spend_used_usd"),
+          "quest.max_phases" => values_for_signal.value("phases_launched")
+        }
+        budgets.filter_map do |key, used|
+          # A config line the boundary cannot resolve is an OFF line (the
+          # 0 = OFF convention; the signal never acts, never raises).
+          cap = values_for_signal.config_value(key)
+        rescue StandardError
+          next
+        else
+          next if cap.nil? || cap.zero?
+
+          BigDecimal(used.to_s) / BigDecimal(cap.to_s)
+        end
+      end
+
+      def values_for_signal
+        @values_for_signal ||= Kquest::Orchestrator::GuardValues.new(
+          conn: @conn, quest: @quest, phase: @phase, config: @config,
+          session_id: nil, watcher: nil
+        )
       end
 
       # THE ROUND'S SHAPE, NAMED (I47 `theta-replaces-mode`; BRIEF §6 L5, §4.2;
