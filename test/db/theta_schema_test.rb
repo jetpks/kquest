@@ -138,10 +138,14 @@ class ThetaSchemaTest < Minitest::Test
 
   def test_the_exit_check_is_widened_not_narrowed
     live = labels("ck_phase_transitions_phase_kind_exit", "phase_transitions")
-    assert_equal 30, live.size,
-                 "the base's 26 + theta-band-handoff + map-promote + I56's map-empty-exit + staged-wait"
+    # I64 section-review re-aim: 30 → 37 — the accept loop's seven labels append
+    assert_equal 37, live.size,
+                 "the base's 26 + theta-band-handoff + map-promote + I56's map-empty-exit + staged-wait + I64's seven"
     assert_equal %w[theta-band-handoff map-promote], live[26, 2], "I47's two, appended in that order"
-    assert_equal %w[map-empty-exit staged-wait], live.last(2), "I56's two appended last, in that order"
+    assert_equal %w[map-empty-exit staged-wait], live[28, 2], "I56's two, in their landed place"
+    assert_equal %w[section-review-rearm section-escalate section-revise section-review-return
+                    section-review-recheck section-revise-reenter section-review-enter],
+                 live.last(7), "I64's seven appended last, in that order"
     %w[budget-done explore-build survey-build].each do |retired|
       assert_includes live, retired, "#{retired}: still ADMITTED — a CHECK cannot be narrowed under live history"
     end
@@ -164,8 +168,8 @@ class ThetaSchemaTest < Minitest::Test
                    "the narrowed 26-label CHECK cannot be re-added over θ-band rows")
       raise Sequel::Rollback
     end
-    assert_equal 30, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
-                 "no DDL landed — the refusal is atomic"
+    assert_equal 37, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
+                 "no DDL landed — the refusal is atomic" # I64 section-review re-aim: 30 → 37
     assert_nil column("mode", "quests")
   end
 
@@ -176,8 +180,15 @@ class ThetaSchemaTest < Minitest::Test
       # rolled-back transaction — nothing lands). I56's two labels ride the
       # same decision one widening later — the 26-label CHECK cannot re-add
       # over THEM either.
+      # I64's loop-labelled rows ride the same decision one widening later
+      # (the 26-label CHECK cannot re-add over THEM either)
       conn[:phase_transitions].where(phase_kind_exit: %w[theta-band-handoff map-promote
-                                                              map-empty-exit staged-wait]).delete
+                                                              map-empty-exit staged-wait
+                                                              section-review-rearm section-escalate
+                                                              section-revise section-review-return
+                                                              section-review-recheck
+                                                              section-revise-reenter
+                                                              section-review-enter]).delete
       conn.run(migration_sql(:down))
 
       assert_equal "report", column("mode", "quests")[:column_default].delete("'").delete(":").sub("text", ""),

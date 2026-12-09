@@ -72,15 +72,20 @@ class SlicesQuestTest < Minitest::Test
     # is the first), the budget-pause row to 52 (rows[51], its leading
     # quest_stop conjunct unchanged), and the zeros-refusal route row to 81,
     # above the byte-unchanged stop-loud row at 82.
-    assert_equal 88, rows.size
+    # I64 section-review re-aims: 88 → 95 (the seven loop rows join at
+    # ordinals 72–78, above the landed finisher rows); the wildcard rows
+    # shift +7 (rows[87] is the first, rows[88] the stop).
+    assert_equal 95, rows.size
     assert_equal 1, rows.first.ordinal
     assert_equal "briefing-init", rows.first.from_phase
-    assert_equal "remediated-return", rows[74].phase_kind_exit
+    # I64 section-review re-aim: the remediate returns shift +7 (the loop
+    # rows join at ordinals 72–78) — rows[74] → rows[81]
+    assert_equal "remediated-return", rows[81].phase_kind_exit
     assert_equal "decompose", rows[51].from_phase
     assert_equal "paused", rows[51].to_phase
-    assert_equal "graph_invalid", rows[80].event
-    assert_equal "remediate", rows[80].to_phase
-    assert_equal "stopped", rows[81].to_phase
-    assert_equal 88, rows.last.ordinal
+    assert_equal "graph_invalid", rows[87].event
+    assert_equal "remediate", rows[87].to_phase
+    assert_equal "stopped", rows[88].to_phase
+    assert_equal 95, rows.last.ordinal
   end
 end

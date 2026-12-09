@@ -305,9 +305,13 @@ module Kquest
 
       # The unbound cells of a reader payload — the (2) selection, shared
       # with the in-lock re-check so both reads answer the SAME question.
+      # I64 R10/D10: an ACCEPTED-unbound section STAYS in the bind's set
+      # (acceptance is the loop's freeze for its version, never the
+      # binder's — the landed `state == "drafted"` read would DROP an
+      # accepted section out of the artifact; ENTRY 3 narrows the bind).
       def unbound_cells(payload)
         payload[:sections].select do |cell|
-          cell[:state] == "drafted" && cell[:deliverable]
+          %w[drafted accepted].include?(cell[:state]) && cell[:deliverable]
         end
       end
 

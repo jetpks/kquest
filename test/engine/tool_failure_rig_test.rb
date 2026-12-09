@@ -229,7 +229,9 @@ class ToolFailureRigTest < Minitest::Test
     # I50 `proposal-unit`: the three proposal verbs join the DEFAULT route
     # (the engine table stays frozen — no new route string), so the census name
     # set minus the frozen exclusions is unchanged at 24.
-    rotated = %w[harness frontier_file frontier_list chapter_build propose dispose edit]
+    # I64 section-review re-aim: `section_review` joins the DEFAULT route too
+    # (I50's precedent — the engine table stays frozen).
+    rotated = %w[harness frontier_file frontier_list chapter_build propose dispose edit section_review]
     assert_equal (Kquest::Tools::Texts.tool_names - rotated).sort,
                  routes.keys.sort,
                  "EXACTLY the frozen tool names (every tool_names member except harness; " \

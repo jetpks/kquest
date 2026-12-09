@@ -108,10 +108,24 @@ module Kquest
                  cap: "capped at #{cap} chars")
         end
 
-        # (6) The address resolves through the ONE reader (R2a).
-        cell, identity_ids = resolve_section(args[:section].to_s.strip)
-        if cell
-          write_placed(cell, identity_ids, deliverable, working, coerced)
+        # (6) The address resolves through the ONE locator (R2a; I64 D9 —
+        # the writer's private resolver MOVED to Queries::SectionLocator,
+        # the verifier its second caller).
+        located = Kquest::Queries::SectionLocator.call(
+          conn: conn, quest_id: quest_id, user_id: user_id,
+          input: args[:section].to_s.strip
+        )
+        if located && located[:cell]
+          cell = located[:cell]
+          # I64 R5/D10: an ACCEPTED section is frozen for its version — the
+          # write never reaches update_placed (the in-lock re-read arm sits
+          # beside the allocation lock, below).
+          if (row = accepted_row(cell, located[:identity_ids]))
+            refuse("report_draft", "section-accepted",
+                   section: cell[:address], title: cell[:title],
+                   revision: row.fetch(:revision))
+          end
+          write_placed(cell, located[:identity_ids], deliverable, working, coerced)
         else
           write_unplaced(args[:section].to_s.strip, deliverable, working)
         end
@@ -120,6 +134,20 @@ module Kquest
       private
 
       def blank?(text) = text.nil? || text.to_s.strip.empty?
+
+      # I64 R5: the accepted section's row by IDENTITY (the survivor AND
+      # every chain member — one row per section, D1). nil when the section
+      # is undrafted or its row is not accepted.
+      def accepted_row(cell, identity_ids)
+        scope = if cell[:kind] == "chapter"
+                  conn[:section_drafts].where(quest_id: quest_id,
+                                              section_chapter_id: cell[:chapter_id])
+                else
+                  conn[:section_drafts].where(quest_id: quest_id,
+                                              section_question_id: identity_ids)
+                end
+        scope.exclude(accepted_at: nil).first
+      end
 
       # A region is TEXT (finding F, the house coercion — never a bare
       # `.to_s` on an Array, which would write Ruby's inspect form into a
@@ -133,83 +161,6 @@ module Kquest
         when Hash then refuse("report_draft", "empty-draft")
         when Array then value.map(&:to_s).join("\n\n")
         else value.to_s
-        end
-      end
-
-      # The ONE reader's payload is the resolution table; the chain members
-      # come from the ONE outline the reader consumed (never a second shape).
-      def resolve_section(input)
-        reader = Kquest::Queries::SectionDrafts.new(conn: conn)
-                   .call(quest_id: quest_id, user_id: user_id)
-        sections = reader[:sections]
-        at = sections.find { |c| c[:address] == input }
-        return identity_of(at) if at
-
-        if (m = input.match(/\AQ([0-9]+)\z/))
-          seq = m[1].to_i
-          # The survivor's own alias, or ANY chain member's — a contracted
-          # chain's questions share one section, therefore one draft (L21).
-          at = sections.find { |c| c[:question_seq] == seq }
-          at ||= begin
-            outline = Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: quest_id)
-            chain_section = outline[:sections].find do |c|
-              c[:chain].any? { |s| s[:question_seq] == seq } &&
-                sections.any? { |cell| cell[:address] == c[:address] }
-            end
-            chain_section && sections.find { |cell| cell[:address] == chain_section[:address] }
-          end
-          return identity_of(at) if at
-        end
-        lowered = input.downcase
-        at = sections.find do |c|
-          c[:question_id]&.downcase == lowered || c[:chapter_id]&.downcase == lowered
-        end
-        return identity_of(at) if at
-
-        # A chain MEMBER resolves to its section's SURVIVOR (L21): the ids of
-        # every member of each section, from the outline's chain (question_seq
-        # → id through `v_question`).
-        seq_to_id = conn[:v_question].where(quest_id: quest_id)
-                                     .select(:id, :question_seq).to_a
-                                     .to_h { |r| [r[:question_seq], r[:id]] }
-        outline = Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: quest_id)
-        member_cell = nil
-        member_id = nil
-        outline[:sections].each do |c|
-          listed = sections.find { |cell| cell[:address] == c[:address] }
-          next unless listed
-
-          ids = c[:chain].filter_map { |s| seq_to_id[s[:question_seq]] }
-          if (hit = ids.find { |id| id.downcase == lowered })
-            member_cell = listed
-            member_id = hit
-            break
-          end
-        end
-        # identity_of returns the WHOLE chain's ids (the survivor AND every
-        # member), so a row stored under ANY of them is found (finding O: the
-        # member's id alone missed the survivor's row and the first-insert
-        # path collided with uq_section_drafts_quest_question).
-        return identity_of(member_cell) if member_id
-
-        [nil, nil]
-      end
-
-      # The section cell plus the identity ids a draft row may stand under
-      # (the survivor AND every chain member — the attach law, D1).
-      def identity_of(cell)
-        return [nil, nil] unless cell
-
-        if cell[:kind] == "chapter"
-          [cell, [cell[:chapter_id]]]
-        else
-          seq_to_id = conn[:v_question].where(quest_id: quest_id)
-                                       .select(:id, :question_seq).to_a
-                                       .to_h { |r| [r[:question_seq], r[:id]] }
-          outline = Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: quest_id)
-          chain_cell = outline[:sections].find { |c| c[:address] == cell[:address] }
-          ids = chain_cell[:chain].filter_map { |s| seq_to_id[s[:question_seq]] }
-          [cell, ids]
         end
       end
 
@@ -267,6 +218,13 @@ module Kquest
         with_quest_allocation_lock do
           winner = placed_row(cell, identity_ids)
           if winner
+            # I64 R5: the in-lock re-read — an acceptance that landed between
+            # the pre-write read and the lock still refuses the write.
+            if winner[:accepted_at]
+              refuse("report_draft", "section-accepted",
+                     section: cell[:address], title: cell[:title],
+                     revision: winner[:revision])
+            end
             if byte_identical?(winner, deliverable, working)
               [winner, winner[:revision]]
             else

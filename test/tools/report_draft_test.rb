@@ -249,4 +249,27 @@ class ReportDraftTest < Minitest::Test
     assert_equal ["EMPTY-DRAFT"], refused_rows.map { |r| r[:error_class] }.uniq,
                  "no raw class in the audit on any of the three calls"
   end
+
+  # I64 `section-review` (AC8, R5/D10): an ACCEPTED section is frozen for its
+  # version — the write never reaches update_placed, by address and by the
+  # Q<n> alias; the landed version-frozen tests above keep their law.
+  def test_an_accepted_section_refuses_the_write_with_its_accepted_revision
+    execute_tool(@tool, section: "1.1", deliverable: "the accepted prose[^1]")
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
+
+    assert_refusal("report_draft", "section-accepted",
+                   slots: {section: "1.1", title: "the filed question", revision: 1}) do
+      execute_tool(@tool, section: "1.1", deliverable: "the re-opening write")
+    end
+    assert_equal "the accepted prose[^1]", drafts.first[:deliverable],
+                 "the write never reached update_placed"
+
+    assert_refusal("report_draft", "section-accepted",
+                   slots: {section: "1.1", title: "the filed question", revision: 1}) do
+      execute_tool(@tool, section: "Q1", working: "the re-opening container")
+    end
+    assert_empty drafts.where(deliverable: "the re-opening write").to_a
+    assert_empty drafts.where(working: "the re-opening container").to_a,
+                 "a working-only write refuses too — nothing written (L5/L9)"
+  end
 end

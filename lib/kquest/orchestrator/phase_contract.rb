@@ -86,6 +86,20 @@ module Kquest
       # `terminal_artifact?`, never a second SQL copy; `mark_phase!` remains
       # the write-time backstop (§S5.3 item 5).
       def terminal_remediation
+        # I64 D8 — the scoped verification round's IN-TURN refusal (the
+        # finish-refusal precedent, UNBOUNDED): a scoped round ends only
+        # with a verdict on the scoped section; a text-only ending before a
+        # verdict is refused while the model can still act. A STALE draft is
+        # exempt (the boundary re-arms at the new revision — nothing to
+        # judge here).
+        if @phase&.fetch(:kind) == "verification"
+          state = section_review_state
+          if scoped_section_review?(state) && !scoped_verdict?(state) && !scoped_stale?(state)
+            return Kquest::Tools::Texts.refusal("section_review", "section-unjudged",
+                                                section: state["section"])
+          end
+        end
+
         if @phase&.fetch(:kind) == "synthesis" &&
            !repair_runner.standing_bound_version?(quest_id: quest_id)
           return Kquest::Tools::Texts.refusal("report_bind", "finish-requires-bound-version")
@@ -188,8 +202,190 @@ module Kquest
       end
 
       def instructions
-        [task_text, topic_text, sections_block, overlay_text, status_surface,
-         boundary_state].compact.join("\n")
+        [task_text, topic_text, section_review_block, sections_block, overlay_text,
+         status_surface, boundary_state].compact.join("\n")
+      end
+
+      # ── part 1.4a: the accept loop's blocks (I64 `section-review`, §S2.5)
+      #
+      # The scoped round's contract — the loop's facts ride the prompt (L10:
+      # the prompt is the codebook; D3/D12: the mechanical list is the
+      # machine's, computed at the mint, NEVER re-derived by the round).
+      # Present ONLY on a scoped phase (the scoped `verification` review and
+      # the scoped `synthesis` revise); an unscoped prompt carries neither
+      # block. Every listing is capped at 20 lines with the honest (+N more)
+      # (L17).
+      SECTION_REVIEW_CAP = 20
+
+      def section_review_block
+        state = section_review_state
+        return nil unless scoped_section_review?(state)
+
+        cell = section_cell(state["section"])
+        row = cell && cell[:row_id] && @conn[:section_drafts].where(id: cell[:row_id]).first
+        return nil unless cell && row
+
+        if @phase.fetch(:kind) == "verification"
+          scoped_verification_block(state, cell, row)
+        else
+          scoped_synthesis_block(state, cell, row)
+        end
+      end
+
+      def scoped_verification_block(state, cell, row)
+        mechanical = state["mechanical"].is_a?(Array) ? state["mechanical"] : []
+        c = mechanical.count { |d| d["kind"] == "citation" }
+        w = mechanical.count { |d| d["kind"] == "warrant" }
+        rounds = Kquest::Queries::SectionDrafts.new(conn: @conn)
+                 .review_rounds(quest_id, cell[:address])
+        cap = Kquest::Queries::SectionDrafts::SECTION_REVIEW_MAX_ROUNDS_DEFAULT
+        lines = [
+          "SECTION UNDER REVIEW: #{cell[:address]} \"#{cell[:title]}\"#{alias_of(cell)} — " \
+          "draft revision #{row[:revision]}; review round #{rounds + 1} of at most #{cap}.",
+          "INTENT: #{intent_of(cell)}",
+          "DELIVERABLE (revision #{row[:revision]}):",
+          row[:deliverable].to_s,
+          "WORKING CONTAINER (provenance — where the rivals-addressed reading lives; " \
+          "never bound): #{row[:working].to_s.strip.empty? ? 'none' : row[:working]}",
+          "WARRANTING CLAIMS: #{warranting_claims(row, cell)}",
+        ]
+        if mechanical.empty?
+          lines << "MECHANICAL CHECKS: clean"
+        else
+          lines << "MECHANICAL CHECKS (the machine's — never re-derive them): " \
+                   "#{c} citation, #{w} warrant"
+          shown = mechanical.first(SECTION_REVIEW_CAP)
+          shown.each { |d| lines << "   - #{d['kind']}: #{d['text']}" }
+          lines << "   (+#{mechanical.size - shown.size} more)" if mechanical.size > shown.size
+        end
+        lines << "YOUR VERDICT: section_review section:\"#{cell[:address]}\" " \
+                 "verdict:\"accept\", or verdict:\"defects\" with defects:[{kind, text}] — " \
+                 "kinds rival, intent, prose, consistency (citation and warrant are the " \
+                 "machine's)"
+        lines.join("\n")
+      end
+
+      def scoped_synthesis_block(state, cell, row)
+        open = @conn[:section_defects].where(section_draft_id: row[:id], resolved_at: nil)
+                                     .order(:created_at, :id).to_a
+        lines = [
+          "SECTION TO REVISE: #{cell[:address]} \"#{cell[:title]}\"#{alias_of(cell)} — " \
+          "draft revision #{row[:revision]}; revise exactly this section " \
+          "(report_draft section:\"#{cell[:address]}\" deliverable:… working:…), " \
+          "answering each open defect — OPEN DEFECTS (#{open.size}):"
+        ]
+        shown = open.first(SECTION_REVIEW_CAP)
+        shown.each { |d| lines << "[#{d[:kind]}] #{d[:text]}" }
+        lines << "(+#{open.size - shown.size} more)" if open.size > shown.size
+        lines << "INTENT: #{intent_of(cell)}"
+        lines << "DELIVERABLE (revision #{row[:revision]}):"
+        lines << row[:deliverable].to_s
+        lines.join("\n")
+      end
+
+      # The reader's cell for an address (the ONE source of cells — the
+      # title, the alias and the row id are the reader's facts).
+      def section_cell(address)
+        Kquest::Queries::SectionDrafts.new(conn: @conn)
+          .call(quest_id: quest_id, user_id: @quest.fetch(:user_id))
+          .dig(:sections)&.find { |c| c[:address] == address }
+      end
+
+      def alias_of(cell)
+        cell[:question_seq] ? " (Q#{cell[:question_seq]})" : ""
+      end
+
+      # The intent (§S2.5): a question section names the survivor's need and
+      # its chain (Q3 → Q7); a chapter section names chapters.intent, else
+      # its title.
+      def intent_of(cell)
+        if cell[:kind] == "chapter"
+          intent = cell[:chapter_id] && @conn[:chapters].where(id: cell[:chapter_id]).get(:intent)
+          intent.to_s.strip.empty? ? "the chapter's title is its intent: #{cell[:title]}" : intent
+        else
+          need = cell[:question_id] && @conn[:frontier_entries].where(id: cell[:question_id]).get(:need)
+          chain = section_chain(cell)
+          "#{need || cell[:title]}#{chain ? " (#{chain})" : ''}"
+        end
+      end
+
+      def section_chain(cell)
+        return nil unless cell[:question_seq]
+
+        cell_key = @conn[:v_question].where(id: cell[:question_id]).get(:question_seq)
+        outline = Kquest::Queries::ContractedOutline.new(conn: @conn).call(quest_id: quest_id)
+        chain_cell = outline[:sections].find do |c|
+          c[:kind] != "chapter" && c[:chain].any? { |s| s[:question_seq] == cell_key }
+        end
+        chain_cell && chain_cell[:chain].map { |s| "Q#{s[:question_seq]}" }.join(" → ")
+      end
+
+      # The claims anchored on the section's cited sources (§S2.5): the
+      # cited corpus ordinals of the deliverable → the sources → the
+      # `supports`-anchored claims, each with its ClaimGrade grade (the ONE
+      # grade reader). `none` at zero; capped at the block cap with the
+      # honest (+N more).
+      def warranting_claims(row, cell)
+        binder = Kquest::Queries::ReportBinding.new(conn: @conn)
+        index = binder.citation_index(user_id: @quest.fetch(:user_id), quest_id: quest_id)
+        ordinals = row[:deliverable].to_s.scan(Kquest::Queries::ReportBinding::ORDINAL_TOKEN)
+                                        .map { |t| t[0].to_i }
+                                        .select { |n| n.between?(1, index.size) }
+                                        .uniq
+        source_ids = ordinals.map { |n| index[n - 1][:id] }
+        return "none" if source_ids.empty?
+
+        anchored = @conn[:evidence_edges]
+                   .join(:evidence, Sequel[:evidence][:id] => Sequel[:evidence_edges][:evidence_id])
+                   .where(relation: "supports", Sequel[:evidence][:source_id] => source_ids)
+                   .distinct.select(Sequel[:evidence_edges][:claim_id])
+                   .map { |r| r[:claim_id] }
+        return "none" if anchored.empty?
+
+        grades = Kquest::Queries::ClaimGrade.new(conn: @conn).rows(quest_id: quest_id)
+                                            .to_h { |r| [r[:claim_id], r] }
+        cells = anchored.filter_map do |claim_id|
+          g = grades[claim_id]
+          g && "K#{g[:quest_seq]} (#{g[:grade]})"
+        end
+        return "none" if cells.empty?
+
+        shown = cells.first(SECTION_REVIEW_CAP)
+        listed = shown.join(", ")
+        listed += " (+#{cells.size - shown.size} more)" if cells.size > shown.size
+        listed
+      end
+
+      # The phase's `section_review` state (D12) — TEXT read + JSON parse
+      # (the jsonb→ruby typing varies by connection).
+      def section_review_state
+        text = @conn[:phases].where(id: @phase.fetch(:id)).get(Sequel.lit("result::text"))
+        return nil unless text
+
+        JSON.parse(text)["section_review"]
+      rescue JSON::ParserError
+        nil
+      end
+
+      def scoped_section_review?(state)
+        state.is_a?(Hash) && state["section"].is_a?(String) && !state["section"].empty?
+      end
+
+      # The scoped section's verdict THIS round (the verdicts map's entry,
+      # else the round's own when its scope names the section).
+      def scoped_verdict?(state)
+        address = state["section"]
+        verdicts = state["verdicts"].is_a?(Hash) ? state["verdicts"] : {}
+        return true if verdicts[address]
+
+        !state["verdict"].nil? && state["verdict_section"] == address
+      end
+
+      # The scoped draft MOVED after the round's arm read it (the re-arm —
+      # the in-turn refusal exempts a stale draft; the boundary re-arms).
+      def scoped_stale?(state)
+        row = @conn[:section_drafts].where(id: state["draft_row_id"]).first
+        row && row[:revision] != state["draft_revision"]
       end
 
       # ── part 1.4: the SECTIONS block (I61 `section-drafts`, R10/D11) ────
@@ -238,8 +434,17 @@ module Kquest
         when "bound"   then "bound v#{cell[:bound_version_seq]}"
         when "accepted" then "accepted"
         when "drafted"
-          regions = [cell[:deliverable] && "deliverable", cell[:working] && "working"].compact
-          "drafted r#{cell[:revision]} (#{regions.join(', ')})"
+          # the reader's booleans — a false must never render as a word
+          regions = [[cell[:deliverable], "deliverable"], [cell[:working], "working"]]
+                    .select { |present, _| present }.map { |_, name| name }
+          base = "drafted r#{cell[:revision]} (#{regions.join(', ')})"
+          # I64 §S2.5: a drafted cell with an open list names it — the loop's
+          # visible state in the round's own listing (never silence).
+          if cell[:defects_open].to_i.positive?
+            "#{base} — #{cell[:defects_open]} open defects (#{cell[:review_rounds]} rounds)"
+          else
+            base
+          end
         else
           "undrafted"
         end
