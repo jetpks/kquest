@@ -794,20 +794,32 @@ PHASE_TASK_TEXTS = {
      "citation or warrant defect; then record ONE verdict: section_review " \
      "section:\"<address>\" verdict:\"accept\", or verdict:\"defects\" with " \
      "defects:[{kind, text}] over rival, intent, prose, consistency — a defects " \
-     "verdict with an empty list stands when the machine's list stands. A round " \
-     "with NO SECTION UNDER REVIEW block is the quest-level audit: Path-checking " \
-     "(sample derivation paths; every assertion's path reaches a typed terminal " \
-     "or an explicit uncertainty flag) + spot checks (cited byte ranges slice " \
-     "cleanly from their snapshot blobs; readings faithful to their cited " \
-     "ranges).",
-     "I06 §9.5 (the verification Task line; I07 DR-01 ruling A cadence) — " \
+     "verdict with an empty list stands when the machine's list stands. LEVEL " \
+     "ASSEMBLY when the prompt carries a CHAPTER ASSEMBLY or REPORT ASSEMBLY " \
+     "block: this round judges the level and edits nothing — the mechanical " \
+     "checks over the accepted set are the machine's (never re-derive them); " \
+     "judge whether the sections cohere and none contradicts another " \
+     "(consistency) and whether the chapter's question — the quest's, at the " \
+     "report level — is actually answered (intent); record ONE verdict: " \
+     "section_review level:\"chapter\" verdict:\"accept\" (or level:\"report\"), " \
+     "or verdict:\"defects\" with defects:[{kind, text, section}] — section: " \
+     "names the accepted section a defect re-opens; omit it for a gap no " \
+     "accepted section owns. A round with NO SECTION UNDER REVIEW and NO LEVEL " \
+     "block is the quest's closing audit: its checks are the machine's (run at " \
+     "the round's end and written to the phase) — end with a short text " \
+     "summary; never re-derive them.",
+"I06 §9.5 (the verification Task line; I07 DR-01 ruling A cadence) — " \
      "amended 2026-11-29 (byte-citations): the mechanical spot check proves " \
      "the cited byte range against the snapshot blob, not a reproduced span; " \
      "amended 2026-12-09 by I64 section-review, a logged instrument change " \
      "(BRIEF §6 L10, L12; θ note §2.7 — the accept ladder: mechanical before " \
      "judgment, always): the section-scoped review is named — one verdict per " \
      "round, the machine's typed list, the four model kinds; the quest-level " \
-     "audit clauses are byte-identical"],
+     "audit clauses are byte-identical; amended 2026-12-09 by I65 " \
+     "ladder-assembly, a logged instrument change (BRIEF §6 L10, L12; θ note " \
+     "§2.7 — the accept ladder's chapter and report levels): the level rounds " \
+     "are named with their criteria and sides; the model-judged audit sentence " \
+     "is deleted — the machine's audit is never the model's to re-derive"],
   # I30 `remediate` (ENTRY 2 of the suite-remediate-wall plan; I01 DR-32): the
   # eleventh kind's task text — the operator's standing manual recovery step
   # (a repair session over the refused graph) automated as ONE bounded round,

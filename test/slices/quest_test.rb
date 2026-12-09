@@ -75,17 +75,21 @@ class SlicesQuestTest < Minitest::Test
     # I64 section-review re-aims: 88 → 95 (the seven loop rows join at
     # ordinals 72–78, above the landed finisher rows); the wildcard rows
     # shift +7 (rows[87] is the first, rows[88] the stop).
-    assert_equal 95, rows.size
+    # I65 ladder-assembly §G6 re-aims: 95 → 102 (the seven ladder rows join
+    # at ordinals 79–85); the wildcard rows shift +7 again (rows[94] the
+    # first, rows[95] the stop; the remediate return rows[88]).
+    assert_equal 102, rows.size
     assert_equal 1, rows.first.ordinal
     assert_equal "briefing-init", rows.first.from_phase
     # I64 section-review re-aim: the remediate returns shift +7 (the loop
-    # rows join at ordinals 72–78) — rows[74] → rows[81]
-    assert_equal "remediated-return", rows[81].phase_kind_exit
+    # rows join at ordinals 72–78) — rows[74] → rows[81]; I65 §G6: the
+    # ladder rows join at 79–85 — rows[81] → rows[88]
+    assert_equal "remediated-return", rows[88].phase_kind_exit
     assert_equal "decompose", rows[51].from_phase
     assert_equal "paused", rows[51].to_phase
-    assert_equal "graph_invalid", rows[87].event
-    assert_equal "remediate", rows[87].to_phase
-    assert_equal "stopped", rows[88].to_phase
-    assert_equal 95, rows.last.ordinal
+    assert_equal "graph_invalid", rows[94].event
+    assert_equal "remediate", rows[94].to_phase
+    assert_equal "stopped", rows[95].to_phase
+    assert_equal 102, rows.last.ordinal
   end
 end

@@ -56,6 +56,24 @@ class FinishRefusalTest < Minitest::Test
     # the chapter's position — chapter 1 joins the rig's quest.
     conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: 1,
                            title: "the finish rig's scope")
+    # I65 §S2.5 §G6 re-aim: the bind's set is the ACCEPTED set only, so the
+    # rig plants an ACCEPTED section (a direct accepted_at plant — the
+    # section_review accept arm's own write, R6) beside the chapter; the
+    # scripted REAL report_bind binds it (the drafted chapter-keyed row the
+    # script's report_draft writes never binds — it stays on the frontier).
+    if kind == "synthesis"
+      ch1 = conn[:chapters].where(quest_id: @quest_id, position: 1).get(:id)
+      q1 = conn[:frontier_entries].insert(
+        user_id: @user_id, quest_id: @quest_id, need: "the accepted question",
+        uncertainty: 3, relevance: 3, state: "open",
+        spawned_by_phase_id: @phase_id, chapter_id: ch1,
+        chapter_set_by: "model", chapter_reason: "the finish rig's section"
+      )
+      conn[:section_drafts].insert(user_id: @user_id, quest_id: @quest_id,
+                                   section_question_id: q1,
+                                   deliverable: "the accepted prose of the finish rig.",
+                                   revision: 1, accepted_at: Time.now)
+    end
     conn[:llm_providers].delete
     conn[:llm_providers].insert(name: "finish-test-provider", base_url: @completions.url,
                                 api_key_ref: nil, model_id: "finish-test-model",

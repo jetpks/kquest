@@ -2,6 +2,7 @@
 
 require_relative "../test_helper"
 require "stringio"
+require "digest"
 require_relative "../support/orchestrator_fixtures"
 require_relative "../support/identity_fixtures"
 require_relative "../../lib/kquest/orchestrator/phase_runner"
@@ -956,6 +957,222 @@ class StopDialWalkerTest < Minitest::Test
 
     bad = @matched_ordinals.compact.select { |o| SHADOWED_ORDINALS.cover?(o) }
     assert_empty bad, "the shadowed block fired in the budget arm: #{bad.inspect}"
+  end
+
+  # ── THE BUDGET ARM'S BIND HALF (I65 §S2.7/AC12, R5 — the table's half) ──
+
+  # The crossing's synthesis round is the never-reportless leg. ≥ 1 accepted
+  # section: the round completes only with a standing bound version — the
+  # round's own residue, planted here (the BIND act itself is proven through
+  # the real runner + harness in level_assembly_test, AC12's runner half) —
+  # and the round's completion boundary PAUSES at the finisher's
+  # pause-and-present row, never quest-done without the operator. ZERO
+  # accepted: the finish is refused in-turn (the contract's frozen
+  # finish-requires-bound-version line), and the capped attempt's SR-08
+  # retry-cap pause presents the quest — never done reportless.
+  def test_the_budget_arm_binds_the_accepted_set_and_never_ends_reportless
+    # ── shape 1: the crossing with an accepted section ──────────────────
+    BUDGET_BUDGETS.each do |budget|
+      user_id, quest_id, boundary, atoms = mint_walker_quest("settle", %w[FU])
+      label = "bind-half #{budget}"
+      conn.transaction(savepoint: true) do
+        conn[:quests].where(id: quest_id).update(theta: THETAS.first, stop: "scope-complete")
+        session_id = conn[:sessions].insert(user_id: user_id, quest_id: quest_id,
+                                            phase_id: boundary, mode: "autonomous",
+                                            driver: "orchestrator", model: "test-model")
+        plant_budget(quest_id: quest_id, boundary: boundary, budget: budget,
+                     session_id: session_id)
+        config = @runner.send(:read_config, conn[:quests].where(id: quest_id).first)
+        # the crossing leg: the sweep fires before the table (§S2.7) — the
+        # synthesis round is minted
+        verdict = @runner.evaluate_boundary(
+          quest: conn[:quests].where(id: quest_id).first,
+          phase: conn[:phases].where(id: boundary).first, config: config,
+          event: "phase_complete")
+        assert_equal :entered, verdict, "#{label}: the crossing routes to synthesis"
+        synthesis = conn[:phases].where(quest_id: quest_id, kind: "synthesis")
+                      .order(Sequel.desc(:id)).first
+        # the bind's residue: the outline, the accepted section bound in the
+        # standing version, and the chapter/report accepts the owed reader
+        # reads (the levels ran before the crossing — stamps newer than the
+        # section's accept, the report accept newest)
+        Kquest::Queries::ReportBaseline.write!(conn, quest_id: quest_id,
+                                               session_id: session_id)
+        question_id = atoms.fetch("FU").fetch(:entry)
+        accept_phase_id = conn[:phases].insert(
+          user_id: user_id, quest_id: quest_id, kind: "verification", round_no: 1,
+          attempt_no: 1, state: "complete", started_at: Time.now - 400,
+          ended_at: Time.now - 390,
+          result: Sequel.lit("?::jsonb", JSON.generate(
+            "section_review" => {"verdicts" => {"1.1" => "accept"}}
+          ))
+        )
+        chapter_accept_id = conn[:phases].insert(
+          user_id: user_id, quest_id: quest_id, kind: "verification", round_no: 2,
+          attempt_no: 1, state: "complete", started_at: Time.now - 380,
+          ended_at: Time.now - 370,
+          result: Sequel.lit("?::jsonb", JSON.generate(
+            "section_review" => {"level" => "chapter", "chapter" => "1", "verdict" => "accept"}
+          ))
+        )
+        conn[:phases].insert(
+          user_id: user_id, quest_id: quest_id, kind: "verification", round_no: 3,
+          attempt_no: 1, state: "complete", started_at: Time.now - 360,
+          ended_at: Time.now - 350,
+          result: Sequel.lit("?::jsonb", JSON.generate(
+            "section_review" => {"level" => "report", "verdict" => "accept"}
+          ))
+        )
+        version_id = "report-" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10]
+        # the round's OWN session (fk_report_versions_session pins
+        # (created_session_id, synthesis_phase_id) → sessions(id, phase_id))
+        round_session = conn[:sessions].insert(user_id: user_id, quest_id: quest_id,
+                                               phase_id: synthesis.fetch(:id),
+                                               mode: "autonomous", driver: "orchestrator",
+                                               model: "test-model")
+        conn[:report_versions].insert(
+          id: version_id, user_id: user_id, quest_id: quest_id, version_seq: 1,
+          synthesis_phase_id: synthesis.fetch(:id), synthesis_phase_kind: "synthesis",
+          created_session_id: round_session, model: "test-model",
+          body_blob_key: "reports/quest-#{Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10]}/v001-report-#{Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10]}.md",
+          body_sha256: Digest::SHA256.hexdigest("the walker's bound middle"),
+          quest_fingerprint: Digest::SHA256.hexdigest("the walker's graph"),
+          standing: true, bound_at: Time.now, binding_pass: "i02-9/i14"
+        )
+        conn[:section_drafts].insert(user_id: user_id, quest_id: quest_id,
+                                     section_question_id: question_id,
+                                     deliverable: "the walker's accepted prose.",
+                                     revision: 1, accepted_at: Time.now - 300,
+                                     bound_version_id: version_id)
+        # the round's completion leg: the sweep's budget crossing still holds
+        # (synthesis is a FINISHER, never a work kind — the any-work-phase
+        # sweep rows cannot re-route it) → the finisher's pause-and-present
+        conn[:phases].where(id: synthesis.fetch(:id))
+                     .update(state: "complete", started_at: Time.now - 60,
+                             ended_at: Time.now - 30)
+        verdict2 = @runner.evaluate_boundary(
+          quest: conn[:quests].where(id: quest_id).first,
+          phase: conn[:phases].where(id: synthesis.fetch(:id)).first,
+          config: config, event: "phase_complete")
+        assert_equal :paused, verdict2,
+                     "#{label}: the round pauses at its finisher row, never routes again"
+        marker = marker_of(synthesis.fetch(:id))
+        assert_equal "pause-and-present", marker["route"],
+                     "#{label}: the pause-and-present route (§S2.7)"
+        if budget == "phases"
+          # the phases budget's crossing is SR-01 (phase_cap): from a finisher
+          # NO phase_cap row matches (the finisher rows are budget_exhausted),
+          # so the loud fallback pause carries the marker (measured as landed)
+          assert_equal "SR-01", marker["rule_id"], "#{label}: SR-01 owns the crossing"
+        else
+          assert_equal({"web" => "SR-02", "tokens" => "SR-03", "spend" => "SR-04"}[budget],
+                       marker["rule_id"], "#{label}: the budget SR owns the crossing")
+        end
+        assert_equal "paused", conn[:quests].where(id: quest_id).get(:state),
+                     "#{label}: the quest pauses for the operator — never quest-done"
+        assert_empty conn[:quest_lifecycle_events].where(quest_id: quest_id, to_state: "complete").to_a,
+                     "#{label}: no completion behind a zero-coverage crossing without the operator"
+        raise Sequel::Rollback
+      end
+      @cells += 1
+    end
+
+    # ── shape 2: the crossing with ZERO accepted sections ───────────────
+    user_id, quest_id, boundary, _atoms = mint_walker_quest("settle", %w[FU])
+    conn.transaction(savepoint: true) do
+      conn[:quests].where(id: quest_id).update(theta: THETAS.first, stop: "scope-complete")
+      session_id = conn[:sessions].insert(user_id: user_id, quest_id: quest_id,
+                                          phase_id: boundary, mode: "autonomous",
+                                          driver: "orchestrator", model: "test-model")
+      plant_budget(quest_id: quest_id, boundary: boundary, budget: "web",
+                   session_id: session_id)
+      config = @runner.send(:read_config, conn[:quests].where(id: quest_id).first)
+      verdict = @runner.evaluate_boundary(
+        quest: conn[:quests].where(id: quest_id).first,
+        phase: conn[:phases].where(id: boundary).first, config: config,
+        event: "phase_complete")
+      assert_equal :entered, verdict, "bind-half zero-accepted: the crossing routes to synthesis"
+      synthesis = conn[:phases].where(quest_id: quest_id, kind: "synthesis")
+                    .order(Sequel.desc(:id)).first
+      conn[:phases].where(id: synthesis.fetch(:id))
+                   .update(state: "complete", started_at: Time.now - 60,
+                           ended_at: Time.now - 30, attempt_no: 4)
+      # the finish is refused IN-TURN: a synthesis round with no standing
+      # bound version cannot end (the frozen finish-requires-bound-version)
+      refusal = Kquest::Orchestrator::PhaseContract.new(
+        conn: conn, quest: conn[:quests].where(id: quest_id).first,
+        phase: conn[:phases].where(id: synthesis.fetch(:id)).first,
+        session: {id: session_id, user_id: user_id, quest_id: quest_id,
+                  phase_id: synthesis.fetch(:id), model: "test-model"},
+        config: config
+      ).terminal_remediation
+      assert_equal Kquest::Tools::Texts.refusal("report_bind", "finish-requires-bound-version"),
+                   refusal, "the round's finish is refused in-turn (§S2.7)"
+      # the capped attempt's SR-08 leg: the budget's atoms are REMOVED (the
+      # walker's own trace abstraction — a repeat removes the atoms feeding
+      # the counter), so the exhausted attempt's own rule owns the route
+      conn[:tool_calls].where(quest_id: quest_id).delete
+      conn[:usage_events].where(quest_id: quest_id).delete
+      verdict2 = @runner.evaluate_boundary(
+        quest: conn[:quests].where(id: quest_id).first,
+        phase: conn[:phases].where(id: synthesis.fetch(:id)).first,
+        config: config, event: "retry_cap_exhausted")
+      assert_equal :paused, verdict2, "the capped attempt pauses, never routes"
+      marker = marker_of(synthesis.fetch(:id))
+      assert_equal "pause-and-present", marker["route"], "the SR-08 pause presents the quest"
+      assert_equal "SR-08", marker["rule_id"], "SR-08 owns the retry-cap crossing"
+      assert_equal "paused", conn[:quests].where(id: quest_id).get(:state),
+                   "the quest pauses — never done reportless (R5)"
+      assert_empty conn[:quest_lifecycle_events].where(quest_id: quest_id, to_state: "complete").to_a,
+                   "no completion behind a zero-accepted crossing — never reportless"
+      note = conn[:quest_lifecycle_events].where(quest_id: quest_id, to_state: "paused")
+                     .order(Sequel.desc(:id)).first&.fetch(:note)
+      assert note && note.include?("PROCESS_STOP: SR-08") && note.include?("pause-and-present"),
+             "the pause note is the loud PROCESS_STOP line: #{note.inspect}"
+      # I65-R11 (§S2.7/AC12): the SR-08 pause of a SYNTHESIS phase carries
+      # the coverage and the frontier IN THE SAME NOTE — the loud line first,
+      # then the payload from the ONE coverage reader (the console shows the
+      # same payload). N and the addresses are MEASURED through the reader,
+      # never re-derived here.
+      coverage = Kquest::Queries::SectionCoverage.new(conn: conn)
+                     .call(quest_id: quest_id, user_id: user_id)
+      frontier = coverage[:chapters].flat_map { |ch| ch[:sections] }
+                                    .reject { |s| s[:state] == "accepted" }
+                                    .map { |s| s[:address] }
+      expected_payload = " — accepted coverage: #{coverage[:accepted]} of " \
+                         "#{coverage[:promised]} — frontier: " \
+                         "#{frontier.empty? ? "none" : frontier.join(", ")}"
+      assert note.end_with?(expected_payload),
+             "the SR-08 note carries the coverage and the frontier (R11): #{note.inspect}"
+      raise Sequel::Rollback
+    end
+    @cells += 1
+  end
+
+  # The budget plants (budget_cell's own four, extracted verbatim for the
+  # bind-half's cells — the sweep reads the same counters).
+  def plant_budget(quest_id:, boundary:, budget:, session_id: nil)
+    case budget
+    when "web"
+      17.times do |i|
+        conn[:tool_calls].insert(user_id: rig_user_of(quest_id), quest_id: quest_id,
+                                 session_id: session_id, seq: i + 1, tool: "web_search",
+                                 args: Sequel.lit("'{}'::jsonb"),
+                                 result: Sequel.lit("'{}'::jsonb"), ok: true)
+      end
+    when "tokens"
+      usage_row(quest_id, boundary, tokens: 1_000_001)
+    when "spend"
+      usage_row(quest_id, boundary, cost: BigDecimal("1.01"))
+    when "phases"
+      conn[:quests].where(id: quest_id)
+                   .update(process_config: Sequel.lit("?::jsonb",
+                                                      JSON.generate("quest.max_phases" => 1)))
+    end
+  end
+
+  def rig_user_of(quest_id)
+    conn[:quests].where(id: quest_id).get(:user_id)
   end
 
   def budget_cell(quest_id:, from:, stop:, theta:, boundary:, budget:, label:)

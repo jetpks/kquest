@@ -7,6 +7,9 @@ round's first turn and shown in the prompt: judge prose, coherence
 (consistency), rivals addressed (the working container) and intent — never
 re-derive a citation or warrant check. A clean mechanical list with no defect
 of your own is an accept; acceptance freezes the section for its version.
+With `level:"chapter"` or `level:"report"` the call records a CHAPTER's or
+the REPORT's assembly verdict — one per level round — and a defect that
+carries `section:` re-opens that accepted section.
 
 ### canonical
 
@@ -105,3 +108,35 @@ REFUSAL: SECTION-UNJUDGED: this review round ends only with a verdict on section
 ```
 
 EVIDENCE: I64 section-review §G4; notes/note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.7
+
+### refusal: level-round-required
+
+```
+REFUSAL: LEVEL-ROUND-REQUIRED: level %{level} is judged in its own round — this session binds a section round; the route assembles the chapter and the report once their sections are accepted (never pass level: in a section round)
+```
+
+EVIDENCE: I65 ladder-assembly §G4 (S-a); notes/note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.7
+
+### refusal: level-section-not-accepted
+
+```
+REFUSAL: LEVEL-SECTION-NOT-ACCEPTED: section %{section} "%{title}" is not an accepted section of this %{level} round's material (%{why}) — a level defect re-opens an ASSEMBLED section; a gap that names no accepted section is recorded without section: and the level routes the drafting
+```
+
+EVIDENCE: I65 ladder-assembly §G4; notes/note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.7
+
+### refusal: level-kind
+
+```
+REFUSAL: LEVEL-KIND: kind %{kind} is a section round's to judge — a %{level} round lists consistency (sections cohere, no cross-section contradiction) and intent (the chapter's question answered; the report answers the quest's); citation, warrant, rival and prose belong to the section's own review
+```
+
+EVIDENCE: I65 ladder-assembly §G4; notes/note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.7
+
+### refusal: level-unjudged
+
+```
+REFUSAL: LEVEL-UNJUDGED: this %{level} round ends only with its verdict — section_review level:"%{level}" verdict:"accept", or verdict:"defects" with defects:[{kind, text, section?}] over consistency and intent; a text-only ending before a verdict is refused in-turn
+```
+
+EVIDENCE: I65 ladder-assembly §G4; notes/note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.7

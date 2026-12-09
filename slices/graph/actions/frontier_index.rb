@@ -66,7 +66,17 @@ module Graph
           # count the page takes.
           blind_spot: Kquest::Queries::BlindSpot.new(conn: conn)
                                                .call(quest_id: quest_id, outline: outline),
-          staged_total: Kquest::Queries::StagedProposals.new(conn: conn).count(quest_id: quest_id)
+          staged_total: Kquest::Queries::StagedProposals.new(conn: conn).count(quest_id: quest_id),
+          # THE SECTION STATES (I65 `ladder-assembly` §S2.9/D11): the SAME
+          # payload's rows as {address => {state, escalated}} — the outline
+          # rows render one badge each and derive nothing.
+          section_states: Kquest::Queries::SectionCoverage.new(conn: conn)
+                                                     .call(quest_id: quest_id, user_id: user.id)
+                                                     .fetch(:chapters)
+                                                     .flat_map { |ch| ch.fetch(:sections) }
+                                                     .to_h { |r| [r.fetch(:address),
+                                                                  {state: r.fetch(:state),
+                                                                   escalated: r.fetch(:escalated)}] }
         }
       end
 

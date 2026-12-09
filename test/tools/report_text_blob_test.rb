@@ -76,6 +76,9 @@ class ReportTextBlobTest < Minitest::Test
   def test_bound_artifact_is_valid_utf8_and_ends_with_the_footnote_block
     execute_tool(@tool, section: "1.1",
                  deliverable: "the bound body cites the staged source[^1] — Séction ✓")
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds (a direct
+    # accepted_at plant — the section_review accept arm's own write, R6)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     mint_source(snapshot: "snapshot bytes", title: "La Dépêche — l'Originale ✓")
 
     bind = build_tool("report_bind")

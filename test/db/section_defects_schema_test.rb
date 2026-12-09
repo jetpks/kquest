@@ -238,6 +238,7 @@ class SectionDefectsSchemaTest < Minitest::Test
 
   def test_the_down_refuses_while_rows_exist_and_restores_with_none
     require_relative "../../config/db/migrate/#{MIGRATION.delete_suffix('.rb')}"
+    require_relative "../../config/db/migrate/20261217090000_ladder_assembly"
 
     # (1) a defect row refuses the table drop
     insert_defect
@@ -284,8 +285,17 @@ class SectionDefectsSchemaTest < Minitest::Test
     # migrated (the I61 down proof's shape, one entry deeper). The SEEDED
     # loop-labelled transition rows are the data decision a rollback owes
     # (the narrowed CHECK cannot re-add over them) — cleared here first,
-    # inside the same rolled-back transaction.
+    # inside the same rolled-back transaction. I65 ladder-assembly §G6
+    # re-aim: I65's DOWN runs FIRST (a rollback unwinds I65 before I64) —
+    # the seeded ladder-labelled rows cleared beside them (the ladder's
+    # 37-label restore refuses over THEM).
     conn.transaction(rollback: :always) do
+      conn[:phase_transitions].where(
+        phase_kind_exit: KquestLadderAssembly::LADDER_EXIT_LABELS
+      ).delete
+      conn.run KquestLadderAssembly::EXIT_CHECK_DOWN_REFUSAL
+      conn.run KquestLadderAssembly::EXIT_CHECK_DOWN
+      assert_equal 37, exit_label_count, "the exit CHECK is back at I64's 37 labels"
       conn[:phase_transitions].where(
         phase_kind_exit: KquestSectionDefects::LOOP_EXIT_LABELS
       ).delete
@@ -306,9 +316,12 @@ class SectionDefectsSchemaTest < Minitest::Test
       conn.run KquestSectionDefects::EXIT_CHECK_UP
       assert_equal "u", constraint_type("uq_section_drafts_id_quest")
       assert_equal 37, exit_label_count
+      # I65's up re-derives the migrated state (the replay, one entry deeper)
+      conn.run KquestLadderAssembly::EXIT_CHECK_UP
+      assert_equal 44, exit_label_count
     end
     assert_equal 0, defect_count
-    assert_equal 37, exit_label_count, "the live database stays migrated"
+    assert_equal 44, exit_label_count, "the live database stays migrated"
   end
 end
 

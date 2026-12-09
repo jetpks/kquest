@@ -65,6 +65,11 @@ module Quest
             stop_rules: stop_rules
           )[:menus],
           alert_param: alert_param,
+          # THE COVERAGE PROP (I65 `ladder-assembly` §S2.9/D11): the ONE
+          # payload from Queries::SectionCoverage — the page renders it and
+          # derives nothing (I49's rule: one reader, many presentations).
+          coverage: Kquest::Queries::SectionCoverage.new(conn: conn)
+                                               .call(quest_id: qid, user_id: user_id),
           ladder_passes: capped_ladder(qid, user_id),
           stop_rules: stop_rules.map { |r| stop_rule_props(r) },
           # The re-open control's server props (I47 `theta-replaces-mode`): the

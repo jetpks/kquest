@@ -124,7 +124,10 @@ class TextsTest < Minitest::Test
     # I64 section-review re-aim: 140 → 152 (eleven classes join
     # section_review.md, one joins report_draft.md — the census asserts the
     # shape by what joins, never a frozen total).
-    assert_equal 152, Kquest::Tools::Texts.tool_names
+    # I65 ladder-assembly §G6 re-aim: 152 → 157 (FIVE join: the level arm's
+    # four in section_review.md + NOTHING-ACCEPTED in report_bind.md —
+    # AC3's shape, read by what joins).
+    assert_equal 157, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

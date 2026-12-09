@@ -34,8 +34,17 @@ class ReportBindTest < Minitest::Test
     conn[:section_drafts].where(quest_id: @quest_id).first
   end
 
+  # I65 §S2.5 §G6 re-aim — the bind's set is the ACCEPTED set only: the
+  # drafted deliverable plants an ACCEPT first (a direct accepted_at plant —
+  # the section_review accept arm's own write, R6), so the bind scans the
+  # SAME deliverable and refuses/binds with the landed strength.
+  def accept_the_draft
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
+  end
+
   def test_bind_flips_standing_and_binds_ordinals
     draft_with_body("cites the first staged source[^1] and the second[^2].")
+    accept_the_draft # I65 §G6 re-aim: the accepted set is what binds
     s1 = mint_source(snapshot: "a", title: "First", added_at: Time.now - 60)
     s2 = mint_source(snapshot: "b", title: "Second", added_at: Time.now - 30)
 
@@ -58,6 +67,7 @@ class ReportBindTest < Minitest::Test
   def test_binding_determinism_byte_equal
     body = "cites the first staged source[^1]."
     draft_with_body(body)
+    accept_the_draft # I65 §G6 re-aim: the accepted set is what binds
     mint_source(snapshot: "a", title: "Deterministic", added_at: Time.now - 60)
     execute_tool(build_tool("report_bind"))
 
@@ -73,6 +83,7 @@ class ReportBindTest < Minitest::Test
 
   def test_ordinal_unbound_refusal_byte_matched
     draft_with_body("cites beyond the corpus[^3].")
+    accept_the_draft # I65 §G6 re-aim: the accepted set is what binds
     mint_source(snapshot: "a", added_at: Time.now - 60)
 
     # I23 (I02 DR-19 / I05 DR-15): the refusals carry the PLACE — the
@@ -88,6 +99,7 @@ class ReportBindTest < Minitest::Test
 
   def test_import_unmarked_refusal_byte_matched
     draft_with_body("cites out of corpus[^2].")
+    accept_the_draft # I65 §G6 re-aim: the accepted set is what binds
     mint_source(snapshot: "a", added_at: Time.now - 60)
     # the cited ordinal exists in the user's tenancy but OUTSIDE this quest's
     # corpus — the manifest is the only legal route (never silent)
@@ -113,6 +125,7 @@ class ReportBindTest < Minitest::Test
 
   def test_hash_transcription_refusal_byte_matched
     draft_with_body("the body transcribes a hash kb:src:AAAAAAAAA1 inline")
+    accept_the_draft # I65 §G6 re-aim: the accepted set is what binds
 
     assert_refusal("report_bind", "hash-transcription", slots: {}, planted: []) do
       execute_tool(build_tool("report_bind"))

@@ -79,7 +79,28 @@ class ProposalReaderCensusTest < Minitest::Test
     # (its exclusion mirrors the accepted-scope complement), takes the
     # caller's ONE outline payload, and its public surface is `call` alone —
     # no gate, no route, no reader-with-no-caller.
-    "lib/kquest/queries/blind_spot.rb"                    => [34]
+    "lib/kquest/queries/blind_spot.rb"                    => [34],
+    # I65 `ladder-assembly` (Spec §S2.5, AC10): THE HONESTY FRAME — the
+    # artifact's head renders the θ per chapter. Row 35. Disposition **EXCL**:
+    # the scan's `[:chapters]` arm matches the ONE coverage payload's
+    # `chapters` key (`SectionCoverage`'s rows, consumed — never a direct
+    # chapters table read); the reference module's public surface is
+    # `render` alone.
+    "lib/kquest/queries/honesty_frame.rb"                 => [35],
+    # I65 `ladder-assembly` (Spec §S2.6, AC2): the runner's D6 chapter stamps
+    # and the ladder's `outline_title_of` — the mint's carrier names the
+    # chapter by its title. Row 36. Disposition **EXCL**: a position-keyed
+    # TITLE read, never written; the owed reader stays `SectionDrafts`.
+    "lib/kquest/orchestrator/phase_runner.rb"             => [36],
+    # I65 `ladder-assembly` (Spec §S2.5, AC10): the binder's frontier block
+    # reads the ONE coverage payload's chapters (`compose_frontier_block`).
+    # Row 37. Disposition **EXCL**: the scan arm matches the payload key —
+    # no direct chapters table read in the binder.
+    "lib/kquest/tools/report_bind.rb"                     => [37],
+    # I65 `ladder-assembly` (Spec §S1/§S2.3): the level reply names the
+    # chapter by its title (`level_reply`'s position-keyed read). Row 38.
+    # Disposition **EXCL**: a title read for the reply line, never written.
+    "lib/kquest/tools/section_review.rb"                  => [38]
   }.freeze
 
   DELETED = %w[lib/kquest/queries/chapter_seed.rb

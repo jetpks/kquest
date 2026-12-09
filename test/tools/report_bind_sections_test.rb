@@ -105,10 +105,23 @@ class ReportBindSectionsTest < Minitest::Test
     end
   end
 
+  # I65 §S2.5 §G6 re-aim — the bind's set is the ACCEPTED set only: a case
+  # that bound DRAFTED prose plants an ACCEPT first (a direct accepted_at
+  # plant under the fixture transaction — the section_review accept arm's
+  # own write, R6). The unaccepted section stays ABSENT from the artifact
+  # and named in the frontier, never stubbed.
+  def accept_section(prose)
+    drafts.where(deliverable: prose).update(accepted_at: Time.now)
+  end
+
   # ── AC4(a): the bind composes deliverables + the frozen outline ────────
 
   def test_a_binds_from_deliverables_in_outline_order_with_the_frozen_region
     draft_two_sections
+    # I65 §G6 re-aim: both sections are ACCEPTED first — the bind's set is
+    # the accepted set (§S2.5); the artifact's composition is unchanged
+    accept_section(DELIVERABLE_1)
+    accept_section(DELIVERABLE_2)
     out = invoke("report_bind")
 
     version = versions.order(Sequel.desc(:version_seq)).first
@@ -126,15 +139,22 @@ class ReportBindSectionsTest < Minitest::Test
     body = artifact[(artifact.index(Kquest::Queries::OutlineRegion::END_MARKER) + Kquest::Queries::OutlineRegion::END_MARKER.length + 1)..]
     assert body.start_with?(expected_middle),
            "outline order: the chapter heading, then 1.1, then 1.2 — got #{body[0, 200].inspect}"
-    assert_equal 3, artifact.scan(/^\#{2,4} /).count,
-                 "a heading is ONE line (D15): the hostile need forged nothing — " \
-                 "the heading count equals the bound-section count"
+    assert_equal 5, artifact.scan(/^\#{2,4} /).count,
+                 "a heading is ONE line (D15): the hostile need forged nothing — the frame's heading, " \
+                 "the chapter heading, the two section headings and the machine's frontier heading " \
+                 "(I65 §G6: the frame precedes the scans; the frontier joins the bound body)"
     refute_includes artifact, "a-forged-heading\n", "no forged heading line stands alone"
 
     region = Kquest::Queries::OutlineRegion.render(
       Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: @quest_id)
     )
-    assert artifact.start_with?(region), "the frozen outline region rides at offset 0"
+    # I65 §G6 re-aim: the machine-written FRAME precedes the region (the frame
+    # is composed before the scans and never scanned; the region's own bytes
+    # are unchanged and still ride whole, never cut)
+    assert artifact.start_with?("<!-- kq:frame:v1:begin -->"), "the frame is the artifact's head"
+    region_at = artifact.index(region)
+    refute_nil region_at, "the frozen outline region rides whole (never cut by the frame)"
+    assert region_at.positive?, "the region rides after the frame (the composition order)"
     refute_nil Kquest::Queries::OutlineRegion.parse(artifact),
                "the region parses (v1 keys unchanged)"
     assert_equal Digest::SHA256.hexdigest(expected_middle), version[:body_sha256],
@@ -158,6 +178,9 @@ class ReportBindSectionsTest < Minitest::Test
     invoke("report_draft", section: "1.1", deliverable: DELIVERABLE_1)
     # 1.2 drafted with NO deliverable (working only) and chapter 1 undrafted.
     invoke("report_draft", section: "1.2", working: "notes that never bind")
+    # I65 §G6 re-aim: the ACCEPTED 1.1 is what binds (§S2.5) — the undelivered
+    # 1.2 stays absent, never stubbed
+    accept_section(DELIVERABLE_1)
     # A chapter with NOTHING bound under it: an empty second chapter joins
     # the outline for this arm alone (AC4(b)'s no-heading case).
     ProposalFixtures.chapter(conn, user_id: @user_id, quest_id: @quest_id,
@@ -170,7 +193,8 @@ class ReportBindSectionsTest < Minitest::Test
     assert_includes body, "## 1 the scope",
                     "the chapter heading renders when a descendant section is bound (D2)"
     assert_includes body, "### 1.1 the survivor need"
-    refute_includes body, "1.2", "a section with no deliverable is ABSENT, never stubbed"
+    refute_includes body, "### 1.2", "a section with no deliverable renders NO section block — absent, never stubbed (I65 §G6: the frontier's line names it beside)"
+    assert_includes body, "- 1.2 \"the second question", "the unaccepted section is NAMED in the frontier (§S2.5)"
     refute_includes body, "## 2 ", "a chapter with nothing bound under it renders no heading"
     assert_equal "report_bind: version 1 bound — citations=1 ordinals dense footnote " \
                  "block rendered standing=true — sections=1 bound of 4 in the outline; " \
@@ -183,6 +207,9 @@ class ReportBindSectionsTest < Minitest::Test
     invoke("report_draft", section: "1.1", deliverable: DELIVERABLE_1,
            working: "CONTAINER-MARKER-4C [^kq:quest-AbCdEfGh12:claim-AbCdEfGh12] rival notes")
     invoke("report_draft", section: "1.2", deliverable: DELIVERABLE_2)
+    # I65 §G6 re-aim: both ACCEPTED — the bind's set is the accepted set
+    accept_section(DELIVERABLE_1)
+    accept_section(DELIVERABLE_2)
     out = invoke("report_bind")
     assert_instance_of String, out, "the bind SUCCEEDS: #{out.inspect}"
 
@@ -198,6 +225,10 @@ class ReportBindSectionsTest < Minitest::Test
   def test_d_an_unresolved_ordinal_refuses_naming_its_own_section_only
     invoke("report_draft", section: "1.1", deliverable: DELIVERABLE_1)
     invoke("report_draft", section: "1.2", deliverable: "beyond the corpus[^9]")
+    # I65 §G6 re-aim: both ACCEPTED — the pass runs over the accepted set's
+    # deliverables, so the [^9] refusal still names ITS section only
+    accept_section(DELIVERABLE_1)
+    accept_section("beyond the corpus[^9]")
 
     assert_refused("report_bind", "ordinal-unbound",
                    slots: {ordinal: "[^9]",
@@ -211,9 +242,17 @@ class ReportBindSectionsTest < Minitest::Test
     assert_nil drafts.where(section_question_id: @q2).first[:bound_version_id],
                  "the drafts' bound_version_id still NULL"
 
-    # …the same for the kq: arm (D8) — a handle in citation position.
+    # …the same for the kq: arm (D8) — a handle in citation position. The
+    # accepted 1.2 is frozen for its version (the draft tool refuses the
+    # revise), so the LOOP's own shape re-opens it (R6's write), the revise
+    # lands, and the re-accept freezes the new revision — the handle rides
+    # into the accepted set
+    conn[:section_drafts].where(deliverable: "beyond the corpus[^9]")
+                         .update(accepted_at: nil)
     invoke("report_draft", section: "1.2",
            deliverable: "cited by handle [^kq:quest-AbCdEfGh12:claim-AbCdEfGh12]")
+    conn[:section_drafts].where(deliverable: "cited by handle [^kq:quest-AbCdEfGh12:claim-AbCdEfGh12]")
+                         .update(accepted_at: Time.now)
     assert_refused("report_bind", "ordinal-unbound",
                    slots: {ordinal: "[^kq:quest-AbCdEfGh12:claim-AbCdEfGh12]",
                            section: "in section 1.2 \"the second question ## a-forged-heading [^1] and kb:src:abc\"",
@@ -242,14 +281,22 @@ class ReportBindSectionsTest < Minitest::Test
     conn[:quest_sources].insert(quest_id: other_quest, source_id: source_id, user_id: @user_id)
 
     invoke("report_draft", section: "1.1", deliverable: "out of corpus[^2]")
+    # I65 §G6 re-aim: the ACCEPTED deliverable is what the pass scans (§S2.5)
+    accept_section("out of corpus[^2]")
     assert_refused("report_bind", "import-unmarked",
                    slots: {ordinal: "[^2]",
                            section: "in section 1.1 \"the survivor need\""}) do
       invoke("report_bind")
     end
 
+    # the accepted 1.1 is frozen for its version (the draft tool refuses the
+    # revise), so the LOOP's own shape re-opens it (R6's write), the revise
+    # lands, and the re-accept freezes the new revision
+    conn[:section_drafts].where(deliverable: "out of corpus[^2]").update(accepted_at: nil)
     invoke("report_draft", section: "1.1",
            deliverable: "transcribed kb:abc123 straight into the prose")
+    conn[:section_drafts].where(deliverable: "transcribed kb:abc123 straight into the prose")
+                         .update(accepted_at: Time.now)
     assert_refused("report_bind", "hash-transcription") do
       invoke("report_bind")
     end
@@ -267,13 +314,19 @@ class ReportBindSectionsTest < Minitest::Test
     assert_empty versions, "nothing created"
 
     draft_two_sections
+    # I65 §G6 re-aim: the first bind plants an ACCEPT (1.2) — the accepted
+    # set is what binds (§S2.5); the drafted 1.1 stays on the frontier
+    accept_section(DELIVERABLE_2)
     invoke("report_bind")
     release_standing_pointer
-    # A revise that CARRIES a blank deliverable replaces it (the other region
-    # is kept — the call still carries enough to be a draft): the section is
-    # then working-only, so nothing binds.
-    invoke("report_draft", section: "1.1", deliverable: " ", working: "a container-only revise")
-    assert_refused("report_bind", "nothing-to-bind") do
+    # I65 §G6 re-aim — the refusal ORDER: the accepted section's acceptance
+    # AND its bound pointer are cleared (R6's re-open write — one update), so
+    # a DRAFTED section stands with a deliverable and nothing is accepted:
+    # NOTHING-ACCEPTED fires BEFORE nothing-to-bind (§S2.5); nothing-to-bind
+    # stays first when nothing is drafted at all (the first arm above, unchanged)
+    conn[:section_drafts].where(deliverable: DELIVERABLE_2)
+                         .update(accepted_at: nil, bound_version_id: nil)
+    assert_refused("report_bind", "nothing-accepted") do
       invoke("report_bind")
     end
     row = conn[:tool_calls].where(user_id: @user_id, tool: "report_bind")
@@ -286,6 +339,11 @@ class ReportBindSectionsTest < Minitest::Test
 
   def test_f_a_bind_while_a_version_stands_refuses_and_touches_nothing
     draft_two_sections
+    # I65 §G6 re-aim: both ACCEPTED — the bind's set is the accepted set; the
+    # standing version is CURRENT (every accepted placed section is bound in
+    # it) and the refused re-bind touches nothing (D41's pointer)
+    accept_section(DELIVERABLE_1)
+    accept_section(DELIVERABLE_2)
     invoke("report_bind")
     assert_equal 1, versions.where(standing: true).count, "v1 stands (D41's pointer)"
 
@@ -296,13 +354,21 @@ class ReportBindSectionsTest < Minitest::Test
     assert_equal 1, versions.count, "nothing created behind the refusal"
     assert_equal 1, versions.where(standing: true).count,
                  "D41's pointer untouched — v1 still the only standing row"
-    assert_nil drafts.where(section_question_id: @q2).first[:bound_version_id]
+    pointer = drafts.where(section_question_id: @q2).first[:bound_version_id]
+    assert_equal versions.first[:id], pointer,
+                 "the first bind marked the accepted set (§S2.5)"
+    assert_equal pointer, drafts.where(section_question_id: @q2).first[:bound_version_id],
+                 "the refused bind marks nothing — the pointer is byte-stable"
   end
 
   # ── AC4(g): the phase guard mints nothing ──────────────────────────────
 
   def test_g_a_verification_session_refuses_the_bind
     draft_two_sections
+    # I65 §G6 re-aim: the accepts planted — the phase guard fires in front of
+    # the set computation, exactly as landed
+    accept_section(DELIVERABLE_1)
+    accept_section(DELIVERABLE_2)
     conn[:phases].where(id: @session[:phase_id]).update(kind: "verification")
     phase = conn[:phases].where(id: @session[:phase_id]).first
     assert_refused("report_bind", "phase-not-synthesis",
@@ -316,6 +382,10 @@ class ReportBindSectionsTest < Minitest::Test
 
   def test_h_an_unplaced_draft_is_counted_and_never_binds
     draft_two_sections
+    # I65 §G6 re-aim: both ACCEPTED — the unplaced row is still counted and
+    # still never binds
+    accept_section(DELIVERABLE_1)
+    accept_section(DELIVERABLE_2)
     invoke("report_draft", section: "findings/free-form", deliverable: "unplaced prose")
     out = invoke("report_bind")
     assert_instance_of String, out, "the bind succeeds beside the unplaced row"
@@ -333,14 +403,17 @@ class ReportBindSectionsTest < Minitest::Test
 
   def test_i_the_version_argument_is_accepted_and_ignored
     draft_two_sections
+    # I65 §G6 re-aim: both ACCEPTED — the landed canonical binds the accepted set
+    accept_section(DELIVERABLE_1)
+    accept_section(DELIVERABLE_2)
     out = invoke("report_bind", version: "draft")
     assert_instance_of String, out, "the landed canonical binds: #{out.inspect}"
     assert_includes out, "report_bind: version 1 bound", "the reply names the MINTED version"
   end
 
-  # ── I64 `section-review` (AC8, R10/D10): acceptance is NOT binding's —
-  # an ACCEPTED-unbound section stays IN the bind's set; a drafted one binds
-  # exactly as landed — proven BOTH ways in one artifact.
+  # ── I65 `ladder-assembly` (§S2.5/§G6 — the I64 R10/D10 shape, re-aimed):
+  # the ACCEPTED section binds; a DRAFTED one binds NEVER — ABSENT from the
+  # artifact and NAMED in the frontier, never stubbed.
   def test_an_accepted_section_still_binds_and_a_drafted_one_binds_as_landed
     draft_two_sections
     # the ACCEPT: 1.1's row is frozen for its version (the loop accepted it)
@@ -349,18 +422,20 @@ class ReportBindSectionsTest < Minitest::Test
 
     out = invoke("report_bind")
     assert_instance_of String, out, "the bind succeeds with an accepted section in the set"
-    assert_includes out, "sections=2 bound of", "the reply counts the accepted section beside the drafted one"
+    assert_includes out, "sections=1 bound of", "the reply counts the ACCEPTED section (the set is the accepted set)"
 
     version = versions.order(Sequel.desc(:version_seq)).first
     artifact = Kquest::Pipeline::ReadReport.call(conn: conn, report_version_id: version[:id])
     assert_includes artifact, DELIVERABLE_1, "the ACCEPTED section binds (R10 — never dropped)"
-    assert_includes artifact, DELIVERABLE_2, "the drafted section binds exactly as landed"
+    refute_includes artifact, DELIVERABLE_2, "the DRAFTED section binds never — absent, never stubbed (§S2.5)"
+    assert_includes artifact, "## Open frontier — not accepted", "the frontier is labelled in the bound body"
+    assert_includes artifact, "- 1.2 ", "the drafted section is NAMED in the frontier (§S2.5)"
 
     reader = Kquest::Queries::SectionDrafts.new(conn: conn).call(quest_id: @quest_id,
                                                                  user_id: @user_id)
     states = reader[:sections].to_h { |c| [c[:address], c[:state]] }
     assert_equal "accepted", states["1.1"], "the reader's state stays accepted — precedence unchanged"
-    assert_equal "bound", states["1.2"]
+    assert_equal "drafted", states["1.2"], "the drafted section reads drafted (§S2.5)"
     bound_seq = reader[:sections].find { |c| c[:address] == "1.1" }&.dig(:bound_version_seq)
     assert_equal 1, bound_seq, "the accepted section carries the version it binds into"
   end

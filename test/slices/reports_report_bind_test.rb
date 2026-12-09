@@ -59,6 +59,10 @@ class ReportsReportBindTest < Minitest::Test
   def test_the_binding_pass_flips_standing_inside_the_tools_own_transaction
     post("/quests/#{@tenancy[:quest_id]}/report/draft",
          params: {section: "1.1", deliverable: "a claim [^1] anchored in the corpus."})
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds — the drafted row
+    # plants an ACCEPT before the operator's bind (a direct accepted_at
+    # plant, the section_review accept arm's own write, R6)
+    conn[:section_drafts].where(quest_id: @tenancy[:quest_id]).update(accepted_at: Time.now)
     status, = post("/quests/#{@tenancy[:quest_id]}/report/bind", params: {})
     assert_equal 302, status
     version = conn[:report_versions].where(quest_id: @tenancy[:quest_id]).first

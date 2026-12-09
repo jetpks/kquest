@@ -72,3 +72,11 @@ REFUSAL: VERSION-STANDING: %{version} is standing — one standing version per q
 ```
 
 EVIDENCE: I61 §G4 R6 (the frozen refusal in front of uq_report_versions_one_standing; D41 stands — the console's flip door is the pointer's only mover)
+
+### refusal: nothing-accepted
+
+```
+REFUSAL: NOTHING-ACCEPTED: nothing accepted — the frontier is the report; bind after a section accepts — the accepted set is what binds; a drafted section binds never (its loop is synthesis(section) → verification(section)); the frontier is labelled in the bound body
+```
+
+EVIDENCE: I65 ladder-assembly §G4 (R5/R8); notes/note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.7

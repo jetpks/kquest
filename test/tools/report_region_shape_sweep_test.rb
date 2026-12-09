@@ -80,8 +80,13 @@ class ReportRegionShapeSweepTest < Minitest::Test
     # ONE clean draft first: the first bind cell then proves a FULL mint
     # (compose, citations, version row) with raw values riding the args —
     # the binder reads none of them (`version=` is ignored) — and the
-    # remaining cells read the in-band NOTHING-TO-BIND (v1 stands).
+    # remaining cells read the in-band VERSION-STANDING (v1 stands; I65
+    # §S2.5 §G6 re-aim: the accepted set is what binds — the sweep prose
+    # plants an ACCEPT first, and the accepted row reads `accepted` after the
+    # mint (the reader's precedence), so the re-bind reads the CURRENT
+    # standing's frozen line, never nothing-to-bind)
     call("report_draft", section: "1.1", deliverable: "the sweep prose")
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     outcomes = sweep("report_bind")
     assert_never_raw_outcomes(*outcomes)
     assert_equal 1, conn[:report_versions].where(quest_id: @quest_id).count,
