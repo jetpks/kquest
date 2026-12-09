@@ -29,9 +29,10 @@ class WebFetchTest < Minitest::Test
     @mock&.stop
   end
 
-  # I60 D11: the url door is served only by a ledger hit (or a verbatim
-  # occurrence in a staged snapshot) — these tests seed the hit a web_search
-  # would have minted, then fetch by url (URLs stay legal, ruling (d)).
+  # I60 D11 minted the ledger hit the served gate read; I62 (E28) retired
+  # the gate, so the seed is HARMLESS now — these tests fetch by url, and
+  # the hit row simply sits unread. The helper stays: the alias door and
+  # the through-the-alias legs still want a minted hit.
   def mint_hit(url, seq: 1)
     conn[:search_results].insert(user_id: @user_id, quest_id: @quest_id, result_seq: seq,
                                  search_seq: 1, ord: seq, url: url,

@@ -4,8 +4,11 @@ require_relative "../support/tool_rig"
 require_relative "../support/mock_exa_server"
 
 # I60 first-try-tools — AC7: a search hit is SR3, not a URL re-typed from
-# logprobs (operator ruling (d)); the ledger is the served-URL gate, run
-# BEFORE the network; EMPTY-FETCH stops inviting the variant spiral.
+# logprobs (operator ruling (d)); EMPTY-FETCH stops inviting the variant
+# spiral. I62 (E28): the served-URL gate retires — any absolute http(s)
+# address reaches the wire, and a url the user already saved in another
+# quest ATTACHES from the saved snapshot (the proofs live in
+# attach_saved_sources_test.rb).
 class FirstTryWebTest < Minitest::Test
   # the wire runs beside the harness transaction (nfields for nil)
   non_transactional! "the wire clients run beside the harness transaction (nfields/cmd_tuples for nil)"
@@ -109,17 +112,20 @@ class FirstTryWebTest < Minitest::Test
                     "the saved marker names the staged C-id (§3.9's fix, from the same ledger)"
   end
 
-  # ── the served-URL gate, BEFORE the wire (§3.3) ─────────────────────
+  # ── the addressing arms (I62 R2: the class keeps its arms) ─────────
 
-  def test_an_invented_url_refuses_before_the_wire
+  # I62 (E28): the zero-wire gate case died WITH the gate — a never-served
+  # url is FETCHED once (its replacement in attach_saved_sources_test.rb is
+  # test_a_never_served_url_is_fetched_once_and_saved).
+  def test_a_never_served_url_is_fetched_once
+    @mock.script([{type: :results, results: [
+      {url: "https://invented.test/never-served", title: "Never Served", text: "8 bytes!"}
+    ]}])
     n0 = wire_requests
-    produced = assert_refusal("web_fetch", "url-not-served",
-                              slots: {located: "url \"https://invented.test/never-served\""},
-                              planted: ["was never served to you"]) do
-      execute_tool(@fetch, url: "https://invented.test/never-served")
-    end
-    assert_equal n0, wire_requests, "ZERO wire requests — the gate is a lookup, before the network"
-    assert_includes produced.message, "web_search for the target"
+    answer = execute_tool(@fetch, url: "https://invented.test/never-served")
+    assert_match(/\Aweb_fetch: saved C\d+ \[kb:src:\w+\] "Never Served" 8 bytes — anchorable now/, answer,
+                 "the gate is dead (E28): the url reaches the wire exactly once")
+    assert_equal n0 + 1, wire_requests
   end
 
   def test_an_unminted_result_refuses_the_same_class_naming_the_id
@@ -127,7 +133,8 @@ class FirstTryWebTest < Minitest::Test
     Sync { @search.execute(query: "q") }
     n0 = wire_requests
     assert_refusal("web_fetch", "url-not-served",
-                   slots: {located: "result \"SR9\""}) do
+                   slots: {located: "result \"SR9\"",
+                           defect: "no web_search of this quest minted that id"}) do
       execute_tool(@fetch, result: "SR9")
     end
     assert_equal n0, wire_requests
@@ -135,12 +142,13 @@ class FirstTryWebTest < Minitest::Test
 
   def test_a_call_with_neither_address_refuses_the_same_class
     assert_refusal("web_fetch", "url-not-served",
-                   slots: {located: "(no url and no result in the call — pass result:\"SR<n>\" from a web_search line, or url:\"…\" copied verbatim)"}) do
+                   slots: {located: "(no url and no result in the call)",
+                           defect: "the call names no page"}) do
       execute_tool(@fetch)
     end
   end
 
-  def test_a_url_occurring_verbatim_in_a_fetched_page_passes_the_gate
+  def test_a_link_followed_from_a_fetched_page_is_fetched
     @mock.script([{type: :results, results: [
       {url: "https://example.test/hit-a", title: "A", text: "the cited page links https://example.test/deep-path for details"}
     ]}])
@@ -159,7 +167,7 @@ class FirstTryWebTest < Minitest::Test
     assert_equal n0 + 1, wire_requests
   end
 
-  def test_a_saved_url_still_refuses_duplicate_fetch_first
+  def test_a_url_staged_in_this_quest_refuses_duplicate_fetch_naming_the_true_id
     @mock.script([{type: :results, results: [{url: "https://example.test/hit-a", title: "A", text: "a"}]}])
     Sync { @search.execute(query: "q") }
     @mock.script([{type: :results, results: [
@@ -197,7 +205,8 @@ class FirstTryWebTest < Minitest::Test
     execute_tool(@fetch, result: "SR1")
     @mock.rearm!
     @mock.script([])
-    # the url door: a served url (verbatim in the fetched page), never saved
+    # the url door: a link followed from a fetched page (E28: the wire
+    # is the arbiter), never saved
     produced = assert_raises(Kquest::Engine::Error) do
       execute_tool(@fetch, url: "https://example.test/second-page")
     end

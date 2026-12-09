@@ -48,9 +48,9 @@ class WebFetchHygieneTest < Minitest::Test
 
   # ── H9: the empty-content classification ────────────────────────────────
 
-  # I60 D11: the served gate is a LEDGER lookup — these tests seed the hit a
-  # web_search would have minted so the url door is served (the gate's own
-  # clauses are first_try_web_test's).
+  # I60 D11: these tests seed the hit a web_search would have minted. I62
+  # (E28) retired the served gate the seed used to satisfy — it is HARMLESS
+  # now (the url door wires ungated); the helper stays for the alias legs.
   def mint_hit(url, seq: 1)
     conn[:search_results].insert(user_id: @user_id, quest_id: @quest_id, result_seq: seq,
                                  search_seq: 1, ord: seq, url: url,

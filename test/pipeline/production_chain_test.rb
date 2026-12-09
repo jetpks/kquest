@@ -202,8 +202,8 @@ class ProductionChainTest < Minitest::Test
       conn[:tool_config].insert(key: "tools.web_provider", text_value: "chain-provider",
                                 provenance: "test-minted config data")
       # I60 D11 (§G6): the chain's door is the REAL one — a scripted search
-      # mints SR1 (the ledger is the served gate), then web_fetch result:"SR1";
-      # the reply regex admits the `SR<n> → ` prefix.
+      # mints SR1 (the ledger the alias reads — I62: no longer a gate), then
+      # web_fetch result:"SR1"; the reply regex admits the `SR<n> → ` prefix.
       web.script([{type: :results, results: [{url: "https://example.test/production-chain-page",
                                               title: "Production chain page",
                                               text: SNAPSHOT}]}])
