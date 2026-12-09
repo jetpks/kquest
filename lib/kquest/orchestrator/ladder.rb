@@ -172,6 +172,12 @@ module Kquest
         # (evidence_add) and keep the decompose kind.
         phase_kind = corpus ? "decompose" : "synthesis"
         phase_id = conn[:phases].insert(user_id: user_id, quest_id: quest_id, kind: phase_kind)
+        # I61 `section-drafts`: rung 4 drafts by ADDRESS ("1" — the chapter's
+        # position is its address, R1) and only deliverables bind — so the
+        # probe quest mints CHAPTER 1 (a chapter IS a root question — L26;
+        # D2). The corpus rungs never draft a report and keep the base shape.
+        conn[:chapters].insert(user_id: user_id, quest_id: quest_id, position: 1,
+                               title: "the probe's scope") if phase_kind == "synthesis"
         sources = []
         if corpus
           sources << OrchestratorFixtures.mint_source(
@@ -399,9 +405,9 @@ module Kquest
                                                     supports_new: [{"text": "the Antikythera gear " \
                                                                             "train models the lunar cycle"}]}}]},
         {type: :tool_use, tool_calls: [{id: "ladder-4", name: "report_draft",
-                                        arguments: {section: "Findings",
-                                                    body: "The mechanism's gear train models the " \
-                                                          "lunar cycle. [^1]"}}]},
+                                        arguments: {section: "1",
+                                                    deliverable: "The mechanism's gear train models the " \
+                                                                  "lunar cycle. [^1]"}}]},
         {type: :tool_use, tool_calls: [{id: "ladder-5", name: "report_bind", arguments: {}}]},
         {type: :text, content: "the probe rung's scripted work is complete"}
       ].freeze

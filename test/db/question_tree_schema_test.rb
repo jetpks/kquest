@@ -273,12 +273,22 @@ class QuestionTreeSchemaTest < Minitest::Test
 
   # ── the honest down, inside a rolled-back transaction ──────────────────
 
+  # I61 `section-drafts` (ruled in flight, I61): the drafts' question FK sits
+  # ON uq_frontier_id_quest — the replay's down drops that UNIQUE, so the
+  # dependent FK drops first; the callers' `rollback: :always` transactions
+  # restore it with the rest of the schema (the report_identity_migration_test
+  # precedent).
+  def drop_section_drafts_question_fk
+    conn.run("ALTER TABLE section_drafts DROP CONSTRAINT fk_section_drafts_question")
+  end
+
   def test_the_down_restores_the_base_views_and_drops_the_tree_columns
     assert_equal 0, conn[:frontier_entries].where(claim_id: nil).count,
                  "the suite's teardowns leave no claim-less questions behind"
 
     conn.transaction(rollback: :always) do
       question(need: "a claim-bearing question", claim_id: claim(seq: 1))
+      drop_section_drafts_question_fk
       conn.run(migration_sql(:down))
 
       assert_nil column("frontier_entries", "parent_id"), "parent_id is dropped"
@@ -301,6 +311,7 @@ class QuestionTreeSchemaTest < Minitest::Test
   def test_the_down_refuses_loudly_while_a_claim_less_question_exists
     conn.transaction(rollback: :always) do
       question(need: "a question that never had a claim")
+      drop_section_drafts_question_fk
       err = assert_raises(Sequel::DatabaseError) { conn.run(migration_sql(:down)) }
       assert_match(/column "claim_id" of relation "frontier_entries" contains null values/, err.message,
                    "a rollback cannot invent the claim the data never had — it fails LOUDLY")

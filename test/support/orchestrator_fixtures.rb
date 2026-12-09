@@ -137,6 +137,10 @@ module OrchestratorFixtures
   # default's own law.
   def sweep_all(conn)
     conn[:report_citations].delete
+    # I61 `section-drafts` (R7): the no-action FKs make a draft row block the
+    # report_versions delete below — this sweep deletes report_versions FIRST
+    # of every block, so the one line sits here.
+    conn[:section_drafts].delete
     conn[:report_versions].delete
     conn[:report_baselines].delete # I55 `frozen-artifact`: FKs onto quests and sessions
     conn[:conflict_sources].delete
@@ -173,6 +177,9 @@ module OrchestratorFixtures
     return unless user_id
 
     conn[:report_citations].where(user_id: user_id).delete
+    # I61 `section-drafts` (R7): before the block's FIRST report_versions
+    # delete (no-action FKs on created_session_id/bound_version_id).
+    conn[:section_drafts].where(user_id: user_id).delete
     conn[:report_versions].where(user_id: user_id).delete
     conn[:report_baselines].where(user_id: user_id).delete # I55 `frozen-artifact`: the promise
     conn[:conflict_sources].where(user_id: user_id).delete

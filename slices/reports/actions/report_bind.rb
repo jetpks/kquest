@@ -2,15 +2,16 @@
 
 module Reports
   module Actions
-    # POST /quests/:quest_id/report/bind — the operator's BIND (I17 Part 5):
-    # through the LANDED report_draft/report_bind tool pair's binding half —
-    # the deterministic binding pass over the operator session's draft
+    # POST /quests/:quest_id/report/bind — the operator's BIND (I17 Part 5;
+    # I61 `section-drafts`): through the LANDED report_bind tool — the
+    # mechanical binding gate over the quest's unbound section deliverables
     # (citation index → inline ordinals → report_citations rows → footnote
     # block → the standing flip INSIDE the tool's own transaction, I02 §9);
-    # the tool's refusals (`hash-transcription`, `import-unmarked`,
-    # `ordinal-unbound`) apply verbatim, audited. The landed tool raises a
-    # plain ArgumentError when the session has NO draft version — taught here
-    # as a 422 with an audited ok=false row (never a 500). OWNER-gated.
+    # the tool's refusals (`nothing-to-bind`, `version-standing`,
+    # `hash-transcription`, `import-unmarked`, `ordinal-unbound`) apply
+    # verbatim, audited — the tool's NOTHING-TO-BIND is the teaching line
+    # (R5), rendered 422 from the outcome (never a 500, never a separate
+    # precondition). OWNER-gated.
     class ReportBind < Kquest::Action
       include Kquest::Deps["db.gateway"]
 
@@ -36,22 +37,9 @@ module Reports
           halt_unprocessable(res, [e.message])
         end
 
-        draft = conn[:report_versions]
-                .where(quest_id: quest_id, created_session_id: session.fetch(:id))
-                .where(bound_at: nil)
-                .order(Sequel.desc(:version_seq)).first
-        unless draft
-          message = "report_bind: no draft version to bind — draft the sections first " \
-                    "(the binding pass runs over the session's draft)"
-          conn.transaction do
-            Kquest::Ui::OperatorWrite.record!(
-              conn, session: session, tool: "report_bind", args: {},
-              result: {content: message, is_error: true}, ok: false, error_class: "NoDraft"
-            )
-          end
-          halt_unprocessable(res, [message])
-        end
-
+        # The tool's NOTHING-TO-BIND IS the teaching line (I61 §G4 R5): no
+        # separate 422 precondition — the refusal rides the write!, audited
+        # ok=false, rendered verbatim.
         outcome = Kquest::Ui::OperatorWrite.write!(conn, session: session,
                                                    tool_name: "report_bind", args: {})
         unless outcome.fetch(:ok)

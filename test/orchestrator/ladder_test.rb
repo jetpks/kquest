@@ -19,6 +19,9 @@ class LadderTest < Minitest::Test
 
   def teardown
     @ladder.mocks.each(&:stop)
+    # I61 `section-drafts` (R7): rung 4 drafts after the entry — a draft row's
+    # no-action created_session_id FK blocks the sessions delete below.
+    @conn[:section_drafts].delete
     @ladder.evidence.each_key do |session_id|
       @conn[:sessions].where(id: session_id).delete
     end

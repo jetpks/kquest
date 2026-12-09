@@ -75,6 +75,7 @@ class ReportIdentityMigrationTest < Minitest::Test
 
   def test_the_down_restores_the_base_schema_byte_exactly
     conn.transaction(rollback: :always) do
+      drop_section_drafts_fk
       conn.run(KquestReportIdentity::DDL_DOWN)
 
       assert_equal "uuid", column_type("report_versions", "id")
@@ -104,6 +105,7 @@ class ReportIdentityMigrationTest < Minitest::Test
 
   def test_a_pre_existing_row_becomes_a_minted_handle_and_the_body_key_follows
     conn.transaction(rollback: :always) do
+      drop_section_drafts_fk
       conn.run(KquestReportIdentity::DDL_DOWN)
       mint_base_scenario
 
@@ -138,6 +140,7 @@ class ReportIdentityMigrationTest < Minitest::Test
 
   def test_a_forced_collision_yields_a_different_handle
     conn.transaction(rollback: :always) do
+      drop_section_drafts_fk
       conn.run(KquestReportIdentity::DDL_DOWN)
       mint_base_scenario(second_version: true)
       conn.run(KquestReportIdentity::DDL_BEFORE)
@@ -179,19 +182,38 @@ class ReportIdentityMigrationTest < Minitest::Test
     # (20261212090000_report_baselines.rb); I56 `stop-dial-conformance` lands
     # 42 and 43. The pin is a LITERAL on a growing directory by design, so
     # every future migration moves this line too.
-    assert_equal 45, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
-                 "the migration census reads 45 (I56 lands 42 and 43; I60 `first-try-tools` lands 44/45)"
+    assert_equal 46, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
+                 "the migration census reads 46 (I56 lands 42 and 43; I60 `first-try-tools` lands 44/45; I61 `section-drafts` lands 46)"
+  end
+
+  # I61 `section-drafts`: the drafts' bound_version FK sits ON
+  # uq_report_versions_id_quest — the replay drops that UNIQUE, so the FK
+  # drops first (the callers' rollback: :always transactions restore it with
+  # the rest of the schema; `replay` restores it explicitly).
+  def drop_section_drafts_fk
+    conn.run("ALTER TABLE section_drafts DROP CONSTRAINT fk_section_drafts_bound_version")
+  end
+
+  def restore_section_drafts_fk
+    conn.run("ALTER TABLE section_drafts ADD CONSTRAINT fk_section_drafts_bound_version " \
+             "FOREIGN KEY (bound_version_id, quest_id) REFERENCES report_versions (id, quest_id)")
   end
 
   private
 
   # The migration's three phases over a base-schema database.
   def replay
+    # I61 `section-drafts`: the drafts' bound_version FK sits ON
+    # uq_report_versions_id_quest — the replay drops that UNIQUE, so the FK
+    # drops first and is restored after (the replay's own scaffold, never a
+    # behaviour change under test).
+    drop_section_drafts_fk
     conn.run(KquestReportIdentity::DDL_DOWN)
     mint_base_scenario
     conn.run(KquestReportIdentity::DDL_BEFORE)
     Kquest::Identity::Backfill.run!(conn)
     conn.run(KquestReportIdentity::DDL_AFTER)
+    restore_section_drafts_fk
   end
 
   # The base schema's tenancy, then a quest with NO handle, a report version with

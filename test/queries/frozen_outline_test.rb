@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require "json"
+require "digest"
+require "stringio"
 require_relative "../test_helper"
 require_relative "../support/orchestrator_fixtures"
 require_relative "../support/pipeline_fixtures"
@@ -48,7 +50,7 @@ class FrozenOutlineTest < Minitest::Test
 
   def test_four_pen_edits_move_the_live_outline_and_none_moves_the_bound_version
     mint_world
-    draft_and_bind(section: "the-question", body: "the section the version was written from")
+    draft_and_bind(body: "the section the version was written from")
     version = last_version
     frozen_before = frozen(version)
     region_before = region_of(version)
@@ -98,7 +100,7 @@ class FrozenOutlineTest < Minitest::Test
     # version bound after a flip"; the proof that matters — the artifact does not
     # drift — is unaffected, and no production behaviour was added for it.
     release_standing_pointer
-    draft_and_bind(section: "the second question", body: "written after the tree moved")
+    draft_and_bind(section: "2.1", body: "written after the tree moved")  # the move renumbered the filed question's address
     fresh = last_version
     refute_equal version, fresh, "a new version, not a rewrite"
     fresh_outline = frozen(fresh)[:outline]
@@ -114,8 +116,27 @@ class FrozenOutlineTest < Minitest::Test
 
   def test_a_draft_has_no_bound_outline
     mint_world
-    tool("report_draft").execute(section: "the-question", body: "prose only")
-    version = last_version
+    # I61 `section-drafts` (R4): NO unbound version row is created any more —
+    # legacy row (the base's shape, kept as history, never a data migration).
+    require "stringio"
+    phase = conn[:phases].where(id: @phase_id).first
+    handle = Kquest::Identity.with_minted_handle(conn, relation: :report_versions,
+                                                       type: :report) do |h|
+      conn[:report_versions].insert(
+        id: h, user_id: @user_id, quest_id: @quest_id, version_seq: 1,
+        synthesis_phase_id: @phase_id, created_session_id: @session.fetch(:id),
+        model: "test-model",
+        body_blob_key: Kquest::BlobUploader.location_for(
+          :report, quest_handle: conn[:quests].where(id: @quest_id).get(:handle),
+          report_handle: h, version_seq: 1
+        ),
+        body_sha256: Digest::SHA256.hexdigest("prose only"),
+        quest_fingerprint: conn[:v_quest_graph_fingerprint].where(quest_id: @quest_id)
+                                                          .get(:graph_fingerprint)
+      )
+      h
+    end
+    version = conn[:report_versions].where(id: handle).first
 
     result = FrozenOutline.for_version(conn: conn, version: version)
     assert_equal false, result[:present]
@@ -126,7 +147,7 @@ class FrozenOutlineTest < Minitest::Test
 
   def test_a_bound_version_without_a_region_is_pre_artifact_not_an_empty_outline
     mint_world
-    draft_and_bind(section: "the-question", body: "prose only")
+    draft_and_bind(body: "prose only")
     version = last_version
     # the pre-entry shape: the object reads, the bytes are the writer's prose only
     overwrite_artifact(version, "\n## the-question\nthe model wrote prose, no region.\n")
@@ -140,7 +161,7 @@ class FrozenOutlineTest < Minitest::Test
 
   def test_a_bound_version_whose_object_is_gone_is_missing_object_at_its_address
     mint_world
-    draft_and_bind(section: "the-question", body: "prose only")
+    draft_and_bind(body: "prose only")
     version = last_version
     address = Kquest::Pipeline::ReadReport.location(conn: conn, report_version_id: version[:id])
     Kquest::BlobUploader.storages[:store].delete(address)
@@ -155,7 +176,7 @@ class FrozenOutlineTest < Minitest::Test
 
   def test_a_corrupt_region_raises_rather_than_reading_as_absent
     mint_world
-    draft_and_bind(section: "the-question", body: "prose only")
+    draft_and_bind(body: "prose only")
     version = last_version
 
     # truncated: a begin marker with no end
@@ -183,7 +204,7 @@ class FrozenOutlineTest < Minitest::Test
 
   def test_the_frozen_read_makes_no_tree_read_at_all
     mint_world
-    draft_and_bind(section: "the-question", body: "prose only")
+    draft_and_bind(body: "prose only")
     version = last_version
 
     # The control: with the tree EMPTIED of chapters the frozen read still answers
@@ -238,8 +259,10 @@ class FrozenOutlineTest < Minitest::Test
                               config: Kquest::Tools::DEFAULT_CONFIG, runner: nil).execute(**args)
   end
 
-  def draft_and_bind(section:, body:)
-    tool("report_draft").execute(section: section, body: body)
+  # I61 `section-drafts` (R3b): the helper drafts by ADDRESS — the world's
+  # filed question contracts to section 1.1 — and the deliverable binds.
+  def draft_and_bind(section: "1.1", body:)
+    tool("report_draft").execute(section: section, deliverable: body)
     tool("report_bind").execute
   end
 

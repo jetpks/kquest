@@ -2,8 +2,8 @@ test/actions/authorize_user_test.rb	0.089735
 test/actions/csrf_rejection_test.rb	0.058346
 test/actions/dashboard_add_workspace_member_test.rb	0.165277
 test/actions/dashboard_create_public_grant_test.rb	0.198514
-test/actions/dashboard_create_quest_theta_test.rb	0.147578
 test/actions/dashboard_create_quest_test.rb	0.159257
+test/actions/dashboard_create_quest_theta_test.rb	0.147578
 test/actions/dashboard_create_workspace_grant_test.rb	0.207687
 test/actions/dashboard_create_workspace_test.rb	0.153880
 test/actions/dashboard_index_test.rb	0.262942
@@ -19,6 +19,7 @@ test/db/corroborate_schema_test.rb	0.089089
 test/db/coverage_rows_test.rb	0.065902
 test/db/explore_survey_schema_test.rb	0.079706
 test/db/quest_lifecycle_reopen_schema_test.rb	0.036465
+test/db/section_drafts_schema_test.rb	1.0
 test/db/seed_contract_test.rb	0.235899
 test/db/seed_data_safety_test.rb	0.189256
 test/db/settle_kind_schema_test.rb	0.095152
@@ -84,6 +85,7 @@ test/orchestrator/repair_contract_test.rb	0.072708
 test/orchestrator/repair_executor_test.rb	0.607586
 test/orchestrator/repair_hold_worker_test.rb	0.077953
 test/orchestrator/repair_serve_test.rb	0.585009
+test/orchestrator/sections_block_test.rb	1.0
 test/orchestrator/settle_map_line_test.rb	0.326065
 test/orchestrator/settle_phase_test.rb	0.306014
 test/orchestrator/synthesis_task_text_test.rb	0.139013
@@ -122,6 +124,7 @@ test/queries/path_status_view_test.rb	0.152569
 test/queries/report_binding_index_test.rb	0.220033
 test/queries/report_binding_test.rb	0.105338
 test/queries/retrieve_hybrid_test.rb	0.186031
+test/queries/section_drafts_test.rb	1.0
 test/queries/served_ranges_test.rb	0.137384
 test/queries/settle_queue_unfiled_test.rb	0.073398
 test/queries/status_snapshot_test.rb	0.147346
@@ -161,8 +164,8 @@ test/slices/quest_costs_export_test.rb	0.119418
 test/slices/quest_costs_index_test.rb	0.199375
 test/slices/quest_pause_test.rb	0.140808
 test/slices/quest_resume_test.rb	0.144418
-test/slices/quest_show_theta_test.rb	0.176103
 test/slices/quest_show_test.rb	0.328990
+test/slices/quest_show_theta_test.rb	0.176103
 test/slices/quest_test.rb	0.070411
 test/slices/reports_body_encoding_test.rb	0.102234
 test/slices/reports_body_test.rb	0.124047
@@ -210,6 +213,7 @@ test/tools/quest_status_test.rb	0.128023
 test/tools/recal_skip_test.rb	0.240852
 test/tools/registry_test.rb	0.143826
 test/tools/report_bind_refusal_test.rb	0.176592
+test/tools/report_bind_sections_test.rb	1.0
 test/tools/report_bind_test.rb	0.146251
 test/tools/report_draft_test.rb	0.154098
 test/tools/report_text_blob_test.rb	0.265830
@@ -217,6 +221,7 @@ test/tools/retrieve_no_matches_test.rb	0.128525
 test/tools/retrieve_scoping_test.rb	0.255295
 test/tools/retrieve_test.rb	0.109116
 test/tools/search_test.rb	0.120041
+test/tools/section_drafts_test.rb	1.0
 test/tools/serve_receipts_test.rb	0.149403
 test/tools/source_grep_test.rb	0.212308
 test/tools/source_grep_zero_match_test.rb	0.272816

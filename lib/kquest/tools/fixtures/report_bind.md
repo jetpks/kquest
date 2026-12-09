@@ -14,7 +14,7 @@ same output, byte-for-byte.
 ```
 
 ```text
-report_bind: version 3 bound — citations=26 ordinals dense footnote block rendered standing=true
+report_bind: version 3 bound — citations=26 ordinals dense footnote block rendered standing=true — sections=7 bound of 12 in the outline; unplaced drafts not bound: 0
 ```
 
 ### refusal: ordinal-unbound
@@ -48,3 +48,27 @@ REFUSAL: FINISH-REQUIRES-BOUND-VERSION: finish requires a standing bound version
 ```
 
 EVIDENCE: BRIEF §4 What ends a quest / §6 L14 (a crossing never produces a reportless quest); notes/finding-20261207T1016Z-depth-synthesis-died-without-a-bound-report.md (the refusal was correct and only ever emitted after the attempt could no longer be saved); I50 `proposal-unit`'s `addition-is-a-proposal` shape (the agent's fix is named in the refusal, never a raw error)
+
+### refusal: phase-not-synthesis
+
+```
+REFUSAL: PHASE-NOT-SYNTHESIS: report versions mint from a synthesis phase — this session binds %{phase}, whose kind is not synthesis (a version's synthesis_phase_id is pinned to a kind-synthesis phase); report_bind runs from the synthesis session that drafted the sections
+```
+
+EVIDENCE: schema-law (fk_report_versions_phase + ck_report_versions_phase_kind); I61 §G4 R4 (the mint moved to the bind, so the guard moves with it)
+
+### refusal: nothing-to-bind
+
+```
+REFUSAL: NOTHING-TO-BIND: no section of this quest carries an unbound deliverable — draft at least one section by its address (report_draft section:"<address>" deliverable:…), then report_bind; a container alone never binds and an unplaced draft never binds
+```
+
+EVIDENCE: I61 §G4 R5 (the logged supersession of the 2026-11-30 byte-pin: refusals teach, no raw error text; R3 — an unplaced draft never binds, counted, never a block)
+
+### refusal: version-standing
+
+```
+REFUSAL: VERSION-STANDING: %{version} is standing — one standing version per quest; the console's flip door moves the pointer before the next bind; the sections you drafted since stay unbound until then
+```
+
+EVIDENCE: I61 §G4 R6 (the frozen refusal in front of uq_report_versions_one_standing; D41 stands — the console's flip door is the pointer's only mover)

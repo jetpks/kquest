@@ -1,20 +1,26 @@
 ## report_draft
 
-Structured sectioned authoring on the session's draft version: a section
-key plus a body with inline citation ordinals `[^n]` only (the model
-never transcribes hashes); few long sections beat many small — but each
-section under the write cap.
+THE SECTION WRITER (I61 `section-drafts`): a draft is a SECTION of the
+outline with a deliverable (the prose that binds) and a working container
+(notes and reasoning — kept as provenance, never bound, it cannot mint
+claims); few long sections beat many small; each region under the write cap.
+The SECTIONS block in a synthesis prompt lists every address and its state;
+`report_bind` mints the version from the deliverables.
 
 ### canonical
 
 ```json
-{"version": "draft", "section": "findings/brinson-attribution", "body": "Brinson, Hood and Beebower attribute the overwhelming share of plan return variance to investment policy.[^13] The study decomposes …"}
+{"section": "2.1", "deliverable": "Brinson, Hood and Beebower attribute the overwhelming share of plan return variance to investment policy.[^13] The study decomposes …", "working": "Rival reading checked: timing vs. policy — see K41, K44; the review's defect response is noted below."}
+```
+
+```text
+section 2.1 "Policy determines most of the variance" (Q5) — revision 1 written (deliverable 138 chars, working 96 chars)
 ```
 
 ### refusal: section-too-large
 
 ```
-REFUSAL: SECTION-TOO-LARGE: section bodies are %{cap} — write in SECTIONS: one heading per derivation thread, few long sections beat many small; split this one at its next thread boundary and continue
+REFUSAL: SECTION-TOO-LARGE: the section's %{region} is %{cap} — write in SECTIONS: one section per question of the outline, few long sections beat many small; split this one at its next thread boundary and continue
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/hermit-kb/quest/skills/quest/SKILL-claim-graph.md §synthesis
@@ -22,23 +28,31 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/hermit-k
 ### refusal: version-frozen
 
 ```
-REFUSAL: VERSION-FROZEN: %{version} is bound (citations resolved, standing) — bound versions never change; a rework is a NEW synthesis round on a new draft version (report_draft version:"draft"); the chain is the history
+REFUSAL: VERSION-FROZEN: %{version} is bound (citations resolved, standing) — bound versions never change; a section's next revision is written by its address with no version (report_draft section:"2.1" deliverable:…) and binds as a NEW version; the chain is the history
 ```
 
-EVIDENCE: design/I02-cross-quest/DESIGN.md §7
-
-### refusal: phase-not-synthesis
-
-```
-REFUSAL: PHASE-NOT-SYNTHESIS: report versions mint from a synthesis phase — this session binds %{phase}, whose kind is not synthesis (fk_report_versions_phase pins the version's synthesis_phase_id to a kind-synthesis phases row); report writes need a synthesis-phase binding — re-open synthesis (the console's re-synthesis door) and draft from that session; a rework is a NEW draft version
-```
-
-EVIDENCE: schema-law (fk_report_versions_phase + ck_report_versions_phase_kind)
+EVIDENCE: design/I02-cross-quest/DESIGN.md §7; BRIEF §6 L11 (a bound version is an append-only projection)
 
 ### refusal: version-not-draft
 
 ```
-REFUSAL: VERSION-NOT-DRAFT: %{version} is not a draft of this session — report writes land on the session's DRAFT version (report_draft version:"draft", or no version); a bound version is frozen and a rework is a NEW draft version; the chain is the history
+REFUSAL: VERSION-NOT-DRAFT: %{version} names no version of this quest — report writes carry no version: draft the section by its address (report_draft section:"<address>" deliverable:…) and report_bind mints the version; the chain is the history
 ```
 
-EVIDENCE: lib/kquest/tools/report_draft.rb § draft_version
+EVIDENCE: I61 section-drafts §G4 R4 (versions are minted at the bind; the label coercion dies)
+
+### refusal: phase-not-synthesis
+
+```
+REFUSAL: PHASE-NOT-SYNTHESIS: report sections are written from a synthesis phase — this session binds %{phase}, whose kind is not synthesis (verification never edits — BRIEF §6 L12); report writes need a synthesis-phase binding — re-open synthesis (the console's re-synthesis door) and draft from that session
+```
+
+EVIDENCE: schema-law (fk_report_versions_phase + ck_report_versions_phase_kind); BRIEF §6 L12
+
+### refusal: empty-draft
+
+```
+REFUSAL: EMPTY-DRAFT: a section draft is section:"<an outline address>" plus at least one region — pass deliverable: (the prose that binds, [^n] ordinals only) and/or working: (the container: notes and reasoning, never bound); a revise may omit either region and keeps the one it omits
+```
+
+EVIDENCE: I61 section-drafts §G4 R1 (the call carries too little to be a draft — never the raw ArgumentError; L9: a refusal teaches)

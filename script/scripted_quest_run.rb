@@ -139,8 +139,8 @@ ARC_SCRIPT = [
                                   arguments: {url: SCRIPT_PAGE.fetch("url")}}]},
   {type: :text, content: "the descent phase's scripted work is complete"},
   {type: :tool_use, tool_calls: [{id: "sq-10", name: "report_draft",
-                                  arguments: {section: "Findings",
-                                              body: "The fixture corpus holds: the screening " \
+                                  arguments: {section: "1",
+                                              deliverable: "The fixture corpus holds: the screening " \
                                                     "precedes the weighting step [^1], and " \
                                                     "momentum profits persist after controlling " \
                                                     "for market beta [^2]."}}]},
@@ -207,6 +207,11 @@ module ScriptedQuest
     )
     user_id = tenancy.fetch(:user_id)
     quest_id = tenancy.fetch(:quest_id)
+    # I61 `section-drafts`: sq-10 drafts by ADDRESS ("1" — the chapter's
+    # position is its address, R1) and only deliverables bind — the scripted
+    # quest mints CHAPTER 1 (a chapter IS a root question — L26; D2).
+    conn[:chapters].insert(user_id: user_id, quest_id: quest_id, position: 1,
+                           title: "the scripted scope")
 
     # ── the fixture corpus: 2 citable + 1 agenda source, each citable one
     #    chunked whole (the chunk-window reads the receipts ride) ──────────

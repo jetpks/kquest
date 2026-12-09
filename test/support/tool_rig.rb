@@ -35,6 +35,10 @@ module ToolRig
     # sweep predates — clear them (reverse-FK) before the shared cleanup.
     if @user_id
       conn[:report_citations].where(user_id: @user_id).delete
+      # I61 `section-drafts` (R7): a draft row carries NO delete action on
+      # created_session_id/bound_version_id, so it must go before the first
+      # report_versions/sessions delete it would block.
+      conn[:section_drafts].where(user_id: @user_id).delete
       conn[:report_versions].where(user_id: @user_id).delete
       conn[:report_baselines].where(user_id: @user_id).delete # I55 `frozen-artifact`: the promise
       conn[:evidence_edges].where(user_id: @user_id).delete

@@ -3,12 +3,14 @@
 module Reports
   module Actions
     # POST /quests/:quest_id/report/draft — the operator's SECTION DRAFT (I17
-    # Part 5 / L13: same tools, same constraints, same audit): through
-    # OperatorWrite.write!(tool_name: "report_draft", …) with params version
-    # (optional) + section + body — the LANDED tool's own draft-version law
-    # (bound versions frozen — a rework is a NEW draft version) and refusals
-    # (`version-frozen`, `section-too-large`) apply verbatim; audited both
-    # sides. Opens/reuses the operator session on demand. OWNER-gated.
+    # Part 5 / I61 `section-drafts`: same tools, same constraints, same
+    # audit): through OperatorWrite.write!(tool_name: "report_draft", …) with
+    # params version (optional) + section + deliverable + working (the old
+    # `body` accepted as the deliverable — the tool's own coercion) — the
+    # tool's own section law (one reader, UNPLACED staging, bound versions
+    # frozen — a section's next revision is written by its address) and
+    # refusals apply verbatim; audited both sides. Opens/reuses the operator
+    # session on demand. OWNER-gated.
     class ReportDraft < Kquest::Action
       include Kquest::Deps["db.gateway"]
 
@@ -21,10 +23,13 @@ module Reports
         return halt_not_found(res) unless quest
 
         section = req.params[:section].to_s.strip
-        body = req.params[:body].to_s
-        if section.empty? || body.empty?
-          halt_unprocessable(res, ["a section key and a body are each required — the draft " \
-                                   "accumulates CHECK-nonempty sections"])
+        deliverable = req.params[:deliverable].to_s
+        # The old shape's name accepted (the tool's own body → deliverable coercion).
+        deliverable = req.params[:body].to_s if deliverable.empty? && !req.params[:body].to_s.empty?
+        working = req.params[:working].to_s
+        if section.empty? || (deliverable.empty? && working.empty?)
+          halt_unprocessable(res, ["a section address and at least one region (deliverable or " \
+                                   "working) are required"])
         end
 
         # THE LAUNCH GATE'S WORDS, ANSWERED (I59 §S1.8; R3): `open_session!`
@@ -41,7 +46,9 @@ module Reports
           halt_unprocessable(res, [e.message])
         end
 
-        args = {section: section, body: body}
+        args = {section: section}
+        args[:deliverable] = deliverable unless deliverable.to_s.empty?
+        args[:working] = working unless working.empty?
         version = req.params[:version].to_s.strip
         unless version.empty?
           # An EXPLICIT target names an EXISTING version on the quest's chain

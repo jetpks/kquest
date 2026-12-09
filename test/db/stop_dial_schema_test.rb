@@ -204,8 +204,11 @@ class StopDialSchemaTest < Minitest::Test
     assert_includes sql, "('20261213100000_root_filing_stance.rb'),",
                     "the dump carries the migration's row (no longer the dump's LAST row — " \
                     "I60 `first-try-tools` lands 44 and 45 after it)"
-    assert_includes sql, "('20261214100000_search_results_ledger.rb');",
-                    "I60's ledger migration is the dump's LAST row"
+    assert_includes sql, "('20261214100000_search_results_ledger.rb'),",
+                    "I60's ledger row is no longer the dump's LAST row — " \
+                    "I61 `section-drafts` lands 46 after it"
+    assert_includes sql, "('20261215090000_section_drafts.rb');",
+                    "I61's section_drafts migration is the dump's LAST row"
     defn = constraint_def("ck_frontier_expansion_provenance", "frontier_entries")
     assert_match(/parent_id IS NULL\) AND \(chapter_id IS NOT NULL\).*expansion_reason ~ '\\S'/, defn,
                  "the root-filing arm: chapter SET with the all-set triple and a non-blank reason")
