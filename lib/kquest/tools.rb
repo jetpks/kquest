@@ -95,6 +95,18 @@ module Kquest
       "subagent_status" => "SubagentStatus"
     }.freeze
 
+    # The dispatch aliases (I60 D12; operator ruling (c) — "i like the
+    # symmetry"): a name here is rewritten to its canonical target in the
+    # harness's `intercept_unknown!` BEFORE any unknown handling, so
+    # `claim_get` (the naming asymmetry the finding measured — 29
+    # UnofferedToolCall failures: claim_add/claim_set exist, the getter is
+    # node_get) resolves through the REAL dispatch. An alias is NEVER a
+    # registry row: the census's tool figure cannot move by one (the gate
+    # greps the harness arm beside this table). The audit row is written
+    # under the canonical tool — the per-tool first-try measurement keeps
+    # counting the real tool.
+    DISPATCH_ALIASES = { "claim_get" => "node_get" }.freeze
+
     module_function
 
     # The tool config lines: {key => value} — the DB's `tool_config` rows

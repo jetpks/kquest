@@ -29,7 +29,18 @@ class WebFetchTest < Minitest::Test
     @mock&.stop
   end
 
+  # I60 D11: the url door is served only by a ledger hit (or a verbatim
+  # occurrence in a staged snapshot) — these tests seed the hit a web_search
+  # would have minted, then fetch by url (URLs stay legal, ruling (d)).
+  def mint_hit(url, seq: 1)
+    conn[:search_results].insert(user_id: @user_id, quest_id: @quest_id, result_seq: seq,
+                                 search_seq: 1, ord: seq, url: url,
+                                 canonical_url: Kquest::Pipeline::CanonicalUrl.call(url),
+                                 title: "A page", created_session_id: @session[:id])
+  end
+
   def test_fetch_save_registers_the_source_in_the_same_session
+    mint_hit("https://example.test/page")
     @mock.script([{type: :results, results: [{url: "https://example.test/page",
                                               title: "A fetched page",
                                               text: "the fetched snapshot body"}]}])
@@ -49,6 +60,7 @@ class WebFetchTest < Minitest::Test
   end
 
   def test_duplicate_fetch_refusal_byte_matched
+    mint_hit("https://example.test/page")
     @mock.script([{type: :results, results: [{url: "https://example.test/page", title: "A page",
                                               text: "body"}]}])
     execute_tool(@tool, url: "https://example.test/page")
@@ -105,6 +117,7 @@ class WebFetchTest < Minitest::Test
                              session_id: @session.fetch(:id), seq: 1, tool: "agenda_stage",
                              args: Sequel.lit("'{}'::jsonb"), result: Sequel.lit("'{}'::jsonb"),
                              ok: true)
+    mint_hit("https://example.test/staged-after", seq: 1)
     @mock.script([{type: :results, results: [{url: "https://example.test/staged-after",
                                               title: "S", text: "body"}]}])
 

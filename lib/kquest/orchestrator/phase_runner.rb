@@ -397,7 +397,8 @@ module Kquest
                             reason: "the three-zeros sweep refused the boundary " \
                                     "(bare=#{zeros[:bare_claims]} " \
                                     "unreferenced=#{zeros[:unreferenced]} " \
-                                    "dual_arm=#{zeros[:dual_arm_claims]})")
+                                    "dual_arm=#{zeros[:dual_arm_claims]} " \
+                                    "under_parented=#{zeros[:under_parented]})")
         end
 
         # (2) the stop-rule sweep (I06 §6.1) — the reader's crossings in rule
@@ -500,7 +501,7 @@ module Kquest
         values ||= GuardValues.new(conn: @conn, quest: quest, phase: phase,
                                    config: config, session_id: session_id,
                                    watcher: @watcher)
-        zeros = %w[bare_claims unreferenced dual_arm_claims]
+        zeros = %w[bare_claims unreferenced dual_arm_claims under_parented]
                 .to_h { |m| [m.to_sym, values.value(m)] }
         zeros_ok = zeros.values.all?(&:zero?) || zeros_exempt?(phase)
         crossed = collect_stop_crossings(config, values, phase: phase)
@@ -539,7 +540,8 @@ module Kquest
           return {check: "three_zeros",
                   values: "bare_claims=#{zeros[:bare_claims]} " \
                           "unreferenced=#{zeros[:unreferenced]} " \
-                          "dual_arm_claims=#{zeros[:dual_arm_claims]}"}
+                          "dual_arm_claims=#{zeros[:dual_arm_claims]} " \
+                          "under_parented=#{zeros[:under_parented]}"}
         end
         if firing
           return {check: "stop_rule",
@@ -1573,6 +1575,7 @@ module Kquest
         when "bare_claims" then status[:bare_claims]
         when "unreferenced" then status[:unreferenced]
         when "dual_arm_claims" then status[:dual_arm_claims]
+        when "under_parented" then status[:under_parented]
         when "quest_theta" then @quest.fetch(:theta)
         when "quest_stop" then @quest.fetch(:stop)
         when "v_settle_queue" then settle_queue

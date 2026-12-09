@@ -201,6 +201,19 @@ class ProductionChainTest < Minitest::Test
       conn[:tool_config].where(key: "tools.web_provider").delete
       conn[:tool_config].insert(key: "tools.web_provider", text_value: "chain-provider",
                                 provenance: "test-minted config data")
+      # I60 D11 (§G6): the chain's door is the REAL one — a scripted search
+      # mints SR1 (the ledger is the served gate), then web_fetch result:"SR1";
+      # the reply regex admits the `SR<n> → ` prefix.
+      web.script([{type: :results, results: [{url: "https://example.test/production-chain-page",
+                                              title: "Production chain page",
+                                              text: SNAPSHOT}]}])
+      session = {id: tenancy[:session_id], user_id: tenancy[:user_id],
+                 quest_id: tenancy[:quest_id], phase_id: tenancy[:phase_id],
+                 model: "test-model", driver: "orchestrator"}
+      search = Kquest::Tools.build("web_search", conn: conn, session: session,
+                                   ledger: nil, config: Kquest::Tools.config(conn))
+      Sync { search.execute(query: "the production chain page") }
+
       web.script([{type: :results, results: [{url: "https://example.test/production-chain-page",
                                               title: "Production chain page",
                                               text: SNAPSHOT}]}])
@@ -211,8 +224,8 @@ class ProductionChainTest < Minitest::Test
                   quest_id: tenancy[:quest_id], phase_id: tenancy[:phase_id],
                   model: "test-model", driver: "orchestrator"},
         ledger: nil, config: Kquest::Tools.config(conn))
-      answer = Sync { tool.execute(url: "https://example.test/production-chain-page") }
-      assert_match(/\Aweb_fetch: saved C\d+/, answer, "the tool door answered")
+      answer = Sync { tool.execute(result: "SR1") }
+      assert_match(/\Aweb_fetch: SR1 → saved C\d+/, answer, "the tool door answered through the alias")
 
       source = conn[:sources].where(user_id: @user_id).first
       refute_nil source, "the tool door registered the source"

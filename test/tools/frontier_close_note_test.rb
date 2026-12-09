@@ -107,21 +107,22 @@ class FrontierCloseNoteTest < Minitest::Test
 
   # ── closure-note-forbidden ────────────────────────────────────────────
 
-  def test_a_mechanism_closure_with_a_note_is_refused_and_writes_nothing
+  # FLIPPED by I60 (ruling (a) — D7: a mechanism closure MAY carry its
+  # optional note; the refusal class retires). One open entry per type.
+  def test_a_mechanism_closure_with_a_note_closes_and_stores_it
     anchored_claim
-    open_entry
 
-    assert_refusal("frontier_close", "closure-note-forbidden", slots: {alias: "K1", type: "fetch"},
-                   planted: ["undetermined / not-checkable"]) do
-      execute_tool(@tool, claim: "K1", closure_type: "fetch", closure_note: "fetched and read")
+    open_entry
+    answer = execute_tool(@tool, claim: "K1", closure_type: "fetch", closure_note: "fetched and read")
+    assert_equal "K1 frontier entry closed (fetch) — note: fetched and read", answer
+    assert_equal "fetched and read", entry_row[:closure_note]
+    %w[internal refusal].each_with_index do |type, i|
+      open_entry(need: "the re-posed question #{i}")
+      execute_tool(@tool, claim: "K1", closure_type: type, closure_note: "a note")
+      row = conn[:frontier_entries].where(claim_id: @claim, closure_type: type).first
+      assert_equal "closed", row[:state]
+      assert_equal "a note", row[:closure_note]
     end
-    %w[internal refusal].each do |type|
-      assert_refusal("frontier_close", "closure-note-forbidden", slots: {alias: "K1", type: type}) do
-        execute_tool(@tool, claim: "K1", closure_type: type, closure_note: "a note")
-      end
-    end
-    assert_equal "open", entry_row[:state]
-    assert_empty calls
   end
 
   def test_a_blank_note_on_a_mechanism_closure_is_no_note_and_the_close_stands
@@ -188,9 +189,10 @@ class FrontierCloseNoteTest < Minitest::Test
     end
   end
 
-  def test_the_two_refusal_classes_are_in_the_census
+  # I60 (ruling (a)): ONE refusal class in the fixture — the
+  # closure-note-forbidden class retired with its branch.
+  def test_the_refusal_classes_are_in_the_census
     assert_includes Kquest::Tools::Texts.refusal_classes("frontier_close"), "closure-note-required"
-    assert_includes Kquest::Tools::Texts.refusal_classes("frontier_close"), "closure-note-forbidden"
     assert_includes Kquest::Tools::Texts.refusal_classes("frontier_close"), "closure-type-unknown"
     assert_equal "CLOSURE-NOTE-REQUIRED", Kquest::Tools::Texts.error_class("frontier_close", "closure-note-required")
   end

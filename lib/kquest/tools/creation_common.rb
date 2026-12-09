@@ -28,6 +28,10 @@ module Kquest
       # consumer (the terminal-shape precedent: no second frozen copy).
       CLAIM_TEXT_BYTE_CAP = 2048
 
+      # The three typed terminals (BRIEF §3 — they stay three; a fourth was
+      # left to the operator and is not ruled in).
+      TERMINAL_TYPES = %w[definitional-mathematical primary-empirical residual-uncertainty].freeze
+
       def validate_claim_text!(text)
         bytes = text.to_s.bytesize
         if bytes > CLAIM_TEXT_BYTE_CAP
@@ -35,17 +39,58 @@ module Kquest
         end
       end
 
-      # terminal must be an object {"type":T,"basis":"…"} with T one of the
-      # three frozen types; nil is legal (an unterminated claim is allowed at
-      # creation — the bare note teaches).
-      def validate_terminal!(terminal)
-        return if terminal.nil?
+      # ── the ONE terminal coercion + validation (I60 D9; the finding
+      #    §3.6: the landed refusal recited the shape and never said the
+      #    type is unknown) ──────────────────────────────────────────────
 
-        unless terminal.is_a?(Hash) &&
-               %w[definitional-mathematical primary-empirical residual-uncertainty].include?(terminal["type"]) &&
-               terminal["basis"].is_a?(String) && !terminal["basis"].strip.empty?
-          refuse("claim_add", "terminal-shape")
+      # The shorthand coercion: `terminal:"<T>"` + a basis (top-level on
+      # claim_add, beside terminal in claim_set's fields, inside an
+      # evidence_add fused entry) turns into the object — the JSON-looking
+      # string arms are Fields.coerce's (run by the callers BEFORE this);
+      # what reaches here as a String is the bare-type shorthand. Returns
+      # [object_or_nil, note_or_nil]; nil is legal (an unterminated claim).
+      def coerce_terminal(terminal, basis:)
+        return [terminal, nil] unless terminal.is_a?(String)
+
+        [{ "type" => terminal.strip, "basis" => basis.to_s },
+         "terminal:string→object"]
+      end
+
+      # The ACTUAL defect (located, never a recital): an unknown type BY
+      # NAME; a missing type; a blank basis on a typed terminal; a
+      # non-object. The order is the model's reading order: the type is
+      # wrong before the basis is missing.
+      def terminal_defect(terminal)
+        unless terminal.is_a?(Hash)
+          return "terminal must be an object {\"type\":T,\"basis\":\"…\"}"
         end
+        type = terminal["type"]
+        if type.nil?
+          return "terminal carries no type — one of definitional-mathematical | " \
+                 "primary-empirical | residual-uncertainty"
+        end
+        unless TERMINAL_TYPES.include?(type.to_s)
+          return "type `#{type}` is not a terminal type — one of " \
+                 "definitional-mathematical | primary-empirical | residual-uncertainty"
+        end
+        if !terminal["basis"].is_a?(String) || terminal["basis"].strip.empty?
+          return "type `#{type}` needs a non-blank basis (what warrants it)"
+        end
+        nil
+      end
+
+      # ONE validate_terminal! — every terminal site (claim_add, claim_set,
+      # the evidence_add fused legs) rides this; ClaimSet's private copy is
+      # deleted. Returns the LAWFUL object (the shorthand coerced), so the
+      # caller stores what was validated — never a re-derivation.
+      def validate_terminal!(terminal, basis: nil)
+        return nil if terminal.nil?
+
+        object, note = coerce_terminal(terminal, basis: basis)
+        if (defect = terminal_defect(object))
+          refuse("claim_add", "terminal-shape", defect: defect)
+        end
+        [object, note]
       end
 
       # The claim INSERT alone — CONFLICT-IDEMPOTENT on the canonical

@@ -201,8 +201,11 @@ class StopDialSchemaTest < Minitest::Test
 
   def test_the_three_arm_def_is_verbatim_in_the_dump_and_the_name_is_unchanged
     sql = File.read(File.join(repo_root, "config", "db", "structure.sql"))
-    assert_includes sql, "('20261213100000_root_filing_stance.rb');",
-                    "the dump carries the migration's row (it is the dump's LAST row)"
+    assert_includes sql, "('20261213100000_root_filing_stance.rb'),",
+                    "the dump carries the migration's row (no longer the dump's LAST row — " \
+                    "I60 `first-try-tools` lands 44 and 45 after it)"
+    assert_includes sql, "('20261214100000_search_results_ledger.rb');",
+                    "I60's ledger migration is the dump's LAST row"
     defn = constraint_def("ck_frontier_expansion_provenance", "frontier_entries")
     assert_match(/parent_id IS NULL\) AND \(chapter_id IS NOT NULL\).*expansion_reason ~ '\\S'/, defn,
                  "the root-filing arm: chapter SET with the all-set triple and a non-blank reason")

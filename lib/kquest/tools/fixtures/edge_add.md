@@ -5,7 +5,10 @@ terminal — clear via claim_set first). The optional `kind` declares the
 deriving claim's derivation kind — restatement (exactly one parent),
 accumulation or synthesis (two or more parents) — carried by every
 derives_from row of that claim; omitted, the claim keeps its current kind
-(restatement for a first parent).
+(restatement for a first parent). accumulation|synthesis are ACCEPTED on a
+first parent (the reply names the count — wire the rest before the
+boundary); a duplicate pair re-issued with a DIFFERENT kind re-declares the
+claim's kind on every row.
 
 ### canonical
 
@@ -24,7 +27,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/2026-11-
 ### refusal: duplicate-edge
 
 ```
-REFUSAL: DUPLICATE-EDGE: %{from} derives_from %{to} already exists — derivation lists are ordered sets, never repeated; view the current list with node_get %{from}
+REFUSAL: DUPLICATE-EDGE: %{from} derives_from %{to} already exists — derivation lists are ordered sets, never repeated; view the current list with node_get %{from}; to change the claim's kind, re-issue this edge WITH kind:"<restatement|accumulation|synthesis>"
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/repos/tart/lib/tart/tools/graph.rb §insert_edge (edge already exists)
@@ -57,14 +60,6 @@ EVIDENCE: design/I01-core-model/DESIGN.md §2.3
 
 ```
 REFUSAL: KIND-UNKNOWN: %{got} is not a derivation kind — kind is one of restatement, accumulation, synthesis (the deriving claim's kind, carried by every derives_from row of that claim); re-issue with kind:"restatement" for a single-parent claim, kind:"accumulation" or kind:"synthesis" for a two-or-more-parent one, or omit kind to keep the claim's current kind (restatement for a first parent)
-```
-
-EVIDENCE: schema-law (ck_claim_derivations_kind)
-
-### refusal: lines-required
-
-```
-REFUSAL: LINES-REQUIRED: %{from} would carry exactly one parent, but kind %{kind} asserts two or more independent lines — accumulation gathers independent lines onto the claim, synthesis asserts a structure none of its parents asserts; wire the first parent first (it is a restatement — omit kind or pass kind:"restatement"), then pass kind:"%{kind}" with the second
 ```
 
 EVIDENCE: schema-law (ck_claim_derivations_kind)

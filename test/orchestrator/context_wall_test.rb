@@ -186,7 +186,7 @@ class ContextWallTest < Minitest::Test
     assert_empty lifecycle_notes, "no lifecycle row — nothing stopped or paused"
     refute_nil session_of(refused_id)[:ended_at], "the session is banked at the boundary"
     assert_equal 950, session_of(refused_id)[:context_tokens_peak], "the observed peak (SR-16's measure) is over the window"
-    assert_match(/\APROCESS_STOP: graph_invalid at phase 2 \(decompose\) — the three-zeros sweep refused the boundary \(bare=1 unreferenced=1 dual_arm=0\) — route: graph-remediate/,
+    assert_match(/\APROCESS_STOP: graph_invalid at phase 2 \(decompose\) — the three-zeros sweep refused the boundary \(bare=1 unreferenced=1 dual_arm=0 under_parented=0\) — route: graph-remediate/,
                  stop_line, "the loud line is the boundary's own route, never a wall pause")
     sr16_stops = event_payloads("quest.stop").select { |s| s["rule_id"] == "SR-16" }
     assert_empty sr16_stops, "SR-16 never routes on a work phase — no wall stop event"

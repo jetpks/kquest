@@ -160,16 +160,25 @@ class ExploreSurveySchemaTest < Minitest::Test
                  "every refused close left the entry untouched"
   end
 
-  def test_a_mechanism_closure_with_a_note_is_refused_and_without_one_admitted
+  # FLIPPED by I60 `first-try-tools` (ruling (a) — a mechanism closure MAY
+  # carry an optional note; a BLANK note stays unrepresentable, and a
+  # verdict still requires its non-blank one).
+  def test_a_mechanism_closure_with_a_note_is_admitted_and_a_blank_one_refused
     spawned = phase("decompose")
     claim_id = claim
     %w[fetch internal refusal].each do |type|
       entry = open_need(spawned_by: spawned, claim_id: claim_id)
+      conn.transaction { close(entry_id: entry, type: type, note: "a note a mechanism closure may now carry") }
+      assert_equal "a note a mechanism closure may now carry",
+                   conn[:frontier_entries].where(id: entry).first[:closure_note],
+                   "the note is stored on the mechanism closure (ruling a)"
+      entry = open_need(spawned_by: spawned, claim_id: claim_id)
       assert_raises(Sequel::CheckConstraintViolation) do
-        conn.transaction { close(entry_id: entry, type: type, note: "a note a mechanism closure may not carry") }
+        conn.transaction { close(entry_id: entry, type: type, note: "   ") }
       end
       close(entry_id: entry, type: type)
-      assert_nil conn[:frontier_entries].where(id: entry).first[:closure_note]
+      assert_nil conn[:frontier_entries].where(id: entry).first[:closure_note],
+                 "a blank note stores none (the blank-but-non-null shape stays unrepresentable)"
     end
     entry = open_need(spawned_by: spawned, claim_id: claim_id)
     assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { close(entry_id: entry, type: "probably") } }

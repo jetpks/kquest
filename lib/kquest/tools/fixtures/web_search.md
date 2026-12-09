@@ -1,6 +1,9 @@
 ## web_search
 
-Query the web for candidate sources; every result carries the frozen
+Query the web for candidate sources; every hit is minted as `SR<n>`
+(quest-global, monotonic — fetch it with `result:"SR<n>"` exactly as
+served) and the ledger remembers every hit; a hit whose page is already
+saved marks `saved as C<n>`; every result carries the frozen
 budget echo (advisory lines teach); when the web-call budget line is
 HARD and exhausted, the call is refused before the wire.
 
@@ -11,7 +14,7 @@ HARD and exhausted, the call is refused before the wire.
 ```
 
 ```text
-web_search: [1] https://jstor.org/… "Determinants of Portfolio Performance II…" — the study's own data …
+web_search: SR1 https://jstor.org/… "Determinants of Portfolio Performance II…" — the study's own data …
 web_calls=42/1400
 ```
 

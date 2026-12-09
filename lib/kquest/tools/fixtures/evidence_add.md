@@ -27,6 +27,10 @@ every edge the call lands.
 {"src": "C13", "byte_start": 17240, "byte_end": 17497, "reading": "Investment policy (normal weights and market index returns) explained an average 93.6 percent of the variance in actual plan returns across 91 plans.", "supports": ["K1"]}
 ```
 
+```json
+{"src": "C13", "byte_start": 17240, "byte_end": 17497, "reading": "The second citation of the same source — the declaration was already made and an omitted independence never clobbers it.", "supports": ["K2"], "independence": "derives-from:C7"}
+```
+
 ### refusal: duplicate-range
 
 ```
@@ -70,7 +74,7 @@ EVIDENCE: schema-law (ck_sources_independence_kind)
 ### refusal: independence-of-required
 
 ```
-REFUSAL: INDEPENDENCE-OF-REQUIRED: independence %{kind} NAMES the source it references, and the call carries no independence_of — %{src}'s declaration must say what it derives from or shares a sphere with; re-issue with independence:"%{kind}" AND independence_of:"<C-id>" (the referenced source's C-id or kb:src: urn — a source of this quest, never %{src} itself)
+REFUSAL: INDEPENDENCE-OF-REQUIRED: independence %{kind} NAMES the source it references, and the call carries no independence_of — %{src}'s declaration must say what it derives from or shares a sphere with; re-issue with the one-argument form independence:"%{kind}:<C-id>", or the pair independence:"%{kind}" AND independence_of:"<C-id>" (the referenced source's C-id or kb:src: urn — a source of this quest, never %{src} itself)
 ```
 
 EVIDENCE: schema-law (ck_sources_independence_of)
@@ -83,10 +87,10 @@ REFUSAL: INDEPENDENCE-OF-FORBIDDEN: independence_of was given, but the call's in
 
 EVIDENCE: schema-law (ck_sources_independence_of)
 
-### refusal: independence-of-self
+### refusal: independence-of-invalid
 
 ```
-REFUSAL: INDEPENDENCE-OF-SELF: a source never references itself — %{src}'s declaration must name ANOTHER source of this quest (what it derives from or shares a sphere with); re-issue with independence_of:"<C-id>" naming that other source, or declare independence:"independent" with no independence_of
+REFUSAL: INDEPENDENCE-OF-INVALID: %{defect} — independence_of names the OTHER source (what %{src} derives from or shares a sphere with); re-issue with independence_of:"<C-id>" (the referenced source's C-id or kb:src: urn — a source of this quest, never %{src} itself), or declare independence:"independent" with no independence_of
 ```
 
 EVIDENCE: schema-law (ck_sources_independence_not_self)

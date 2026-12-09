@@ -163,7 +163,7 @@ class RemediatePhaseTest < Minitest::Test
       assert_equal kind, marker["phase_kind"]
       assert_equal 2, marker["phase_no"]
       refute_nil stop_line, "the loud line"
-      assert_match(/\APROCESS_STOP: graph_invalid at phase 2 \(#{kind}\) — the three-zeros sweep refused the boundary \(bare=1 unreferenced=1 dual_arm=0\) — route: graph-remediate/, stop_line)
+      assert_match(/\APROCESS_STOP: graph_invalid at phase 2 \(#{kind}\) — the three-zeros sweep refused the boundary \(bare=1 unreferenced=1 dual_arm=0 under_parented=0\) — route: graph-remediate/, stop_line)
       types = event_types
       assert_includes types, "quest.stop", "the alert-class stop event published"
       stop = event_payloads("quest.stop").last

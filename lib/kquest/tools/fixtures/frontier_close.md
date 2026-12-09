@@ -5,7 +5,9 @@ Close an OPEN frontier question; closed entries stay history forever
 nothing. Two closure families (quest restructure stage 2, I21): the three
 mechanism closures (fetch | internal | refusal) and the two verdict
 closures a light pass files with a note (undetermined | not-checkable —
-`closure_note` required); a mechanism closure carries no note.
+`closure_note` required); a mechanism closure may carry an optional note
+(ruling (a) — how the need was resolved, plus what was found; a blank note
+stores none).
 Address the question by exactly ONE of `claim=` (the claim whose open entry
 closes) or `question=Q<n>` (the question's own alias — the only address a
 question without a subject claim has). Where the question HAS no claim the
@@ -61,14 +63,6 @@ REFUSAL: CLOSURE-TYPE-UNKNOWN: %{alias} closed as %{type} is not a closure type 
 ```
 
 EVIDENCE: schema-law (ck_frontier_closure_type)
-
-### refusal: closure-note-forbidden
-
-```
-REFUSAL: CLOSURE-NOTE-FORBIDDEN: %{alias} closed as %{type} carries a closure_note — a mechanism closure (fetch | internal | refusal) records how the need was resolved and carries no note; drop closure_note, or close as undetermined / not-checkable to file a three-valued note instead
-```
-
-EVIDENCE: schema-law (ck_frontier_closure_note)
 
 ### refusal: anchor-required
 

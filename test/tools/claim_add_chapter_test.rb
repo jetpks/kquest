@@ -71,8 +71,12 @@ class ClaimAddChapterTest < Minitest::Test
     assert_empty claims.to_a
   end
 
+  # I60 D9 re-aims this pin BY NAME: the `basis` parameter joins claim_add's
+  # advertised schema — the shorthand terminal:"<T>" needs a top-level basis
+  # (the natural shape the finding measured; the shorthand refuses without
+  # it). chapter_position stays the ONE structural key.
   def test_the_parameter_is_structural_and_advertised
-    assert_equal %w[chapter_position terminal text], @tool.parameters.fetch("properties").keys.sort
+    assert_equal %w[basis chapter_position terminal text], @tool.parameters.fetch("properties").keys.sort
     assert_equal ["text"], @tool.parameters.fetch("required")
     assert_equal %w[chapter_position], Kquest::Tools::Fields::RESERVED.fetch("claim_add"),
                  "a structural key — never a claim field value (LEGAL_FIELDS untouched)"

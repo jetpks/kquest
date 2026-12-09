@@ -37,7 +37,7 @@ EVIDENCE: /Users/eric/architect/spaces/20261127-pretty-website/notes/note-202611
 ### refusal: terminal-shape
 
 ```
-REFUSAL: TERMINAL-SHAPE: terminal must be an object {"type":T,"basis":"…"} with T one of definitional-mathematical, primary-empirical, residual-uncertainty — a JSON-encoded string that parses is coerced and the PARSED object is stored (you will see "coerced terminal:string→object" on the success line); basis belongs INSIDE terminal
+REFUSAL: TERMINAL-SHAPE: %{defect} — terminal is an object {"type":T,"basis":"…"} with T one of definitional-mathematical, primary-empirical, residual-uncertainty; a JSON-encoded string that parses is coerced, and the shorthand terminal:"<T>" with a top-level basis is coerced into the object (the PARSED object is stored; the success line says "coerced terminal:string→object")
 ```
 
 EVIDENCE: /Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-20261121T-quest2-teaching-patch.md §STRING-COERCION LAYER live-risk note 1 (the cold-verifier bomb)

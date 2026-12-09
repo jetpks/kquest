@@ -273,8 +273,9 @@ class ProposalSchemaTest < Minitest::Test
     # count (I51 moved it 37 → 38, I52 → 40, I55 → 41, I56 → 43). The pin is a
     # LITERAL on a growing directory by design — a silent migration is the thing it
     # forbids — so every future migration moves this line too.
-    assert_equal 43, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
-                 "the migration census reads 43 (§AC9 + I52 §S2/§S3 + I55 §S3 + I56 §S1.5/§S6)"
+    assert_equal 45, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
+                 "the migration census reads 45 (§AC9 + I52 §S2/§S3 + I55 §S3 + I56 §S1.5/§S6 + " \
+                 "I60 `first-try-tools` 44/45)"
     (RECREATED + CREATED).each do |name|
       assert_includes sql, "CONSTRAINT #{name} ", "#{name} is in the dump"
     end
