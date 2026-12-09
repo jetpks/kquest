@@ -4,6 +4,7 @@ require_relative "../../../lib/kquest/queries/claim_grade"
 require_relative "../../../lib/kquest/queries/contracted_outline"
 require_relative "../../../lib/kquest/queries/frozen_outline"
 require_relative "../../../lib/kquest/queries/report_baseline"
+require_relative "../../../lib/kquest/queries/report_frame"
 require_relative "../../../lib/kquest/queries/surprise_sample"
 require_relative "../../../lib/kquest/ui/claim_grades"
 
@@ -44,6 +45,10 @@ module Reports
     #   its download door or one of the three frozen absence sentences; `promise` is
     #   nil when there is no promise (the page renders the absence, never an empty
     #   comparison).
+    #
+    #   `frame:` (I65-R16) — the STANDING version's honesty-frame region, sliced
+    #   from its own artifact (`Kquest::Queries::ReportFrame`; the markers never
+    #   travel to the page), nil when no version stands.
     #
     # Every new prop is OPTIONAL on the page, so the three landed Show tests compose
     # unchanged.
@@ -120,6 +125,14 @@ module Reports
           bound_outline: version.is_a?(Hash) ? Kquest::Queries::FrozenOutline.for_version(
             conn: conn, version: version
           ) : nil,
+          # THE FRAME (I65-R16): the STANDING version's honesty-frame REGION, read
+          # from its own artifact by the one reader — the bytes between the frame
+          # renderer's markers, EXCLUSIVE, the markers never travelling to the
+          # page (the app's one markdown law renders an HTML comment as escaped
+          # text). Nil when no version stands; a version that stands but carries
+          # no frame reads the reader's named absence. It slices; it derives
+          # nothing.
+          frame: standing && Kquest::Queries::ReportFrame.for_version(conn: conn, version: standing),
           promise: promise_prop(quest_id, live, baseline)
         }
       end
