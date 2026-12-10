@@ -273,3 +273,120 @@ describe('Reports/Show — the promise and the frozen outline (I55)', () => {
     expect(bare.container.querySelector('[data-testid="outline-report"]')).not.toBeNull()
   })
 })
+
+// THE FRAME (I65-R16): the standing version's honesty-frame arrives through a
+// SERVER prop — the region between the frame markers, EXCLUSIVE, sliced from the
+// version's own artifact by the ONE server reader (`Kquest::Queries::ReportFrame`).
+// The page renders it verbatim through the ONE markdown law
+// (`TranscriptChat`'s `MarkdownText`); it slices nothing, words nothing and
+// derives nothing.
+describe('Reports/Show — the frame (I65-R16)', () => {
+  // The marker strings, spelled exactly as the server's own constants
+  // (`lib/kquest/queries/honesty_frame.rb:16-17`): the frame lives between them
+  // in the bound artifact. They stand in THIS file so the contract is visible
+  // where the page is proven — and so the success proof can assert the marker
+  // bytes never reach the page.
+  const FRAME_BEGIN_MARKER = '<!-- kq:frame:v1:begin -->'
+  const FRAME_END_MARKER = '<!-- kq:frame:v1:end -->'
+
+  // The artifact the binder composes — the markers, the frozen frame, then the
+  // writer's prose (the landed Ruby fixture's layout, reports_show_test.rb's
+  // `frame_body`). It is NOT what the page receives: the server's reader slices
+  // the region out before the props ever compose.
+  const frameArtifact = [
+    FRAME_BEGIN_MARKER,
+    '## What this report is',
+    '',
+    'A warranted claim graph about **the ladder quest**, read through its contracted outline. This front matter is machine-written from the quest\'s own state at the bind — it is never the model\'s prose.',
+    '',
+    '**Accepted coverage:** 3 of 7 promised sections accepted (43 %) — promised = the baseline\'s question sections; per chapter: "chapter one" 1 of 4 · "chapter two" 1 of 3.',
+    '',
+    '**θ (the shape of attention) per chapter (root question), with provenance:** "chapter one" — breadth, set by model; "chapter two" — depth, set by operator (inherited from the quest); the quest: breadth, stop run-to-completion.',
+    FRAME_END_MARKER,
+    '',
+    '## the-question',
+    'the prose the version was bound with.',
+  ].join('\n')
+
+  // THE PROP the server sends: the region between the markers, EXCLUSIVE —
+  // spelled literally here, never sliced in the test (the slicing is the server
+  // reader's whole job; the fixture merely shares the frame's frozen words). The
+  // numbers are the payload's own: the quest-wide pair (3 of 7, 43 %) is neither
+  // the chapters' sum (1+1 of 4+3) nor floor(3/7) — a page that summed, divided
+  // or recomputed anything renders something else and fails below.
+  const frameMarkdown = [
+    '## What this report is',
+    '',
+    'A warranted claim graph about **the ladder quest**, read through its contracted outline. This front matter is machine-written from the quest\'s own state at the bind — it is never the model\'s prose.',
+    '',
+    '**Accepted coverage:** 3 of 7 promised sections accepted (43 %) — promised = the baseline\'s question sections; per chapter: "chapter one" 1 of 4 · "chapter two" 1 of 3.',
+    '',
+    '**θ (the shape of attention) per chapter (root question), with provenance:** "chapter one" — breadth, set by model; "chapter two" — depth, set by operator (inherited from the quest); the quest: breadth, stop run-to-completion.',
+  ].join('\n')
+
+  it('a standing version\'s frame renders through the ONE markdown law — the words, never a marker byte', () => {
+    const { container } = renderPage({ frame: { version_seq: 7, present: true, reason: null, sentence: null, markdown: frameMarkdown } })
+    const frameNode = container.querySelector('[data-testid="report-frame"]')!
+    // the heading renders AS MARKDOWN (an h2 — the law's own work, not a page string)
+    expect(frameNode.querySelector('h2')!.textContent).toBe('What this report is')
+    // the accepted-coverage line, verbatim — the payload's numbers, never recomputed
+    expect(frameNode.textContent).toContain('3 of 7 promised sections accepted (43 %)')
+    expect(frameNode.textContent).toContain("promised = the baseline's question sections")
+    expect(frameNode.textContent).toContain('"chapter one" 1 of 4')
+    expect(frameNode.textContent).toContain('set by operator (inherited from the quest)')
+    // the artifact carries the markers; the page renders the region — no marker
+    // byte anywhere in the render (a leaked comment would print escaped but the
+    // distinctive substring would still show)
+    expect(frameArtifact).toContain(FRAME_BEGIN_MARKER)
+    expect(frameArtifact).toContain(FRAME_END_MARKER)
+    expect(container.innerHTML).not.toContain('kq:frame:v1:begin')
+    expect(container.innerHTML).not.toContain('kq:frame:v1:end')
+    // the region only — not the artifact's prose below the end marker
+    expect(frameNode.textContent).not.toContain('the prose the version was bound with')
+  })
+
+  it('an absent frame reads the server\'s sentence, verbatim — the page detects nothing', () => {
+    const { container } = renderPage({
+      frame: {
+        version_seq: 7,
+        present: false,
+        reason: 'draft',
+        sentence: 'version 7 is a draft — a draft carries prose, not a bound frame; bind it to freeze the artifact',
+        markdown: null,
+      },
+    })
+    const absent = container.querySelector('[data-testid="report-frame-absent"]')!
+    expect(absent.textContent).toBe('version 7 is a draft — a draft carries prose, not a bound frame; bind it to freeze the artifact')
+    expect(absent.getAttribute('data-reason')).toBe('draft')
+    expect(container.querySelector('[data-testid="report-frame"]')).toBeNull()
+    expect(container.innerHTML).not.toContain('kq:frame:v1')
+  })
+
+  it('no frame — no version stands, or the payload predates the prop — renders the landed page, byte for byte', () => {
+    const bare = renderPage()
+    expect(bare.container.querySelector('[data-testid="report-frame"]')).toBeNull()
+    expect(bare.container.querySelector('[data-testid="report-frame-absent"]')).toBeNull()
+    // the landed render is intact: the chain, its row, nothing new
+    expect(bare.container.querySelector('[data-testid="version-chain"]')).not.toBeNull()
+    expect(bare.container.textContent).toContain('v7 · standing')
+    bare.unmount()
+    const nilFrame = renderPage({ frame: null })
+    expect(nilFrame.container.querySelector('[data-testid="report-frame"]')).toBeNull()
+    expect(nilFrame.container.querySelector('[data-testid="report-frame-absent"]')).toBeNull()
+    nilFrame.unmount()
+  })
+
+  it('loading is not reachable — a server prop draws no placeholder in any state', () => {
+    // the frame is an Inertia server prop: there is no request to wait for, so
+    // no state ever renders a spinner or a skeleton — the absent prop renders
+    // the landed page, the payload renders its words, and neither carries a
+    // placeholder
+    const absent = renderPage({ frame: undefined })
+    expect(absent.container.querySelector('[data-testid="report-frame-loading"]')).toBeNull()
+    expect(absent.container.querySelector('.animate-pulse')).toBeNull()
+    absent.unmount()
+    const success = renderPage({ frame: { version_seq: 7, present: true, reason: null, sentence: null, markdown: frameMarkdown } })
+    expect(success.container.querySelector('[data-testid="report-frame-loading"]')).toBeNull()
+    expect(success.container.querySelector('.animate-pulse')).toBeNull()
+  })
+})

@@ -34,7 +34,7 @@ import ProposalsBlock from '@/components/ProposalsBlock'
 import RepairSessionPanel from '@/components/RepairSessionPanel'
 import ReopenQuest from '@/components/ReopenQuest'
 import { AgentTranscript } from '@/components/TranscriptChat'
-import { AgentLine, AgentLive, applyLiveOps, ConsoleProps, LiveBlock, LiveOp, MenuRow } from '@/types'
+import { AgentLine, AgentLive, applyLiveOps, ConsoleProps, Coverage, LiveBlock, LiveOp, MenuRow } from '@/types'
 
 // THE STEERING CONSOLE (I08 §4 row 6 / I08 §5 / I17 Part 1 / 2026-11-27 UI
 // revamp) — mission control, not a listing page. The operator's glance, top
@@ -601,6 +601,11 @@ export default function Console() {
                   <Stat label="frontier mass" value={live.knowledge.frontierMass} />
                   <Stat label="decompose left" value={live.knowledge.decomposeRemaining} />
                 </KnowledgeGroup>
+                {/* THE COVERAGE GROUP (I65 `ladder-assembly` §S2.9): accepted
+                    coverage from the ONE payload — the group renders its
+                    words and derives nothing (one reader, many
+                    presentations). */}
+                <CoverageGroup coverage={p.coverage} />
               </CardContent>
             </Card>
           </div>
@@ -849,6 +854,81 @@ function KnowledgeGroup({ title, note, children }: { title: string; note?: strin
       <div className="space-y-0.5">{children}</div>
     </section>
   )
+}
+
+// THE COVERAGE GROUP (I65 `ladder-assembly` §S2.9/D11): accepted coverage
+// from the ONE payload (`coverage`), rendered verbatim in the knowledge
+// block — the pair and the percent are the payload's own
+// numbers (never recomputed here), ONE line per chapter (its promised and
+// accepted pair, the escalated sections' addresses NAMED, θ with its
+// provenance exactly as the payload states it — R4). The four states, from
+// props (AGENTS.md): success is the payload below; empty is a server that
+// answered with nothing promised (promised 0 — the frontier is the report);
+// error is the prop the server did not supply, said out loud instead of
+// crashing on `undefined`; loading is NOT REACHABLE — the group is an
+// Inertia server prop, there is no request to wait for, so it draws no
+// spinner and pretends none exists.
+function CoverageGroup({ coverage }: { coverage?: Coverage }) {
+  // error: the server sent no payload at all
+  if (!coverage) {
+    return (
+      <KnowledgeGroup title="coverage">
+        <p className="text-[11px] text-muted-foreground" data-testid="coverage-absent">
+          the coverage was not supplied by the server
+        </p>
+      </KnowledgeGroup>
+    )
+  }
+  // empty: the server answered, and nothing is promised yet
+  if (coverage.promised === 0) {
+    return (
+      <KnowledgeGroup title="coverage" note={denominatorNote(coverage)}>
+        <p className="text-[11px] text-muted-foreground" data-testid="coverage-empty">
+          nothing promised yet — the outline appears when the briefing stages chapters
+        </p>
+      </KnowledgeGroup>
+    )
+  }
+  return (
+    <KnowledgeGroup title="coverage" note={denominatorNote(coverage)}>
+      <div data-testid="coverage-group">
+        <p className="flex items-baseline justify-between gap-2" data-testid="coverage-headline">
+          <span className="text-muted-foreground">accepted</span>
+          <span className="font-mono font-medium">
+            {coverage.accepted} of {coverage.promised} ({coverage.percent} %)
+          </span>
+        </p>
+        {coverage.chapters.map((ch) => (
+          <p
+            key={ch.address}
+            className="text-[11px] text-muted-foreground"
+            data-testid="coverage-chapter"
+            data-address={ch.address}
+            data-promised={ch.promised}
+            data-accepted={ch.accepted}
+          >
+            &ldquo;{ch.title}&rdquo; {ch.accepted} of {ch.promised}
+            {ch.escalated.length > 0 && (
+              <> · ({ch.escalated.length} escalated: {ch.escalated.join(', ')})</>
+            )}
+            {' · θ '}
+            {ch.theta}, set by {ch.set_by}
+            {ch.reason ? `: ${ch.reason}` : ''}
+            {ch.inherited ? ' (inherited from the quest)' : ''}
+          </p>
+        ))}
+      </div>
+    </KnowledgeGroup>
+  )
+}
+
+// The denominator's own sentence — the payload states which promise the
+// numbers are read against (`denominator`), and the group says so instead of
+// letting a zero read as a fault (the reader's law: never a silent zero).
+function denominatorNote(coverage: Coverage): string {
+  return coverage.denominator === 'baseline'
+    ? "promised = the baseline's question sections"
+    : 'no baseline yet — the live outline stands as the promise'
 }
 
 // A phase's start: DATE (with the year) + 24-hour time + the local time zone

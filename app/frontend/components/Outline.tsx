@@ -1,5 +1,5 @@
 import { Badge } from '@/components/ui/badge'
-import type { Outline as OutlineDocument, OutlineTheta } from '@/types'
+import type { Outline as OutlineDocument, OutlineTheta, SectionState } from '@/types'
 
 // THE CONTRACTED OUTLINE (I49 `contracted-outline`; BRIEF §3's skeleton bullet
 // and §6 L22; note-20261207T0018Z §1.5/§2.8). ONE component for the ONE
@@ -26,7 +26,17 @@ import type { Outline as OutlineDocument, OutlineTheta } from '@/types'
 // the server did not supply, said out loud instead of thrown on `undefined`;
 // and loading is NOT REACHABLE — there is no request to wait for, so this
 // component draws no spinner and pretends none exists.
-export default function Outline({ outline, testId }: { outline?: OutlineDocument; testId: string }) {
+//
+// THE STATE BADGES (I65 `ladder-assembly` §S2.9): the OPTIONAL `states` map
+// (the Frontier's `section_states` — the ONE coverage payload's rows as
+// {address => {state, escalated}}) renders ONE badge per row — the payload's
+// own word, `escalated` where the flag stands (the binder's frontier-line
+// vocabulary), never re-worded — and rows the map does not cover (chapters:
+// the grouping is never a badge) carry none. ABSENT MAP → byte-identical
+// rendering: the Report page's Outline tab passes nothing, so its landed
+// render is untouched. The badge derives nothing: the word and the flag are
+// the payload's.
+export default function Outline({ outline, states, testId }: { outline?: OutlineDocument; states?: Record<string, SectionState>; testId: string }) {
   // error: the server sent no outline at all — no lede, no totals, no numbers
   // to attach a limit to, just the fact.
   if (!outline) {
@@ -59,7 +69,9 @@ export default function Outline({ outline, testId }: { outline?: OutlineDocument
       </p>
 
       <div className="space-y-1">
-        {sections.map((s) => (
+        {sections.map((s) => {
+          const state = states?.[s.address]
+          return (
           <div
             key={s.address}
             data-testid={`${testId}-section`}
@@ -82,6 +94,16 @@ export default function Outline({ outline, testId }: { outline?: OutlineDocument
               >
                 {thetaCopy(s.theta)}
               </Badge>
+              {state && (
+                <Badge
+                  variant={state.escalated ? 'destructive' : state.state === 'accepted' ? 'secondary' : 'outline'}
+                  data-testid={`${testId}-state`}
+                  data-state={state.state}
+                  data-escalated={String(state.escalated)}
+                >
+                  {state.escalated ? 'escalated' : state.state}
+                </Badge>
+              )}
               <span className="text-xs text-muted-foreground">{s.section}</span>
             </div>
 
@@ -99,7 +121,8 @@ export default function Outline({ outline, testId }: { outline?: OutlineDocument
               </p>
             )}
           </div>
-        ))}
+          )
+        })}
       </div>
 
       {/* L15 — never silent truncation. The total is the server's

@@ -169,6 +169,79 @@ describe('Frontier/Index — the outline panel (I49)', () => {
   })
 })
 
+// ── THE SECTION-STATE BADGES (I65 `ladder-assembly` §S2.9; AC15) ──────────
+// The outline rows gain ONE badge each from the `section_states` prop (the
+// ONE coverage payload's rows as {address => {state, escalated}}) — the
+// payload's own word, `escalated` where the flag stands, never re-worded —
+// and a payload without the map renders the landed badge-less rows
+// byte-for-byte. The map covers QUESTION addresses only: a chapter row (the
+// grouping) never carries a badge. Loading is not reachable (a server prop);
+// the absent map is the error/empty arm's input, said by rendering nothing.
+describe('Frontier/Index — the section-state badges (I65)', () => {
+  it('a drafted row’s badge is the payload’s word, beside the θ badge, deriving nothing', () => {
+    const { container } = renderPage({ outline, section_states: { '7.3': { state: 'drafted', escalated: false } } })
+    const rows = Array.from(container.querySelectorAll('[data-testid="outline-frontier-section"]'))
+    const badge = rows[1].querySelector('[data-testid="outline-frontier-state"]')!
+    expect(badge.textContent).toBe('drafted')
+    expect(badge.getAttribute('data-state')).toBe('drafted')
+    expect(badge.getAttribute('data-escalated')).toBe('false')
+    expect(badge.getAttribute('data-variant')).toBe('outline')
+    // the row still carries its landed cells, badge inside it
+    expect(rows[1].textContent).toContain('7.3')
+    expect(rows[1].querySelector('[data-testid="outline-frontier-theta"]')).not.toBeNull()
+  })
+
+  it('an accepted row’s badge reads accepted — and an undrafted row’s word rides verbatim, never re-worded', () => {
+    const { container } = renderPage({
+      outline,
+      section_states: { '2.2': { state: 'accepted', escalated: false }, '7.3': { state: 'undrafted', escalated: false } },
+    })
+    const rows = Array.from(container.querySelectorAll('[data-testid="outline-frontier-section"]'))
+    const accepted = rows[2].querySelector('[data-testid="outline-frontier-state"]')!
+    expect(accepted.textContent).toBe('accepted')
+    expect(accepted.getAttribute('data-state')).toBe('accepted')
+    expect(accepted.getAttribute('data-variant')).toBe('secondary')
+    const undrafted = rows[1].querySelector('[data-testid="outline-frontier-state"]')!
+    expect(undrafted.textContent).toBe('undrafted')
+    expect(undrafted.getAttribute('data-state')).toBe('undrafted')
+  })
+
+  it('an escalated row’s badge reads escalated — the flag rides beside the state, never folded into it', () => {
+    const { container } = renderPage({ outline, section_states: { '7.3': { state: 'drafted', escalated: true } } })
+    const rows = Array.from(container.querySelectorAll('[data-testid="outline-frontier-section"]'))
+    const badge = rows[1].querySelector('[data-testid="outline-frontier-state"]')!
+    expect(badge.textContent).toBe('escalated')
+    expect(badge.getAttribute('data-state')).toBe('drafted')
+    expect(badge.getAttribute('data-escalated')).toBe('true')
+    expect(badge.getAttribute('data-variant')).toBe('destructive')
+  })
+
+  it('a chapter row never carries a badge (the grouping is not a state), and rows outside the map ride bare', () => {
+    const { container } = renderPage({
+      outline,
+      section_states: { '7.3': { state: 'drafted', escalated: false }, '2.2': { state: 'accepted', escalated: false } },
+    })
+    const rows = Array.from(container.querySelectorAll('[data-testid="outline-frontier-section"]'))
+    // row 0 is the CHAPTER '2' — section_states covers questions only
+    expect(rows[0].getAttribute('data-kind')).toBe('chapter')
+    expect(rows[0].querySelector('[data-testid="outline-frontier-state"]')).toBeNull()
+  })
+
+  it('no section_states → no badge anywhere: the landed rendering is byte-identical', () => {
+    const absent = renderPage({ outline })
+    expect(absent.container.querySelector('[data-testid="outline-frontier-state"]')).toBeNull()
+    // the rows themselves are the landed render — address, title, θ, section word
+    const rows = Array.from(absent.container.querySelectorAll('[data-testid="outline-frontier-section"]'))
+    expect(rows).toHaveLength(3)
+    expect(rows[1].textContent).toContain('Which transmission channels count')
+    absent.unmount()
+    // the page still renders under a payload that never carried the prop
+    const bare = renderPage()
+    expect(bare.container.querySelector('[data-testid="outline-panel"]')).not.toBeNull()
+    expect(bare.container.querySelector('[data-testid="outline-frontier-state"]')).toBeNull()
+  })
+})
+
 // ── STAGED PROPOSALS AND THE BLIND SPOT (I59 `rivals` §S2.3) ──────────────
 // The page GAINS a staged-proposals badge in the header (the server's count,
 // one link to the console's #proposals anchor) and the blind-spot line inside
