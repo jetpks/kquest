@@ -422,12 +422,28 @@ class ExplorePhaseTest < Minitest::Test
 
   # ── (v) the drained boundary: stop decides, never the frontier's shape ──
 
+  # I66 continuous-acceptance (R0): a CLOSED question with no deliverable is a
+  # DRAFTABLE section — the loop yields BEFORE the termini. The terminus law
+  # this file proves reads the section AFTER its loop: the draft row exists, so
+  # nothing is draftable and the drained band's own rows fire.
+  def draft_the_sections!
+    q = conn[:frontier_entries].where(quest_id: @quest_id, state: "closed")
+                               .where(chapter_id: chapter).order(:id).to_a
+    q.each do |row|
+      conn[:section_drafts].insert(user_id: @user_id, quest_id: @quest_id,
+                                   section_question_id: row[:id],
+                                   deliverable: "the drafted prose of the section.",
+                                   revision: 1)
+    end
+  end
+
   def test_a_drained_breadth_band_under_scope_complete_ends_the_work
     dial(theta: "breadth", stop: "scope-complete")
     spawner = plant("decompose", at: Time.now - 300)
     entry = plant_need(spawner: spawner, beside: true)
     conn[:frontier_entries].where(id: entry[:id])
                           .update(state: "closed", closed_at: Time.now, closure_type: "fetch")
+    draft_the_sections!
     phase_id = plant("explore", at: Time.now - 100)
     fresh_runner
     assert_equal 0, guard_values.value("v_explore_queue"), "the band's queue is drained"
@@ -448,6 +464,7 @@ class ExplorePhaseTest < Minitest::Test
     plant_need(spawner: spawner, beside: false, opened_at: Time.now - 5)
     conn[:frontier_entries].where(id: entry[:id])
                           .update(state: "closed", closed_at: Time.now, closure_type: "fetch")
+    draft_the_sections!
     phase_id = plant("explore", at: Time.now - 100)
     fresh_runner
     assert_equal 0, guard_values.value("v_explore_queue"), "the band's queue is drained"
@@ -501,8 +518,14 @@ class ExplorePhaseTest < Minitest::Test
     { "settle" => "v_settle_queue", "corroborate" => "v_corroborate_queue",
       "explore" => "v_explore_queue", "survey" => "v_survey_queue" }.each do |kind, queue|
       block = rows.select { |r| r[:from_phase] == kind && r[:event] == "phase_complete" }
-      assert_equal "#{queue} > 0", block.first[:guard], "#{kind}: the repeat row leads the band"
-      assert_equal "#{kind}-repeat", block.first[:phase_kind_exit]
+      # I66 continuous-acceptance §G6 re-aim (R0): the band's §S3 entry row
+      # leads the block — the loop yields BEFORE the repeat — so the repeat
+      # row is block[1], not block[0].
+      assert_equal "section-loop", block.first[:phase_kind_exit], "#{kind}: the §S3 entry row leads the band"
+      assert_equal "v_sections_to_draft > 0 AND bare_claims = 0 AND unreferenced = 0 AND dual_arm_claims = 0 AND under_parented = 0",
+                   block.first[:guard], "#{kind}: the entry reads the draftable count over a clean graph"
+      assert_equal "#{queue} > 0", block[1][:guard], "#{kind}: the repeat row follows the entry"
+      assert_equal "#{kind}-repeat", block[1][:phase_kind_exit]
       reroutes = block.select { |r| r[:phase_kind_exit] == "theta-band-handoff" }
       promotes = block.select { |r| r[:phase_kind_exit] == "map-promote" }
       staged = block.select { |r| r[:phase_kind_exit] == "staged-wait" }

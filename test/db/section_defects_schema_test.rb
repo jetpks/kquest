@@ -239,6 +239,7 @@ class SectionDefectsSchemaTest < Minitest::Test
   def test_the_down_refuses_while_rows_exist_and_restores_with_none
     require_relative "../../config/db/migrate/#{MIGRATION.delete_suffix('.rb')}"
     require_relative "../../config/db/migrate/20261217090000_ladder_assembly"
+    require_relative "../../config/db/migrate/20261218090000_section_loop"
 
     # (1) a defect row refuses the table drop
     insert_defect
@@ -288,8 +289,17 @@ class SectionDefectsSchemaTest < Minitest::Test
     # inside the same rolled-back transaction. I65 ladder-assembly §G6
     # re-aim: I65's DOWN runs FIRST (a rollback unwinds I65 before I64) —
     # the seeded ladder-labelled rows cleared beside them (the ladder's
-    # 37-label restore refuses over THEM).
+    # 37-label restore refuses over THEM). I66 continuous-acceptance §G6
+    # re-aim: I66's DOWN runs before I65's (the unwind order, one entry
+    # deeper) — the seeded section-loop rows cleared beside them (the
+    # ladder's 37-label restore refuses over `section-loop`).
     conn.transaction(rollback: :always) do
+      conn[:phase_transitions].where(
+        phase_kind_exit: KquestContinuousAcceptance::LOOP_EXIT_LABELS
+      ).delete
+      conn.run KquestContinuousAcceptance::EXIT_CHECK_DOWN_REFUSAL
+      conn.run KquestContinuousAcceptance::EXIT_CHECK_DOWN
+      assert_equal 44, exit_label_count, "the exit CHECK is back at I65's 44 labels"
       conn[:phase_transitions].where(
         phase_kind_exit: KquestLadderAssembly::LADDER_EXIT_LABELS
       ).delete
@@ -319,9 +329,12 @@ class SectionDefectsSchemaTest < Minitest::Test
       # I65's up re-derives the migrated state (the replay, one entry deeper)
       conn.run KquestLadderAssembly::EXIT_CHECK_UP
       assert_equal 44, exit_label_count
+      # I66's up re-derives the migrated state (the replay, two entries deeper)
+      conn.run KquestContinuousAcceptance::EXIT_CHECK_UP
+      assert_equal 45, exit_label_count
     end
     assert_equal 0, defect_count
-    assert_equal 44, exit_label_count, "the live database stays migrated"
+    assert_equal 45, exit_label_count, "the live database stays migrated (I66 §G6: 44 → 45)"
   end
 end
 

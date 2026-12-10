@@ -184,9 +184,11 @@ class ReportIdentityMigrationTest < Minitest::Test
     # every future migration moves this line too.
     # I64 section-review re-aim: 46 → 47 — `section-defects` lands 47.
     # I65 ladder-assembly §G6 re-aim: 47 → 48 — `ladder-assembly` lands 48.
-    assert_equal 48, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
-                 "the migration census reads 48 (I56 lands 42 and 43; I60 `first-try-tools` lands 44/45; " \
-                 "I61 `section-drafts` lands 46; I64 `section-defects` lands 47; I65 `ladder-assembly` lands 48)"
+    # I66 continuous-acceptance §G6 re-aim: 48 → 49 — `continuous-acceptance`
+    # lands 49 (the exit-label CHECK 44 → 45, the lane's ONE migration).
+    assert_equal 49, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
+                 "the migration census reads 49 (I56 lands 42 and 43; I60 `first-try-tools` lands 44/45; " \
+                 "I61 `section-drafts` lands 46; I64 `section-defects` lands 47; I65 `ladder-assembly` lands 48; I66 `continuous-acceptance` lands 49)"
   end
 
   # I61 `section-drafts`: the drafts' bound_version FK sits ON

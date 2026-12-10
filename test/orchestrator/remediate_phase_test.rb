@@ -187,8 +187,12 @@ class RemediatePhaseTest < Minitest::Test
     surface = Kquest::Orchestrator::PhaseRunner::OPERATOR_SURFACE
     # 25 → 26 (I50 `proposal-unit` §S8.2): `propose` joins the phase surface so
     # a build round can propose; nothing else about this list moves.
-    assert_equal 26, surface.size, "one name added (propose), the rest byte-unchanged"
+    # I66-R16 (base finding P8): `section_review` joins too — the standing
+    # verification instrument teaches the call the surface never offered
+    # (measured through the REAL driver: "no such tool: section_review").
+    assert_equal 27, surface.size, "one name added (propose), the rest byte-unchanged (I66-R16: +section_review)"
     assert_includes surface, "propose"
+    assert_includes surface, "section_review"
     %w[evidence_add claim_set edge_add frontier_add frontier_file claim_add node_get status].each do |tool|
       assert_includes surface, tool, "remediate can fix anything with the registered tools"
     end

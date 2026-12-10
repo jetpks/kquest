@@ -127,7 +127,10 @@ class TextsTest < Minitest::Test
     # I65 ladder-assembly §G6 re-aim: 152 → 157 (FIVE join: the level arm's
     # four in section_review.md + NOTHING-ACCEPTED in report_bind.md —
     # AC3's shape, read by what joins).
-    assert_equal 157, Kquest::Tools::Texts.tool_names
+    # I66 continuous-acceptance §G6 re-aim: 157 → 158 — ONE joins: the
+    # SECTION-DRAFT-REQUIRED line in report_draft.md (§G4 R5; §S1's frozen
+    # text — the census asserts the shape by what joins, never a total).
+    assert_equal 158, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 

@@ -310,6 +310,13 @@ module Kquest
           updated[:verdict] = verdict
           updated[:verdict_section] = address
         end
+        # I66 §S2 (R3) — the band return rides the round's state through the
+        # verdict (the record rewrites `section_review`; the carrier keys are
+        # carried, never dropped).
+        updated[:return_to] = state["return_to"] if state["return_to"]
+        if state["entered_from_phase_id"]
+          updated[:entered_from_phase_id] = state["entered_from_phase_id"]
+        end
         conn[:phases].where(id: phase_id).update(
           result: Sequel.lit("coalesce(result, '{}'::jsonb) || ?::jsonb",
                              JSON.generate("section_review" => updated))

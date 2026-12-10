@@ -140,9 +140,10 @@ class ThetaSchemaTest < Minitest::Test
     live = labels("ck_phase_transitions_phase_kind_exit", "phase_transitions")
     # I64 section-review re-aim: 30 → 37 — the accept loop's seven labels append.
     # I65 ladder-assembly re-aim: 37 → 44 — the accept ladder's seven append after
-    # the loop's (D18 — the labels are table vocabulary).
-    assert_equal 44, live.size,
-                 "the base's 26 + theta-band-handoff + map-promote + I56's map-empty-exit + staged-wait + I64's seven + I65's seven"
+    # the loop's (D18 — the labels are table vocabulary). I66 continuous-acceptance
+    # §G6 re-aim: 44 → 45 — `section-loop` appends last (R2).
+    assert_equal 45, live.size,
+                 "the base's 26 + theta-band-handoff + map-promote + I56's map-empty-exit + staged-wait + I64's seven + I65's seven + section-loop"
     assert_equal %w[theta-band-handoff map-promote], live[26, 2], "I47's two, appended in that order"
     assert_equal %w[map-empty-exit staged-wait], live[28, 2], "I56's two, in their landed place"
     assert_equal %w[section-review-rearm section-escalate section-revise section-review-return
@@ -150,7 +151,8 @@ class ThetaSchemaTest < Minitest::Test
                  live[30, 7], "I64's seven, in their landed place"
     assert_equal %w[chapter-assemble report-assemble chapter-next level-reopen
                     level-escalate level-redraft report-bind],
-                 live.last(7), "I65's seven appended last, in that order"
+                 live[37, 7], "I65's seven stay in their landed place (I66's label joins after)"
+    assert_equal %w[section-loop], live.last(1), "I66's ONE label appends last, in that order"
     %w[budget-done explore-build survey-build].each do |retired|
       assert_includes live, retired, "#{retired}: still ADMITTED — a CHECK cannot be narrowed under live history"
     end
@@ -173,8 +175,8 @@ class ThetaSchemaTest < Minitest::Test
                    "the narrowed 26-label CHECK cannot be re-added over θ-band rows")
       raise Sequel::Rollback
     end
-    assert_equal 44, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
-                 "no DDL landed — the refusal is atomic" # I64 re-aim 30 → 37; I65 re-aim 37 → 44
+    assert_equal 45, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
+                 "no DDL landed — the refusal is atomic" # I64 re-aim 30 → 37; I65 re-aim 37 → 44; I66 §G6 re-aim 44 → 45
     assert_nil column("mode", "quests")
   end
 
@@ -186,8 +188,9 @@ class ThetaSchemaTest < Minitest::Test
       # same decision one widening later — the 26-label CHECK cannot re-add
       # over THEM either.
       # I64's loop-labelled rows ride the same decision one widening later,
-      # and I65's ladder-labelled rows one after that (the 26-label CHECK
-      # cannot re-add over THEM either)
+      # I65's ladder-labelled rows one after that, and I66's section-loop
+      # rows one after THAT (the 26-label CHECK cannot re-add over THEM
+      # either)
       conn[:phase_transitions].where(phase_kind_exit: %w[theta-band-handoff map-promote
                                                               map-empty-exit staged-wait
                                                               section-review-rearm section-escalate
@@ -198,7 +201,8 @@ class ThetaSchemaTest < Minitest::Test
                                                               chapter-assemble report-assemble
                                                               chapter-next level-reopen
                                                               level-escalate level-redraft
-                                                              report-bind]).delete
+                                                              report-bind
+                                                              section-loop]).delete
       conn.run(migration_sql(:down))
 
       assert_equal "report", column("mode", "quests")[:column_default].delete("'").delete(":").sub("text", ""),

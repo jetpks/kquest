@@ -134,7 +134,12 @@ class SectionReviewPromptTest < Minitest::Test
     %w[verification synthesis].each do |kind|
       prompt = instructions_for(kind)
       refute_includes prompt, "SECTION UNDER REVIEW:", "#{kind}: no scoped block"
-      refute_includes prompt, "SECTION TO REVISE", "#{kind}: no scoped block"
+      # I66 continuous-acceptance §G6 re-aim (R8): the synthesis instrument's
+      # standing section-round clause NAMES the section blocks ("SECTION TO
+      # DRAFT or SECTION TO REVISE block") — the law an unscoped prompt
+      # carries neither BLOCK is held by the block HEADERS (the colon forms).
+      refute_includes prompt, "SECTION TO REVISE:", "#{kind}: no scoped block"
+      refute_includes prompt, "SECTION TO DRAFT:", "#{kind}: no scoped block"
       refute_includes prompt, "YOUR VERDICT", "#{kind}: no verdict line"
     end
   end
@@ -169,9 +174,13 @@ class SectionReviewPromptTest < Minitest::Test
   def test_the_verification_instrument_is_the_frozen_text_and_the_synthesis_one_is_untouched
     # I65 §G6 re-aim: the §S1 amendment joins the LEVEL ASSEMBLY sentence and
     # the machine-judged closing-audit sentence (the model-judged audit
-    # sentence is deleted) — the frozen instrument, byte for byte, as amended
+    # sentence is deleted) — the frozen instrument, byte for byte, as amended.
+    # I66 continuous-acceptance §G6 re-aim (R8): the LEVEL ASSEMBLY sentence
+    # gains the levels' ordering clause — sections are accepted in the build,
+    # at band boundaries, in their own rounds, never mid-build; every other
+    # clause byte-identical.
     frozen = <<~TEXT.strip
-      SECTION REVIEW when the prompt carries a SECTION UNDER REVIEW block: this round judges exactly that section's draft and edits nothing — read the deliverable, the working container (where the rivals-addressed reading lives), the intent and the WARRANTING CLAIMS line; the MECHANICAL CHECKS line is the machine's typed list (citations resolve; every assertion carries a warranting claim) — never re-derive it and never list a citation or warrant defect; then record ONE verdict: section_review section:"<address>" verdict:"accept", or verdict:"defects" with defects:[{kind, text}] over rival, intent, prose, consistency — a defects verdict with an empty list stands when the machine's list stands. LEVEL ASSEMBLY when the prompt carries a CHAPTER ASSEMBLY or REPORT ASSEMBLY block: this round judges the level and edits nothing — the mechanical checks over the accepted set are the machine's (never re-derive them); judge whether the sections cohere and none contradicts another (consistency) and whether the chapter's question — the quest's, at the report level — is actually answered (intent); record ONE verdict: section_review level:"chapter" verdict:"accept" (or level:"report"), or verdict:"defects" with defects:[{kind, text, section}] — section: names the accepted section a defect re-opens; omit it for a gap no accepted section owns. A round with NO SECTION UNDER REVIEW and NO LEVEL block is the quest's closing audit: its checks are the machine's (run at the round's end and written to the phase) — end with a short text summary; never re-derive them.
+      SECTION REVIEW when the prompt carries a SECTION UNDER REVIEW block: this round judges exactly that section's draft and edits nothing — read the deliverable, the working container (where the rivals-addressed reading lives), the intent and the WARRANTING CLAIMS line; the MECHANICAL CHECKS line is the machine's typed list (citations resolve; every assertion carries a warranting claim) — never re-derive it and never list a citation or warrant defect; then record ONE verdict: section_review section:"<address>" verdict:"accept", or verdict:"defects" with defects:[{kind, text}] over rival, intent, prose, consistency — a defects verdict with an empty list stands when the machine's list stands. LEVEL ASSEMBLY when the prompt carries a CHAPTER ASSEMBLY or REPORT ASSEMBLY block: the levels assemble at the quest's terminus — sections are accepted in the build, at band boundaries, in their own rounds, never mid-build; this round judges the level and edits nothing — the mechanical checks over the accepted set are the machine's (never re-derive them); judge whether the sections cohere and none contradicts another (consistency) and whether the chapter's question — the quest's, at the report level — is actually answered (intent); record ONE verdict: section_review level:"chapter" verdict:"accept" (or level:"report"), or verdict:"defects" with defects:[{kind, text, section}] — section: names the accepted section a defect re-opens; omit it for a gap no accepted section owns. A round with NO SECTION UNDER REVIEW and NO LEVEL block is the quest's closing audit: its checks are the machine's (run at the round's end and written to the phase) — end with a short text summary; never re-derive them.
     TEXT
     row = conn[:tool_config].where(key: "phase_task_text.verification").first
     assert_equal frozen, row[:text_value].strip,
@@ -182,13 +191,19 @@ class SectionReviewPromptTest < Minitest::Test
                     "the quest-level audit clauses are byte-identical"
     assert_includes row[:provenance],
                     "amended 2026-12-09 by I65 ladder-assembly, a logged instrument change"
+    assert_includes row[:provenance],
+                    "amended 2026-12-10 by I66 continuous-acceptance, a logged instrument change",
+                    "the I66 §G4 R8 amendment is logged on the verification instrument"
 
     synthesis = conn[:tool_config].where(key: "phase_task_text.synthesis").first
     assert_includes synthesis[:text_value],
                     "Write the report FROM THE GRAPH",
-                    "the synthesis instrument is untouched (D14 — its seeds.rb span is " \
+                    "the synthesis instrument's D14 span stays open (its seeds.rb span is " \
                     "compared cell to cell by the boundary-state gate)"
     refute_includes synthesis[:provenance], "I64",
                     "no I64 amendment rides the synthesis instrument"
+    assert_includes synthesis[:provenance],
+                    "amended 2026-12-10 by I66 continuous-acceptance, a logged instrument change",
+                    "the I66 §G4 R8 amendment rides the synthesis instrument (the section-round clause + the UNSCOPED round's FINISH CONDITION)"
   end
 end

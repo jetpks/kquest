@@ -75,19 +75,32 @@ class TransitionReorderCensusTest < Minitest::Test
     assert_equal 77, base_rows.size, "the base commit's table (#{BASE_SHA})"
     # I64 section-review re-aim: 88 → 95 — the seven accept-loop rows join.
     # I65 ladder-assembly §G6 re-aim: 95 → 102 — the seven ladder rows join.
-    assert_equal 102, live_rows.size,
-                 "the frozen 88-row table + the seven loop rows + the seven ladder rows (I57 §S1; I64 §S3; I65 §S3)"
+    # I66 continuous-acceptance §G6 re-aim: 102 → 108 — the seven section-loop
+    # rows join and I64's θ-free explore hand-off leaves (R0/R2/R7/R9); the
+    # wildcard rows count 8 → 9 (the crossing split is any-finisher-phase).
+    assert_equal 108, live_rows.size,
+                 "the frozen 88-row table + the seven loop rows + the seven ladder rows + the seven section-loop rows − R7's deletion (I57 §S1; I64 §S3; I65 §S3; I66 §S3)"
     assert_equal 8, base_rows.count { |r| wildcard?(r) }
-    assert_equal 8, live_rows.count { |r| wildcard?(r) }
+    assert_equal 9, live_rows.count { |r| wildcard?(r) }
   end
 
   def test_every_wildcard_row_sits_below_every_specific_row_in_its_base_order
     wild = live_rows.each_with_index.select { |row, _| wildcard?(row) }
-    assert_equal (94..101).to_a, wild.map(&:last), "ordinals 95..102 are the wildcard block (I64: +7; I65 §G6: +7)"
-    assert_equal base_rows.select { |r| wildcard?(r) }, wild.map(&:first),
+    # I66 continuous-acceptance §G6 re-aim: (94..101) → (99..107) — the
+    # wildcard block moves to ordinals 100..108 (+5, then +6) and GAINS the
+    # crossing split at 106 (any-finisher-phase, R4); the assertion reads
+    # live_rows indices (ordinal = index + 1), as landed.
+    assert_equal (99..107).to_a, wild.map(&:last), "ordinals 100..108 are the wildcard block (I64: +7; I65 §G6: +7; I66 §G6: +5/+6 with the crossing row)"
+    # I66 continuous-acceptance §G6 re-aim: the base's eight wildcard rows
+    # stay byte-identical in their base relative order; the crossing split
+    # (its evidence opens I66 continuous-acceptance §S3) sits between them at
+    # ordinal 106 (R4) — removed explicitly before the comparison.
+    crossing = wild.map(&:first).select { |r| r[5].include?("I66 continuous-acceptance §S3") }
+    assert_equal 1, crossing.size, "the crossing split is the one new wildcard row"
+    assert_equal base_rows.select { |r| wildcard?(r) }, wild.map(&:first) - crossing,
                  "the eight base wildcard rows, byte-identical and in their base relative order"
     specifics = live_rows.reject { |r| wildcard?(r) }
-    assert_equal 94, specifics.size, "ordinals 1..94 are all specific rows (I64: 80 → 87; I65 §G6: 87 → 94)"
+    assert_equal 99, specifics.size, "ordinals 1..99 are all specific rows (I64: 80 → 87; I65 §G6: 87 → 94; I66 §G6: 94 → 99)"
   end
 
   # THE STRUCTURAL LAW the reorder exists for: at base no (kind, event) pair
@@ -131,7 +144,9 @@ class TransitionReorderCensusTest < Minitest::Test
     promote = decompose.select { |r, _| r[4] == "map-promote" }
     termini = decompose.select { |r, _| %w[staged-wait queue-drained-exit map-empty-exit].include?(r[4]) }
     refute_empty loop_rows, "the two θ-free loop rows"
-    assert_equal 6, handoffs.size, "the three θ hand-offs + the three θ-free owed-band rows"
+    # I66 continuous-acceptance §G6 re-aim (R7): six → five — the θ-free
+    # explore hand-off is deleted; three θ hand-offs + two θ-free owed rows.
+    assert_equal 5, handoffs.size, "the three θ hand-offs + the two θ-free owed-band rows"
     assert_equal 1, promote.size, "churn's map-promote"
     assert_equal 3, termini.size, "the three termini"
     handoffs.each do |_row, i|
@@ -141,7 +156,8 @@ class TransitionReorderCensusTest < Minitest::Test
       loop_rows.each { |_loop, j| assert_operator i, :<, j, "the map-promote precedes the loop rows" }
     end
     loop_rows.each do |_row, i|
-      (termini + decompose.select { |_r, j| (53..56).cover?(j + 1) }).each do |_after, j|
+      # I66 continuous-acceptance §G6 re-aim: the shadowed block 53..56 → 57..60
+      (termini + decompose.select { |_r, j| (57..60).cover?(j + 1) }).each do |_after, j|
         assert_operator i, :<, j, "the loop rows precede the termini and the shadowed block"
       end
     end
@@ -157,7 +173,12 @@ class TransitionReorderCensusTest < Minitest::Test
       refute_nil entry, "#{theta}: the entry row"
       assert_equal ["settle", "corroborate", "explore"][%w[balanced depth breadth].index(theta)], live_rows[entry][3]
       assert_equal "autonomy-handoff", live_rows[entry][4]
-      repeat = live_rows[entry + 1]
+      # I66 continuous-acceptance §G6 re-aim (R0): the band's §S3 entry row
+      # sits between the briefing entry and the repeat — the repeat is
+      # entry + 2, not entry + 1.
+      entry_row = live_rows[entry + 1]
+      assert_equal "section-loop", entry_row[4], "#{theta}: the §S3 entry row sits directly below the briefing entry"
+      repeat = live_rows[entry + 2]
       assert_equal band, repeat[0], "#{theta}: the band's block starts directly below its entry row"
       assert_equal "#{band}-repeat", repeat[4]
     end
@@ -170,14 +191,19 @@ class TransitionReorderCensusTest < Minitest::Test
     # I64 section-review re-aim: 14 → 21 — the seven loop rows join, each
     # carrying the I64 §S3 evidence prefix (its own entry's law). I65
     # ladder-assembly §G6 re-aim: 21 → 28 — the seven ladder rows join, each
-    # carrying the I65 §S3 evidence prefix.
-    assert_equal 28, changed.size,
-                 "3 re-guarded + 11 new (I57 §S1.1) + the seven loop rows (I64 §S3) + the seven ladder rows (I65 §S3)"
-    loop_rows = changed.select { |r| r[4].start_with?("section-") }
+    # carrying the I65 §S3 evidence prefix. I66 continuous-acceptance §G6
+    # re-aim: 28 → 34 — the seven section-loop rows join (the I66 §S3
+    # prefix) and R7's deleted explore hand-off leaves; the loop rows are
+    # picked by EVIDENCE (the I66 rows also exit `section-`).
+    assert_equal 34, changed.size,
+                 "3 re-guarded + 10 new (I57 §S1.1; R7 deleted the explore θ-free hand-off) + the seven loop rows (I64 §S3) + the seven ladder rows (I65 §S3) + the seven section-loop rows (I66 §S3)"
+    loop_rows = changed.select { |r| r[5].include?("I64 section-review §S3") }
     ladder_rows = changed.select { |r| r[5].include?("I65 ladder-assembly §S3") }
-    i57_rows = changed - loop_rows - ladder_rows
+    i66_rows = changed.select { |r| r[5].include?("I66 continuous-acceptance §S3") }
+    i57_rows = changed - loop_rows - ladder_rows - i66_rows
     assert_equal 7, loop_rows.size, "the accept loop's rows"
     assert_equal 7, ladder_rows.size, "the accept ladder's rows"
+    assert_equal 7, i66_rows.size, "the section-loop rows"
     ladder_rows.each do |r|
       refute_match(/bare_claims/, r[2], "no changed row carries a zeros clause")
       assert_includes r[5], "I65 ladder-assembly §S3",
@@ -197,6 +223,20 @@ class TransitionReorderCensusTest < Minitest::Test
       refute_match(/read exactly once at entry/, r[5],
                    "no evidence cell repeats the retired entry-once claim (AC5)")
     end
+    # I66 continuous-acceptance §G6: the section-loop rows' law — each names
+    # I66 continuous-acceptance §S3 and its §G4 ruling; no new row names θ or
+    # stop; the five band entries carry R6's zeros clause VERBATIM (the only
+    # changed rows allowed to).
+    i66_rows.each do |r|
+      assert_match(/I66 continuous-acceptance §S3 .*§G4/, r[5],
+                   "#{r[0]} / #{r[1]} → #{r[3]}: the row names this entry and its ruling")
+      refute_match(/quest_theta|quest_stop/, r[2], "no new row names θ or stop (§S3)")
+      unless r[2].start_with?("v_sections_to_draft > 0")
+        refute_match(/bare_claims/, r[2], "no changed row carries a zeros clause")
+      end
+    end
+    assert_equal 5, i66_rows.count { |r| r[2].start_with?("v_sections_to_draft > 0") },
+                 "the five band entries carry R6's zeros clause verbatim"
   end
 
   # The retirement: no row routes a budget crossing to `quest-done`, and no row
@@ -219,15 +259,18 @@ class TransitionReorderCensusTest < Minitest::Test
     # I64 section-review re-aim: the accept loop's seven exit labels APPEND
     # (D18 — the labels are table vocabulary; the migration widens the CHECK).
     # I65 ladder-assembly §G6 re-aim: the accept ladder's seven APPEND last.
-    assert_equal 44, labels.size,
-                 "the base's 30 labels + the seven accept-loop labels + the seven ladder labels"
+    # I66 continuous-acceptance §G6 re-aim: 44 → 45 — the ONE new label
+    # `section-loop` appends last (R2; the migration's CHECK 45).
+    assert_equal 45, labels.size,
+                 "the base's 30 labels + the seven accept-loop labels + the seven ladder labels + section-loop"
     assert_equal LANE_LABELS, labels[28, 2], "I56's two labels stay appended in their landed place"
     assert_equal %w[section-review-rearm section-escalate section-revise section-review-return
                     section-review-recheck section-revise-reenter section-review-enter],
                  labels[30, 7], "I64's seven labels, in their landed place"
     assert_equal %w[chapter-assemble report-assemble chapter-next level-reopen
                     level-escalate level-redraft report-bind],
-                 labels.last(7), "I65's seven labels are appended last (D18)"
+                 labels[37, 7], "I65's seven labels stay appended in their landed place (I66's label joins after)"
+    assert_equal %w[section-loop], labels.last(1), "I66's ONE label appends last (R2)"
   end
 
   def test_quest_done_keeps_its_single_remaining_route

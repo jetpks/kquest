@@ -760,10 +760,18 @@ PHASE_TASK_TEXTS = {
      "provenance, never bound; it cannot mint claims>; the SECTIONS block " \
      "below lists every address and its state; a revise omits the region it " \
      "keeps. " \
-     "FINISH CONDITION: this phase ENDS only with a STANDING BOUND version — " \
-     "report_draft each section, then report_bind, and only then end with " \
-     "your summary; a text-only ending before a version is bound is refused " \
-     "in-turn.",
+     "SECTION ROUND when the prompt carries a SECTION TO DRAFT or SECTION TO " \
+     "REVISE block: this round writes or revises exactly THAT section " \
+     "(report_draft section:\"<its address>\" deliverable:… working:…) and " \
+     "ends with a short summary — the round's artifact is that section's " \
+     "draft; never report_bind here (the accepted set binds at the quest's " \
+     "terminus). UNSCOPED ROUND (no section block) — FINISH CONDITION: this " \
+     "phase ENDS only with a STANDING BOUND version — report_bind binds the " \
+     "ACCEPTED set (the sections accepted in their own rounds; a drafted " \
+     "section binds never), and only then end with your summary; do not " \
+     "draft here to fill — a section whose questions are still open is the " \
+     "labelled frontier; a text-only ending before a version is bound is " \
+     "refused in-turn.",
      "I06 §9.4 (the synthesis Task line; context is CONSTRUCTED, never " \
      "inherited — I02 DR-11) — amended 2026-12-04 (I02 DR-19, a logged " \
      "instrument change: the prompt is a versioned instrument, truth quest " \
@@ -782,7 +790,14 @@ PHASE_TASK_TEXTS = {
      "instrument change (BRIEF §6 L21, L22, L25; θ note §2.7, §7.7): the " \
      "report is drafted per section of the outline with the two regions L25 " \
      "names — the free-form “## <key>” whole-report draft is gone; every " \
-     "other clause is byte-identical"],
+     "other clause is byte-identical; amended 2026-12-10 by I66 " \
+     "continuous-acceptance, a logged instrument change (BRIEF §6 L10, L14, " \
+     "L24; θ note §2.7 — continuous acceptance: build question → accept " \
+     "section → next question): the section round is named (a round with a " \
+     "section block writes THAT section and ends with a summary — its " \
+     "artifact is the draft); the FINISH CONDITION is the UNSCOPED round's " \
+     "and names the accepted set as what binds; every other clause is " \
+     "byte-identical"],
   "phase_task_text.verification" =>
     [nil,
      "SECTION REVIEW when the prompt carries a SECTION UNDER REVIEW block: this " \
@@ -796,7 +811,9 @@ PHASE_TASK_TEXTS = {
      "defects:[{kind, text}] over rival, intent, prose, consistency — a defects " \
      "verdict with an empty list stands when the machine's list stands. LEVEL " \
      "ASSEMBLY when the prompt carries a CHAPTER ASSEMBLY or REPORT ASSEMBLY " \
-     "block: this round judges the level and edits nothing — the mechanical " \
+     "block: the levels assemble at the quest's terminus — sections are " \
+     "accepted in the build, at band boundaries, in their own rounds, never " \
+     "mid-build; this round judges the level and edits nothing — the mechanical " \
      "checks over the accepted set are the machine's (never re-derive them); " \
      "judge whether the sections cohere and none contradicts another " \
      "(consistency) and whether the chapter's question — the quest's, at the " \
@@ -819,7 +836,10 @@ PHASE_TASK_TEXTS = {
      "ladder-assembly, a logged instrument change (BRIEF §6 L10, L12; θ note " \
      "§2.7 — the accept ladder's chapter and report levels): the level rounds " \
      "are named with their criteria and sides; the model-judged audit sentence " \
-     "is deleted — the machine's audit is never the model's to re-derive"],
+     "is deleted — the machine's audit is never the model's to re-derive; " \
+     "amended 2026-12-10 by I66 continuous-acceptance, a logged instrument change (BRIEF §6 L10, L12; " \
+     "θ note §2.7): the levels' ordering sentence — sections are accepted in the build at band " \
+     "boundaries, the levels assemble at the terminus; every other clause is byte-identical"],
   # I30 `remediate` (ENTRY 2 of the suite-remediate-wall plan; I01 DR-32): the
   # eleventh kind's task text — the operator's standing manual recovery step
   # (a repair session over the refused graph) automated as ONE bounded round,
