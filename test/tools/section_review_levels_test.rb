@@ -122,6 +122,76 @@ class SectionReviewLevelsTest < Minitest::Test
     end
   end
 
+  # I65 judge hold F4 — the %{why} slot's two UNASSERTED arms (§S1 names
+  # four values): an ACCEPTED section of ANOTHER chapter (the discarded
+  # expression at section_review.rb read it drafted-unaccepted) and an
+  # accepted-AND-escalated section (the escalated arm reads FIRST — the
+  # judge's cell C: a bare return on the accepted arm alone would mis-read
+  # it, so the order is pinned by the accepted-and-escalated cell).
+  def test_level_section_not_accepted_names_another_chapter_and_escalated_whys
+    level_round!("chapter", chapter: "1")
+    # chapter 2's ACCEPTED 2.1 stands OUTSIDE this chapter round's material
+    # (the carrier assembles chapter 1's accepted set only)
+    ch2 = conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id,
+                                 position: 2, title: "chapter two")
+    q21 = conn[:frontier_entries].insert(
+      user_id: @user_id, quest_id: @quest_id, need: "chapter two's question",
+      uncertainty: 3, relevance: 3, state: "open",
+      spawned_by_phase_id: @session.fetch(:phase_id), chapter_id: ch2,
+      chapter_set_by: "model", opened_at: Time.now - 90
+    )
+    draft_via_writer(section: "2.1", deliverable: "the other chapter's prose.")
+    conn[:section_drafts].where(section_question_id: q21).update(accepted_at: Sequel.lit("now()"))
+    # 1.3 accepted AFTER the carrier was written — accepted, escalated, and
+    # NOT assembled (the judge's cell C shape: the order-proof cell)
+    q13 = conn[:frontier_entries].where(need: "question 3").first
+    draft_via_writer(section: "1.3", deliverable: "the accepted-and-escalated prose.")
+    row13 = conn[:section_drafts].where(section_question_id: q13[:id]).first
+    conn[:section_drafts].where(id: row13[:id]).update(accepted_at: Sequel.lit("now()"))
+    plant_escalated!(row13, "1.3")
+
+    assert_harness_refusal("level-section-not-accepted",
+                           slots: {section: "2.1", title: "chapter two's question", level: "chapter",
+                                   why: "it belongs to another chapter"}) do
+      invoke(level: "chapter", verdict: "defects",
+             defects: [{kind: "consistency", text: "x", section: "2.1"}])
+    end
+    assert_harness_refusal("level-section-not-accepted",
+                           slots: {section: "1.3", title: "question 3", level: "chapter",
+                                   why: "it is escalated"}) do
+      invoke(level: "chapter", verdict: "defects",
+             defects: [{kind: "consistency", text: "x", section: "1.3"}])
+    end
+  end
+
+  # The ESCALATED shape (the reader's own law): an open defect on the
+  # draft's CURRENT revision AND the section's review rounds at the cap —
+  # the judge's probe cell C rig, transplanted verbatim in shape.
+  def plant_escalated!(row, address)
+    conn[:section_defects].insert(
+      user_id: @user_id, quest_id: @quest_id, section_draft_id: row[:id],
+      draft_revision: row[:revision], kind: "prose", text: "the escalated defect",
+      raised_by_phase_id: @session.fetch(:phase_id), raised_by: "model"
+    )
+    3.times do
+      # the F1 law's own idiom (the planted key is a deterministic
+      # continuation of the quest's verification sequence): this file's setup
+      # pins the session phase at round_no 2, so `count + 1` would collide on
+      # uq_phases_quest_kind_round_attempt — the MAX round + 1 cannot.
+      pid = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "verification",
+                                 round_no: (conn[:phases].where(quest_id: @quest_id,
+                                                                kind: "verification").max(:round_no) || 0) + 1,
+                                 attempt_no: 1, state: "complete",
+                                 started_at: Time.now - 30, ended_at: Time.now - 20,
+                                 created_at: Time.now - 30)
+      conn[:phases].where(id: pid).update(
+        result: Sequel.lit("?::jsonb", JSON.generate("section_review" => {
+          "section" => address, "verdict" => "defects", "verdict_section" => address
+        }))
+      )
+    end
+  end
+
   def test_level_kind_refusal_byte_matched
     level_round!("chapter", chapter: "1")
     assert_harness_refusal("level-kind", slots: {kind: "prose", level: "chapter"}) do
@@ -184,6 +254,50 @@ class SectionReviewLevelsTest < Minitest::Test
     assert_harness_refusal("verdict-malformed",
                            slots: {defect: "verdict \"maybe\""}) do
       invoke(level: "chapter", verdict: "maybe")
+    end
+  end
+
+  # I65-R22 (§S2.3 L3 — the landed arm (7) in its LEVEL shape): a level
+  # defects verdict with an EMPTY list on a CLEAN mechanical list carries
+  # nothing — refused verdict-malformed BEFORE the record (the round is
+  # still un-judged: a second call is admitted).
+  def test_a_level_defects_verdict_with_an_empty_list_on_a_clean_mechanical_list_is_refused
+    level_round!("chapter", chapter: "1")
+    assert_harness_refusal("verdict-malformed",
+                           slots: {defect: "a defects verdict with an empty list on a clean mechanical list"}) do
+      invoke(level: "chapter", verdict: "defects", defects: [])
+    end
+    armed = JSON.parse(conn[:phases].where(id: @session[:phase_id])
+                             .get(Sequel.lit("result::text")))["section_review"]
+    assert_nil armed["verdict"], "the refused round records NO verdict"
+    out = invoke(level: "chapter", verdict: "accept")
+    assert_instance_of String, out, "the round is still un-judged — a second call is admitted"
+
+    level_round!("report")
+    assert_harness_refusal("verdict-malformed",
+                           slots: {defect: "a defects verdict with an empty list on a clean mechanical list"}) do
+      invoke(level: "report", verdict: "defects", defects: [])
+    end
+  end
+
+  # the ruling's admitted side: an EMPTY model list over a DIRTY mechanical
+  # list is ADMITTED on both levels — the mechanical entries carry the round.
+  def test_a_level_defects_verdict_with_an_empty_list_over_a_dirty_mechanical_list_is_admitted
+    ["chapter", "report"].each do |level|
+      level_round!(level, chapter: level == "chapter" ? "1" : nil)
+      armed = JSON.parse(conn[:phases].where(id: @session[:phase_id])
+                               .get(Sequel.lit("result::text")))["section_review"]
+      armed["mechanical"] = [{"kind" => "citation", "text" => "[^9] unresolved",
+                              "section" => "1.1"}]
+      conn[:phases].where(id: @session[:phase_id]).update(
+        result: Sequel.lit("?::jsonb", JSON.generate("section_review" => armed))
+      )
+      out = invoke(level: level, verdict: "defects", defects: [])
+      assert_instance_of String, out, "the mechanical entries carry the round"
+      armed = JSON.parse(conn[:phases].where(id: @session[:phase_id])
+                               .get(Sequel.lit("result::text")))["section_review"]
+      assert_equal "defects", armed["verdict"], "the verdict is recorded"
+      assert_equal 1, armed["mechanical"].size, "the mechanical list stands"
     end
   end
 
