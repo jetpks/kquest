@@ -47,9 +47,11 @@ class StopDialWalkerTest < Minitest::Test
   TRACE_SHAPES = [%w[FU], %w[L], %w[UU], %w[FU UU]].freeze
   BUDGET_BUDGETS = %w[web tokens spend phases].freeze
   BUDGET_FROMS = %w[settle corroborate explore survey decompose].freeze
-  # The shadowed block (base `280d3df` ordinals 42–45 → live ordinals 53–56):
-  # the walker proves it unreachable by never matching it in any cell (§S3.6b).
-  SHADOWED_ORDINALS = (53..56).freeze
+  # The shadowed block (base `280d3df` ordinals 42–45 → live ordinals 53–56;
+  # I66 continuous-acceptance §G6 re-aim: the seven section-loop rows join and
+  # R7's deletion absorbs one → live ordinals 57–60): the walker proves it
+  # unreachable by never matching it in any cell (§S3.6b).
+  SHADOWED_ORDINALS = (57..60).freeze
   MAX_STEPS = 10
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
@@ -307,7 +309,14 @@ class StopDialWalkerTest < Minitest::Test
   # no unique-(from, to) lookup can name the fired row any more.
   def derive_exit(band, stop, theta, reads, quest_id, config)
     values = reads[:values]
-    if reads[:own].positive?
+    # I66 continuous-acceptance §G6 (§S2.5, R0/R6): RULE 0 ahead of rule 1 —
+    # the section loop yields BEFORE the repeat: a draftable section over a
+    # clean graph (the three zeros met — the row's own guard) enters the loop.
+    if values.value("v_sections_to_draft").positive? &&
+       values.value("bare_claims").zero? && values.value("unreferenced").zero? &&
+       values.value("dual_arm_claims").zero? && values.value("under_parented").zero?
+      ["section-loop", "synthesis"]
+    elsif reads[:own].positive?
       [continuation_exit(band, band), band] # the repeat — the ONE (band, band) row
     else
       target = Kquest::Queries::Theta.new(conn: conn).band(theta).fetch(:kind)
@@ -441,8 +450,22 @@ class StopDialWalkerTest < Minitest::Test
                    "#{label}: a paused state outside the staged-wait row is forbidden"
     end
 
-    if own.positive?
-      # rule 1: continuation, the repeat — from the READ value
+    if values.value("v_sections_to_draft").positive? &&
+       values.value("bare_claims").zero? && values.value("unreferenced").zero? &&
+       values.value("dual_arm_claims").zero? && values.value("under_parented").zero?
+      # I66 continuous-acceptance §G6 RULE 0 (§S2.5): the loop yields before
+      # the repeat, the hand-offs and the termini — a scoped synthesis draft
+      # round is minted, silent, the quest active, no marker.
+      assert_equal :entered, verdict, "#{label}: rule 0 enters the section loop"
+      assert_equal "section-loop", exit_kind, "#{label}: the loop's entry row"
+      assert_equal "synthesis", conn[:phases].where(quest_id: quest_id)
+                                   .order(Sequel.desc(:id)).first[:kind],
+                   "#{label}: the scoped draft round is minted"
+      assert_empty marker_of(boundary_phase_id), "#{label}: the loop entry is silent (a route is not a stop)"
+      assert_equal "active", conn[:quests].where(id: quest_id).get(:state), "#{label}: the loop entry never pauses"
+    elsif own.positive?
+      # rule 1: continuation, the repeat — from the READ value (own > 0 with
+      # NOTHING draftable: rule 0 owns the draftable case, I66 §G6)
       assert_equal :entered, verdict, "#{label}: own=#{own} repeats"
       assert_equal exit_kind, "#{from}-repeat", "#{label}: the repeat row's exit"
       assert_empty marker_of(boundary_phase_id), "#{label}: the repeat is silent (a route is not a stop)"
@@ -681,10 +704,23 @@ class StopDialWalkerTest < Minitest::Test
 
     # §S3.4: the terminus — (synthesis | paused), the exit label, the
     # marker's rule_id — is identical across the three θ values.
+    # I66 continuous-acceptance §G6 re-aim (rule 0, §S2.5): the trace ends at
+    # its FIRST synthesis mint — now possibly the loop's scoped draft round.
+    # WHICH path closes a section's questions is θ-shaped (a repeat removes
+    # the atoms feeding ITS band's queue), so a rule-0 end is lawful on one
+    # θ's path and not another's; the laws kept: (i) every end is one of the
+    # two lawful tuples — the loop entry [:entered, "section-loop", nil] or
+    # the θ-invariant stop-dial terminus (asserted per-boundary, θ-invariant,
+    # by the arm-(a) proof in continuous_acceptance_walker_test.rb); (ii)
+    # traces that reach the stop-dial terminus still end identically across θ.
     termini.each do |(from, shape, stop), by_theta|
-      values = by_theta.values.uniq
-      assert_equal 1, values.size,
-                   "the terminus differs by θ for #{from} [#{shape.join('+')}] #{stop}: #{by_theta.inspect}"
+      loop_ends, terminus_ends = by_theta.values.partition { |t| t[1] == "section-loop" }
+      loop_ends.each do |t|
+        assert_equal [:entered, "section-loop", nil], t,
+                     "#{from} [#{shape.join('+')}] #{stop}: a rule-0 end is the loop entry"
+      end
+      assert_operator terminus_ends.uniq.size, :<=, 1,
+                      "the stop-dial terminus differs by θ for #{from} [#{shape.join('+')}] #{stop}: #{by_theta.inspect}"
     end
 
     # §S3.6(b), over every cell this sweep matched: the shadowed block
@@ -800,10 +836,19 @@ class StopDialWalkerTest < Minitest::Test
       end
     end
     termini.each do |(shape, build, stop), by_theta|
-      values = by_theta.values.uniq
-      assert_equal 1, values.size,
-                   "the terminus differs by θ for trace [#{shape.join('+')}] #{build} #{stop}: #{by_theta.inspect}"
-      refute_includes %i[quest_done stopped], values.first[0],
+      # I66 continuous-acceptance §G6 re-aim (rule 0, §S2.5): the same law as
+      # the band traces — the first synthesis mint may lawfully be the loop's
+      # draft round on one θ's path (its repeat closed a section's questions)
+      # and not another's; the loop-entry tuple is invariant in form, and the
+      # traces reaching the stop-dial terminus remain θ-invariant.
+      loop_ends, terminus_ends = by_theta.values.partition { |t| t[1] == "section-loop" }
+      loop_ends.each do |t|
+        assert_equal [:entered, "section-loop", nil], t,
+                     "trace [#{shape.join('+')}] #{build} #{stop}: a rule-0 end is the loop entry"
+      end
+      assert_operator terminus_ends.uniq.size, :<=, 1,
+                      "the stop-dial terminus differs by θ for trace [#{shape.join('+')}] #{build} #{stop}: #{by_theta.inspect}"
+      refute_includes %i[quest_done stopped], by_theta.values.map(&:first).uniq,
                       "the trace [#{shape.join('+')}] #{build} #{stop} never quest-done or stopped"
     end
     bad = @matched_ordinals.compact.select { |o| SHADOWED_ORDINALS.cover?(o) }
@@ -819,20 +864,20 @@ class StopDialWalkerTest < Minitest::Test
     # decompose × {} × {unbuilt only, unmined only} × both stops × every θ (12)
     STOPS.each do |stop|
       THETAS.each do |theta|
-        # unbuilt only: chapter 1 active with no signal, nothing unmined → row 48
+        # unbuilt only: chapter 1 active with no signal, nothing unmined → row 52 (I66 §G6: 48 +4)
         user_id, quest_id, boundary, _atoms = mint_walker_quest("decompose", [])
         conn.transaction(savepoint: true) do
           conn[:quests].where(id: quest_id).update(theta: theta, stop: stop)
           dry = @runner.preview_boundary(quest_id: quest_id, event: "phase_complete")
           @matched_ordinals << dry.dig(:transition, :ordinal)
-          assert_equal 48, dry.dig(:transition, :ordinal),
-                       "unbuilt only → D4's coverage row (48), θ=#{theta} #{stop}"
+          assert_equal 52, dry.dig(:transition, :ordinal),
+                       "unbuilt only → D4's coverage row (52), θ=#{theta} #{stop}"
           assert_equal "v_unbuilt_chapters > 0", conn[:phase_transitions].where(ordinal: dry.dig(:transition, :ordinal)).get(:guard)
           @cells += 1
           raise Sequel::Rollback
         end
         count += 1
-        # unmined only: chapter 1 declared built, one staged unmined source → row 47
+        # unmined only: chapter 1 declared built, one staged unmined source → row 51 (I66 §G6: 47 +4)
         user_id, quest_id, boundary, _atoms = mint_walker_quest("decompose", [], build: :clean)
         OrchestratorFixtures.mint_source(conn, user_id: user_id, quest_id: quest_id,
                                          snapshot: "the slice's unmined bytes")
@@ -840,8 +885,8 @@ class StopDialWalkerTest < Minitest::Test
           conn[:quests].where(id: quest_id).update(theta: theta, stop: stop)
           dry = @runner.preview_boundary(quest_id: quest_id, event: "phase_complete")
           @matched_ordinals << dry.dig(:transition, :ordinal)
-          assert_equal 47, dry.dig(:transition, :ordinal),
-                       "unmined only → D4's DR-29 row (47), θ=#{theta} #{stop}"
+          assert_equal 51, dry.dig(:transition, :ordinal),
+                       "unmined only → D4's DR-29 row (51), θ=#{theta} #{stop}"
           assert_equal "v_decompose_remaining > 0", conn[:phase_transitions].where(ordinal: dry.dig(:transition, :ordinal)).get(:guard)
           @cells += 1
           raise Sequel::Rollback
@@ -1303,9 +1348,10 @@ class StopDialWalkerTest < Minitest::Test
 
   def test_the_shadowed_block_and_the_retired_rows_never_fire
     # the three probes, per θ (I57 §S3.6b): (i) nothing owed + an unmined
-    # source → the LIVE loop row 47; (ii) nothing owed, built → the TERMINI
-    # 49–51, never a hand-off; (iii) owed + an unmined source → a hand-off
-    # 40–45 (the finding's fix). Rows 53–56 never fire in ANY walked cell.
+    # source → the LIVE loop row 51 (I66 §G6: 47 +4); (ii) nothing owed, built
+    # → the TERMINI 53–55, never a hand-off; (iii) owed + an unmined source →
+    # a hand-off 45–49 (the finding's fix). Rows 57–60 (I66 §G6) never fire
+    # in ANY walked cell.
     THETAS.each do |theta|
       # probe (i): nothing owed + an unmined source → the LIVE loop row
       user_id, quest_id, boundary, _atoms = mint_walker_quest("decompose", [], build: :clean)
@@ -1316,10 +1362,10 @@ class StopDialWalkerTest < Minitest::Test
         dry = @runner.preview_boundary(quest_id: quest_id, event: "phase_complete")
         ordinal = dry.dig(:transition, :ordinal)
         @matched_ordinals << ordinal
-        assert_equal [47, "counter-exit", "decompose"],
+        assert_equal [51, "counter-exit", "decompose"],
                      [ordinal, conn[:phase_transitions].where(ordinal: ordinal).get(:phase_kind_exit),
                       dry.dig(:transition, :to_phase)],
-                     "θ=#{theta}: work remaining loops the build through the LIVE loop row 47"
+                     "θ=#{theta}: work remaining loops the build through the LIVE loop row 51 (I66 §G6: 47 +4)"
         refute SHADOWED_ORDINALS.cover?(ordinal), "θ=#{theta}: the shadowed block never fires"
         verdict = @runner.evaluate_boundary(
           quest: conn[:quests].where(id: quest_id).first,
@@ -1345,7 +1391,7 @@ class StopDialWalkerTest < Minitest::Test
                           "θ=#{theta} #{stop}: nothing owed and built reaches a TERMINUS"
           refute_equal "autonomy-handoff", row[:phase_kind_exit],
                        "θ=#{theta} #{stop}: the base's probe expected a hand-off here — I57 routes to the termini"
-          assert_operator ordinal, :>, 48, "θ=#{theta} #{stop}: the terminus row is 49–51, never a hand-off"
+          assert_operator ordinal, :>, 52, "θ=#{theta} #{stop}: the terminus row is 53–55 (I66 §G6: 49–51 +4), never a hand-off"
           refute SHADOWED_ORDINALS.cover?(ordinal), "θ=#{theta}: the shadowed block never fires"
           @cells += 1
           raise Sequel::Rollback
@@ -1365,7 +1411,7 @@ class StopDialWalkerTest < Minitest::Test
                      "θ=#{theta}: owed + unmined hands off — the base's probe expected the loop row here"
         assert_equal Kquest::Queries::Theta.new(conn: conn).band(theta).fetch(:kind),
                      row[:to_phase], "θ=#{theta}: the band θ selects"
-        assert_operator ordinal, :<=, 45, "θ=#{theta}: the hand-off rows are 40–45"
+        assert_operator ordinal, :<=, 49, "θ=#{theta}: the hand-off rows are 45–49 (I66 §G6: 40–45, the explore one deleted)"
         refute SHADOWED_ORDINALS.cover?(ordinal), "θ=#{theta}: the shadowed block never fires"
         @cells += 1
         raise Sequel::Rollback
@@ -1375,7 +1421,7 @@ class StopDialWalkerTest < Minitest::Test
     # this test's own matched ordinals: the shadowed block never fired here.
     assert_operator @matched_ordinals.compact.size, :>=, 12, "the probes matched real rows"
     bad = @matched_ordinals.compact.select { |o| SHADOWED_ORDINALS.cover?(o) }
-    assert_empty bad, "the shadowed block (53–56) fired: #{bad.inspect}"
+    assert_empty bad, "the shadowed block (57–60, I66 §G6) fired: #{bad.inspect}"
   end
 end
 

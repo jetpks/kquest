@@ -62,10 +62,16 @@ class SynthesisTaskTextTest < Minitest::Test
   # finding — the correct refusal used to land only after the attempt could
   # no longer be saved). Every earlier clause is byte-identical.
   def test_the_text_carries_the_finish_condition
+    # I66 continuous-acceptance §G6 re-aim (R8): the finish condition is now
+    # the UNSCOPED round's — the clause names the ACCEPTED set as what binds
+    # and forbids drafting to fill; the bytes are the amended instrument's.
     assert_includes @text,
-                    "FINISH CONDITION: this phase ENDS only with a STANDING BOUND version — " \
-                    "report_draft each section, then report_bind, and only then end with " \
-                    "your summary; a text-only ending before a version is bound is refused in-turn.",
+                    "UNSCOPED ROUND (no section block) — FINISH CONDITION: this phase ENDS only " \
+                    "with a STANDING BOUND version — report_bind binds the ACCEPTED set (the " \
+                    "sections accepted in their own rounds; a drafted section binds never), " \
+                    "and only then end with your summary; do not draft here to fill — a " \
+                    "section whose questions are still open is the labelled frontier; a " \
+                    "text-only ending before a version is bound is refused in-turn.",
                     "the finish sentence rides after the closing clause"
   end
 

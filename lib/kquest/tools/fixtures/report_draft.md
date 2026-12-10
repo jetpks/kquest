@@ -64,3 +64,11 @@ REFUSAL: SECTION-ACCEPTED: section %{section} "%{title}" is accepted at revision
 ```
 
 EVIDENCE: I64 section-review §G4 (acceptance is binding on the write — D10); BRIEF §6 L12
+
+### refusal: section-draft-required
+
+```
+REFUSAL: SECTION-DRAFT-REQUIRED: this round drafts section %{section} "%{title}" and it carries no deliverable yet — write it (report_draft section:"%{section}" deliverable:<the prose that binds, every material claim cited [^n]> working:<the working container>), then end with a short summary; never report_bind in a section round — the accepted set binds at the quest's terminus
+```
+
+EVIDENCE: I66 continuous-acceptance §G4 (ruling R5); notes/note-20261207T0018Z-theta-question-tree-and-the-accept-ladder.md §2.7

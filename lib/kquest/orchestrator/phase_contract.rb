@@ -108,6 +108,18 @@ module Kquest
 
         if @phase&.fetch(:kind) == "synthesis" &&
            !repair_runner.standing_bound_version?(quest_id: quest_id)
+          # I66 §S2 (R5) — a SCOPED synthesis round ends with its section's
+          # DRAFT; the UNSCOPED round keeps I56's refusal byte-identical.
+          state = section_review_state
+          scoped = scoped_section_review?(state) ? section_cell(state["section"]) : nil
+          if scoped_section_review?(state)
+            # a scoped round WITH its deliverable ends on the draft (the zeros arm below, as landed)
+            return nil if scoped && scoped[:deliverable]
+
+            return Kquest::Tools::Texts.refusal("report_draft", "section-draft-required",
+                                                section: state["section"],
+                                                title: scoped ? scoped[:title] : "?")
+          end
           return Kquest::Tools::Texts.refusal("report_bind", "finish-requires-bound-version")
         end
 
@@ -229,6 +241,9 @@ module Kquest
 
         cell = section_cell(state["section"])
         row = cell && cell[:row_id] && @conn[:section_drafts].where(id: cell[:row_id]).first
+        if @phase.fetch(:kind) == "synthesis" && cell && row.nil?
+          return scoped_draft_block(cell) # I66 §S2 — the band boundary's DRAFT round
+        end
         return nil unless cell && row
 
         if @phase.fetch(:kind) == "verification"
@@ -269,6 +284,49 @@ module Kquest
                  "kinds rival, intent, prose, consistency (citation and warrant are the " \
                  "machine's)"
         lines.join("\n")
+      end
+
+      # I66 §S2 (R1/R5/R8) — the DRAFT round's block: the section's intent,
+      # its closed questions and the graph's claims for them (the report is
+      # written FROM the graph); the round writes exactly this section.
+      DRAFT_CAP = 20
+
+      def scoped_draft_block(cell)
+        outline = Kquest::Queries::ContractedOutline.new(conn: @conn).call(quest_id: quest_id)
+        prefix = "#{cell[:address]}."
+        cells = outline[:sections].select do |c|
+          c[:kind] == "question" && (c[:address] == cell[:address] || c[:address].start_with?(prefix))
+        end
+        questions = cells.flat_map { |c| c[:chain] }.uniq { |q| q[:question_seq] }
+        lines = [
+          "SECTION TO DRAFT: #{cell[:address]} \"#{cell[:title]}\"#{alias_of(cell)} — its questions' " \
+          "paths have terminated; this round writes exactly this section (report_draft " \
+          "section:\"#{cell[:address]}\" deliverable:<the prose that binds, every material claim " \
+          "cited [^n]> working:<the working container>), then ends with a short summary — never " \
+          "report_bind here (the accepted set binds at the quest's terminus); its review follows " \
+          "in the next round.",
+          "INTENT: #{intent_of(cell)}",
+          "QUESTIONS (the section's, all closed): #{questions.first(DRAFT_CAP).map { |q| "Q#{q[:question_seq]}" }.join(', ')}",
+          "THE GRAPH'S CLAIMS FOR THEM (cite by K<n> — the section's warrant): #{section_claims(questions)}"
+        ]
+        lines.join("\n")
+      end
+
+      def section_claims(questions)
+        seqs = questions.map { |q| q[:question_seq] }
+        ids = seqs.empty? ? [] : @conn[:v_question].where(quest_id: quest_id, question_seq: seqs)
+                                                 .select_map(:claim_id).compact
+        return "none" if ids.empty?
+
+        grades = Kquest::Queries::ClaimGrade.new(conn: @conn).rows(quest_id: quest_id)
+                                            .to_h { |g| [g[:claim_id], g] }
+        cells = ids.filter_map { |id| g = grades[id]; g && "K#{g[:quest_seq]} (#{g[:grade]})" }.uniq
+        return "none" if cells.empty?
+
+        shown = cells.first(DRAFT_CAP)
+        listed = shown.join(", ")
+        listed += " (+#{cells.size - shown.size} more)" if cells.size > shown.size
+        listed
       end
 
       def scoped_synthesis_block(state, cell, row)

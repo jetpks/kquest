@@ -211,7 +211,9 @@ class BuildReturnTest < Minitest::Test
                    "#{theta}: θ's own band is entered — never decompose"
       assert_equal "autonomy-handoff", exit_label(dry), "#{theta}: the hand-off's exit"
       assert_equal :green, dry.fetch(:verdict), "#{theta}: the preview's verdict"
-      assert_operator matched_ordinal(dry), :<=, 42, "#{theta}: a re-guarded θ hand-off fired"
+      # I66 continuous-acceptance §G6 re-aim: the hand-off rows 40–42 → 45–47
+      # (the decompose band-entry row joins at 44, R0)
+      assert_operator matched_ordinal(dry), :<=, 47, "#{theta}: a re-guarded θ hand-off fired"
 
       assert_equal :entered, boundary(spawner)
       assert_equal 1, minted(band), "#{theta}: the band round is minted"
@@ -226,7 +228,9 @@ class BuildReturnTest < Minitest::Test
   # ── §S4.2 θ's own band empty, another owed — the θ-free rows ─────────
 
   def test_the_theta_free_owed_band_rows_fire_in_the_tables_band_order
-    # θ=balanced, settle empty, the depth side owes a LINE → corroborate (44)
+    # θ=balanced, settle empty, the depth side owes a LINE → corroborate (49;
+    # I66 continuous-acceptance §G6 re-aim: was 44 — the five band-entry rows
+    # joined and R7's deletion absorbed one)
     reset_graph!
     dial(theta: "balanced", stop: "scope-complete")
     spawner = plant("decompose", at: Time.now - 300)
@@ -238,7 +242,7 @@ class BuildReturnTest < Minitest::Test
     assert_operator guard_value("v_corroborate_queue"), :>, 0, "the line is owed"
     dry = preview
     assert_equal "corroborate", dry.fetch(:transition).fetch(:to_phase)
-    assert_equal 44, matched_ordinal(dry), "the θ-free corroborate row"
+    assert_equal 49, matched_ordinal(dry), "the θ-free corroborate row (I66 §G6: 44 → 49)"
     assert_equal :entered, boundary(spawner)
     assert_empty stop_marker_of(spawner), "every route is silent"
 
@@ -264,11 +268,11 @@ class BuildReturnTest < Minitest::Test
     assert_equal 1, guard_value("v_explore_queue"), "and explore — explore ⊆ settle's needs"
     dry = preview
     assert_equal "settle", dry.fetch(:transition).fetch(:to_phase)
-    assert_equal 40, matched_ordinal(dry), "θ=balanced: the owed settle side is entered via the hand-off"
+    assert_equal 45, matched_ordinal(dry), "θ=balanced: the owed settle side is entered via the hand-off (I66 §G6: 40 → 45)"
     assert_equal :entered, boundary(spawner)
 
-    # θ=breadth with a filed untouched question: breadth's OWN hand-off (42)
-    # fires explore — the band the filed-untouched work names
+    # θ=breadth with a filed untouched question: breadth's OWN hand-off (47;
+    # I66 §G6: was 42) fires explore — the band the filed-untouched work names
     reset_graph!
     dial(theta: "breadth", stop: "scope-complete")
     spawner = plant("decompose", at: Time.now - 300)
@@ -279,7 +283,7 @@ class BuildReturnTest < Minitest::Test
     assert_equal 1, guard_value("v_explore_queue")
     dry = preview
     assert_equal "explore", dry.fetch(:transition).fetch(:to_phase)
-    assert_equal 42, matched_ordinal(dry), "θ=breadth: the filed untouched work enters the breadth band"
+    assert_equal 47, matched_ordinal(dry), "θ=breadth: the filed untouched work enters the breadth band (I66 §G6: 42 → 47)"
     assert_equal :entered, boundary(spawner)
 
     # the nothing-owed twin (a fresh plant with the question closed):
@@ -295,12 +299,19 @@ class BuildReturnTest < Minitest::Test
     conn[:frontier_entries].where(id: q[:id]).update(
       state: "closed", closed_at: Time.now, closure_type: "fetch"
     )
+    # I66 continuous-acceptance (R0): the closed question is a DRAFTABLE
+    # section — the loop yields BEFORE the terminus. The twin's law (the
+    # terminus one boundary sooner) reads AFTER the loop's work: the draft
+    # row exists, so nothing is draftable and the terminus fires.
+    conn[:section_drafts].insert(user_id: @user_id, quest_id: @quest_id,
+                                 section_question_id: q[:id],
+                                 deliverable: "the drafted prose of the section.", revision: 1)
     fresh_runner
     assert_equal 0, guard_value("v_explore_queue"), "the closed question owes nothing"
     dry = preview
     assert_equal "synthesis", dry.fetch(:transition).fetch(:to_phase),
                  "nothing owed → the terminus, never an empty band round"
-    assert_equal 50, matched_ordinal(dry), "the decompose queue-drained terminus"
+    assert_equal 54, matched_ordinal(dry), "the decompose queue-drained terminus (I66 §G6: 50 → 54)"
     assert_equal :entered, boundary(spawner)
 
     # θ=depth with only filed untouched questions: θ hand-off 41 fires FIRST
@@ -315,10 +326,10 @@ class BuildReturnTest < Minitest::Test
     assert_equal 1, guard_value("v_corroborate_queue"), "corroborate ⊇ settle — θ's own band owes"
     dry = preview
     assert_equal "corroborate", dry.fetch(:transition).fetch(:to_phase)
-    assert_equal 41, matched_ordinal(dry), "θ's hand-off fires before the θ-free rows"
+    assert_equal 46, matched_ordinal(dry), "θ's hand-off fires before the θ-free rows (I66 §G6: 41 → 46)"
     assert_equal :entered, boundary(spawner)
 
-    # θ=breadth with only a filed WORKED question: explore = 0, settle > 0 → settle (43)
+    # θ=breadth with only a filed WORKED question: explore = 0, settle > 0 → settle (48; I66 §G6: 43 → 48)
     reset_graph!
     dial(theta: "breadth", stop: "scope-complete")
     spawner = plant("decompose", at: Time.now - 300)
@@ -330,7 +341,7 @@ class BuildReturnTest < Minitest::Test
     assert_equal 0, guard_value("v_explore_queue"), "a worked question is off the breadth queue"
     dry = preview
     assert_equal "settle", dry.fetch(:transition).fetch(:to_phase)
-    assert_equal 43, matched_ordinal(dry), "the θ-free settle row — breadth's hand-off is empty"
+    assert_equal 48, matched_ordinal(dry), "the θ-free settle row — breadth's hand-off is empty (I66 §G6: 43 → 48)"
     assert_equal :entered, boundary(spawner)
     assert_empty stop_marker_of(spawner)
   end
@@ -477,7 +488,7 @@ class BuildReturnTest < Minitest::Test
     fresh_runner
     dry = preview
     assert_equal "queue-drained-exit", exit_label(dry), "the rejected rows freed the terminus"
-    assert_equal 50, matched_ordinal(dry)
+    assert_equal 54, matched_ordinal(dry) # I66 §G6 re-aim: 50 → 54
     assert_equal :entered, boundary(spawner)
     assert_equal 1, minted("synthesis")
     assert_equal "staged-wait", stop_marker_of(spawner)["rule_id"],
@@ -552,7 +563,7 @@ class BuildReturnTest < Minitest::Test
     refute SHADOWED.cover?(matched_ordinal(dry)), "the shadowed block never fires for the finding's shape"
     assert_equal :entered, boundary(spawner)
 
-    # nothing owed + unmined → the LIVE loop row 47, never 53
+    # nothing owed + unmined → the LIVE loop row 51, never 57 (I66 §G6)
     reset_graph!
     dial(theta: "depth", stop: "scope-complete")
     spawner = plant("decompose", at: Time.now - 300)
@@ -560,18 +571,18 @@ class BuildReturnTest < Minitest::Test
     unmined_source
     fresh_runner
     dry = preview
-    assert_equal 47, matched_ordinal(dry), "the LIVE loop row"
+    assert_equal 51, matched_ordinal(dry), "the LIVE loop row (I66 §G6 re-aim: 47 → 51)"
     refute SHADOWED.cover?(matched_ordinal(dry))
     assert_equal :entered, boundary(spawner)
 
-    # nothing owed, built → the termini 49–51
+    # nothing owed, built → the termini 53–55 (I66 §G6)
     reset_graph!
     dial(theta: "breadth", stop: "scope-complete")
     spawner = plant("decompose", at: Time.now - 300)
     declare_built(chapter(position: 1), phase_id: spawner)
     fresh_runner
     dry = preview
-    assert_equal 50, matched_ordinal(dry)
+    assert_equal 54, matched_ordinal(dry) # I66 §G6 re-aim: 50 → 54
     assert_equal :entered, boundary(spawner)
 
     assert_empty conn[:quest_lifecycle_events]
@@ -583,7 +594,7 @@ class BuildReturnTest < Minitest::Test
   BANDS = %w[settle corroborate explore survey].freeze
   BAND_QUEUES = {"settle" => "v_settle_queue", "corroborate" => "v_corroborate_queue",
                  "explore" => "v_explore_queue", "survey" => "v_survey_queue"}.freeze
-  SHADOWED = (53..56).freeze
+  SHADOWED = (57..60).freeze # I66 continuous-acceptance §G6 re-aim: was (53..56)
 
   # The owed corroborate LINE (corroborate_phase_test's shape): an accumulation
   # claim under the active chapter derived from two terminal, anchored parents

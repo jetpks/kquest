@@ -63,7 +63,9 @@ class CoverageRowsTest < Minitest::Test
     coverage = rows.find { |r| r[:guard] == COVERAGE_GUARD }
     refute_nil dr29, "DR-29's unmined backstop"
     refute_nil coverage, "the coverage row — ONE, θ-free (the base's mode split is gone)"
-    assert_equal [47, 48], [dr29[:ordinal], coverage[:ordinal]],
+    # I66 continuous-acceptance §G6 re-aim: [47, 48] → [51, 52] (+4 across the
+    # 46–75 span: the five band entries joined, R7's deletion absorbed one)
+    assert_equal [51, 52], [dr29[:ordinal], coverage[:ordinal]],
                  "the loop follows the hand-offs and the owed rows (I57 §S1.3: the loop is the last resort)"
     assert_equal REPEAT, shape(dr29)
     assert_equal REPEAT, shape(coverage)
@@ -74,38 +76,53 @@ class CoverageRowsTest < Minitest::Test
      coverage => /bare_claims|unreferenced|dual_arm_claims/}.each do |row, zeros|
       refute_match(zeros, row[:guard], "no zeros clause — the boundary's sweep owns the zeros for decompose")
     end
-    assert_equal [40, 41, 42], [row_at(40), row_at(41), row_at(42)].map { |r| r[:ordinal] },
+    # I66 continuous-acceptance §G6 re-aim: the θ hand-offs [40, 41, 42] →
+    # [45, 46, 47] (the decompose band-entry row joins at 44, +5)
+    assert_equal [45, 46, 47], [row_at(45), row_at(46), row_at(47)].map { |r| r[:ordinal] },
                  "the three θ hand-offs precede the loop rows"
-    assert_equal %w[settle corroborate explore], [40, 41, 42].map { |o| row_at(o)[:to_phase] },
+    assert_equal %w[settle corroborate explore], [45, 46, 47].map { |o| row_at(o)[:to_phase] },
                  "balanced → settle, depth → corroborate, breadth → explore"
     assert_equal ["quest_theta = balanced AND v_settle_queue > 0",
                   "quest_theta = depth AND v_corroborate_queue > 0",
                   "quest_theta = breadth AND v_explore_queue > 0"],
-                 [40, 41, 42].map { |o| row_at(o)[:guard] },
+                 [45, 46, 47].map { |o| row_at(o)[:guard] },
                  "I57: the hand-offs carry I47's band hand-offs' conjunct — θ's own band is entered only when it owes work"
-    [40, 41, 42].each { |o| assert_equal "autonomy-handoff", row_at(o)[:phase_kind_exit] }
-    assert_equal %w[settle corroborate explore], [43, 44, 45].map { |o| row_at(o)[:to_phase] },
-                 "the three θ-free owed-band rows follow, in the table's band order"
-    assert_equal ["v_settle_queue > 0", "v_corroborate_queue > 0", "v_explore_queue > 0"],
-                 [43, 44, 45].map { |o| row_at(o)[:guard] }
-    [43, 44, 45].each { |o| assert_equal "autonomy-handoff", row_at(o)[:phase_kind_exit] }
+    [45, 46, 47].each { |o| assert_equal "autonomy-handoff", row_at(o)[:phase_kind_exit] }
+    # I66 continuous-acceptance §G6 re-aim (R7): [43, 44, 45] → [48, 49] — the
+    # θ-free EXPLORE owed-band row is DELETED (the digest's [47, 48, 49]
+    # bracket predates the R7 deletion; the mechanical map is authoritative):
+    # two θ-free owed rows remain, in the table's band order.
+    assert_equal %w[settle corroborate], [48, 49].map { |o| row_at(o)[:to_phase] },
+                 "the θ-free owed-band rows follow (settle, corroborate — R7 deleted the explore one)"
+    assert_equal ["v_settle_queue > 0", "v_corroborate_queue > 0"],
+                 [48, 49].map { |o| row_at(o)[:guard] }
+    [48, 49].each { |o| assert_equal "autonomy-handoff", row_at(o)[:phase_kind_exit] }
+    assert_empty [row_at(50)].select { |r| r[:guard] == "v_explore_queue > 0" },
+                 "R7: no θ-free explore owed-band row survives"
     assert_equal ["quest_stop = churn AND v_survey_queue > 0", "survey", "map-promote"],
-                 [row_at(46)[:guard], row_at(46)[:to_phase], row_at(46)[:phase_kind_exit]],
-                 "churn's map-promote precedes the loop rows (I56's rule 3 at the decompose boundary)"
+                 [row_at(50)[:guard], row_at(50)[:to_phase], row_at(50)[:phase_kind_exit]],
+                 "churn's map-promote precedes the loop rows (I56's rule 3 at the decompose boundary; I66 §G6 re-aim: 46 → 50)"
   end
 
   def test_the_table_closes_with_the_wildcards_and_the_loop_rows_are_the_only_ones
-    assert_equal 102, rows.size # I64 re-aim: 88 → 95; I65 §G6 re-aim: 95 → 102 (the seven ladder rows join)
-    assert_equal %w[decompose budget_exhausted paused], rows[51].values_at(:from_phase, :event, :to_phase),
+    # I66 §G6 re-aim: 102 → 108 (the seven section-loop rows join, R7's row leaves)
+    assert_equal 108, rows.size
+    # I66 §G6 re-aim: old live 52 (the budget checkpoint) → 56
+    assert_equal %w[decompose budget_exhausted paused], rows[55].values_at(:from_phase, :event, :to_phase),
                  "the build's budget checkpoint follows the termini (I56 re-guarded it; I57 moved the termini above it)"
-    assert_equal %w[any-phase graph_invalid remediate], rows[94].values_at(:from_phase, :event, :to_phase) # I64: rows[80] → rows[87]; I65 §G6: rows[87] → rows[94]
-    assert_equal %w[any-phase any-phase any-phase any-phase any-phase any-work-phase any-finisher-phase any-work-phase],
-                 rows.last(8).map { |r| r[:from_phase] }, "ordinals 95..102 are the wildcard block (I65 §G6: 88..95 → 95..102)"
+    # I66 §G6 re-aim: rows[94] → rows[99] (the route row leads the wildcard block at 100)
+    assert_equal %w[any-phase graph_invalid remediate], rows[99].values_at(:from_phase, :event, :to_phase) # I64: rows[80] → rows[87]; I65 §G6: rows[87] → rows[94]; I66 §G6: rows[94] → rows[99]
+    # I66 §G6 re-aim: the wildcard block 95..102 → 100..108 and GAINS the
+    # crossing split (any-finisher-phase, R4)
+    assert_equal %w[any-phase any-phase any-phase any-phase any-phase any-work-phase any-finisher-phase any-finisher-phase any-work-phase],
+                 rows.last(9).map { |r| r[:from_phase] }, "ordinals 100..108 are the wildcard block (I65 §G6: 88..95 → 95..102; I66 §G6: 95..102 → 100..108)"
     coverage = rows.select { |r| r[:from_phase] == "decompose" && r[:guard] == "v_unbuilt_chapters > 0" }
-    assert_equal [48], coverage.map { |r| r[:ordinal] },
+    # I66 §G6 re-aim: 48 → 52
+    assert_equal [52], coverage.map { |r| r[:ordinal] },
                  "exactly ONE decompose row whose guard IS the counter — the loop row (BRIEF §6 L3)"
     returns = rows.select { |r| r[:guard].include?("v_unbuilt_chapters") && r[:from_phase] != "decompose" }
-    assert_equal [8, 17, 26, 35], returns.map { |r| r[:ordinal] },
+    # I66 §G6 re-aim: [8, 17, 26, 35] → [9, 19, 29, 39]
+    assert_equal [9, 19, 29, 39], returns.map { |r| r[:ordinal] },
                  "the four build-return rows carry the counter as a disjunct: Q = 0 ∧ (unbuilt ∨ unmined)"
     returns.each do |r|
       assert_equal ["decompose", "counter-exit"], [r[:to_phase], r[:phase_kind_exit]],

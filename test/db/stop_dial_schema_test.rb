@@ -84,13 +84,15 @@ class StopDialSchemaTest < Minitest::Test
     live = labels("ck_phase_transitions_phase_kind_exit", "phase_transitions")
     # I64 section-review re-aim: 30 → 37 — the accept loop's seven labels
     # append after the lane's two. I65 ladder-assembly re-aim: 37 → 44 — the
-    # accept ladder's seven append after the loop's.
-    assert_equal 44, live.size, "the base's 28 + map-empty-exit + staged-wait + the seven loop labels + the seven ladder labels"
+    # accept ladder's seven append after the loop's. I66 continuous-acceptance
+    # §G6 re-aim: 44 → 45 — the ONE new label `section-loop` appends last (R2).
+    assert_equal 45, live.size, "the base's 28 + map-empty-exit + staged-wait + the seven loop labels + the seven ladder labels + section-loop"
     assert_equal EXIT_28, live.first(28), "every earlier discipline survives, in its landed order"
     assert_equal I47_LABELS, live[26, 2], "I47's two, in their landed order (the lane's two follow)"
     assert_equal LANE_LABELS, live[28, 2], "I56's two, in their landed place"
     assert_equal LOOP_LABELS, live[30, 7], "I64's seven, in their landed place"
-    assert_equal LADDER_LABELS, live.last(7), "I65's seven appended last — a CHECK is widened, never narrowed"
+    assert_equal LADDER_LABELS, live[37, 7], "I65's seven stay in their landed place (I66's label joins after)"
+    assert_equal %w[section-loop], live.last(1), "I66's ONE label appends last — a CHECK is widened, never narrowed"
   end
 
   def test_a_label_outside_the_widened_check_is_refused
@@ -111,8 +113,8 @@ class StopDialSchemaTest < Minitest::Test
       assert_match(/\d+ transition row\(s\) carry map-empty-exit or staged-wait/, error.message)
       raise Sequel::Rollback
     end
-    assert_equal 44, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
-                 "the refusal drops nothing — atomic" # I64 re-aim 30 → 37; I65 re-aim 37 → 44
+    assert_equal 45, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
+                 "the refusal drops nothing — atomic" # I64 re-aim 30 → 37; I65 re-aim 37 → 44; I66 §G6 re-aim 44 → 45
   end
 
   def test_the_down_restores_the_28_label_check_byte_exactly_once_the_labels_are_gone
@@ -123,9 +125,9 @@ class StopDialSchemaTest < Minitest::Test
       # the data decision a rollback owes: the labelled rows are the
       # operator's to re-seed, so the restore proof clears them first —
       # I64's loop-labelled rows ride the same decision one widening later,
-      # and I65's ladder-labelled rows one after that (the 28-label CHECK
-      # cannot re-add over THEM)
-      conn[:phase_transitions].where(phase_kind_exit: LANE_LABELS + LOOP_LABELS + LADDER_LABELS).delete
+      # I65's ladder-labelled rows one after that, and I66's section-loop
+      # rows one after THAT (the 28-label CHECK cannot re-add over THEM)
+      conn[:phase_transitions].where(phase_kind_exit: LANE_LABELS + LOOP_LABELS + LADDER_LABELS + %w[section-loop]).delete
       conn.run(KquestStopDialExits::DDL_DOWN_REFUSAL) # zero rows → no refusal
       conn.run(KquestStopDialExits::DDL_DOWN)
       assert_equal base_def,
@@ -134,16 +136,17 @@ class StopDialSchemaTest < Minitest::Test
       assert_equal 28, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size
       raise Sequel::Rollback
     end
-    assert_equal 44, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
-                 "rolled back — the live DDL is untouched" # I64 re-aim 30 → 37; I65 re-aim 37 → 44
+    assert_equal 45, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
+                 "rolled back — the live DDL is untouched" # I64 re-aim 30 → 37; I65 re-aim 37 → 44; I66 §G6 re-aim 44 → 45
   end
 
   def test_the_up_re_widens_inside_the_rolled_back_transaction
     conn.transaction do
       # I64's loop-labelled rows ride the clear-first decision one widening
-      # later, and I65's ladder-labelled rows one after that (the stop-dial
-      # DOWN restores the 28-label CHECK, which cannot re-add over THEM)
-      conn[:phase_transitions].where(phase_kind_exit: LANE_LABELS + LOOP_LABELS + LADDER_LABELS).delete
+      # later, I65's ladder-labelled rows one after that, and I66's
+      # section-loop rows one after THAT (the stop-dial DOWN restores the
+      # 28-label CHECK, which cannot re-add over THEM)
+      conn[:phase_transitions].where(phase_kind_exit: LANE_LABELS + LOOP_LABELS + LADDER_LABELS + %w[section-loop]).delete
       conn.run(KquestStopDialExits::DDL_DOWN_REFUSAL)
       conn.run(KquestStopDialExits::DDL_DOWN)
       conn.run(KquestStopDialExits::DDL_UP)
@@ -234,8 +237,11 @@ class StopDialSchemaTest < Minitest::Test
     assert_includes sql, "('20261216090000_section_defects.rb'),",
                     "I64's section_defects migration is no longer the dump's LAST row — " \
                     "I65 `ladder-assembly` lands 48 after it"
-    assert_includes sql, "('20261217090000_ladder_assembly.rb');",
-                    "I65's ladder_assembly migration is the dump's LAST row"
+    assert_includes sql, "('20261217090000_ladder_assembly.rb'),",
+                    "I65's ladder_assembly migration is no longer the dump's LAST row — " \
+                    "I66 `continuous-acceptance` lands 49 after it (I66 §G6: the dump's last row → 49)"
+    assert_includes sql, "('20261218090000_section_loop.rb');",
+                    "I66's section_loop migration is the dump's LAST row"
     defn = constraint_def("ck_frontier_expansion_provenance", "frontier_entries")
     assert_match(/parent_id IS NULL\) AND \(chapter_id IS NOT NULL\).*expansion_reason ~ '\\S'/, defn,
                  "the root-filing arm: chapter SET with the all-set triple and a non-blank reason")

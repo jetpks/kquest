@@ -257,7 +257,8 @@ class ExploreSurveySchemaTest < Minitest::Test
   def test_the_i21_seed_rows_that_survive_are_four
     seeded = conn[:phase_transitions].where(Sequel.like(:evidence, "%design-law (I01/DR-26)%")).count
     assert_equal 4, seeded, "the surviving I21-cited rows"
-    assert_equal 102, conn[:phase_transitions].count, "the frozen 88-row table + the seven loop rows + the seven ladder rows (I57's +11; I64's +7; I65 §G6's +7)"
+    # I66 §G6 re-aim: 102 → 108 (the seven section-loop rows join, R7's row leaves)
+    assert_equal 108, conn[:phase_transitions].count, "the frozen 88-row table + the seven loop rows + the seven ladder rows + the seven section-loop rows − R7's deletion (I57's +11; I64's +7; I65 §G6's +7; I66 §G6's +6/−1)"
   end
 
   # A rollback PAST I47's widening of ck_phase_transitions_phase_kind_exit
@@ -272,7 +273,8 @@ class ExploreSurveySchemaTest < Minitest::Test
       assert_match(/not the seeded I30 rows|ck_phase_transitions_phase_kind_exit/, err.message)
       raise Sequel::Rollback
     end
-    assert_equal 102, conn[:phase_transitions].count, "no row deleted — the refusal is atomic" # I64: 88 → 95; I65 §G6: 95 → 102
+    # I66 §G6 re-aim: 102 → 108
+    assert_equal 108, conn[:phase_transitions].count, "no row deleted — the refusal is atomic" # I64: 88 → 95; I65 §G6: 95 → 102; I66 §G6: 102 → 108
     assert_equal 11, constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten.size,
                  "no DDL landed"
   end

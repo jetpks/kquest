@@ -236,12 +236,38 @@ class BudgetEnforcementTest < Minitest::Test
       phase_id = plant(quest, kind)
       web_calls(quest, 2, phase_id)
 
+      # I66 continuous-acceptance §G6 re-aim (R4/R12 — the crossing split):
+      # with NO standing bound version the finisher crossing routes to the
+      # round that binds the ACCEPTED set (row 106) — never an unbound pause.
+      # The operator is presented AFTER the bind: a version stands and the
+      # LANDED pause row (byte-identical, now 107) fires with ZERO pending.
       verdict = boundary(quest, phase_id)
+      assert_equal :entered, verdict, "#{kind}: the crossing binds the accepted set first (R4)"
+      bind = conn[:phases].where(quest_id: quest[:quest_id]).order(Sequel.desc(:id)).first
+      assert_equal "synthesis", bind[:kind], "#{kind}: the bind round"
+      session_id = conn[:sessions].insert(user_id: quest[:user_id], quest_id: quest[:quest_id],
+                                          phase_id: bind[:id], mode: "autonomous",
+                                          driver: "orchestrator", model: "m")
+      handle = IdentityFixtures.handle(:report)
+      conn[:report_versions].insert(
+        id: handle || SecureRandom.uuid, user_id: quest[:user_id], quest_id: quest[:quest_id],
+        version_seq: 1, standing: true, synthesis_phase_id: bind[:id],
+        synthesis_phase_kind: "synthesis", created_session_id: session_id, model: "m",
+        body_blob_key: IdentityFixtures.body_key(conn, quest_id: quest[:quest_id], report_handle: handle, version_seq: 1),
+        body_sha256: Digest::SHA256.hexdigest("the crossing's bound middle"),
+        quest_fingerprint: Digest::SHA256.hexdigest("the crossing's graph"),
+        bound_at: Time.now, binding_pass: "budget-crossing"
+      )
+      conn[:phases].where(id: bind[:id]).update(state: "complete", started_at: Time.now - 5,
+                                                ended_at: Time.now - 1)
+      verdict2 = boundary(quest, bind[:id])
 
-      assert_equal :paused, verdict
+      assert_equal :paused, verdict2
       assert_equal "paused", quest_row(quest[:quest_id])[:state]
       assert_match(/route: pause-and-present/,
                    lifecycle_notes(quest[:quest_id]).last, "a half-written report is preserved")
+      assert_empty conn[:phases].where(quest_id: quest[:quest_id], state: "pending").to_a,
+                   "R12: no pre-mint at the sweep-fired pause"
     end
   end
 

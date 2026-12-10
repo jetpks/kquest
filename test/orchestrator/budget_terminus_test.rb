@@ -140,7 +140,29 @@ class BudgetTerminusTest < Minitest::Test
       hard_budget!
       phase_id = crossing(kind)
 
-      assert_equal :paused, boundary(phase_id), "#{kind}: a half-written report is preserved"
+      # I66 continuous-acceptance §G6 re-aim (R4/R12 — the crossing split):
+      # no standing version → the crossing routes to the bind round (row 106);
+      # once the bind stands, the LANDED pause row fires (107, byte-identical).
+      assert_equal :entered, boundary(phase_id), "#{kind}: the crossing binds first (R4)"
+      bind = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:id)).first
+      assert_equal "synthesis", bind[:kind]
+      session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
+                                          phase_id: bind[:id], mode: "autonomous",
+                                          driver: "orchestrator", model: "m")
+      handle = IdentityFixtures.handle(:report)
+      conn[:report_versions].insert(
+        id: handle || SecureRandom.uuid, user_id: @user_id, quest_id: @quest_id,
+        version_seq: 1, standing: true, synthesis_phase_id: bind[:id],
+        synthesis_phase_kind: "synthesis", created_session_id: session_id, model: "m",
+        body_blob_key: IdentityFixtures.body_key(conn, quest_id: @quest_id, report_handle: handle, version_seq: 1),
+        body_sha256: Digest::SHA256.hexdigest("the terminus crossing's bound middle"),
+        quest_fingerprint: Digest::SHA256.hexdigest("the terminus crossing's graph"),
+        bound_at: Time.now, binding_pass: "terminus-crossing"
+      )
+      conn[:phases].where(id: bind[:id]).update(state: "complete", started_at: Time.now - 5,
+                                                ended_at: Time.now - 1)
+
+      assert_equal :paused, boundary(bind[:id]), "#{kind}: a half-written report is preserved"
       assert_equal "paused", quest_row[:state]
       refute_equal "complete", quest_row[:state]
     end

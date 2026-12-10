@@ -430,10 +430,16 @@ module Kquest
           signal_alert(quest, c)
         end
         if firing
-          return fire_event(quest, phase, config, values, firing.fetch(:event),
-                            rule_id: firing.fetch(:rule_id),
-                            rule_key: firing.fetch(:config_key),
-                            reason: firing.fetch(:reason))
+          # I66 §S2 (R11) — a crossing that interrupts a point the quest must
+          # RETURN to (a band boundary that is not a terminus exit, or a
+          # scoped round) writes the detour carrier on the sweep's bind round.
+          detour = loop_detour_for(quest, phase, read.fetch(:matched_row, nil), firing)
+          verdict = fire_event(quest, phase, config, values, firing.fetch(:event),
+                               rule_id: firing.fetch(:rule_id),
+                               rule_key: firing.fetch(:config_key),
+                               reason: firing.fetch(:reason))
+          attach_loop_detour!(detour, phase) if detour && verdict == :entered
+          return verdict
         end
 
         # (3) the transition table — the reader's match (first applicable row
@@ -458,8 +464,7 @@ module Kquest
       # reader's own precondition). Public: the contract is its second caller
       # (the loop consults it mid-turn, before the boundary ever runs).
       def standing_bound_version?(quest_id:)
-        @conn[:report_versions].where(quest_id: quest_id, standing: true)
-                               .exclude(bound_at: nil).count.positive?
+        Kquest::Queries::StandingVersion.new(conn: @conn).bound?(quest_id: quest_id)
       end
 
       # ── the boundary dry-run reader (I06-RS A3 — the ONE reader) ────────
@@ -728,6 +733,22 @@ module Kquest
           perform_stop!(quest, phase, rule_id, reason, row)
           :stopped
         else
+          if section_loop_return_firing?(row, phase)
+          # I66 §S2 (R9/R10) — the RETURN row: the interrupted boundary is
+          # RE-FIRED through the real table; the generic to_phase mint is
+          # NEVER created (no window, no stray unscoped round).
+          carrier = section_loop_carrier(phase)
+          refire_interrupted_boundary!(quest, phase, config,
+                                       carrier.fetch("resume").fetch("phase_id"))
+          elsif row.fetch(:phase_kind_exit) == "section-review-return" &&
+              (pick = section_review_return_pick(quest, config, boundary_phase: phase)) &&
+              pick[:return_pick] == :band
+          # I66 §S2 (R3/R10) — a loop round ENTERED FROM A BAND BOUNDARY
+          # returns to it: the interrupted band boundary re-fires (its own
+          # section-loop row first — another draftable section — else ENTRY
+          # 1's rows exactly as they stand).
+          refire_interrupted_boundary!(quest, phase, config, pick[:phase_id])
+          else
           enter_phase!(quest, row, config, refused_phase: phase)
           # I64 F1 REPAIR — the return's escalate fallback paused INSIDE the
           # mint hook (L1's arm applied to the owed section), so the verdict
@@ -739,6 +760,7 @@ module Kquest
             :paused
           else
             :entered
+          end
           end
         end
       end
@@ -788,7 +810,14 @@ module Kquest
         return unless row
 
         round = @conn[:phases].where(quest_id: quest.fetch(:id), kind: "synthesis").count + 1
-        @conn[:phases].insert(
+        # I66 FINDING F-2 (named deviation from the reference AS CODE): the
+        # reference called carry_loop_carrier!(phase_id, …) with NO such local
+        # — the mint's own id was never captured (NameError: undefined local
+        # variable or method 'phase_id', raised through the REAL evaluator at
+        # the landed SectionLoopTest cap/resume cells). §S2.5 (R3/D6) rules
+        # the carrier rides THIS mint, so the insert's returned id is captured
+        # and carried — the mint is otherwise byte-identical to the reference's.
+        new_phase_id = @conn[:phases].insert(
           user_id: quest.fetch(:user_id), quest_id: quest.fetch(:id), kind: "synthesis",
           round_no: round, state: "pending",
           result: Sequel.lit("?::jsonb", JSON.generate("section_review" => {
@@ -796,6 +825,7 @@ module Kquest
             draft_revision: row[:revision]
           }))
         )
+        carry_loop_carrier!(new_phase_id, boundary_phase) # I66 §S2 (R3 — the escalate pause's pre-minted round keeps the band return)
         nil
       end
 
@@ -837,20 +867,6 @@ module Kquest
         format(SECTION_ESCALATE_REASON, address: address, title: title, count: count,
                                         cap: cap, open: open.size, kinds: kinds,
                                         n: cap + 1)
-      end
-
-      # The outline's title for an address — the reader is the ONE source of
-      # cells (the SECTIONS cell and the escalate note both name it). The
-      # name stays clear of the deleted chapter-seed heuristic's vocabulary
-      # (the landed grep arm scans every production file for it).
-      def outline_title_of(quest, address)
-        return "?" unless address
-
-        Kquest::Queries::SectionDrafts.new(conn: @conn)
-          .call(quest_id: quest.fetch(:id), user_id: quest.fetch(:user_id))
-          .dig(:sections)
-          &.find { |c| c[:address] == address }
-          &.dig(:title) || "?"
       end
 
       # The frozen map-empty reason (§S2.2): the blind-spot note the finding
@@ -1025,9 +1041,15 @@ module Kquest
         mint = {user_id: quest.fetch(:user_id), quest_id: quest.fetch(:id), kind: kind,
                 round_no: round, state: "pending"}
         if kind == "remediate"
-          mint[:result] = Sequel.lit("?::jsonb", JSON.generate("resumes_kind" => resumes_kind_for(quest, config, refused_phase)))
+          carrier = {"resumes_kind" => resumes_kind_for(quest, config, refused_phase)}
+          # I66 §S2 (R6) — a scoped round refused by the three zeros: its
+          # carrier rides through the remediate round (the return re-attaches it).
+          scoped = refused_phase && phase_section_review_state(refused_phase)
+          carrier["resumes_scope"] = scoped if scoped_section_review?(scoped)
+          mint[:result] = Sequel.lit("?::jsonb", JSON.generate(carrier))
         end
         phase_id = @conn[:phases].insert(**mint)
+        reattach_loop_scope!(phase_id, kind, refused_phase)
         # I64 §S3/D3/D12: the loop's scoped mints — the arm runs at the MINT
         # of a scoped review round (keyed on the row's exit label, the
         # row-shape precedent), so the machine's typed list stands BEFORE any
@@ -1069,8 +1091,13 @@ module Kquest
       LADDER_MINT_ARMS = %w[chapter-assemble report-assemble chapter-next
                             level-reopen level-redraft report-bind].freeze
 
+      # I66 §S2 — the band boundary's entry into the loop (ONE label, ONE
+      # mint arm: the five band-entry rows and the return row).
+      SECTION_LOOP_ENTRY_ARMS = %w[section-loop].freeze
+
       def section_loop_exit?(label)
-        SECTION_LOOP_REVIEW_ARMS.include?(label) || SECTION_LOOP_REVISE_ARMS.include?(label)
+        SECTION_LOOP_ENTRY_ARMS.include?(label) || SECTION_LOOP_REVIEW_ARMS.include?(label) ||
+          SECTION_LOOP_REVISE_ARMS.include?(label)
       end
 
       # The scoped mint. A scoped VERIFICATION mint runs the mechanical arm
@@ -1084,10 +1111,15 @@ module Kquest
       # the landed quest-level verification round (byte-identical behaviour).
       def arm_section_loop_mint!(quest, row, config, boundary_phase, phase_id)
         label = row.fetch(:phase_kind_exit)
+        return mint_section_draft!(quest, row, boundary_phase, phase_id) if label == "section-loop"
+        return nil if label == "section-review-return" && # the band pick is served BEFORE enter_phase! (fire_transition)
+                      (early = section_review_return_pick(quest, config, boundary_phase: boundary_phase)) &&
+                      early[:return_pick] == :band
+
         owed = if label == "section-review-enter"
                  first_owed_section(quest, :review)
                elsif label == "section-review-return"
-                 section_review_return_pick(quest, config)
+                 section_review_return_pick(quest, config, boundary_phase: boundary_phase)
                elsif label == "section-revise-reenter"
                  first_owed_section(quest, :revise)
                elsif boundary_phase
@@ -1118,6 +1150,14 @@ module Kquest
         scope = {section: section, draft_row_id: owed[:row][:id],
                  draft_revision: draft_revision}
         state = scope.dup
+        # I66 §S2 (R3) — the band return rides every scoped mint of the loop
+        carried = boundary_phase && phase_section_review_state(boundary_phase)
+        if carried.is_a?(Hash)
+          state[:return_to] = carried["return_to"] if carried["return_to"]
+          if carried["entered_from_phase_id"]
+            state[:entered_from_phase_id] = carried["entered_from_phase_id"]
+          end
+        end
         if SECTION_LOOP_REVIEW_ARMS.include?(label)
           mechanical = run_mechanical_arm!(owed[:row], phase_id)
           state[:mechanical] = mechanical
@@ -1204,12 +1244,21 @@ module Kquest
 
       # The outline title of a chapter address (the mint's and the note's
       # fact — read, never guessed).
+      # The outline's title for an address (I66 R7 (2) — ONE definition:
+      # I65 landed a second `outline_title_of` that shadowed I64's and
+      # rendered a SECTION address as its CHAPTER's title in
+      # SECTION_ESCALATE). A section address answers the reader's cell; a
+      # chapter address answers the chapter row.
       def outline_title_of(quest, address)
         return nil unless address
 
-        conn = @conn
-        conn[:chapters].where(quest_id: quest.fetch(:id),
-                              position: address.to_s.split(".").first.to_i).get(:title)
+        cell = Kquest::Queries::SectionDrafts.new(conn: @conn)
+                 .call(quest_id: quest.fetch(:id), user_id: quest.fetch(:user_id))
+                 .dig(:sections)&.find { |c| c[:address] == address.to_s }
+        return cell[:title] if cell
+
+        @conn[:chapters].where(quest_id: quest.fetch(:id),
+                               position: address.to_s.split(".").first.to_i).get(:title)
       end
 
       # ── the ladder's mints (I65 §S3) ────────────────────────────────────
@@ -1399,7 +1448,7 @@ module Kquest
       # decision records itself as the scoped synthesis mint (routes are
       # silent — the zero-delta law), and `section-review-return` stands
       # only when a review or the quest-level round is actually next.
-      def section_review_return_pick(quest, config)
+      def section_review_return_pick(quest, config, boundary_phase: nil)
         values = GuardValues.new(conn: @conn, quest: quest, phase: nil, config: config,
                                  session_id: nil, watcher: @watcher)
         cap = values.value("quest.section_review_max_rounds")
@@ -1427,6 +1476,16 @@ module Kquest
         # the latest level verdict → the level-redraft round; (2c) nothing
         # owed to any section and the stamp rule owes a level → that level
         # round (the terminus pick — the old step (4)'s case).
+        # (2c — I66 §S2, R3/R10) a round ENTERED FROM A BAND BOUNDARY returns
+        # to it — after the landed revise / escalate picks (an off-task
+        # defects verdict is still served first), BEFORE the level picks
+        # (the levels never run mid-band, I65-R7).
+        carrier = boundary_phase && phase_section_review_state(boundary_phase)
+        if carrier.is_a?(Hash) && carrier["entered_from_phase_id"].is_a?(String)
+          return {return_pick: :band, phase_id: carrier["entered_from_phase_id"],
+                  band: carrier["return_to"]}
+        end
+
         level_pick = level_return_pick(quest, values, owed)
         return level_pick if level_pick
 
@@ -1503,6 +1562,7 @@ module Kquest
             draft_revision: owed[:row][:revision]
           }))
         )
+        carry_loop_carrier!(phase_id, boundary_phase) # I66 §S2 (R3)
         return unless owed[:return_pick] == :escalate
 
         perform_pause!(quest, boundary_phase, "section-escalate",
@@ -1609,7 +1669,10 @@ module Kquest
         state = phase_section_review_state(boundary_phase)
         return nil unless state.is_a?(Hash) && state["section"].is_a?(String)
 
-        row = @conn[:section_drafts].where(id: state["draft_row_id"]).first
+        # I66 §S2 (R5) — a DRAFT round carries no draft_row_id at its mint:
+        # the row the round WROTE is resolved by identity (the reader's cell).
+        row = state["draft_row_id"] && @conn[:section_drafts].where(id: state["draft_row_id"]).first
+        row ||= draft_row_by_address(boundary_phase, state["section"])
         return nil unless row
 
         quest_id = boundary_phase&.fetch(:quest_id)
@@ -1662,6 +1725,183 @@ module Kquest
         kind = phase ? phase.fetch(:kind) : "briefing-init"
         "PROCESS_STOP: #{rule_id || 'boundary'} at phase #{phase ? phase.fetch(:round_no) : 0} " \
           "(#{kind}) — #{reason} — #{ROUTE_LABEL}#{ROUTE_SEPARATOR}#{row.fetch(:phase_kind_exit)}"
+      end
+
+      # ── the section loop at a band boundary (I66 `continuous-acceptance`) ──
+      #
+      # THE TERMINUS EXITS (R11): a boundary whose OWN match is one of these
+      # was already a route into synthesis — the sweep's round IS that round
+      # (no detour carrier, no re-fire: the landed post-synthesis rows run).
+      TERMINUS_EXIT_LABELS = %w[queue-drained-exit map-empty-exit route-to-synthesis].freeze
+
+      # The detour carrier's content when the interrupted boundary is a point
+      # the quest must return to (R11): a scoped round, or a work boundary
+      # whose own match is not a terminus exit. `matched` is boundary_read's
+      # ONE answer (never a second guard copy).
+      def loop_detour_for(quest, phase, matched, firing)
+        return nil unless phase
+        return nil unless %w[budget_exhausted phase_cap].include?(firing.fetch(:event))
+
+        state = phase_section_review_state(phase)
+        if scoped_section_review?(state)
+          return {resume: {phase_id: phase.fetch(:id), kind: phase.fetch(:kind)},
+                  return_to: state["return_to"], rule_id: firing.fetch(:rule_id)}
+        end
+        return nil unless WILDCARDS.fetch("any-work-phase").include?(phase.fetch(:kind))
+        return nil if matched && TERMINUS_EXIT_LABELS.include?(matched.fetch(:phase_kind_exit))
+
+        {resume: {phase_id: phase.fetch(:id), kind: phase.fetch(:kind)},
+         return_to: phase.fetch(:kind), rule_id: firing.fetch(:rule_id)}
+      end
+
+      # The carrier lands on the sweep's bind round (the newest synthesis).
+      def attach_loop_detour!(detour, boundary_phase)
+        newest = @conn[:phases].where(quest_id: boundary_phase.fetch(:quest_id))
+                               .order(Sequel.desc(:id)).first
+        return unless newest && newest[:id] != boundary_phase.fetch(:id) && newest[:kind] == "synthesis"
+
+        @conn[:phases].where(id: newest[:id]).update(
+          result: Sequel.lit("coalesce(result, '{}'::jsonb) || ?::jsonb",
+                             JSON.generate("section_loop" => {"detour" => true}.merge(detour)))
+        )
+        nil
+      end
+
+      def section_loop_carrier(phase)
+        text = phase && @conn[:phases].where(id: phase.fetch(:id)).get(Sequel.lit("result::text"))
+        state = text && JSON.parse(text)["section_loop"]
+        state.is_a?(Hash) ? state : {}
+      rescue JSON::ParserError
+        {}
+      end
+
+      # The RETURN row's shape: the `section-loop` label from `synthesis`
+      # over a boundary phase carrying the detour carrier (R9).
+      def section_loop_return_firing?(row, phase)
+        row.fetch(:event) == "phase_complete" && row.fetch(:phase_kind_exit) == "section-loop" &&
+          row.fetch(:from_phase) == "synthesis" && section_loop_carrier(phase)["detour"] == true
+      end
+
+      # The band boundary's entry (R0/R1/R2): the scoped synthesis DRAFT
+      # round of the FIRST draftable section in outline order — the ONE
+      # reader's choice — carrying the band return. Returns nil (the default
+      # unscoped mint stands) only when the reader names nothing.
+      def mint_section_draft!(quest, row, boundary_phase, phase_id)
+        reader = Kquest::Queries::DraftableSections.new(conn: @conn)
+                     .call(quest_id: quest.fetch(:id), user_id: quest.fetch(:user_id))
+        first = reader[:sections].first
+        return unless first
+
+        @conn[:phases].where(id: phase_id).update(
+          result: Sequel.lit("?::jsonb", JSON.generate("section_review" => {
+            section: first[:address], return_to: row.fetch(:from_phase),
+            entered_from_phase_id: boundary_phase && boundary_phase.fetch(:id),
+            draftable: reader[:count]
+          }))
+        )
+        @stderr.puts "SECTION_LOOP: #{row.fetch(:from_phase)} boundary yields to section " \
+                     "#{first[:address]} (#{reader[:count]} draftable) — " \
+                     "#{ROUTE_LABEL}#{ROUTE_SEPARATOR}#{row.fetch(:phase_kind_exit)}"
+        nil
+      end
+
+      # R10 — THE RETURN IS ONE RULE: the interrupted boundary is RE-FIRED
+      # through the real table (ONE evaluation: the first applicable row
+      # whose guard holds, the landed order; the sweep already ran at this
+      # boundary or runs at the next round's end). The re-fired row's stop
+      # shape lands as landed, on the interrupted phase; the round it mints
+      # carries `section_loop.returned_from`.
+      def refire_interrupted_boundary!(quest, boundary_phase, config, interrupted_id)
+        interrupted = interrupted_id && @conn[:phases].where(id: interrupted_id).first
+        return fire_unmatched_pause(quest, boundary_phase, "phase_complete") unless interrupted
+
+        values = GuardValues.new(conn: @conn, quest: quest, phase: interrupted, config: config,
+                                 session_id: nil, watcher: @watcher)
+        row = @conn[:phase_transitions].order(:ordinal).find do |r|
+          row_applies?(r, interrupted.fetch(:kind), "phase_complete") &&
+            evaluate_guard(r.fetch(:guard), values)
+        end
+        return fire_unmatched_pause(quest, interrupted, "phase_complete") unless row
+
+        @stderr.puts "SECTION_LOOP: return — phase #{interrupted.fetch(:round_no)} " \
+                     "(#{interrupted.fetch(:kind)}) re-fired — " \
+                     "#{ROUTE_LABEL}#{ROUTE_SEPARATOR}#{row.fetch(:phase_kind_exit)}"
+        verdict = fire_transition(quest: quest, phase: interrupted, row: row, config: config)
+        newest = @conn[:phases].where(quest_id: quest.fetch(:id)).order(Sequel.desc(:id)).first
+        if newest && newest[:id] != interrupted[:id] && newest[:state] == "pending"
+          @conn[:phases].where(id: newest[:id]).update(
+            result: Sequel.lit("coalesce(result, '{}'::jsonb) || ?::jsonb",
+                               JSON.generate("section_loop" => {"returned_from" =>
+                                 {"phase_id" => boundary_phase.fetch(:id),
+                                  "kind" => boundary_phase.fetch(:kind)}}))
+          )
+        end
+        verdict
+      end
+
+      # The band return rides every scoped mint of the loop (the revise pick,
+      # the escalate pause's pre-minted round).
+      def carry_loop_carrier!(phase_id, from_phase)
+        carried = from_phase && phase_section_review_state(from_phase)
+        return unless carried.is_a?(Hash) &&
+                      (carried["return_to"] || carried["entered_from_phase_id"])
+
+        merge = {}
+        merge["return_to"] = carried["return_to"] if carried["return_to"]
+        if carried["entered_from_phase_id"]
+          merge["entered_from_phase_id"] = carried["entered_from_phase_id"]
+        end
+        # I66 FINDING F-3 (named deviation from the reference AS CODE): the
+        # reference updated `result` with `coalesce(result,'{}') || merge` —
+        # jsonb || is a SHALLOW merge, so the "section_review" key was
+        # REPLACED wholesale and the minted round's own scope (section,
+        # draft_row_id, draft_revision) was LOST (measured: the escalate
+        # pause's pre-minted revise read section=nil after the ride, through
+        # the REAL evaluator). §S2.5 (R3) rules the carrier RIDES the revise /
+        # the recheck / the escalate pause's pre-minted round — riding adds
+        # keys, never drops the scope. The merge is applied INSIDE the
+        # section_review state; the rest of the result (and the scope) is
+        # preserved.
+        text = @conn[:phases].where(id: phase_id).get(Sequel.lit("result::text"))
+        state = text ? JSON.parse(text) : {}
+        state["section_review"] = (state["section_review"] || {}).merge(merge)
+        @conn[:phases].where(id: phase_id).update(
+          result: Sequel.lit("?::jsonb", JSON.generate(state))
+        )
+        nil
+      rescue JSON::ParserError
+        nil
+      end
+
+      # A section's draft row by IDENTITY (the ONE reader's cell) — the row
+      # a DRAFT round wrote is resolved at the next boundary.
+      def draft_row_by_address(phase, address)
+        quest_id = phase && phase.fetch(:quest_id)
+        return nil unless quest_id && address.is_a?(String)
+
+        cell = Kquest::Queries::SectionDrafts.new(conn: @conn)
+                  .call(quest_id: quest_id, user_id: @conn[:quests].where(id: quest_id).get(:user_id))
+                  .dig(:sections)&.find { |c| c[:address] == address }
+        cell && cell[:row_id] && @conn[:section_drafts].where(id: cell[:row_id]).first
+      end
+
+      # R6 — the remediate detour: a scoped round refused by the three zeros
+      # is RE-ENTERED by the return row (`resumes_scope` on the remediate
+      # round, re-attached to the round the return mints).
+      def reattach_loop_scope!(phase_id, kind, refused_phase)
+        return unless refused_phase && refused_phase.fetch(:kind) == "remediate" &&
+                      %w[synthesis verification].include?(kind)
+
+        text = @conn[:phases].where(id: refused_phase.fetch(:id)).get(Sequel.lit("result::text"))
+        scope = text && JSON.parse(text)["resumes_scope"]
+        return unless scope.is_a?(Hash) && scope["section"].is_a?(String)
+
+        @conn[:phases].where(id: phase_id).update(
+          result: Sequel.lit("?::jsonb", JSON.generate("section_review" => scope))
+        )
+        nil
+      rescue JSON::ParserError
+        nil
       end
 
       # ── the stop-rule sweep (I06 §6.1) ──────────────────────────────────
@@ -2034,6 +2274,14 @@ module Kquest
       # I50 `proposal-unit` adds `propose` (§S8.2: a build round can propose,
       # note §2.5) — and adds `dispose`/`edit` to NEITHER surface, because the
       # registration is the first layer of the actor gate (§S3.5).
+      # I66-R16 (the supervisor's in-seat ruling; base finding P8): the loop's
+      # verdict tool JOINS the phase surface — the standing verification
+      # instrument teaches "record ONE verdict: section_review …", but the
+      # surface never offered it, so a real review round was taught to call a
+      # tool its session did not have (measured through the REAL driver: the
+      # harness refusal "no such tool: section_review"). ONE addition; the
+      # registry stays 32 (the tool was already registered); Ladder's own
+      # surface is NOT touched.
       OPERATOR_SURFACE = %w[
         claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close frontier_file
         frontier_list
@@ -2044,6 +2292,7 @@ module Kquest
         web_search web_fetch
         retrieve
         report_draft report_bind
+        section_review
         quest_status
       ].freeze
 
@@ -2184,7 +2433,10 @@ module Kquest
            !terminal_artifact?(phase)
           kind = phase.fetch(:kind)
           scoped = phase_section_review_state(phase)
-          missing = if kind == "synthesis"
+          missing = if kind == "synthesis" && scoped_section_review?(scoped)
+                      "the section's draft (SECTION-DRAFT-REQUIRED — a section round ends only " \
+                      "with its section's deliverable; I66 R5)"
+                    elsif kind == "synthesis"
                       "a standing, bound report version"
                     elsif level_round_state?(scoped)
                       "the level round's verdict (LEVEL-UNJUDGED — a #{scoped['level']} round " \
@@ -2219,6 +2471,14 @@ module Kquest
       def terminal_artifact?(phase)
         case phase.fetch(:kind)
         when "synthesis"
+          # I66 §S2 (R5) — a SCOPED synthesis round's artifact is its
+          # section's DRAFT: a row by identity with a non-empty deliverable.
+          # The UNSCOPED round keeps I56's law (a standing bound version).
+          scoped_syn = phase_section_review_state(phase)
+          if scoped_section_review?(scoped_syn)
+            row = draft_row_by_address(phase, scoped_syn["section"])
+            return !row.nil? && !row[:deliverable].to_s.strip.empty?
+          end
           standing_bound_version?(quest_id: phase.fetch(:quest_id))
         when "verification"
           # I64 D8: a SCOPED verification round is complete only with its
@@ -2406,6 +2666,9 @@ module Kquest
         when "v_report_to_assemble" then report_owed? ? 1 : 0
         when "v_level_defect_rounds" then level_defect_rounds
         when "v_stale_standing" then stale_standing_version? ? 1 : 0
+        when "v_bound_version" then standing_version_bound? ? 1 : 0
+        when "v_sections_to_draft" then draftable_sections[:count]
+        when "section_loop_detour" then section_loop_detour? ? 1 : 0
         when "section_review_verdict" then section_review_verdict
         when "section_review_stale" then section_review_stale?
         when "v_section_defect_rounds" then section_defect_rounds
@@ -2965,6 +3228,28 @@ module Kquest
       # STALENESS IS MEASURED (R6) — DELEGATED (I65 R6b): ONE definition in
       # `Queries::StaleStanding`, the same home the binder's STALE arm reads;
       # never a flag the model sets, never a second copy that can drift.
+      # I66 §S2 — the crossing split's guard (R4): 1 iff a standing bound
+      # version exists (the ONE reader, Queries::StandingVersion).
+      def standing_version_bound?
+        Kquest::Queries::StandingVersion.new(conn: @conn).bound?(quest_id: @quest.fetch(:id))
+      end
+
+      # I66 §S2 — the draftable sections (R1): the ONE reader.
+      def draftable_sections
+        @draftable_sections ||= Kquest::Queries::DraftableSections.new(conn: @conn)
+                                    .call(quest_id: @quest.fetch(:id), user_id: @quest.fetch(:user_id))
+      end
+
+      # I66 §S2 — the return row's guard (R9): the boundary phase carries the
+      # detour carrier (`result.section_loop.detour`).
+      def section_loop_detour?
+        text = @phase && @conn[:phases].where(id: @phase.fetch(:id)).get(Sequel.lit("result::text"))
+        state = text && JSON.parse(text)["section_loop"]
+        state.is_a?(Hash) && state["detour"] == true && state["resume"].is_a?(Hash)
+      rescue JSON::ParserError
+        false
+      end
+
       def stale_standing_version?
         @stale_standing_version ||= begin
           standing = @conn[:report_versions].where(quest_id: @quest.fetch(:id), standing: true)
