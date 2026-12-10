@@ -553,6 +553,16 @@ class ReopenEnumerationTest < Minitest::Test
       elsif source != "mechanical-arm" && EXPECTED_REFUSAL.key?(state)
         assert refusal_class(reply) == EXPECTED_REFUSAL[state],
                "#{source} × #{state}: expected #{EXPECTED_REFUSAL[state]}, got #{reply.inspect}"
+        # I65 judge hold F4: the another-chapter cell pins the why BYTES —
+        # the discarded expression read an accepted section of another
+        # chapter as drafted-unaccepted.
+        if source == "chapter-named" && state == "another-chapter-accepted"
+          assert_equal Kquest::Tools::Texts.refusal("section_review", "level-section-not-accepted",
+                                                    section: "2.1", title: "chapter two's question",
+                                                    level: "chapter",
+                                                    why: "it belongs to another chapter"),
+                       reply[:error], "the why slot names ANOTHER CHAPTER (the §S1 value, F4)"
+        end
         "REFUSED #{EXPECTED_REFUSAL[state]}"
       elsif source == "mechanical-arm" && NOT_ARMED_STATES.include?(state)
         # NOT ARMED, measured: the mint's arm runs over ASSEMBLED rows only —

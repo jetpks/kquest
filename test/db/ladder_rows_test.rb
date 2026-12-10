@@ -16,9 +16,16 @@ require_relative "../test_helper"
 class LadderRowsTest < Minitest::Test
   BASE_SHA = "8bf8908"
 
+  # I65-R20 (the driver's ruling on the judge hold's F3): the CAP row
+  # PRECEDES the reopen row — first-match order makes the cap REACHABLE
+  # while a verdict names a section (the landed section-escalate →
+  # section-revise precedent's order). The frozen §S3 fenced block's order
+  # is superseded; the successor judge rules by R20. The five route columns
+  # are byte-unchanged; only the rows' places (and so the LIVE ordinals)
+  # trade.
   LADDER = %w[
-    chapter-assemble report-assemble chapter-next level-reopen
-    level-escalate level-redraft report-bind
+    chapter-assemble report-assemble chapter-next level-escalate
+    level-reopen level-redraft report-bind
   ].freeze
 
   # The seven rows' table bytes (§S3): [from, event, guard, to, exit].
@@ -74,7 +81,7 @@ class LadderRowsTest < Minitest::Test
     assert_equal ["synthesis", "section-review-enter"], row_at(78).values_at(:from_phase, :phase_kind_exit),
                  "the landed section-review-enter row stands immediately above"
     assert_equal LADDER, (79..85).map { |o| row_at(o)[:phase_kind_exit] },
-                 "the §S3 seven, one per label, in the table's order"
+                 "the ladder's seven, one per label, in R20's order (the cap row precedes the reopen row)"
     assert_equal ["synthesis", "citation-coverage-exit"], row_at(86).values_at(:from_phase, :phase_kind_exit),
                  "the landed citation-coverage-exit row stands immediately below"
     assert_equal 102, rows.size, "95 → 102 (the seven join; the loop rows 72–78 unchanged)"
@@ -123,8 +130,18 @@ class LadderRowsTest < Minitest::Test
     assert_equal 44, check_labels.size, "37 → 44 (the ONE CHECK-widening migration, R2)"
     assert_equal KquestLadderAssembly::PRE_LADDER_EXIT_LABELS, check_labels.first(37),
                  "the landed 37 in their landed order"
-    assert_equal LADDER, check_labels.last(7), "the ladder labels appended LAST (I64's proofs read last(7))"
-    assert_equal KquestLadderAssembly::PRE_LADDER_EXIT_LABELS + LADDER, check_labels,
+    # I65-R20 re-aim: the CHECK is a WHITELIST — its label byte order is the
+    # migration's own frozen list (the §S3 order at freeze time), NOT the
+    # route order; R20 re-orders the ROUTES (the live ordinals), never the
+    # CHECK's bytes (no migration byte moves, the structure.sql fixed point
+    # holds). The whitelist still admits exactly the ladder's seven labels.
+    check_ladder = KquestLadderAssembly::LADDER_EXIT_LABELS
+    assert_equal check_ladder, check_labels.last(7),
+                 "the ladder labels appended LAST in the migration's own byte order (I64's proofs read last(7))"
+    assert_equal LADDER.sort, check_ladder.sort,
+                 "the whitelist admits exactly the ladder's seven labels — the route order (LADDER, R20) " \
+                 "and the CHECK's byte order are two laws"
+    assert_equal KquestLadderAssembly::PRE_LADDER_EXIT_LABELS + check_ladder, check_labels,
                  "the CHECK is the migration's own list, byte-for-byte"
   end
 

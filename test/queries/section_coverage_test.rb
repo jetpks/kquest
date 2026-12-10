@@ -88,12 +88,29 @@ class SectionCoverageTest < Minitest::Test
     )
     3.times do
       conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "verification",
-                           round_no: rand(1000), attempt_no: 1, state: "complete",
+                           # I65 judge hold F1: a deterministic, non-colliding round (the sibling
+                           # proofs' idiom) — `rand(1000)` x3 hit uq_phases_quest_kind_round_attempt
+                           # at serial seed 34430 (~0.3 % of cold serials).
+                           round_no: conn[:phases].where(quest_id: @quest_id, kind: "verification").count + 1,
+                           attempt_no: 1, state: "complete",
                            started_at: Time.now - 60, ended_at: Time.now - 30,
                            result: Sequel.lit("?::jsonb", JSON.generate("section_review" => {
                              section: "2.1", verdict: "defects", verdict_section: "2.1"
                            })))
     end
+    # I65 judge hold F1 — the REGRESSION PIN: the three planted rounds carry
+    # three DISTINCT round_nos on the quest's verification sequence. The
+    # `rand(1000)` this test planted with collided on
+    # uq_phases_quest_kind_round_attempt at serial seed 34430 (~0.30 % of
+    # cold serials: P = 1 − 1000·999·998/10⁹) — the planted key must be a
+    # deterministic continuation of the quest's own verification rounds,
+    # never a draw.
+    planted = conn[:phases].where(quest_id: @quest_id, kind: "verification")
+                           .order(:round_no).select_map(:round_no)
+    assert_equal planted.uniq, planted, "the three planted rounds carry DISTINCT round_nos"
+    seq = conn[:phases].where(quest_id: @quest_id, kind: "verification").count
+    assert_equal (seq - 2..seq).to_a, planted.last(3),
+                 "the planted rounds continue the quest's verification sequence (count + 1)"
     # the "bound" state: an accepted section a standing version marked rides
     # beside acceptance in the reader's precedence (accepted > bound)
     p = payload

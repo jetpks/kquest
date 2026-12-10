@@ -711,10 +711,15 @@ module Kquest
                            section_escalate_reason(quest, phase, config), row)
           elsif level_escalate_firing?(row)
             # I65 §S3 — the level cap (R1): the ledgered pause with the
-            # LEVEL_ESCALATE note; NO pre-minted round (the resume
-            # re-evaluates the boundary and the level rows re-fire).
+            # LEVEL_ESCALATE note. I65-R21 — the next round of the level's
+            # service is PRE-MINTED (D5's order) BEFORE the pause, the landed
+            # section-escalate shape: the resume RUNS a round. The landed
+            # perform_pause! alone would leave the quest to re-evaluate the
+            # same complete phase and re-pause forever (the live library
+            # latch the section arm's comment names).
+            minted = mint_pending_level_round!(quest, phase, config)
             perform_pause!(quest, phase, row.fetch(:phase_kind_exit),
-                           level_escalate_reason(quest, phase, config), row)
+                           level_escalate_reason(quest, phase, config, minted: minted), row)
           else
             perform_pause!(quest, phase, rule_id, reason, row)
           end
@@ -1058,7 +1063,9 @@ module Kquest
       # precedent): the level rounds mint their carrier + the mechanical arm
       # at the MINT (L8), the re-open's revise carries `reopened_by`, the
       # redraft carries the level's un-named list. `level-escalate` is a
-      # PAUSE arm (fire_transition), never a mint.
+      # PAUSE arm: its PRE-MINT lives on fire_transition (I65-R21 —
+      # mint_pending_level_round! before perform_pause!), never on
+      # enter_phase!.
       LADDER_MINT_ARMS = %w[chapter-assemble report-assemble chapter-next
                             level-reopen level-redraft report-bind].freeze
 
@@ -1136,7 +1143,7 @@ module Kquest
         "another round, or raise the cap (process_config {\"quest.section_review_max_rounds\": " \
         "%{n}}) and resume".freeze
 
-      def level_escalate_reason(quest, boundary_phase, config)
+      def level_escalate_reason(quest, boundary_phase, config, minted: true)
         state = phase_section_review_state(boundary_phase)
         level = state.is_a?(Hash) ? state["level"] : nil
         chapter = state.is_a?(Hash) ? state["chapter"] : nil
@@ -1144,6 +1151,7 @@ module Kquest
                                  config: config, session_id: nil, watcher: @watcher)
         cap = values.config_value("quest.section_review_max_rounds") ||
               GuardValues::SECTION_REVIEW_MAX_ROUNDS_DEFAULT
+        cap = cap.to_i if cap.respond_to?(:to_i) # BigDecimal renders 0.3e1 — the note is prose (the section_escalate_reason idiom; I65 judge hold F2)
         title = level == "chapter" ? outline_title_of(quest, chapter) : nil
         chapter_cell = chapter ? ", chapter #{chapter} \"#{title}\"" : ""
         un = state.is_a?(Hash) && state["level_defects"].is_a?(Array) ? state["level_defects"] : []
@@ -1152,7 +1160,46 @@ module Kquest
                level: level, chapter_cell: chapter_cell,
                count: values.value("v_level_defect_rounds"), cap: cap,
                u: un.size, kinds: counts.empty? ? "none" : counts,
-               n: cap + 1)
+               n: cap + 1) +
+          # I65-R21 — never a silent no-round pause: when NEITHER arm could
+          # mint, the note says so (the resume re-evaluates the boundary).
+          (minted ? "" : " — no round could be pre-minted: resume re-evaluates " \
+                         "the boundary and the level rows re-fire")
+      end
+
+      # I65-R21 — the level cap's PRE-MINT (mint_pending_section_revise!'s
+      # shape, the landed section-escalate arm): the pause leaves the NEXT
+      # round of the level's service PENDING, so the resume runs a round
+      # instead of re-evaluating the same complete phase and re-pausing
+      # forever (the live library latch the section arm's comment names).
+      # D5's order: the first section owed a revise (v_sections_to_revise > 0
+      # — the SAME GuardValues reader the rows' guards read), else the
+      # un-named list's redraft. The choice is total: a `defects` verdict
+      # carries at least one entry — the tool's contract refuses a defects
+      # verdict with an empty model list on a clean mechanical list
+      # (lib/kquest/tools/section_review.rb, "(7) A defects verdict must
+      # carry a defect SOMEWHERE"), so this branch's boundary phase itself
+      # is a recorded defects round and `mint_level_redraft!`'s latest
+      # lookup cannot miss; if neither arm can write a carrier anyway, the
+      # note says so (the minted: clause) — never a silent no-round pause.
+      # Returns whether the pre-minted round carries its carrier.
+      def mint_pending_level_round!(quest, boundary_phase, config)
+        values = GuardValues.new(conn: @conn, quest: quest, phase: boundary_phase,
+                                 config: config, session_id: nil, watcher: @watcher)
+        round = @conn[:phases].where(quest_id: quest.fetch(:id), kind: "synthesis").count + 1
+        phase_id = @conn[:phases].insert(
+          user_id: quest.fetch(:user_id), quest_id: quest.fetch(:id), kind: "synthesis",
+          round_no: round, state: "pending"
+        )
+        if values.value("v_sections_to_revise").to_i.positive?
+          mint_level_reopen!(quest, phase_id)
+        else
+          mint_level_redraft!(quest, phase_id)
+        end
+        text = @conn[:phases].where(id: phase_id).get(Sequel.lit("result::text"))
+        text.is_a?(String) && JSON.parse(text)["section_review"].is_a?(Hash)
+      rescue JSON::ParserError
+        false
       end
 
       # The outline title of a chapter address (the mint's and the note's

@@ -465,6 +465,14 @@ module Kquest
                  list: counts.join(", "))
         end
 
+        # (I65-R22 — §S2.3 L3, the landed arm (7) in its LEVEL shape) a
+        # defects verdict must carry a defect SOMEWHERE — never an empty
+        # teaching (a clean mechanical list carries nothing for the round).
+        if verdict == "defects" && entries.to_a.empty? && mechanical.empty?
+          refuse("section_review", "verdict-malformed",
+                 defect: "a defects verdict with an empty list on a clean mechanical list")
+        end
+
         # (L7) RECORD — inside the harness's one transaction. The NAMED
         # entries re-open their sections through `SectionReopen` (the defect
         # rows staged FIRST, then ONE update clears both columns), grouped
@@ -506,9 +514,11 @@ module Kquest
         # chapter's (a report round assembles every accepted section — the
         # case cannot arise there); the accepted-but-not-assembled reading
         # says so in the frozen vocabulary.
-        "it belongs to another chapter" if cell[:state] == "accepted"
-
         return "it is escalated" if cell[:escalated]
+
+        # I65 judge hold F4: a RETURN (the discarded expression read an accepted section of
+        # another chapter as drafted-unaccepted); the escalated arm is read FIRST.
+        return "it belongs to another chapter" if cell[:state] == "accepted"
 
         "it is drafted-unaccepted"
       end
