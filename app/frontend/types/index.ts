@@ -268,6 +268,11 @@ export type ConsoleProps = {
   // state and is NOT a steering control (the disablement law does not reach
   // it).
   proposals?: ProposalsPayload
+  // THE COVERAGE GROUP (I65 `ladder-assembly` §S2.9/D11): the ONE payload,
+  // rendered in the knowledge block and derived nowhere. Optional so a
+  // payload without it (an older cached page, an error props shape) renders
+  // the group's absent state instead of crashing on `undefined`.
+  coverage?: Coverage
   stream_url: string
   view_url: string
   briefing_url: string
@@ -544,6 +549,23 @@ export type BoundOutline = {
   outline: Outline | null
 }
 
+// THE REPORT PAGE'S FRAME (I65-R16) — `Kquest::Queries::ReportFrame`'s prop,
+// field for field: the STANDING version's honesty-frame REGION, sliced from its
+// own artifact by the ONE server reader — the bytes between the frame markers,
+// EXCLUSIVE, the markers never travelling to the page (the ONE markdown law
+// renders an HTML comment as escaped text). `present: false` is a NAMED
+// absence, never a missing key: `reason` says which rung fired (`draft`,
+// `missing_object`, `pre_artifact`) and `sentence` is the server's frozen
+// sentence for it, rendered verbatim — the page words nothing and slices
+// nothing. Nil on the wire when no version stands.
+export type ReportFrame = {
+  version_seq: number
+  present: boolean
+  reason: 'draft' | 'missing_object' | 'pre_artifact' | null
+  sentence: string | null
+  markdown: string | null
+}
+
 // THE NAMED DIFFERENCE between the promise and the live outline
 // (`ReportBaseline.promise_vs_now`, §S10): compared by CHAPTER TITLE on the
 // server, with the sentence that says so. `identical` is both lists empty — the
@@ -695,6 +717,91 @@ export type ProposalsPayload = {
   more: number
   total: number
   door: string
+}
+
+// ─── THE ONE COVERAGE PAYLOAD (I65 `ladder-assembly` §S2.1/§S2.9/D11) ─────
+// The server's accepted coverage reading, read whole by the ONE reader and
+// rendered verbatim by the surfaces; a page computes nothing over it (I49's
+// rule: one reader, many presentations). Every key below is the payload's
+// own — measured from the wire at the lane's base (PHASE 0 Q2), never
+// invented here.
+
+// One promised section's row: `state` is the payload's own word (the reader's
+// precedence: accepted > bound > drafted > undrafted; retired = the promise
+// names it and the live outline does not), `escalated` rides beside the
+// state — never folded into it.
+export type CoverageSection = {
+  address: string
+  chapter: string
+  title: string
+  state: 'accepted' | 'bound' | 'drafted' | 'undrafted' | 'retired'
+  escalated: boolean
+  revision: number | null
+  open_defects: number
+}
+
+// One chapter's grouping: θ with its provenance (R4 — render `set_by`,
+// `reason`, `inherited` as the payload states them), the chapter's own
+// pair of promised and accepted counts, and its escalated sections' ADDRESSES.
+export type CoverageChapter = {
+  address: string
+  position: number
+  title: string
+  theta: string
+  set_by: string
+  reason: string | null
+  inherited: boolean
+  promised: number
+  accepted: number
+  escalated: string[]
+  sections: CoverageSection[]
+}
+
+export type CoverageOpenQuestion = {
+  address: string
+  title: string
+  open: number
+  questions: string[]
+}
+
+export type Coverage = {
+  quest_id: string
+  // `baseline` = the promise (v000) is the denominator; `live` = no baseline
+  // yet and the live outline stands as the promise — stated, never a silent
+  // zero
+  denominator: 'baseline' | 'live'
+  baseline: { id: string; sha256: string } | null
+  promised: number
+  promised_chapters: number
+  accepted: number
+  coverage: number
+  percent: number
+  drafted: number
+  bound: number
+  undrafted: number
+  retired: number
+  escalated: number
+  appeared: string[]
+  unplaced: number
+  unplaced_keys: string[]
+  unplaced_more: number
+  // chapter-keyed drafts, counted SEPARATELY from the one number (R3)
+  chapter_drafts: { accepted: number; drafted: number }
+  map: { open: number }
+  open_questions: CoverageOpenQuestion[]
+  open_questions_more: number
+  chapters: CoverageChapter[]
+  cap: number
+}
+
+// `frontier_index.rb`'s `section_states` (I65 §S2.9/D11): the SAME payload's
+// rows as {address => {state, escalated}} — QUESTION addresses only (a
+// chapter is the grouping, never a badge). The badge word is the payload's:
+// the state verbatim, or `escalated` where the flag stands (the binder's own
+// frontier-line vocabulary).
+export type SectionState = {
+  state: 'accepted' | 'bound' | 'drafted' | 'undrafted' | 'retired'
+  escalated: boolean
 }
 
 export type Outline = {

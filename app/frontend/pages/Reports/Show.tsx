@@ -5,6 +5,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import AppLayout from '@/layouts/AppLayout'
 import TraceBackPane from '@/components/TraceBackPane'
 import Outline from '@/components/Outline'
+import { MarkdownText } from '@/components/TranscriptChat'
 import { csrfToken } from '@/lib/csrf'
 import ShowingOf from '@/components/ShowingOf'
 import {
@@ -15,6 +16,7 @@ import {
   GradeWord,
   Outline as OutlineDocument,
   PromiseDelta,
+  ReportFrame,
   ReportView,
   SharedProps,
 } from '@/types'
@@ -106,6 +108,11 @@ export type ReportProps = {
   // the named difference between the promise and the live outline, or null when
   // there is no promise (the absence sentence is the server's, rendered below)
   promise?: PromiseDelta | null
+  // THE FRAME (I65-R16): the standing version's honesty-frame region, read from
+  // its own artifact by the ONE server reader — the markers never travel. Absent
+  // (or nil) when no version stands, so a payload without it renders exactly what
+  // it rendered before (the landed Show tests compose unchanged).
+  frame?: ReportFrame | null
 }
 
 export default function Show() {
@@ -209,6 +216,7 @@ export function gradeLine(counts: GradeCounts, vocabulary: GradeWord[]): string 
 function ProseBody({ p, questId }: { p: ReportProps; questId: string }) {
   return (
     <>
+        <FrameBlock frame={p.frame} />
         {p.staleness.stale && (
           <Card data-testid="staleness-banner" className="border-destructive">
             <CardHeader>
@@ -311,6 +319,43 @@ function ProseBody({ p, questId }: { p: ReportProps; questId: string }) {
           ))}
         </section>
     </>
+  )
+}
+
+// THE FRAME (I65-R16): the standing version's honesty-frame REGION, read from
+// the artifact by the ONE server reader (`Kquest::Queries::ReportFrame`) — the
+// bytes between the frame renderer's markers, EXCLUSIVE, the markers never
+// travelling to the page (the app's ONE markdown law renders an HTML comment as
+// escaped text, so a raw artifact would print them as prose). Three states from
+// the prop, and the page chooses none of them:
+//
+//   no `frame` (no version stands, or a payload from before the prop) — nothing
+//       new renders: the landed page byte for byte.
+//   `present: false` — a NAMED absence (a draft, the missing object, a version
+//       bound before the frame): the server's frozen `sentence` verbatim. The
+//       page detects nothing and words nothing.
+//   `present: true` — `markdown` through the ONE markdown law
+//       (`TranscriptChat`'s `MarkdownText`, the same law the agent's prose
+//       renders through). The frame's own heading and coverage lines are the
+//       words; the page adds none.
+//
+// loading is NOT REACHABLE (the landed CoverageGroup's posture): the frame is an
+// Inertia server prop, there is no request to wait for, so it draws no spinner
+// and pretends none exists. A present frame without markdown is not a state this
+// page invents an answer for (the PromiseLine's posture below).
+function FrameBlock({ frame }: { frame?: ReportFrame | null }) {
+  if (!frame) return null
+  if (!frame.present) {
+    return (
+      <section className="space-y-1" data-testid="report-frame-absent" data-reason={frame.reason ?? ''}>
+        <p className="text-sm text-muted-foreground">{frame.sentence}</p>
+      </section>
+    )
+  }
+  return (
+    <section className="space-y-2" data-testid="report-frame">
+      <MarkdownText body={frame.markdown ?? ''} />
+    </section>
   )
 }
 

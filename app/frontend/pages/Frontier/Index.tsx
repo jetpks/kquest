@@ -7,7 +7,7 @@ import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
 import Outline from '@/components/Outline'
 import BlindSpotLine from '@/components/BlindSpotLine'
-import { CappedListing, GradeCounts, Outline as OutlineDocument, OverhangRow, SharedProps } from '@/types'
+import { CappedListing, GradeCounts, Outline as OutlineDocument, OverhangRow, SectionState, SharedProps } from '@/types'
 import type { BlindSpot } from '@/types'
 
 // THE MAP (stage 1 step (3) of the quest restructure; space note
@@ -111,6 +111,11 @@ export type FrontierProps = {
   // derived here; a payload without them renders neither
   blind_spot?: BlindSpot
   staged_total?: number
+  // THE SECTION STATES (I65 `ladder-assembly` §S2.9/D11): the ONE coverage
+  // payload's rows as {address => {state, escalated}} — question addresses
+  // only; the outline rows render one badge each and derive nothing. Optional
+  // so a payload without it renders the landed badge-less rows byte-for-byte.
+  section_states?: Record<string, SectionState>
 }
 
 export default function Index() {
@@ -158,7 +163,7 @@ export default function Index() {
           <BlindSpotLine blindSpot={p.blind_spot} sections />
           <Card>
             <CardContent className="pt-4">
-              <Outline outline={p.outline} testId="outline-frontier" />
+              <Outline outline={p.outline} states={p.section_states} testId="outline-frontier" />
             </CardContent>
           </Card>
         </section>
