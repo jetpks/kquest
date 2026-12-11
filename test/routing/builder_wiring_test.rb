@@ -4,6 +4,11 @@ require_relative "../test_helper"
 require "bigdecimal"
 require_relative "../support/orchestrator_fixtures"
 require_relative "../support/section_loop_fixtures"
+# the landed reader the parity arm names (the REAL GuardValues — a class in
+# phase_runner.rb with no Zeitwerk path of its own, so the file is REQUIRED
+# the way the sibling rows-tests require it: test/db/section_loop_rows_test.rb:10,
+# test/tools/report_bind_accepted_test.rb:7)
+require_relative "../../lib/kquest/orchestrator/phase_runner"
 
 # AC2 (the builder half — lane `state`): every inventory field proven from a
 # planted fact through `Kquest::Routing::State.build` — each assertion names its
@@ -352,6 +357,29 @@ class RoutingBuilderWiringTest < Minitest::Test
     assert_nil state.context_window_fraction, "context_window_fraction: nil without a session"
     assert_equal "briefing-init", state.from_phase, "from_phase: the phase-less boundary"
     assert_equal false, state.agenda_staged, "agenda_staged: false with no agenda source"
+  end
+
+  # ── the boundary WITH no result (I67-R18 — the third arm) ────────────
+
+  # The boundary phase PRESENT, its result ABSENT: the walker's shape (the
+  # mint inserts no result). The landed reader answers FALSE there
+  # (phase_runner.rb:2947's `return false unless text`); the builder must
+  # answer the same — the field is a non-nilable boolean (identifiers.rb:79).
+  def test_a_boundary_phase_that_carries_no_result_reads_verification_clean_false
+    t = SectionLoopFixtures.quest(conn)
+    @user_id = t[:user_id]
+    # the boundary: the quest's newest phase, a remediate round the fixture
+    # plants WITHOUT a result (result defaults nil → a NULL column)
+    boundary = SectionLoopFixtures.phase(conn, t, "remediate", at: Time.now - 5)
+    quest = conn[:quests].where(id: t[:quest_id]).first
+    state = Kquest::Routing::State.build(conn: conn, quest: quest, phase: boundary)
+    assert_equal false, state.verification_clean, "verification_clean: false with a boundary phase that carries no result"
+    # the landed reader agrees on the SAME plant (the REAL GuardValues, the
+    # sibling tests' construction — never a second reading that can drift)
+    guard = Kquest::Orchestrator::GuardValues.new(conn: conn, quest: quest, phase: boundary,
+                                                  config: {engine: {}, tools: {}, process: {}, stop_rules: []},
+                                                  session_id: nil, watcher: nil)
+    assert_equal false, guard.value("verification_clean"), "the landed reader: false on the same plant"
   end
 
   # ── the config precedence (the landed one) ───────────────────────────

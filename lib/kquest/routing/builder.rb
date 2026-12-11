@@ -335,6 +335,8 @@ module Kquest
         return false unless @phase
 
         text = phase_result_text(@phase)
+        return false unless text
+
         text && JSON.parse(text).fetch("verification", {}).fetch("clean", false) == true
       rescue JSON::ParserError
         false
