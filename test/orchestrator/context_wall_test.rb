@@ -20,8 +20,8 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # byte-identically. The SR-16 stop-rule sweep — the wall's boundary half —
 # is kind-conditional the same way: reported and signaled on a work phase,
 # routed (`transcript_ceiling → paused`) on a finisher. The turn cap itself
-# is a backstop at 128 for every kind. The REAL PhaseRunner drives the live
-# seeded tables: the verdict's source is a drive_session seam-double
+# is a backstop at 128 for every kind. The REAL PhaseRunner drives the CODE
+# routing law: the verdict's source is a drive_session seam-double
 # returning the RAW loop verdict with the driver's hard-band note (the
 # shape test/engine/loop_driver_test.rb pins on the real driver); the
 # classification, the completion write, the provenance write and the
@@ -186,8 +186,10 @@ class ContextWallTest < Minitest::Test
     assert_empty lifecycle_notes, "no lifecycle row — nothing stopped or paused"
     refute_nil session_of(refused_id)[:ended_at], "the session is banked at the boundary"
     assert_equal 950, session_of(refused_id)[:context_tokens_peak], "the observed peak (SR-16's measure) is over the window"
-    assert_match(/\APROCESS_STOP: graph_invalid at phase 2 \(decompose\) — the three-zeros sweep refused the boundary \(bare=1 unreferenced=1 dual_arm=0 under_parented=0\) — route: graph-remediate/,
+    assert_match(/\APROCESS_STOP: graph_invalid at phase 2 \(decompose\) — the three-zeros sweep refused the boundary \(bare=1 unreferenced=1 dual_arm=0 under_parented=0\) — /,
                  stop_line, "the loud line is the boundary's own route, never a wall pause")
+    assert_match(/ — graph-remediate: the three-zeros sweep refused the boundary and the remediate streak is under the cap: .* — route: graph-remediate/,
+                 stop_line, "the fired rule's own name+sentence rides between the zeros and the route")
     sr16_stops = event_payloads("quest.stop").select { |s| s["rule_id"] == "SR-16" }
     assert_empty sr16_stops, "SR-16 never routes on a work phase — no wall stop event"
     assert_equal "wall-rig-model", session_of(refused_id)[:model], "the rig's provider (a 900-token usable window)"
@@ -326,9 +328,9 @@ class ContextWallTest < Minitest::Test
     assert_equal :paused, @runner.send(:classify_verdict, :paused, kind: "decompose")
     assert_equal :completed, @runner.send(:classify_verdict, :tools_ran, kind: "remediate")
     # The work kinds ARE the wildcard's own vocabulary — never a second list.
-    work = Kquest::Orchestrator::PhaseRunner::WILDCARDS.fetch("any-work-phase")
+    work = Kquest::Routing::WILDCARDS.fetch("any-work-phase")
     assert_equal work, WORK_KINDS, "the test's work list is the code's any-work-phase expansion (remediate included)"
-    assert_equal FINISHERS, Kquest::Orchestrator::PhaseRunner::WILDCARDS.fetch("any-finisher-phase")
+    assert_equal FINISHERS, Kquest::Routing::WILDCARDS.fetch("any-finisher-phase")
     assert_equal true, @runner.send(:wall_pauses?, nil), "a phase-less boundary keeps the landed route"
   end
 
@@ -419,8 +421,8 @@ class ContextWallTest < Minitest::Test
     assert_match(/\APROCESS_STOP: SR-16 at phase 1 \(synthesis\) — SR-16 crossed llm_providers\.ceiling_hard_tokens: .* — route: pause-and-present/, stop_line)
     assert_equal "SR-16", result_of(phase_id)["stop"]["rule_id"], "the marker on the finisher's row"
     assert_equal "pause-and-present", result_of(phase_id)["stop"]["route"]
-    row = conn[:phase_transitions].where(event: "transcript_ceiling").first
-    assert_equal %w[any-phase paused pause-and-present], [row[:from_phase], row[:to_phase], row[:phase_kind_exit]],
+    row = Kquest::Routing::RULES.find { |r| r.event == "transcript_ceiling" }
+    assert_equal %w[any-phase paused pause-and-present], [row.from, row.to, row.exit],
                  "the byte-unchanged transition row owns the finisher's route"
   end
 

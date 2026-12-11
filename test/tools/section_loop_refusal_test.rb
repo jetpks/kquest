@@ -81,7 +81,7 @@ class SectionLoopRefusalTest < Minitest::Test
     ledger = Kquest::Engine::TranscriptLedger.new(conn: conn, session: session)
     config = {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
               process: {}, model_config: {},
-              stop_rules: conn[:stop_rules].order(:rule_id).to_a}
+              stop_rules: Kquest::Routing::StopRules.rows}
     supervisor = Kquest::Engine::SessionSupervisor.new(conn: conn)
     supervisor.live_sessions.add(session.fetch(:id))
     budgeter = Kquest::Engine::ContextBudgeter.new(conn: conn, session: session, desk: desk,

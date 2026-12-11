@@ -3,9 +3,9 @@
 module Kquest
   module Routing
     # THE RULES — the landed transition table AS CODE (I67 `quest-state`, arc 5 ENTRY 1).
-    # One Rule per landed row of config/db/seeds/transitions.tsv, in the landed ORDINAL order
+    # One Rule per landed row of the RETIRED seed TSV, in the landed ORDINAL order
     # (I65-R20: row order is load-bearing), each with a predicate lambda compiled under the
-    # landed evaluator's semantics (PhaseRunner#evaluate_guard / #evaluate_clause / #compare /
+    # landed evaluator's semantics (the landed guard-string evaluator's own clause / compare /
     # #truthy?). The Decision names the rule that fired. NOTHING here is called by production
     # in this entry: the runner still routes through the table; `Kquest::Routing.decide` is
     # proven EQUAL to it by the oracle (test/routing/oracle_*_test.rb).
@@ -21,7 +21,7 @@ module Kquest
     Rule = Data.define(:ordinal, :name, :family, :sentence, :from, :event, :guard, :to, :exit,
                        :evidence, :reported, :predicate)
 
-    # The wildcard expansions (I06 §2.2) — the landed PhaseRunner::WILDCARDS, as a constant
+    # The wildcard expansions (I06 §2.2) — the landed wildcard constant, as ONE home
     # here so the decider never loads the runner (a test asserts the two are equal).
     WILDCARDS = {
       "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain settle corroborate explore survey synthesis verification remediate].freeze,
@@ -391,30 +391,6 @@ module Kquest
              to: "paused", exit: "pause-and-present", evidence: "design-law (BRIEF §6 L14); /Users/eric/architect/spaces/20261127-pretty-website/notes/plan-20261205T2007Z-design-corpus-second-edition.md ENTRY 4b (R-13, 2026-12-06) — a budget crossing in the BUILD pauses for the operator (pause-and-present): the budget enforces for every mode and every quest (the three quest.* lines are hard by default; the per-quest process_config[\"modes\"] opt-out to advisory survives), the map is what remains (staged sources unmined, active chapters unbuilt) and disposing of it is the operator's; this specific row sits ABOVE the any-work-phase wildcard by the reorder law; 0 = OFF for all three budget lines (SR-02/03/04 — an accepted 0 budget is no cap); amended 2026-12-08 by I56 stop-dial-conformance, a logged instrument change (BRIEF §6 L6; /Users/eric/architect/spaces/20261127-pretty-website/notes/finding-20261207T0605Z-churn-at-balanced-theta.md — the operator RULED “the phase cap is part of the budget” and “theta and churn are completely orthogonal”): the leading conjunct quest_stop = scope-complete makes the checkpoint read as the ruling names it — the phase cap counts as budget for churn (a churn crossing falls through to the any-work-phase wildcard and routes to synthesis), and the scope-complete checkpoint pause is unchanged (BACKLOG V3-lead)",
                     reported: nil,
              predicate: ->(s) { s.quest_stop == "scope-complete" && (cmp(s.web_calls_used, ">", s.quest_web_call_budget) || cmp(s.tokens_used, ">", s.quest_token_budget) || cmp(s.spend_used_usd, ">", s.quest_spend_budget_usd)) }),
-      Rule.new(ordinal: 57, name: "build-loop.zeros-guarded@decompose", family: nil,
-             sentence: "[SHADOWED by the unmined build-loop row above it] the zeros-guarded build loop",
-             from: "decompose", event: "phase_complete", guard: "bare_claims = 0 AND unreferenced = 0 AND dual_arm_claims = 0 AND v_decompose_remaining > 0",
-             to: "decompose", exit: "counter-exit", evidence: "/Users/eric/architect/spaces/20261110-knowledge-builder/repos/hermit-kb/quest/quest-driver §next_phase; /Users/eric/architect/spaces/20261110-knowledge-builder/notes/reference-claim-graph-mechanics.md §3. The transition table",
-                    reported: nil,
-             predicate: ->(s) { cmp(s.bare_claims, "=", 0.0) && cmp(s.unreferenced, "=", 0.0) && cmp(s.dual_arm_claims, "=", 0.0) && cmp(s.v_decompose_remaining, ">", 0.0) }),
-      Rule.new(ordinal: 58, name: "mass-floor-gate@decompose", family: nil,
-             sentence: "the zeros hold, nothing unmined and the frontier mass is under the floor within the build rounds: build the frontier",
-             from: "decompose", event: "phase_complete", guard: "bare_claims = 0 AND unreferenced = 0 AND dual_arm_claims = 0 AND v_decompose_remaining = 0 AND fb_eligible",
-             to: "frontier-build", exit: "mass-floor-gate", evidence: "/Users/eric/architect/spaces/20261110-knowledge-builder/repos/hermit-kb/quest/quest-driver §fb_eligible; /Users/eric/architect/spaces/20261110-knowledge-builder/notes/muse-20261122T-frontier-building-phase.md §Build landed + rollout ruling",
-                    reported: nil,
-             predicate: ->(s) { cmp(s.bare_claims, "=", 0.0) && cmp(s.unreferenced, "=", 0.0) && cmp(s.dual_arm_claims, "=", 0.0) && cmp(s.v_decompose_remaining, "=", 0.0) && truthy(s.fb_eligible) }),
-      Rule.new(ordinal: 59, name: "mass-decay-armed@decompose", family: nil,
-             sentence: "the zeros hold, nothing unmined and the frontier is open: descend",
-             from: "decompose", event: "phase_complete", guard: "bare_claims = 0 AND unreferenced = 0 AND dual_arm_claims = 0 AND v_decompose_remaining = 0 AND v_frontier_open > 0",
-             to: "descent", exit: "mass-decay-armed", evidence: "/Users/eric/architect/spaces/20261110-knowledge-builder/notes/reference-claim-graph-mechanics.md §3. The transition table; design-law (v_decompose_remaining)",
-                    reported: nil,
-             predicate: ->(s) { cmp(s.bare_claims, "=", 0.0) && cmp(s.unreferenced, "=", 0.0) && cmp(s.dual_arm_claims, "=", 0.0) && cmp(s.v_decompose_remaining, "=", 0.0) && cmp(s.v_frontier_open, ">", 0.0) }),
-      Rule.new(ordinal: 60, name: "route-to-synthesis@decompose", family: nil,
-             sentence: "the zeros hold and nothing is left to mine or open: route to synthesis",
-             from: "decompose", event: "phase_complete", guard: "bare_claims = 0 AND unreferenced = 0 AND dual_arm_claims = 0 AND v_decompose_remaining = 0",
-             to: "synthesis", exit: "route-to-synthesis", evidence: "/Users/eric/architect/spaces/20261110-knowledge-builder/notes/reference-claim-graph-mechanics.md §3. The transition table; /Users/eric/architect/spaces/20261110-knowledge-builder/notes/reference-claim-graph-mechanics.md §4. What the counters actually mean",
-                    reported: nil,
-             predicate: ->(s) { cmp(s.bare_claims, "=", 0.0) && cmp(s.unreferenced, "=", 0.0) && cmp(s.dual_arm_claims, "=", 0.0) && cmp(s.v_decompose_remaining, "=", 0.0) }),
       Rule.new(ordinal: 61, name: "build-loop.zeros-guarded@frontier-build", family: nil,
              sentence: "[SHADOWED by the unmined build-loop row above it] the zeros-guarded build loop",
              from: "frontier-build", event: "phase_complete", guard: "bare_claims = 0 AND unreferenced = 0 AND dual_arm_claims = 0 AND v_decompose_remaining > 0",
@@ -608,11 +584,11 @@ module Kquest
                     reported: nil,
              predicate: ->(s) { cmp(s.bare_claims, "=", 0.0) && cmp(s.unreferenced, "=", 0.0) && cmp(s.dual_arm_claims, "=", 0.0) && truthy(s.verification_clean) }),
       Rule.new(ordinal: 93, name: "rework-pause@verification", family: nil,
-             sentence: "[UNRESOLVABLE in the landed evaluator — `= false` is not a value (ledger P9)] a failed verification pauses for rework",
+             sentence: "a verification round that failed its checks pauses for rework: the operator reworks, then resumes (I68-R1 — the row's intended route, adopted at the cutover; the landed evaluator raised on the literal `false`, ledger P9)",
              from: "verification", event: "verification_failed", guard: "verification_clean = false",
              to: "paused", exit: "rework-pause", evidence: "/Users/eric/architect/spaces/20261110-knowledge-builder/notes/arc-run-20261122T-llm-trading-v3-launch.md §v4 ASTRA RE-SYNTHESIS; design-law (I02/DR-17)",
-                    reported: :unresolvable_guard,
-             predicate: ->(_s) { false }),
+                    reported: nil,
+             predicate: ->(s) { s.verification_clean == false }),
       Rule.new(ordinal: 94, name: "remediated-return.decompose", family: nil,
              sentence: "the remediate round returns to a new round of the refused kind (decompose)",
              from: "remediate", event: "phase_complete", guard: "resumes_kind = decompose",

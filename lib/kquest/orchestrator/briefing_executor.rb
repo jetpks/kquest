@@ -260,7 +260,7 @@ module Kquest
           tools: Kquest::Tools.config(@conn),
           process: process || {},
           model_config: model_config || {},
-          stop_rules: @conn[:stop_rules].order(:rule_id).to_a
+          stop_rules: Kquest::Routing::StopRules.rows # I68
         }
       end
     end

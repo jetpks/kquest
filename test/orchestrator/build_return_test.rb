@@ -10,7 +10,7 @@ require_relative "../../lib/kquest/tools/dispose"
 
 # THE BUILD YIELDS TO THE OWED BANDS, AND A DRAINED BAND RETURNS TO THE BUILD
 # (I57 `build-yields-to-owed`; Spec §S4, AC1/AC2/AC3). The REAL
-# `PhaseRunner#evaluate_boundary` over the seeded 88-row table, with the full
+# `PhaseRunner#evaluate_boundary` over the CODE routing law, with the full
 # effects asserted end to end — the finding's shape first: on the base table a
 # quest whose agent keeps staging sources ran six consecutive `decompose`
 # rounds over 24 accepted, owed questions (the build's two loop rows sat above
@@ -158,7 +158,7 @@ class BuildReturnTest < Minitest::Test
   end
 
   def exit_label(dry)
-    conn[:phase_transitions].where(ordinal: dry.fetch(:transition).fetch(:ordinal)).get(:phase_kind_exit)
+    Kquest::Routing::RULES.find { |r| r.ordinal == dry.fetch(:transition).fetch(:ordinal) }.exit
   end
 
   def matched_ordinal(dry) = dry.fetch(:transition).fetch(:ordinal)

@@ -156,7 +156,7 @@ class LevelAssemblyTest < Minitest::Test
     quest = conn[:quests].where(id: quest_id).first
     config = {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
               process: quest.fetch(:process_config) || {}, model_config: {},
-              stop_rules: conn[:stop_rules].order(:rule_id).to_a}
+              stop_rules: Kquest::Routing::StopRules.rows}
     phase = conn[:phases].where(id: phase_id || conn[:phases]
                                                    .where(quest_id: quest_id)
                                                    .order(Sequel.desc(:id)).first[:id]).first
@@ -167,7 +167,7 @@ class LevelAssemblyTest < Minitest::Test
     newest = conn[:phases].where(quest_id: quest_id)
                           .order(Sequel.desc(:created_at), Sequel.desc(:id)).first
     text = conn[:phases].where(id: newest[:id]).get(Sequel.lit("result::text"))
-    [verdict, read[:matched_row]&.fetch(:phase_kind_exit), newest,
+    [verdict, read.fetch(:decision)&.exit, newest,
      text && JSON.parse(text)["section_review"] || {}]
   end
 
@@ -413,7 +413,7 @@ class LevelAssemblyTest < Minitest::Test
     ledger = Kquest::Engine::TranscriptLedger.new(conn: conn, session: session)
     config = {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
               process: {}, model_config: {},
-              stop_rules: conn[:stop_rules].order(:rule_id).to_a}
+              stop_rules: Kquest::Routing::StopRules.rows}
     supervisor = Kquest::Engine::SessionSupervisor.new(conn: conn)
     supervisor.live_sessions.add(session.fetch(:id))
     budgeter = Kquest::Engine::ContextBudgeter.new(conn: conn, session: session, desk: desk,

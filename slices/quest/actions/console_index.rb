@@ -40,7 +40,7 @@ module Quest
 
       def props(quest, user_id, alert_param)
         qid = quest.fetch(:id)
-        stop_rules = conn[:stop_rules].order(:rule_id).to_a
+        stop_rules = Kquest::Routing::StopRules.rows # I68: the retired table's rows, as code
         phase = latest_phase(qid)
         session = Kquest::Ui::OperatorWrite.current_session(conn, quest_id: qid)
         {
@@ -153,7 +153,7 @@ module Quest
       def caps(quest)
         process = quest.fetch(:process_config) || {}
         phase_cap = process["quest.max_phases"] ||
-                    conn[:stop_rules].where(config_key: "quest.max_phases").get(:default) ||
+                    Kquest::Routing::StopRules.default(config_key: "quest.max_phases") ||
                     200
         {turns: (process["phase.max_turns"] ||
                  Kquest::Orchestrator::PhaseContract::DEFAULT_MAX_TURNS).to_i,

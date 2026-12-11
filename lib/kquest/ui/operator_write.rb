@@ -702,19 +702,18 @@ module Kquest
       # it, and an operator wanting to move a quest from complete to active
       # is valid.") ─────────────────────────────────────────────────────────
       #
-      # The phase kinds the DATABASE's law admits, read from the live
-      # `ck_phases_kind` definition — the CHECK is the one source of truth,
-      # so a kind a later migration admits (`settle`, ENTRY 2) is
-      # re-openable with no change here.
-      PHASE_KINDS_SQL = <<~SQL.freeze
-        SELECT pg_get_constraintdef(oid) AS def
-        FROM pg_constraint
-        WHERE conname = 'ck_phases_kind' AND conrelid = 'phases'::regclass
-      SQL
-
-      def phase_kinds(conn)
-        row = conn.fetch(PHASE_KINDS_SQL).first
-        row ? row[:def].scan(/'([a-z0-9-]+)'::text/).flatten : []
+      # The phase kinds the LAW admits — I68 `router-cutover`: the kind CHECK is retired
+      # with the routing tables and the vocabulary is CODE (`Kquest::Routing::Vocabulary::
+      # PHASE_KINDS`, the one source of truth), so a kind a later arc admits is
+      # re-openable with no change here. The user-facing refusal strings keep the
+      # `ck_phases_kind:` label BYTE-IDENTICAL (the operator's own name for the law).
+      def phase_kinds(_conn)
+        # Kquest::Routing rides lazy in this file (the section_review precedent): load the
+        # vocabulary before the door reads it — the re-open mint is the first reader.
+        unless defined?(Kquest::Routing::Vocabulary)
+          require_relative "../routing/vocabulary"
+        end
+        Kquest::Routing::Vocabulary::PHASE_KINDS.dup
       end
 
       # What the operator does INSTEAD, by the quest's actual state (the

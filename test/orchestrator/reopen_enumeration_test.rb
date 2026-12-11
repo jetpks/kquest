@@ -216,7 +216,7 @@ class ReopenEnumerationTest < Minitest::Test
     quest = conn[:quests].where(id: quest_id).first
     config = {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
               process: quest.fetch(:process_config) || {}, model_config: {},
-              stop_rules: conn[:stop_rules].order(:rule_id).to_a}
+              stop_rules: Kquest::Routing::StopRules.rows}
     verdict = @runner.evaluate_boundary(quest: quest, phase: conn[:phases].where(id: phase_id).first,
                                         config: config, event: "phase_complete")
     newest = conn[:phases].where(quest_id: quest_id)
@@ -230,10 +230,11 @@ class ReopenEnumerationTest < Minitest::Test
     quest = conn[:quests].where(id: quest_id).first
     config = {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
               process: quest.fetch(:process_config) || {}, model_config: {},
-              stop_rules: conn[:stop_rules].order(:rule_id).to_a}
+              stop_rules: Kquest::Routing::StopRules.rows}
     read = @runner.send(:boundary_read, quest: quest, phase: conn[:phases].where(id: phase_id).first,
                         config: config, event: "phase_complete", session_id: nil)
-    read[:matched_row] ? read[:matched_row][:phase_kind_exit] : "NO ROW"
+    matched = Kquest::Routing::Decider.table_only(read.fetch(:state)).rule
+    matched ? matched.exit : "NO ROW"
   end
 
   def complete_phase!(phase_id)
@@ -308,40 +309,26 @@ class ReopenEnumerationTest < Minitest::Test
   # level on its carrier) is falsy, exactly as the lane's own comment
   # (LADDER_LEVEL_LITERALS) states.
   def test_the_bare_level_clause_is_truthy_per_r12
-    runner = Kquest::Orchestrator::PhaseRunner.new(conn: conn, supervisor: nil)
-    guard = runner.method(:evaluate_guard)
-    values = Object.new
-    class << values
-      def value(n)
-        {"section_review_level" => "chapter", "section_review_verdict" => "defects",
-         "defects" => "defects", "v_sections_to_revise" => 2}[n]
-      end
-    end
-    assert guard.call("section_review_level AND section_review_verdict = defects", values),
+    # the RULES' OWN predicates over a literal State (the guard mini-language is
+    # gone; rule 89 carries the bare clause compiled under the landed semantics)
+    level89 = Kquest::Routing::RULES.find { |r| r.ordinal == 89 }
+    assert_equal "section_review_level AND section_review_verdict = defects", level89.guard
+    base = Kquest::Routing::Literals.base_state(section_review_verdict: "defects",
+                                                v_sections_to_revise: 2)
+    assert level89.predicate.call(base.with(section_review_level: "chapter")),
            "the bare level clause over a set carrier is truthy (R12)"
     [nil, "", "  "].each do |level|
-      stub = Object.new
-      class << stub
-        attr_accessor :level
-
-        def value(n)
-          n == "section_review_level" ? @level : "defects"
-        end
-      end
-      stub.level = level
-      refute guard.call("section_review_level", stub),
+      refute level89.predicate.call(base.with(section_review_level: level)),
              "a blank/nil carrier stays falsy (level #{level.inspect})"
     end
     # the report level is equally truthy — the rows both levels share
-    report = Object.new
-    class << report
-      def value(n)
-        {"section_review_level" => "report", "section_review_verdict" => "defects",
-         "defects" => "defects", "v_sections_to_revise" => 2}[n]
-      end
-    end
-    assert guard.call("section_review_level AND section_review_verdict = defects", report),
+    assert level89.predicate.call(base.with(section_review_level: "report")),
            "the report level rides the same three rows"
+    # the parse law: rule 87's `= defects` arm refuses an accept
+    level87 = Kquest::Routing::RULES.find { |r| r.ordinal == 87 }
+    refute level87.predicate.call(base.with(section_review_level: "chapter",
+                                             section_review_verdict: "accept")),
+           "rule 87's `= defects` arm refuses an accept verdict"
   end
 
   # (b) THE TABLE AUDIT as a test: every bare identifier in the seeded
@@ -355,7 +342,7 @@ class ReopenEnumerationTest < Minitest::Test
     row = draft_row(ch1[0], "the accepted prose of 1.1.", accepted: true)
     level_carrier!(level: "chapter", chapter: "1", assembled: assembled_of([row]))
 
-    bare = conn[:phase_transitions].select_map(:guard).flat_map do |guard|
+    bare = Kquest::Routing::RULES.map(&:guard).flat_map do |guard|
       next [] if guard.nil? || guard.strip.empty? || guard.strip == "none"
 
       guard.split(/\s+AND\s+|\s+OR\s+/)
@@ -369,7 +356,7 @@ class ReopenEnumerationTest < Minitest::Test
       conn: conn, quest: quest, phase: conn[:phases].where(id: @session.fetch(:phase_id)).first,
       config: {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
                process: {}, model_config: {},
-               stop_rules: conn[:stop_rules].order(:rule_id).to_a},
+               stop_rules: Kquest::Routing::StopRules.rows},
       session_id: nil, watcher: nil
     )
     resolved = bare.to_h { |id| [id, values.value(id)] }

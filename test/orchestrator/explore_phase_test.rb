@@ -11,8 +11,8 @@ require_relative "../../lib/kquest/queries/explore_queue"
 require_relative "../../lib/kquest/queries/survey_queue"
 
 # THE BREADTH BAND AND THE TERMINUS AXIS (I47 `theta-replaces-mode`; BRIEF §6
-# L5/L6/L14, §4.2) — the REAL PhaseRunner drives the live seeded
-# `phase_transitions`: a quest enters the band its θ selects at the briefing
+# L5/L6/L14, §4.2) — the REAL PhaseRunner drives the CODE routing law
+# (`Kquest::Routing::RULES`): a quest enters the band its θ selects at the briefing
 # hand-off and at the post-agenda hand-off (`balanced → settle`, `depth →
 # corroborate`, `breadth → explore`), each band repeats while its queue owes,
 # and the DRAINED boundary reads the terminus axis — `stop = scope-complete`
@@ -83,12 +83,12 @@ class ExplorePhaseTest < Minitest::Test
   # (`open_session!` mints the binding decompose r1; `sessions.phase_id` is NOT
   # NULL with `fk_sessions_phase` and no production path deletes a phase), so the
   # `phase.nil?` branch is unreachable THROUGH `run_next` — the row is therefore
-  # evaluated through the SAME reader `run_next` calls (`evaluate_transition`,
-  # never a copy of the rule), and the release path is proved in
+  # evaluated through the SAME reader `run_next` calls (the zero-argument
+  # `resume_decide_and_apply` — the TABLE-ONLY resume boundary, never a copy of
+  # the rule), and the release path is proved in
   # `briefing_purpose_test.rb` and `finalize_terminus_test.rb`.
   def enter_from_briefing_init
-    @runner.send(:evaluate_transition, quest: quest_row, phase: nil,
-                                       event: "phase_complete", from_phase: "briefing-init")
+    @runner.resume_decide_and_apply() { {quest: quest_row, phase: nil, event: "phase_complete"} }
   end
 
   def preview(event: "phase_complete") = @runner.preview_boundary(quest_id: @quest_id, event: event)
@@ -99,11 +99,13 @@ class ExplorePhaseTest < Minitest::Test
                                           config: read_config, session_id: nil, watcher: nil)
   end
 
-  def exit_label(dry) = transition_row(dry)[:phase_kind_exit]
+  # The matched row is a RULE of the code law, read by the preview's ordinal
+  # (the runner never encodes a label or a guard).
+  def transition_row(dry) = Kquest::Routing::RULES.find { |r| r.ordinal == dry.fetch(:transition).fetch(:ordinal) }
 
-  def guard_of(dry) = transition_row(dry)[:guard]
+  def exit_label(dry) = transition_row(dry).exit
 
-  def transition_row(dry) = conn[:phase_transitions].where(ordinal: dry.fetch(:transition).fetch(:ordinal)).first
+  def guard_of(dry) = transition_row(dry).guard
 
   # The boundary phase row's stop marker, {} when the row is silent (a route).
   def transition_marker(phase_id)
@@ -410,13 +412,14 @@ class ExplorePhaseTest < Minitest::Test
   end
 
   def test_no_transition_row_routes_a_budget_crossing_to_quest_done
-    rows = conn[:phase_transitions].where(event: "budget_exhausted").to_a
-    assert rows.none? { |r| r[:to_phase] == "quest-done" },
+    rows = Kquest::Routing::RULES.select { |r| r.event == "budget_exhausted" }
+    assert rows.none? { |r| r.to == "quest-done" },
            "the budget is never a terminus (BRIEF §6 L14; AC7)"
-    assert_equal 1, conn[:phase_transitions].where(to_phase: "quest-done").count
-    done = conn[:phase_transitions].where(to_phase: "quest-done").first
+    done_rows = Kquest::Routing::RULES.select { |r| r.to == "quest-done" }
+    assert_equal 1, done_rows.count
+    done = done_rows.first
     assert_equal ["verification", "verification-terminal"],
-                 [done[:from_phase], done[:phase_kind_exit]],
+                 [done.from, done.exit],
                  "quest-done is reachable only through a clean verification"
   end
 
@@ -512,34 +515,34 @@ class ExplorePhaseTest < Minitest::Test
   # every specific row above every any-* row. The drained rows NAME the
   # terminus axis: the queue alone no longer ends a quest.
   def test_each_band_block_is_ordered_repeat_reroutes_churn_then_drained
-    rows = conn[:phase_transitions].order(:ordinal).to_a
-    first_wildcard = rows.index { |r| r[:from_phase].start_with?("any-") }
+    rows = Kquest::Routing::RULES.sort_by(&:ordinal)
+    first_wildcard = rows.index { |r| r.from.start_with?("any-") }
     refute_nil first_wildcard, "the table carries its any-* block"
     { "settle" => "v_settle_queue", "corroborate" => "v_corroborate_queue",
       "explore" => "v_explore_queue", "survey" => "v_survey_queue" }.each do |kind, queue|
-      block = rows.select { |r| r[:from_phase] == kind && r[:event] == "phase_complete" }
+      block = rows.select { |r| r.from == kind && r.event == "phase_complete" }
       # I66 continuous-acceptance §G6 re-aim (R0): the band's §S3 entry row
       # leads the block — the loop yields BEFORE the repeat — so the repeat
       # row is block[1], not block[0].
-      assert_equal "section-loop", block.first[:phase_kind_exit], "#{kind}: the §S3 entry row leads the band"
+      assert_equal "section-loop", block.first.exit, "#{kind}: the §S3 entry row leads the band"
       assert_equal "v_sections_to_draft > 0 AND bare_claims = 0 AND unreferenced = 0 AND dual_arm_claims = 0 AND under_parented = 0",
-                   block.first[:guard], "#{kind}: the entry reads the draftable count over a clean graph"
-      assert_equal "#{queue} > 0", block[1][:guard], "#{kind}: the repeat row follows the entry"
-      assert_equal "#{kind}-repeat", block[1][:phase_kind_exit]
-      reroutes = block.select { |r| r[:phase_kind_exit] == "theta-band-handoff" }
-      promotes = block.select { |r| r[:phase_kind_exit] == "map-promote" }
-      staged = block.select { |r| r[:phase_kind_exit] == "staged-wait" }
-      drained = block.select { |r| r[:guard] == "#{queue} = 0 AND quest_stop = scope-complete" }
-      map_empty = block.select { |r| r[:phase_kind_exit] == "map-empty-exit" }
+                   block.first.guard, "#{kind}: the entry reads the draftable count over a clean graph"
+      assert_equal "#{queue} > 0", block[1].guard, "#{kind}: the repeat row follows the entry"
+      assert_equal "#{kind}-repeat", block[1].exit
+      reroutes = block.select { |r| r.exit == "theta-band-handoff" }
+      promotes = block.select { |r| r.exit == "map-promote" }
+      staged = block.select { |r| r.exit == "staged-wait" }
+      drained = block.select { |r| r.guard == "#{queue} = 0 AND quest_stop = scope-complete" }
+      map_empty = block.select { |r| r.exit == "map-empty-exit" }
       refute_empty reroutes, "#{kind}: the band's θ re-route rows"
       assert_equal 1, drained.size, "#{kind}: exactly one drained row, and it reads the axis"
-      assert_equal "synthesis", drained.first[:to_phase]
-      assert_equal "queue-drained-exit", drained.first[:phase_kind_exit]
+      assert_equal "synthesis", drained.first.to
+      assert_equal "queue-drained-exit", drained.first.exit
       assert_equal 1, staged.size, "#{kind}: the staged-wait row"
-      assert_equal "paused", staged.first[:to_phase]
+      assert_equal "paused", staged.first.to
       assert_equal 1, map_empty.size, "#{kind}: the churn map-empty terminus"
-      assert_equal "synthesis", map_empty.first[:to_phase]
-      refute_match(/quest_theta/, drained.first[:guard], "#{kind}: no terminus row names θ")
+      assert_equal "synthesis", map_empty.first.to
+      refute_match(/quest_theta/, drained.first.guard, "#{kind}: no terminus row names θ")
       reroutes.each { |r| assert_operator rows.index(r), :<, rows.index(staged.first) }
       promotes.each { |r| assert_operator rows.index(r), :<, rows.index(staged.first) }
       assert_operator rows.index(staged.first), :<, rows.index(drained.first)

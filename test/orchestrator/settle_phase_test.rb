@@ -9,7 +9,7 @@ require_relative "../../lib/kquest/orchestrator/phase_contract"
 require_relative "../../lib/kquest/engine/session_supervisor"
 
 # The first work kind's machine (quest restructure stage 2, I19 `settle`,
-# AC6): the REAL PhaseRunner drives the live seeded `phase_transitions` —
+# AC6): the REAL PhaseRunner drives the routing law as code —
 # the per-kind boundary contract (settle does NOT halt on the three zeros;
 # descent-drain still does — the asymmetry, both ways), the derived queue's
 # two guards (settle-repeat / queue-drained-exit), the shared preamble +
@@ -64,18 +64,19 @@ class SettlePhaseTest < Minitest::Test
 
 
   # THE ENTRY EDGE AT ITS OWN SEAM (I51 `briefing-pen`, fence extension F-4).
-  # These rigs prove the `briefing-init → band` transition ROW, and since I51
+  # These rigs prove the `briefing-init → band` routing LAW, and since I51
   # the RELEASE belongs to Finalize: `run_next` returns `:awaiting_briefing`
   # until a briefing is accepted (AC4.3). A finalized quest always owns a phase
   # (`open_session!` mints the binding decompose r1; `sessions.phase_id` is NOT
   # NULL with `fk_sessions_phase` and no production path deletes a phase), so the
   # `phase.nil?` branch is unreachable THROUGH `run_next` — the row is therefore
-  # evaluated through the SAME reader `run_next` calls (`evaluate_transition`,
-  # never a copy of the rule), and the release path is proved in
-  # `briefing_purpose_test.rb` and `finalize_terminus_test.rb`.
+  # evaluated through the SAME reader `run_next` calls (the frozen no-argument
+  # `resume_decide_and_apply`, never a copy of the rule), and the release path
+  # is proved in `briefing_purpose_test.rb` and `finalize_terminus_test.rb`.
   def enter_from_briefing_init
-    @runner.send(:evaluate_transition, quest: quest_row, phase: nil,
-                                       event: "phase_complete", from_phase: "briefing-init")
+    @runner.resume_decide_and_apply() do
+      {quest: quest_row, phase: nil, event: "phase_complete"}
+    end
   end
 
   def preview(event: "phase_complete")
@@ -413,48 +414,44 @@ class SettlePhaseTest < Minitest::Test
   # ── (vii) the θ guard and the landed guards' zero-delta ──────────────
 
   def test_the_theta_guard_reads_the_string_comparison
-    stage_agenda
-    values = Kquest::Orchestrator::GuardValues.new(
-      conn: conn, quest: quest_row, phase: nil, config: read_config,
-      session_id: nil, watcher: nil
-    )
-    assert_equal true, @runner.send(:evaluate_guard, "quest_theta = balanced", values)
-    assert_equal false, @runner.send(:evaluate_guard, "quest_theta = depth", values)
+    # the RULES' OWN predicates over literal States (the guard mini-language is
+    # gone; the θ band rows carry the string comparison compiled under the
+    # landed evaluator's semantics)
+    base = Kquest::Routing::Literals.base_state(v_settle_queue: 1, v_corroborate_queue: 1,
+                                                v_explore_queue: 1)
+    r45 = Kquest::Routing::RULES.find { |r| r.ordinal == 45 }
+    r46 = Kquest::Routing::RULES.find { |r| r.ordinal == 46 }
+    r47 = Kquest::Routing::RULES.find { |r| r.ordinal == 47 }
+    r49 = Kquest::Routing::RULES.find { |r| r.ordinal == 49 }
+    assert_equal "quest_theta = balanced AND v_settle_queue > 0", r45.guard
+    assert_equal true, r45.predicate.call(base), "θ balanced → settle"
+    assert_equal false, r45.predicate.call(base.with(quest_theta: "depth")), "not balanced"
+    assert_equal true, r46.predicate.call(base.with(quest_theta: "depth")), "θ depth → corroborate"
+    assert_equal true, r47.predicate.call(base.with(quest_theta: "breadth")), "θ breadth → explore"
+    # the θ-free owed row fires at every θ (the string comparison never gates it)
+    assert_equal "v_corroborate_queue > 0", r49.guard
+    assert_equal true, r49.predicate.call(base), "the owed row is θ-free"
     # the terminus axis resolves through the same literal arm, hyphen and all
-    # (the clause regex's RHS is (\S+), so `scope-complete` is ONE token)
-    assert_equal true, @runner.send(:evaluate_guard, "quest_stop = scope-complete", values)
-    assert_equal false, @runner.send(:evaluate_guard, "quest_stop = churn", values)
-    conn[:quests].where(id: @quest_id).update(theta: "depth", stop: "churn")
-    depth_values = Kquest::Orchestrator::GuardValues.new(
-      conn: conn, quest: conn[:quests].where(id: @quest_id).first, phase: nil,
-      config: read_config, session_id: nil, watcher: nil
-    )
-    assert_equal false, @runner.send(:evaluate_guard, "quest_theta = balanced", depth_values)
-    assert_equal true, @runner.send(:evaluate_guard, "quest_theta = depth", depth_values)
-    assert_equal true, @runner.send(:evaluate_guard, "quest_stop = churn", depth_values)
+    # (`scope-complete` is ONE token, never two words around the hyphen)
+    r54 = Kquest::Routing::RULES.find { |r| r.ordinal == 54 }
+    r55 = Kquest::Routing::RULES.find { |r| r.ordinal == 55 }
+    drained = base.with(v_decompose_remaining: 0, v_unbuilt_chapters: 0)
+    assert_equal true, r54.predicate.call(drained), "stop scope-complete → the report is owed"
+    assert_equal false, r54.predicate.call(drained.with(quest_stop: "churn")), "not scope-complete"
+    assert_equal true, r55.predicate.call(drained.with(quest_stop: "churn", v_survey_queue: 0)),
+                 "stop churn → the blind-spot terminus"
+    assert_equal false, r55.predicate.call(drained), "not churn"
   end
 
   def test_every_landed_guard_still_evaluates
-    stage_agenda
-    plant_need(seq: 2)
-    numerics = Object.new
-    numerics.define_singleton_method(:value) do |name|
-      # A values double that answers numerics: the dial resolves to its
-      # STRING and θ / stop literals to themselves (the GuardValues law — the
-      # string comparison), everything else to 1 — every landed guard clause
-      # EVALUATES (never an unresolvable identifier, never a Float() coercion
-      # on a string side).
-      return "balanced" if name == "quest_theta"
-      return "scope-complete" if name == "quest_stop"
-
-      (Kquest::Queries::Theta::THETAS + Kquest::Queries::Theta::STOPS).include?(name.to_s) ? name.to_s : BigDecimal("1")
-    end
-    guards = conn[:phase_transitions].select_map(:guard).uniq
-    guards.each do |guard|
-      verdict = @runner.send(:evaluate_guard, guard, numerics)
+    # every landed guard's OWN predicate answers a boolean over a literal State
+    # (zero-delta: no landed rule's predicate raises)
+    Kquest::Routing::RULES.each do |rule|
+      verdict = rule.predicate.call(Kquest::Routing::Literals.base_state)
       assert_includes [true, false], verdict,
-                      "every clause of `#{guard}` resolves under the double (zero-delta: no " \
-                      "landed guard raises under the string-comparison compare)"
+                      "rule #{rule.ordinal} (`#{rule.guard}`) resolves under the literal " \
+                      "state (zero-delta: no landed guard raises under the string-comparison " \
+                      "compare)"
     end
   end
 end

@@ -10,7 +10,7 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 require_relative "../../lib/kquest/queries/chapter_coverage"
 
 # I47 `theta-replaces-mode` re-earns I26's coverage gate (I01 DR-31) on the
-# live seeded `phase_transitions`: THE BUILD'S LOOP IS θ-FREE. It REPEATS for
+# CODE routing law: THE BUILD'S LOOP IS θ-FREE. It REPEATS for
 # EVERY θ while an ACTIVE chapter is unbuilt (none of the four signals —
 # declaration, built-for claim, filed need open or closed, chapter_claims
 # link — OR) or a staged source is unmined (DR-29's row, the structural
@@ -169,7 +169,7 @@ class CoverageGateTest < Minitest::Test
                     "a built chapter is not listed as unbuilt (the CHAPTERS block still names it, as ever)"
   end
 
-  def exit_label(transition) = conn[:phase_transitions].where(ordinal: transition.fetch(:ordinal)).first[:phase_kind_exit]
+  def exit_label(transition) = Kquest::Routing::RULES.find { |r| r.ordinal == transition.fetch(:ordinal) }.exit
 
   def seed_prompt_rows
     %w[CALIBRATED_K CALIBRATED_FLOOR ENGINE_CONFIG_DEFAULTS TOOL_CONFIG_DEFAULTS

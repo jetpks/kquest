@@ -200,27 +200,21 @@ class PreArc2QuestTest < Minitest::Test
     assert_equal before[:stop], after[:stop]
     assert_equal before[:theta], after[:theta]
 
-    root = File.expand_path("../..", __dir__)
-    kinds = File.read(File.join(root, "config/db/structure.sql"))
-                .lines.grep(/CONSTRAINT ck_phases_kind CHECK/).first
-                .scan(/'[a-z-]+'::text/).size
-    transitions = File.readlines(File.join(root, "config/db/seeds/transitions.tsv"))
-                      .each_with_index.count { |l, i| i.positive? && !l.strip.empty? }
-    stops = File.readlines(File.join(root, "config/db/seeds/stop-rules.tsv"))
-                .each_with_index.count { |l, i| i.positive? && !l.strip.empty? }
-    # I56 `stop-dial-conformance` moved the transition rows 69 → 77 (each
-    # band's drained row became three); I57 `build-yields-to-owed` moved them
-    # 77 → 88 (four build-returns, three θ-free owed rows, the churn
-    # map-promote, the three termini); the kinds and stop rules do not move.
-    # I64 section-review re-aim: 88 → 95 — the seven accept-loop rows join;
-    # no new phase kind and no stop rule moves. I65 ladder-assembly §G6
-    # re-aim: 95 → 102 — the seven ladder rows join; kinds and stops hold.
-    # I66 continuous-acceptance §G6 re-aim: 102 → 108 — the seven
-    # section-loop rows join and I57's θ-free explore hand-off leaves
-    # (R0/R2/R7/R9); the kinds and stops hold (the exit-label CHECK is
-    # widened 44 → 45, not the phase-kind CHECK).
-    assert_equal [11, 108, 19], [kinds, transitions, stops],
-                 "no new phase kind or stop rule; the transition census reads 108 (§AC9's census)"
+    # THE CENSUS OVER THE CODE (the retired tables and the `ck_phases_kind`
+    # CHECK are gone; the vocabulary, the RULES and the stop rules are code):
+    # I56 `stop-dial-conformance` moved the rows 69 → 77; I57
+    # `build-yields-to-owed` moved them 77 → 88; I64 re-aim 88 → 95; I65
+    # ladder-assembly §G6 re-aim 95 → 102; I66 continuous-acceptance §G6
+    # re-aim 102 → 108 — and the cutover retires the four shadowed rows
+    # 57–60 (104 live), the ordinals KEEP their landed numbers; the kinds
+    # and stop rules do not move.
+    kinds = Kquest::Routing::Vocabulary::PHASE_KINDS.size
+    transitions = Kquest::Routing::RULES.size
+    stops = Kquest::Routing::StopRules::IDS.size
+    assert_equal [11, 104, 19], [kinds, transitions, stops],
+                 "no new phase kind or stop rule; 108 landed rows minus the four shadowed 57–60"
+    assert_equal (1..56).to_a + (61..108).to_a, Kquest::Routing::RULES.map(&:ordinal),
+                 "the ordinals KEEP their landed numbers"
   end
 end
 

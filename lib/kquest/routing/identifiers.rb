@@ -8,8 +8,8 @@ module Kquest
     # THE IDENTIFIER INVENTORY (I67 `quest-state`) — every value a routing decision
     # reads, by the name the landed guards and stop rules use. The map is PROVEN
     # TOTAL by `script/routing_identifiers.rb` (and `test/routing/identifier_map_test.rb`):
-    # every identifier in config/db/seeds/transitions.tsv and every metric the 19
-    # rows of stop-rules.tsv read is exactly one named State field — nothing else
+    # every identifier the ROUTING RULES' guard texts name (I68: the retired seed TSV's rows)
+    # and every metric the 19 stop rules read is exactly one named State field — nothing else
     # decides. `kind` is the field's TYPE (the class the builder stores); `source`
     # names the reader the builder reads it through (the ONE existing reader).
     Field = Data.define(:member, :kind, :nilable, :source)

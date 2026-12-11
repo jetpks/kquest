@@ -186,9 +186,11 @@ class ReportIdentityMigrationTest < Minitest::Test
     # I65 ladder-assembly §G6 re-aim: 47 → 48 — `ladder-assembly` lands 48.
     # I66 continuous-acceptance §G6 re-aim: 48 → 49 — `continuous-acceptance`
     # lands 49 (the exit-label CHECK 44 → 45, the lane's ONE migration).
-    assert_equal 49, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
-                 "the migration census reads 49 (I56 lands 42 and 43; I60 `first-try-tools` lands 44/45; " \
-                 "I61 `section-drafts` lands 46; I64 `section-defects` lands 47; I65 `ladder-assembly` lands 48; I66 `continuous-acceptance` lands 49)"
+    # I68 router-cutover re-aim: 49 → 50 — `20261219090000_retire_routing_tables`
+    # lands 50 (the routing tables, their seeds and their CHECKs retire).
+    assert_equal 50, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
+                 "the migration census reads 50 (I56 lands 42 and 43; I60 `first-try-tools` lands 44/45; " \
+                 "I61 `section-drafts` lands 46; I64 `section-defects` lands 47; I65 `ladder-assembly` lands 48; I66 `continuous-acceptance` lands 49; I68 `router-cutover` lands 50)"
   end
 
   # I61 `section-drafts`: the drafts' bound_version FK sits ON

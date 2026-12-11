@@ -110,7 +110,7 @@ class SectionLoopEntryTest < Minitest::Test
                                               phase: phase_row, session: @session,
                                               config: {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
                                                        process: {}, model_config: {},
-                                                       stop_rules: conn[:stop_rules].order(:rule_id).to_a})
+                                                       stop_rules: Kquest::Routing::StopRules.rows})
     end
     refused = contract.call(draft).send(:terminal_remediation).to_s
     assert refused.start_with?("REFUSAL: SECTION-DRAFT-REQUIRED: this round drafts section 1.1 "), refused

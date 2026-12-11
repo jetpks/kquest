@@ -276,9 +276,9 @@ class ProposalSchemaTest < Minitest::Test
     # I64 section-review re-aim: 46 → 47 — `section-defects` lands 47.
     # I65 ladder-assembly §G6 re-aim: 47 → 48 — `ladder-assembly` lands 48.
     # I66 continuous-acceptance §G6 re-aim: 48 → 49 — `continuous-acceptance` lands 49.
-    assert_equal 49, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
-                 "the migration census reads 49 (§AC9 + I52 §S2/§S3 + I55 §S3 + I56 §S1.5/§S6 + " \
-                 "I60 `first-try-tools` 44/45 + I61 `section-drafts` 46 + I64 `section-defects` 47 + I65 `ladder-assembly` 48 + I66 `continuous-acceptance` 49)"
+    assert_equal 50, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
+                 "the migration census reads 50 (§AC9 + I52 §S2/§S3 + I55 §S3 + I56 §S1.5/§S6 + " \
+                 "I60 `first-try-tools` 44/45 + I61 `section-drafts` 46 + I64 `section-defects` 47 + I65 `ladder-assembly` 48 + I66 `continuous-acceptance` 49 + I68 `router-cutover` 50)"
     (RECREATED + CREATED).each do |name|
       assert_includes sql, "CONSTRAINT #{name} ", "#{name} is in the dump"
     end

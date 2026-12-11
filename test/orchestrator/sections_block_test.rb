@@ -70,7 +70,7 @@ class SectionsBlockTest < Minitest::Test
       phase: conn[:phases].where(id: @phase_id).first,
       session: @session,
       config: {engine: Kquest::Engine.config(conn), tools: {}, process: {},
-               model_config: {}, stop_rules: conn[:stop_rules].to_a}
+               model_config: {}, stop_rules: Kquest::Routing::StopRules.rows}
     )
   end
 

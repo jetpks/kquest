@@ -25,7 +25,7 @@ require_relative "event_publisher"
 module Kquest
   module Orchestrator
     # The phase runner (I08 §2.1 — the orchestrator of I04 §5.4): a PURE
-    # CONFIG CONSUMER. It EVALUATES the landed `phase_transitions` (ordinal
+    # CONFIG CONSUMER. It EVALUATES the landed routing law (ordinal
     # order = priority, first match wins, wildcards expanded — I06 §2.2) and
     # `stop_rules` tables as LIVE CONFIG re-read at EVERY boundary (P-REREAD,
     # I06 §6.2); it never encodes a transition — no phase target and no stop
@@ -48,58 +48,6 @@ module Kquest
       # literals in this tree; the route VALUE always comes from the table row.
       ROUTE_LABEL = "route".freeze
       ROUTE_SEPARATOR = ": ".freeze
-
-      # The wildcard expansions (I06 §2.2 rule 2, verbatim vocabulary).
-      # `descent-drain` (I06 §4.3 ENDGAME DRAIN, I12) is a first-class work
-      # phase: the any-phase/any-work-phase rows (budget/cap/retry/stall/
-      # ceiling) fire from it identically to descent; any-finisher-phase
-      # does NOT (drain is a work phase, never a finisher). The work kinds
-      # settle / corroborate / explore / survey join both work lists the
-      # same way (I19, I20, I21) — and since I21 the any-* ROWS sit at the
-      # BOTTOM of the transition table, so a kind-specific row (the
-      # budget-done rows) is evaluated before the wildcard it competes with
-      # (first applicable row fires — evaluate_transition).
-      #
-      # I30 `remediate` (I01 DR-32): the eleventh kind joins BOTH work lists —
-      # the zeros-refused boundary routes through the any-phase graph_invalid
-      # row to a fresh remediate round, a refused remediate round routes the
-      # same way (the consecutive-round chain), and the work backstops (budget,
-      # phase cap, retry) fire from it like any work phase. It is never a
-      # finisher (any-finisher-phase does not list it).
-      WILDCARDS = {
-        "any-phase" => %w[briefing-init decompose frontier-build descent descent-drain settle corroborate explore survey synthesis verification remediate],
-        "any-work-phase" => %w[decompose frontier-build descent descent-drain settle corroborate explore survey remediate],
-        "any-finisher-phase" => %w[synthesis verification]
-      }.freeze
-
-      # Every phase kind the wildcards cover — the LITERAL vocabulary a
-      # transition guard's right-hand side may name (`resumes_kind = <kind>`,
-      # I01 DR-32 — the literal-RHS precedent the θ and `stop` guards reuse,
-      # GuardValues::Theta literals). Derived from the wildcards, never a
-      # second literal list.
-      PHASE_KIND_LITERALS = (WILDCARDS.fetch("any-phase") + WILDCARDS.fetch("any-finisher-phase")).uniq.freeze
-
-      # The accept loop's verdict literals (I64 §S3): a loop row's
-      # `section_review_verdict = <verdict>` clause resolves its literal RHS
-      # to itself (the `resumes_kind = <kind>` precedent) so `compare`
-      # string-compares the recorded verdict.
-      SECTION_REVIEW_VERDICT_LITERALS = %w[accept defects].freeze
-      # The ladder's two level literals (I65 §S3): a row's
-      # `section_review_level = chapter` / `= report` clause resolves its
-      # literal RHS to itself, and the bare `section_review_level` reads the
-      # carrier (set = truthy).
-      LADDER_LEVEL_LITERALS = %w[chapter report].freeze
-
-      # The drain loud law (I06 §4.3 ENDGAME DRAIN, I12 — the dead loud-exits
-      # constant superseded at its own site): the drain firings are LOUD
-      # through the existing four-part stop shape — `drain_loud_firing?`
-      # keys on ROW SHAPE (event + exit label + from/to phases), never on an
-      # ordinal or a label alone. Loud: drain-entry, drained-exit, the
-      # rounds-exhausted drain-cut. Silent (a route is not a stop):
-      # drain-repeat and the decompose counter-exit. The PLAIN descent cuts'
-      # loudness stays UNWIRED here — the zero-delta law (a quest that never
-      # plateaus behaves exactly as today) forbids wiring it in the drain
-      # lane; it is a named carry-forward.
 
       def initialize(conn:, supervisor:, publisher: nil, registry: nil, watcher: nil,
                      contract_factory: nil, stderr: $stderr, after_turn: nil)
@@ -162,8 +110,9 @@ module Kquest
           # release gate; Finalize is).
           return :awaiting_briefing if briefing_state.awaiting?(quest_id: quest.fetch(:id))
 
-          return evaluate_transition(quest: quest, phase: nil, event: "phase_complete",
-                                     from_phase: "briefing-init")
+          # The RESUME boundary (F-REF-8): the briefing-init entry edge is a table-only
+          # decide — the frozen no-argument helper, its call inputs captured here.
+          return resume_decide_and_apply() { {quest: quest, phase: nil, event: "phase_complete"} }
         end
 
         case phase.fetch(:state)
@@ -172,8 +121,10 @@ module Kquest
 
           run_phase_attempt(phase, quest)
         when "complete"
-          evaluate_transition(quest: quest, phase: phase, event: "phase_complete",
-                              from_phase: phase.fetch(:kind))
+          # The RESUME boundary (F-REF-8): a completed attempt's phase_complete boundary is
+          # TABLE-ONLY (the landed evaluate_transition's own reader) — the frozen no-argument
+          # helper, its call inputs captured here.
+          resume_decide_and_apply() { {quest: quest, phase: phase, event: "phase_complete"} }
         when "failed"
           # A failed attempt re-runs (fresh attempt row semantics live on the
           # same phase row via attempt_no); the retry-cap stop rule owns the
@@ -394,69 +345,89 @@ module Kquest
       # (the mass/plateau metrics read the freshly snapshotted columns), then
       # the zeros, then the advisories in rule order up to the firing rule
       # (the early-return ordering preserved), then the transition.
-      def evaluate_boundary(quest:, phase:, config:, event:, session_id: nil)
-        snapshot_parity!(phase)
-        read = boundary_read(quest: quest, phase: phase, config: config,
-                             event: event, session_id: session_id)
-        values = read.fetch(:values)
-        preview = read.fetch(:preview)
+      # THE BOUNDARY (I68 `router-cutover`): the parity snapshot write FIRST (the mass/plateau
+    # metrics read the freshly snapshotted columns), then the ONE builder reads the state, the
+    # PURE decider answers a Decision, every advisory crossing before the firing rule signals
+    # (L15: signals never act), and the actuator applies the Decision in one transaction. No
+    # table, no guard text: a routing change is a Ruby change with a unit test.
+    def evaluate_boundary(quest:, phase:, config:, event:, session_id: nil)
+      snapshot_parity!(phase)
+      decide_and_apply(quest: quest, phase: phase, config: config, event: event,
+                       session_id: session_id)
+    end
 
-        # (1) the three-zeros sweep — a violation anywhere refuses the
-        # boundary (the asymmetric-validator kill; I06 §3): event graph_invalid,
-        # the ONE stop that cannot route to synthesis.
-        unless preview.fetch(:zeros_ok)
-          zeros = preview.fetch(:zeros)
-          return fire_event(quest, phase, config, values, "graph_invalid",
-                            reason: "the three-zeros sweep refused the boundary " \
-                                    "(bare=#{zeros[:bare_claims]} " \
-                                    "unreferenced=#{zeros[:unreferenced]} " \
-                                    "dual_arm=#{zeros[:dual_arm_claims]} " \
-                                    "under_parented=#{zeros[:under_parented]})")
-        end
-
-        # (2) the stop-rule sweep (I06 §6.1) — the reader's crossings in rule
-        # order: every ADVISORY crossing up to the firing rule signals and
-        # never routes (DR-09); the first ROUTEABLE hard crossing fires the
-        # transition row (the sweep's early-return ordering preserved — and
-        # when NO crossing is routeable, every advisory signals, exactly as
-        # the landed sweep did).
-        crossed = preview.fetch(:crossed_rules)
-        firing = nil
-        crossed.each do |c|
-          if c.fetch(:routeable)
-            firing = c
-            break
-          end
-
-          signal_alert(quest, c)
-        end
-        if firing
-          # I66 §S2 (R11) — a crossing that interrupts a point the quest must
-          # RETURN to (a band boundary that is not a terminus exit, or a
-          # scoped round) writes the detour carrier on the sweep's bind round.
-          detour = loop_detour_for(quest, phase, read.fetch(:matched_row, nil), firing)
-          verdict = fire_event(quest, phase, config, values, firing.fetch(:event),
-                               rule_id: firing.fetch(:rule_id),
-                               rule_key: firing.fetch(:config_key),
-                               reason: firing.fetch(:reason))
-          attach_loop_detour!(detour, phase) if detour && verdict == :entered
-          return verdict
-        end
-
-        # (3) the transition table — the reader's match (first applicable row
-        # whose guard holds, ordinal order) fires; no match is the loud
-        # fallback pause (P-NOREPORT: the briefing-init awaiting state is the
-        # one legal no-match — the operator is present BY DEFINITION there).
-        if (row = read.fetch(:matched_row))
-          return fire_transition(quest: quest, phase: phase, row: row, config: config)
-        end
-        return :awaiting_briefing if phase.nil?
-
-        fire_unmatched_pause(quest, phase, event)
+    # decide + apply (no parity snapshot — the FULL boundary for full-boundary callers).
+    def decide_and_apply(quest:, phase:, config:, event:, session_id: nil)
+      read = boundary_read(quest: quest, phase: phase, config: config, event: event,
+                           session_id: session_id)
+      read.fetch(:preview).fetch(:crossed_rules).take_while { |c| !c.fetch(:routeable) }.each do |c|
+        signal_alert(quest, c)
       end
+      Kquest::Routing::Actuator.new(conn: @conn)
+                               .apply(read.fetch(:decision), quest: quest, phase: phase,
+                                      config: config, sink: self)
+    end
 
-      # The ONE standing-bound-version predicate (I56 `stop-dial-conformance`,
-      # §S5.1): the synthesis arm of `terminal_artifact?`, extracted so
+    # THE RESUME PATH'S BOUNDARY (F-REF-8, the frozen no-argument shape — AC13): the landed
+    # `evaluate_transition`'s TABLE-ONLY resume. The helper ITSELF performs every step of the
+    # pipeline — the config resolution (`read_config`), the ONE `State.build`, the boundary
+    # event's OWN match (`Decider.table_only`: no zeros, no sweep, no parity snapshot — a
+    # resume re-runs the row the interrupted boundary already audited) and the Actuator apply.
+    # Zero parameters BY THE FROZEN SHAPE: the two `run_next` call sites capture their own
+    # call inputs and yield them; nothing of the pipeline happens outside this method.
+    def resume_decide_and_apply
+      inputs = yield
+      quest = inputs.fetch(:quest)
+      phase = inputs.fetch(:phase)
+      event = inputs.fetch(:event)
+      config = read_config(quest)
+      state = Kquest::Routing::State.build(conn: @conn, quest: quest, phase: phase, event: event,
+                                           session_id: inputs[:session_id], watcher: @watcher)
+      decision = Kquest::Routing::Decider.table_only(state)
+      Kquest::Routing::Actuator.new(conn: @conn)
+                               .apply(decision, quest: quest, phase: phase, config: config,
+                                      sink: self)
+    end
+
+    # ── the outbox: the act's publishes and stderr lines follow COMMIT ──────────────────
+    # (I68 §D3): inside an act (`outbox_open`) every publish and line is queued in landed
+    # order and flushed by the actuator AFTER its transaction commits — no socket wait between
+    # BEGIN and COMMIT (plan HOW rule 2). Outside an act both are immediate, as landed.
+    def outbox_open
+      @outbox ||= []
+    end
+
+    def outbox_flush
+      outbox = @outbox
+      @outbox = nil
+      (outbox || []).each do |kind, args|
+        if kind == :stderr then @stderr.puts(args)
+        else @publisher&.publish_quest(*args)
+        end
+      end
+      nil
+    end
+
+    def outbox_close
+      @outbox = nil
+    end
+
+    def emit(line)
+      return @stderr.puts(line) unless @outbox
+
+      @outbox << [:stderr, line]
+      nil
+    end
+
+    def publish(quest_id, event, data)
+      return @publisher&.publish_quest(quest_id, event, data) unless @outbox
+
+      @outbox << [:publish, [quest_id, event, data]]
+      nil
+    end
+
+      # The ONE standing-bound-version predicate (I56 `stop-dial-conformance` §S5.1): the
+      # synthesis arm of `terminal_artifact?`, extracted so
       # `mark_phase!`'s write-time backstop and `PhaseContract#
       # terminal_remediation`'s in-turn refusal read the SAME SQL — the
       # contract never carries a second copy. A standing bound version = a
@@ -516,85 +487,48 @@ module Kquest
       end
 
       def boundary_read(quest:, phase:, config:, event:, session_id: nil, values: nil)
-        values ||= GuardValues.new(conn: @conn, quest: quest, phase: phase,
-                                   config: config, session_id: session_id,
-                                   watcher: @watcher)
-        zeros = %w[bare_claims unreferenced dual_arm_claims under_parented]
-                .to_h { |m| [m.to_sym, values.value(m)] }
-        zeros_ok = zeros.values.all?(&:zero?) || zeros_exempt?(phase)
-        crossed = collect_stop_crossings(config, values, phase: phase)
-        firing = crossed.find { |c| c.fetch(:routeable) }
-        from_phase = phase ? phase.fetch(:kind) : "briefing-init"
-        matched = nil
-        @conn[:phase_transitions].order(:ordinal).each do |row|
-          next unless row_applies?(row, from_phase, event)
-          next unless evaluate_guard(row.fetch(:guard), values)
+      state = Kquest::Routing::State.build(conn: @conn, quest: quest, phase: phase, event: event,
+                                           session_id: session_id, watcher: @watcher)
+      decision = Kquest::Routing.decide(state)
+      zeros = state.zeros
+      crossed = Kquest::Routing::Decider.sweep(state)
+      firing = crossed.find { |c| c.fetch(:routeable) }
+      # The boundary event's OWN table match — computed BEFORE the zeros and the sweep, exactly
+      # as the landed reader did (the detour and the dry-run read it, never a second copy).
+      matched = decision.stage == :table ? decision.rule : Kquest::Routing::Decider.table_only(state).rule
+      green = state.zeros_ok? && firing.nil? && !matched.nil?
+      {preview: {
+         zeros: {bare_claims: zeros[0], unreferenced: zeros[1], dual_arm_claims: zeros[2],
+                 under_parented: zeros[3]},
+         zeros_ok: state.zeros_ok?,
+         crossed_rules: crossed,
+         firing_rule: firing && firing.slice(:rule_id, :config_key, :event, :value, :threshold, :reason),
+         transition: matched && {ordinal: matched.ordinal, to_phase: matched.to},
+         verdict: green ? :green : :red,
+         failing: green ? nil : failing_check(state: state, firing: firing, event: event)
+       }, decision: decision, state: state}
+    end
 
-          matched = row
-          break
-        end
-        preview = {
-          zeros: zeros,
-          zeros_ok: zeros_ok,
-          crossed_rules: crossed,
-          firing_rule: firing && firing.slice(:rule_id, :config_key, :event,
-                                              :value, :threshold, :reason),
-          transition: matched && {ordinal: matched.fetch(:ordinal),
-                                  to_phase: matched.fetch(:to_phase)},
-          verdict: zeros_ok && firing.nil? && matched ? :green : :red,
-          failing: failing_check(zeros: zeros, zeros_ok: zeros_ok, firing: firing,
-                                 matched: matched, event: event, from_phase: from_phase)
-        }
-        {preview: preview, matched_row: matched, values: values}
+    # The failing check (the FIRST failure in the boundary's own priority order: three zeros,
+    # then stop rule, then no transition) rendered with its values — the shape the doors and the
+    # guard show the operator.
+    def failing_check(state:, firing:, event:)
+      zeros = state.zeros
+      unless state.zeros_ok?
+        return {check: "three_zeros",
+                values: "bare_claims=#{zeros[0]} unreferenced=#{zeros[1]} " \
+                         "dual_arm_claims=#{zeros[2]} under_parented=#{zeros[3]}"}
       end
-
-      # The failing check (the FIRST failure in the boundary's own priority
-      # order: three zeros, then stop rule, then no transition) rendered with
-      # its values — the shape the doors and the guard show the operator.
-      def failing_check(zeros:, zeros_ok:, firing:, matched:, event:, from_phase:)
-        return nil if zeros_ok && firing.nil? && matched
-
-        unless zeros_ok
-          return {check: "three_zeros",
-                  values: "bare_claims=#{zeros[:bare_claims]} " \
-                          "unreferenced=#{zeros[:unreferenced]} " \
-                          "dual_arm_claims=#{zeros[:dual_arm_claims]} " \
-                          "under_parented=#{zeros[:under_parented]}"}
-        end
-        if firing
-          return {check: "stop_rule",
-                  values: "#{firing.fetch(:rule_id)} #{firing.fetch(:config_key)}=" \
-                          "#{format_value(firing.fetch(:value))} " \
-                          "#{firing.fetch(:operator)} " \
-                          "#{format_value(firing.fetch(:threshold))}"}
-        end
-        {check: "no_transition",
-         values: "event=#{event} from_phase=#{from_phase} — no transition row matched"}
+      if firing
+        return {check: "stop_rule",
+                values: "#{firing.fetch(:rule_id)} #{firing.fetch(:config_key)}=" \
+                        "#{format_value(firing.fetch(:value))} " \
+                        "#{firing.fetch(:operator)} " \
+                        "#{format_value(firing.fetch(:threshold))}"}
       end
-
-      # The transition table evaluation (P-PRIO): read ALL rows ORDER BY
-      # ordinal, expand the wildcards, first applicable row whose guard holds
-      # fires. The table is LIVE CONFIG — re-read at every call.
-      def evaluate_transition(quest:, phase:, event:, from_phase:, config: nil, values: nil)
-        config ||= read_config(quest)
-        values ||= GuardValues.new(conn: @conn, quest: quest, phase: phase, config: config,
-                                   session_id: nil, watcher: @watcher)
-        @conn[:phase_transitions].order(:ordinal).each do |row|
-          next unless row_applies?(row, from_phase, event)
-
-          next unless evaluate_guard(row.fetch(:guard), values)
-
-          return fire_transition(quest: quest, phase: phase, row: row, config: config)
-        end
-
-        # P-NOREPORT: a phase_complete with no matching row is a defect — the
-        # loud fallback is the ledgered pause (operator disposes), never a
-        # silent continue. The briefing-init awaiting state is the one legal
-        # no-match (the operator is present BY DEFINITION there).
-        return :awaiting_briefing if phase.nil?
-
-        fire_unmatched_pause(quest, phase, event)
-      end
+      {check: "no_transition",
+       values: "event=#{event} from_phase=#{state.from_phase} — no transition row matched"}
+    end
 
       # ── the loud shape (I06 §5 — ALL FOUR parts) ────────────────────────
 
@@ -608,7 +542,7 @@ module Kquest
         kind = phase ? phase.fetch(:kind) : "briefing-init"
         line = "PROCESS_STOP: #{rule_id} at phase #{phase_no} (#{kind}) — #{reason} — " \
                "#{ROUTE_LABEL}#{ROUTE_SEPARATOR}#{route_name}"
-        @stderr.puts line
+        emit(line)
 
         marker = {"stop" => {"rule_id" => rule_id, "phase_no" => phase_no,
                              "phase_kind" => kind, "reason" => reason,
@@ -620,13 +554,13 @@ module Kquest
                                                    JSON.generate(marker.merge(existing))))
         end
 
-        @publisher&.publish_quest(quest.fetch(:id), "quest.stop",
+        publish(quest.fetch(:id), "quest.stop",
                                   {"quest_id" => quest.fetch(:id).to_s, "rule_id" => rule_id,
                                    "phase_no" => phase_no, "phase_kind" => kind,
                                    "reason" => reason, "route" => route_name})
         # The crossing's signal half (I08 §3.4: a UI filter by key sees both
         # halves of one signal — the boundary crossing carries its config key).
-        @publisher&.publish_quest(quest.fetch(:id), "assurance_alert",
+        publish(quest.fetch(:id), "assurance_alert",
                                   {"quest_id" => quest.fetch(:id).to_s,
                                    "predicate" => "boundary_crossing", "rule_id" => rule_id})
         line
@@ -635,31 +569,6 @@ module Kquest
       private
 
       # ── firing ──────────────────────────────────────────────────────────
-
-      # A stop EVENT fired (hard crossing or graph_invalid): evaluate the
-      # transition table FOR THAT EVENT and route per the matched row.
-      def fire_event(quest, phase, config, values, event, rule_id: nil, rule_key: nil,
-                     reason: nil)
-        row = nil
-        @conn[:phase_transitions].order(:ordinal).each do |r|
-          next unless row_applies?(r, phase ? phase.fetch(:kind) : "briefing-init", event)
-          next unless evaluate_guard(r.fetch(:guard), values)
-
-          row = r
-          break
-        end
-        route_name = row ? row.fetch(:phase_kind_exit) : "pause-and-present"
-        reason ||= "#{event} crossed (#{rule_key || 'boundary rule'})"
-        fire_stop!(quest: quest, phase: phase, rule_id: rule_id || event, reason: reason,
-                   route_name: route_name, config: config)
-        if row
-          fire_transition(quest: quest, phase: phase, row: row, config: config,
-                          rule_id: rule_id || event, reason: reason)
-        else
-          # No row matched the event: the loud fallback pause (P-NOREPORT).
-          fire_unmatched_pause(quest, phase, event, reason: reason)
-        end
-      end
 
       # Dispatch a matched transition row (the table decides; the runner only
       # executes the matched target — read from the row, never a literal).
@@ -908,8 +817,8 @@ module Kquest
       # descent.mass_decay_window precedents). The "SR-11" literal is the
       # belt-and-braces fallback for a mutated test table lacking the row.
       def drain_trigger_rule_id(config)
-        row = config.fetch(:stop_rules).find { |r| r.fetch(:config_key) == "descent.plateau_range_max" }
-        row ? row.fetch(:rule_id) : "SR-11"
+        row = Kquest::Routing::StopRules.find(config_key: "descent.plateau_range_max")
+        row ? row.rule_id : "SR-11"
       end
 
       # The frozen drain reason strings (I12 contract C3), values
@@ -1067,9 +976,9 @@ module Kquest
                                    session_id: nil, watcher: @watcher)
           max = values.config_value("quest.frontier_build_max")
           floor = values.config_value("quest.frontier_floor_mass")
-          @stderr.puts "FRONTIER_BUILD: round #{round}/#{fmt(max)} — the mass floor " \
+          emit("FRONTIER_BUILD: round #{round}/#{fmt(max)} — the mass floor " \
                        "gate opened (mass #{fmt(values.value('v_frontier_mass'))} < " \
-                       "floor #{fmt(floor)})"
+                       "floor #{fmt(floor)})")
         end
         phase_id
       end
@@ -1739,23 +1648,6 @@ module Kquest
       # the quest must return to (R11): a scoped round, or a work boundary
       # whose own match is not a terminus exit. `matched` is boundary_read's
       # ONE answer (never a second guard copy).
-      def loop_detour_for(quest, phase, matched, firing)
-        return nil unless phase
-        return nil unless %w[budget_exhausted phase_cap].include?(firing.fetch(:event))
-
-        state = phase_section_review_state(phase)
-        if scoped_section_review?(state)
-          return {resume: {phase_id: phase.fetch(:id), kind: phase.fetch(:kind)},
-                  return_to: state["return_to"], rule_id: firing.fetch(:rule_id)}
-        end
-        return nil unless WILDCARDS.fetch("any-work-phase").include?(phase.fetch(:kind))
-        return nil if matched && TERMINUS_EXIT_LABELS.include?(matched.fetch(:phase_kind_exit))
-
-        {resume: {phase_id: phase.fetch(:id), kind: phase.fetch(:kind)},
-         return_to: phase.fetch(:kind), rule_id: firing.fetch(:rule_id)}
-      end
-
-      # The carrier lands on the sweep's bind round (the newest synthesis).
       def attach_loop_detour!(detour, boundary_phase)
         newest = @conn[:phases].where(quest_id: boundary_phase.fetch(:quest_id))
                                .order(Sequel.desc(:id)).first
@@ -1800,9 +1692,9 @@ module Kquest
             draftable: reader[:count]
           }))
         )
-        @stderr.puts "SECTION_LOOP: #{row.fetch(:from_phase)} boundary yields to section " \
+        emit("SECTION_LOOP: #{row.fetch(:from_phase)} boundary yields to section " \
                      "#{first[:address]} (#{reader[:count]} draftable) — " \
-                     "#{ROUTE_LABEL}#{ROUTE_SEPARATOR}#{row.fetch(:phase_kind_exit)}"
+                     "#{ROUTE_LABEL}#{ROUTE_SEPARATOR}#{row.fetch(:phase_kind_exit)}")
         nil
       end
 
@@ -1816,18 +1708,18 @@ module Kquest
         interrupted = interrupted_id && @conn[:phases].where(id: interrupted_id).first
         return fire_unmatched_pause(quest, boundary_phase, "phase_complete") unless interrupted
 
-        values = GuardValues.new(conn: @conn, quest: quest, phase: interrupted, config: config,
-                                 session_id: nil, watcher: @watcher)
-        row = @conn[:phase_transitions].order(:ordinal).find do |r|
-          row_applies?(r, interrupted.fetch(:kind), "phase_complete") &&
-            evaluate_guard(r.fetch(:guard), values)
-        end
-        return fire_unmatched_pause(quest, interrupted, "phase_complete") unless row
+        # I68: the interrupted boundary's TABLE stage alone (the landed re-fire consulted the
+        # table for that boundary only — no zeros refusal, no sweep), decided by the pure decider.
+        state = Kquest::Routing::State.build(conn: @conn, quest: quest, phase: interrupted,
+                                             event: "phase_complete", watcher: @watcher)
+        decision = Kquest::Routing::Decider.table_only(state)
+        return fire_unmatched_pause(quest, interrupted, "phase_complete") if decision.act == :unmatched_pause
 
-        @stderr.puts "SECTION_LOOP: return — phase #{interrupted.fetch(:round_no)} " \
-                     "(#{interrupted.fetch(:kind)}) re-fired — " \
-                     "#{ROUTE_LABEL}#{ROUTE_SEPARATOR}#{row.fetch(:phase_kind_exit)}"
-        verdict = fire_transition(quest: quest, phase: interrupted, row: row, config: config)
+        emit("SECTION_LOOP: return — phase #{interrupted.fetch(:round_no)} " \
+             "(#{interrupted.fetch(:kind)}) re-fired — " \
+             "#{ROUTE_LABEL}#{ROUTE_SEPARATOR}#{decision.exit}")
+        verdict = fire_transition(quest: quest, phase: interrupted, config: config,
+                                  row: Kquest::Routing::Actuator.row_of(decision))
         newest = @conn[:phases].where(quest_id: quest.fetch(:id)).order(Sequel.desc(:id)).first
         if newest && newest[:id] != interrupted[:id] && newest[:state] == "pending"
           @conn[:phases].where(id: newest[:id]).update(
@@ -1911,106 +1803,8 @@ module Kquest
       # crossings signal and never route. The structural backstops are hard
       # by nature (quest.max_phases, the walls/timeouts, the retry cap, the
       # descent exit rules — I06 §6.1's own ledger).
-      HARD_BY_NATURE = %w[SR-01 SR-05 SR-06 SR-07 SR-08 SR-16 SR-17 SR-18 SR-19].freeze
-      ROUTE_EVENTS = {
-        "SR-01" => "phase_cap", "SR-02" => "budget_exhausted", "SR-03" => "budget_exhausted",
-        "SR-04" => "budget_exhausted", "SR-08" => "retry_cap_exhausted",
-        "SR-16" => "transcript_ceiling", "SR-17" => "slow_stall_unattended",
-        "SR-18" => "slow_stall_unattended", "SR-19" => "slow_stall_unattended"
-      }.freeze
-
-      # The sweep as a PURE crossing collection (I06-RS A3 — the refactored
-      # half of the old sweep_stop_rules; the boundary and the dry-run reader
-      # consume the SAME collection, so they cannot drift): every crossed
-      # rule in rule order with value/threshold/operator/mode/routeable —
-      # no signal, no route. The boundary emits the advisory half in rule
-      # order up to the firing rule and routes on the first ROUTEABLE
-      # crossing; the preview reports the whole sweep dry.
-      #
-      # The landed semantics are preserved verbatim: SR-15's adjust is the
-      # warn band — it signals and NEVER routes (the 2026-11-28 ruling: warn
-      # is PRESSURE, not a stop); SR-16 — the hard wall's BOUNDARY half — is
-      # kind-conditional (I04 DR-14, I31 end-and-route: on a work phase the
-      # driver already ended the session at the wall and the boundary
-      # evaluates `phase_complete` normally, so the crossing is REPORTED and
-      # signals but never routes; on a finisher — and every phase-less
-      # boundary — it routes `transcript_ceiling → paused` exactly as
-      # before); SR-09..SR-14 are consumed through the
-      # transition guards / the fb gate (firing them here would double-route
-      # — the descent exit rows own these); the SR-17/18/19 composite crosses
-      # only when ALL THREE arms hold; routeable = HARD_BY_NATURE or a hard
-      # mode, AND the rule's event is in ROUTE_EVENTS (a hard rule without a
-      # route event — SR-05/06/07 — signals, exactly as the landed sweep
-      # did).
-      def collect_stop_crossings(config, values, phase: nil)
-        slow_stall = {growth_ok: nil, window_ok: nil, unattended_ok: nil}
-        crossings = []
-        config.fetch(:stop_rules).each do |rule|
-          rule_id = rule.fetch(:rule_id)
-          value = rule_value(rule, values)
-          threshold = values.config_value(rule.fetch(:config_key))
-          next unless crossed?(value, rule.fetch(:operator), threshold)
-
-          case rule_id
-          when "SR-15"
-            crossings << crossing_for(rule, value, threshold, config, routeable: false)
-          when "SR-16"
-            routeable = (HARD_BY_NATURE.include?(rule_id) || rule_mode(rule, config) == "hard") &&
-                        wall_pauses?(phase)
-            crossings << crossing_for(rule, value, threshold, config, routeable: routeable,
-                                      event: routeable ? ROUTE_EVENTS.fetch(rule_id) : nil)
-          when "SR-09", "SR-10", "SR-11", "SR-12", "SR-13", "SR-14"
-            # Consumed through the transition guards / the fb gate — firing
-            # them here would double-route (the descent exit rows own these).
-            next
-          when "SR-17", "SR-18", "SR-19"
-            # The composite: growth < floor over the window AND operator
-            # absent past the unattended window — all three arms must hold.
-            arms = slow_stall_arms(rule_id, slow_stall)
-            next unless arms.all?
-
-            crossings << crossing_for(rule, value, threshold, config, routeable: true,
-                                      event: "slow_stall_unattended")
-          else
-            mode = rule_mode(rule, config)
-            routeable = HARD_BY_NATURE.include?(rule_id) || mode == "hard"
-            if ROUTE_EVENTS.key?(rule_id) && routeable
-              crossings << crossing_for(rule, value, threshold, config, routeable: true,
-                                        event: ROUTE_EVENTS.fetch(rule_id))
-            else
-              # An ADVISORY crossing: the loud boundary event + the assurance
-              # signal — never a route (DR-09).
-              crossings << crossing_for(rule, value, threshold, config, routeable: false)
-            end
-          end
-        end
-        crossings
-      end
-
-      # One collected crossing — the firing_rule's reason composition is the
-      # landed firing_for's, byte-identical (the loud line's shape is pinned
-      # by the phase_runner battery).
-      def crossing_for(rule, value, threshold, config, routeable:, event: nil)
-        {rule_id: rule.fetch(:rule_id), config_key: rule.fetch(:config_key),
-         event: event,
-         value: value, threshold: threshold, operator: rule.fetch(:operator),
-         mode: rule_mode(rule, config), routeable: routeable,
-         reason: "#{rule.fetch(:rule_id)} crossed #{rule.fetch(:config_key)}: " \
-                 "#{rule.fetch(:metric)[0, 80]} — value #{format_value(value)} " \
-                 "#{rule.fetch(:operator)} #{format_value(threshold)}"}
-      end
-
-      def slow_stall_arms(rule_id, state)
-        case rule_id
-        when "SR-17" then state[:growth_ok] = true
-        when "SR-18" then state[:window_ok] = true # the window IS the measurement basis
-        when "SR-19" then state[:unattended_ok] = true
-        end
-        [state[:growth_ok] == true, state[:window_ok] == true, state[:unattended_ok] == true]
-      end
-
       def signal_alert(quest, crossing)
-        @publisher&.publish_quest(quest.fetch(:id), "assurance_alert",
+        publish(quest.fetch(:id), "assurance_alert",
                                   {"quest_id" => quest.fetch(:id).to_s,
                                    "predicate" => "boundary_crossing",
                                    "rule_id" => crossing.fetch(:rule_id),
@@ -2038,150 +1832,13 @@ module Kquest
 
       # The rule's metric value (rule_id → resolver — metric RESOLUTION, not
       # transition encoding; the route/target always come from the tables).
-      def rule_value(rule, values)
-        case rule.fetch(:rule_id)
-        when "SR-01" then values.value("phases_launched")
-        when "SR-02" then values.value("web_calls_used")
-        when "SR-03" then values.value("tokens_used")
-        when "SR-04" then values.value("spend_used_usd")
-        when "SR-05", "SR-06" then values.value("phase_elapsed_s")
-        when "SR-07" then values.value("session_inactivity_s")
-        when "SR-08" then values.value("phase_attempts")
-        when "SR-09" then values.value("mass_decay_ratio")
-        when "SR-10" then values.value("mass_decay_run")
-        when "SR-11" then values.value("plateau_range")
-        when "SR-12" then values.value("plateau_window_size")
-        when "SR-13" then values.value("v_frontier_mass")
-        when "SR-14" then values.value("frontier_build_rounds_used")
-        when "SR-15", "SR-16" then values.value("context_window_fraction")
-        when "SR-17" then values.value("transcript_growth")
-        when "SR-18" then values.value("stall_window_s")
-        when "SR-19" then values.value("operator_absent")
-        else raise Kquest::Engine::Error, "unresolvable stop rule #{rule.fetch(:rule_id)}"
-        end
-      end
-
-      # The budget-line mode: the three quest.* budget lines ENFORCE by
-      # default — every quest, every mode (BRIEF §6 L14, R-13 2026-12-06;
-      # landed by ENTRY 4b `budget-enforcement`) — and the per-quest
-      # `process_config["modes"]` toggle is the operator's opt-out to
-      # advisory. Every OTHER quest.* line keeps the landed advisory default
-      # (DR-09's shape, unchanged); engine.* lines read the engine_config
-      # row's mode; the structural backstops are hard by nature (I06 §6.1's
-      # ledger). The three budget keys are exactly QUEST_BUDGET_COLUMNS' keys
-      # (the column IS the line — GuardValues, one naming, no second list).
-      def rule_mode(rule, config)
-        key = rule.fetch(:config_key)
-        if key.start_with?("engine.")
-          config.fetch(:engine).fetch(key, {}).fetch(:mode, "advisory")
-        else
-          default_mode = GuardValues::QUEST_BUDGET_COLUMNS.key?(key) ? "hard" : "advisory"
-          config.fetch(:process).fetch("modes", {}).fetch(key, default_mode)
-        end
-      end
-
-      def crossed?(value, operator, threshold)
-        return false if value.nil? || threshold.nil?
-
-        v = value.is_a?(BigDecimal) ? value : Float(value)
-        t = threshold.is_a?(BigDecimal) ? threshold : Float(threshold)
-        case operator
-        when ">=" then v >= t
-        when ">" then v > t
-        when "<=" then v <= t
-        when "<" then v < t
-        else raise Kquest::Engine::Error, "unknown stop-rule operator #{operator.inspect}"
-        end
-      end
-
-      # ── the transition table mechanics ──────────────────────────────────
-
-      def row_applies?(row, from_phase, event)
-        return false unless row.fetch(:event) == event
-
-        from = row.fetch(:from_phase)
-        from == from_phase || (WILDCARDS.key?(from) && WILDCARDS.fetch(from).include?(from_phase))
-      end
-
-      # The guard-string evaluator: every bare identifier resolves through the
-      # I06 §3 vocabulary (GuardValues); dotted identifiers are config keys;
-      # clauses join with AND; ops are the four stop-rule operators plus =.
-      # The runner never encodes a transition — the guard is EVALUATED, the
-      # target is READ.
-      def evaluate_guard(guard, values)
-        text = guard.to_s.strip
-        return true if text.empty? || text == "none"
-
-        # AND binds tighter than OR (the budget rows' disjunctions).
-        text.split(/\s+AND\s+/).all? do |conjunction|
-          conjunction.split(/\s+OR\s+/).any? { |clause| evaluate_clause(clause, values) }
-        end
-      end
-
-      def evaluate_clause(clause, values)
-        clause = clause.strip
-        # The one composite clause shape in the landed table: "<metric> <op>
-        # <key> over <window-key>" (the slow-stall row) — the window names
-        # the measurement basis; the growth resolver already applied it.
-        clause = clause.sub(/\s+over\s+\S+\z/, "")
-        case clause
-        when /\A([a-zA-Z_][a-zA-Z0-9_.]*)\s*(>=|<=|>|<|=)\s*(\S+)\z/
-          lhs = values.value(Regexp.last_match(1))
-          op = Regexp.last_match(2)
-          rhs_raw = Regexp.last_match(3)
-          rhs = rhs_raw.match?(/\A\d+(\.\d+)?\z/) ? BigDecimal(rhs_raw) : values.value(rhs_raw)
-          compare(lhs, op, rhs)
-        when /\A[a-zA-Z_][a-zA-Z0-9_.]*\z/
-          truthy?(values.value(clause))
-        else
-          raise Kquest::Engine::Error,
-                "unresolvable transition guard clause #{clause.inspect} — every guard " \
-                "identifier must resolve to the I06 §3 vocabulary, a config key, or a " \
-                "law view (checker-enforced)"
-        end
-      end
-
-      def compare(lhs, op, rhs)
-        return false if lhs.nil? || rhs.nil?
-        return lhs == rhs if lhs.is_a?(String) && rhs.is_a?(String)
-
-        l = lhs.is_a?(BigDecimal) ? lhs : Float(lhs)
-        r = rhs.is_a?(BigDecimal) ? rhs : Float(rhs)
-        case op
-        when ">=" then l >= r
-        when "<=" then l <= r
-        when ">" then l > r
-        when "<" then l < r
-        when "=" then l == r
-        end
-      end
-
-      # I65-R12: a bare clause over a STRING-valued slot is truthy iff the
-      # string is non-blank — the bare `section_review_level` reads the
-      # carrier (set = truthy, the lane's own law at LADDER_LEVEL_LITERALS
-      # above); the landed predicate admitted only true and non-zero
-      # numerics, so the three DEFECT-side level rows (level-reopen,
-      # level-escalate, level-redraft — the table's only string-valued bare
-      # clauses) never fired. Booleans, numerics, nil, blank and every other
-      # type behave exactly as landed. ONE caller: evaluate_clause.
-      def truthy?(v)
-        v == true || (v.is_a?(Numeric) && !v.zero?) ||
-          (v.is_a?(String) && !v.strip.empty?)
-      end
-
-      # ── the live config re-read (P-REREAD, I06 §6.2) ────────────────────
-
-      # The FULL live config at every boundary: global defaults ⊕
-      # quests.process_config ⊕ the three budget columns (L9 — the columns
-      # ARE the live budget values) ⊕ quests.model_config; the stop rules and
-      # the transition table are read fresh (never cached).
       def read_config(quest)
         {
           engine: Kquest::Engine.config(@conn),
           tools: Kquest::Tools.config(@conn),
           process: quest.fetch(:process_config) || {},
           model_config: quest.fetch(:model_config) || {},
-          stop_rules: @conn[:stop_rules].order(:rule_id).to_a
+          stop_rules: Kquest::Routing::StopRules.rows # I68: the retired table's rows, as code
         }
       end
 
@@ -2357,7 +2014,7 @@ module Kquest
       # any-finisher-phase expansion — synthesis, verification): the
       # predicate reads the WILDCARDS entry, never a second literal list.
       def finisher_phase?(kind)
-        WILDCARDS.fetch("any-finisher-phase").include?(kind)
+        Kquest::Routing::WILDCARDS.fetch("any-finisher-phase").include?(kind)
       end
 
       # The phase-kind model: `quests.model_config[kind]` names an
@@ -2547,6 +2204,10 @@ module Kquest
         @conn[:phases].where(quest_id: quest_id).order(Sequel.desc(:created_at),
                                                        Sequel.desc(:round_no)).first
       end
+
+      # THE ACTUATOR'S SINK SURFACE (I68): the per-act writers `Routing::Actuator` calls on its
+      # `sink:` — public to that protocol alone (every other firing method stays private).
+      public :fire_stop!, :fire_transition, :fire_unmatched_pause, :attach_loop_detour!, :perform_pause!
     end
 
     # The boundary VALUES: every bare identifier in the I06 §3 gate
@@ -2561,15 +2222,6 @@ module Kquest
         "quest.token_budget" => :token_budget,
         "quest.spend_budget_usd" => :spend_budget_usd
       }.freeze
-
-      # The θ and `stop` vocabularies (I47 `theta-replaces-mode`; BRIEF §6
-      # L5/L6 — the `ck_quests_theta` / `ck_quests_stop` CHECKs): an entry or
-      # re-route row's `quest_theta = <θ>` / `quest_stop = <stop>` clause
-      # resolves its literal RHS to itself, so the guard reads the dial with no
-      # Ruby list per row. The lists are Kquest::Queries::Theta's — the ONE
-      # place a θ becomes a band — never a second copy (AC3).
-      THETA_LITERALS = (Kquest::Queries::Theta::THETAS +
-                        Kquest::Queries::Theta::STOPS).freeze
 
       # The consecutive-remediate cap's code fallback (I01 DR-32 — the
       # `phase.repair_teach_cap` / `descent.drain_rounds_max` precedent): the
@@ -2702,12 +2354,6 @@ module Kquest
         when "plateau_window_size" then plateau_window_size
         when "session_inactivity_s" then session_inactivity_s
         when "phase_elapsed_s" then phase_elapsed_s
-        when /\A(quest|phase|descent|engine|tools|assurance)\.[a-z_]+\z/ then config_key(name)
-        when *THETA_LITERALS
-          name # an entry row's `quest_theta = <θ>` / `quest_stop = <stop>` literal
-        when *PhaseRunner::PHASE_KIND_LITERALS then name # a return row's `resumes_kind = <kind>` literal (I01 DR-32)
-        when *PhaseRunner::SECTION_REVIEW_VERDICT_LITERALS then name # a loop row's `section_review_verdict = <verdict>` literal (I64 §S3)
-        when *PhaseRunner::LADDER_LEVEL_LITERALS then name # a ladder row's `section_review_level = <level>` literal (I65 §S3)
         else raise Kquest::Engine::Error,
                   "unresolvable guard identifier #{name.inspect} — the I06 §3 vocabulary, a " \
                   "config key, or a law view are the legal resolutions"

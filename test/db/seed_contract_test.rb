@@ -2,10 +2,15 @@
 
 require_relative "../test_helper"
 
-# The seed contract (I11 Part 3 / AC4): the D4 first registration with the
-# law values, the para-800 day-one strategy, the 27/19 config rows in file
-# order — and the delete+insert idempotency (a second seed run leaves the
-# counts unchanged and heals any drift).
+# The seed contract (I11 Part 3 / AC4), RE-POINTED AT THE I68 CUTOVER: the
+# routing seeds (the transition TSV and the stop-rules TSV) are RETIRED with
+# their tables — the routing law is `Kquest::Routing` CODE, and no seed
+# re-creates the retired tables. The remaining seeds' contract stays: the D4
+# first registration with the law values, the para-800 day-one strategy, the
+# seeded tool_config/subagent_profiles rows, and the stop rules AS CODE
+# (`Kquest::Routing::StopRules`, 19 rows with the landed ids) — plus the
+# insert-heal idempotency (a second seed run leaves the counts unchanged and
+# heals any drift).
 class SeedContractTest < Minitest::Test
   # Order-proof by construction: the suite's fixture cleanups sweep the
   # config tables mid-run (the I12/I13/I16 sweeps), and this contract
@@ -69,96 +74,32 @@ class SeedContractTest < Minitest::Test
                     "the provenance names the registry-only model path law"
   end
 
-  # 34 → 39 (I20 corroborate) → 47 (quest restructure stage 2, I21
-  # `explore-survey`): the eight explore/survey rows — and every any-* row
-  # now sits BELOW every specific row (the reorder law, I01 DR-26; the
-  # transition_reorder_census_test proves the move behavior-preserving) →
-  # 48 (I01 DR-29, 2026-12-04): the report-mode decompose repeat row above
-  # the report hand-off — the build loops while staged sources remain unmined
-  # → 50 (I01 DR-31, 2026-12-05, I26 coverage-gate): the coverage repeat rows
-  # above the report and the depth hand-offs — the build loops while an
-  # ACTIVE chapter is unbuilt (none of the four coverage signals stands)
-  # → 57 (I01 DR-32, 2026-12-05, I30 `remediate`): the six return rows close the
-  # specific block (ordinals 44..49) and the zeros-refusal ROUTE row leads the
-  # wildcard block (ordinal 50), directly above the stop-loud row (now 51,
-  # byte-unchanged).
-  # → 58 (ENTRY 4b `budget-enforcement`, 2026-12-06, R-13/BRIEF §6 L14): the
-  # build's budget-pause row joins the specific block at ordinal 50 (above the
-  # any-* block by the reorder law), so the block runs 51..58 and the route
-  # row leads it at 51.
-  # → 69 (I47 `theta-replaces-mode`, 2026-12-07): the mode dies. The θ entry
-  # and hand-off rows replace the mode-guarded ones, each band gains its θ
-  # re-route rows and a churn promote row, the library entry and the depth
-  # coverage twin merge away, and the four map-build / budget-done rows leave
-  # with `done (budget)`. The specific block runs 1..61 and the wildcard block
-  # 62..69 (the route row still leads it at 62).
-  # → 77 (I56 `stop-dial-conformance`, 2026-12-08): θ orders, `stop` alone
-  # terminates. Each band's drained row becomes three (staged-wait →
-  # scope-complete drained → churn map-empty, directly below the churn
-  # divert) and the three checkpoint rows re-guard on
-  # `quest_stop = scope-complete`. The specific block runs 1..69 and the
-  # wildcard block 70..77 (the route row still leads it at 70).
-  # → 88 (I57 `build-yields-to-owed`, 2026-12-08): the build yields to the
-  # owed bands before it loops, and a drained band returns to the build. Each
-  # band gains one build-return row (below the churn divert; survey: below
-  # its last hand-off), the three decompose θ hand-offs gain
-  # `v_<band>_queue > 0`, three θ-free owed-band rows and churn's map-promote
-  # follow them, the two loop rows move below, and three termini in I56's
-  # form close the fall-through. The specific block runs 1..80 and the
-  # wildcard block 81..88 (the route row still leads it at 81).
-  # → 108 (I66 `continuous-acceptance`, 2026-12-10): the section loop yields
-  # at every band boundary BEFORE the repeat. Five band-entry rows join at
-  # the TOP of each band block (4/14/24/34/44), the return row joins above
-  # the landed section-review-recheck row (80), the crossing split joins
-  # above the landed pause row (106), and I64's θ-free explore hand-off
-  # leaves (R7). The specific block runs 1..99 and the wildcard block
-  # 100..108 (the route row still leads it at 100).
-  def test_88_transition_rows_in_file_order
-    rows = conn[:phase_transitions].order(:ordinal).to_a
-    # I66 §G6 re-aim: 102 → 108 (the seven section-loop rows join, R7's row leaves)
-    assert_equal 108, rows.size
-    rows.each_with_index do |row, i|
-        assert_equal i + 1, row[:ordinal], "ordinal is not the file order at row #{i}"
-    end
-    # I64 section-review re-aims: the specific block 80 → 87, the wildcard
-    # block 81..88 → 88..95 (the seven loop rows join at ordinals 72–78).
-    # I65 ladder-assembly §G6 re-aims: the specific block 87 → 94, the
-    # wildcard block 88..95 → 95..102 (the seven ladder rows join at 79–85).
-    # I66 continuous-acceptance §G6 re-aims: the specific block 94 → 99, the
-    # wildcard block 95..102 → 100..108 (the section-loop rows join and the
-    # crossing split is a wildcard row).
-    assert_equal 99, rows.first(99).count { |r| !r[:from_phase].start_with?("any-") },
-                "ordinals 1..99 are specific rows"
-    assert rows.last(9).all? { |r| r[:from_phase].start_with?("any-") },
-           "ordinals 100..108 are the wildcard block"
+  # THE STOP RULES AS CODE (the I68 cutover): the retired `stop_rules` TABLE
+  # and its seed are gone — the nineteen landed rules live in
+  # `Kquest::Routing::StopRules` with their landed ids, and the decider's
+  # vocabulary closes over them.
+  def test_the_19_stop_rules_are_code_with_the_landed_ids
+    assert_equal(19, Kquest::Routing::StopRules::ROWS.size,
+                 "the nineteen landed stop rules, as code")
+    assert_equal(("SR-01".."SR-19").to_a, Kquest::Routing::StopRules::IDS,
+                 "the landed rule ids, in rule_id order")
+    assert_equal(Kquest::Routing::StopRules::IDS,
+                 Kquest::Routing::Vocabulary::STOP_RULE_IDS,
+                 "the vocabulary closes over the stop rules")
   end
 
-  def test_the_graph_invalid_pair_leads_the_wildcard_block
-    # I21: the wildcard rows moved to the bottom of the table (first
-    # applicable row fires — a kind-specific budget row must sit above the
-    # wildcard it competes with). I30 (I01 DR-32): the zeros-refusal route
-    # row now leads the block and graph_invalid still leads it — the route
-    # sits directly ABOVE the byte-unchanged stop-loud row. I47
-    # (2026-12-07) puts the θ rows above it, and I56's +8 band insertions
-    # moved the block to 70..77; I57's +11 decompose insertions move it to
-    # 81..88; I64's +7 accept-loop insertions move it to 88..95; I65 §G6's
-    # +7 ladder insertions move it to 95..102; I66 §G6's +6/−1 (the seven
-    # section-loop rows join, R7's row leaves) moves it to 100..108.
-    route = conn[:phase_transitions].where(ordinal: 100).first # I64: 81 → 88; I65 §G6: 88 → 95; I66 §G6: 95 → 100
-    refute_nil route
-    assert_equal %w[any-phase graph_invalid remediate graph-remediate],
-                 [route[:from_phase], route[:event], route[:to_phase], route[:phase_kind_exit]]
-    stop = conn[:phase_transitions].where(ordinal: 101).first # I64: 82 → 89; I65 §G6: 89 → 96; I66 §G6: 96 → 101
-    refute_nil stop
-    assert_equal "any-phase", stop[:from_phase]
-    assert_equal "graph_invalid", stop[:event]
-    assert_equal "stopped", stop[:to_phase]
-end
-
-  def test_19_stop_rule_rows
-    assert_equal 19, conn[:stop_rules].count
-    assert_equal ("SR-01".."SR-19").to_a,
-                 conn[:stop_rules].order(:rule_id).select_map(:rule_id)
+  # The retired routing tables are GONE — and no seed re-run re-creates them
+  # (the routing law is Ruby; the retire migration's down refuses). The table
+  # NAMES are read from the retire migration's own drop_table lines — the
+  # migration is the one place the names still live.
+  def test_the_retired_routing_tables_do_not_exist
+    retired = File.read(File.expand_path("../../config/db/migrate/20261219090000_retire_routing_tables.rb", __dir__))
+                  .scan(/drop_table :(\w+)/).flatten
+    assert_equal 2, retired.size, "the migration retires exactly the two routing tables"
+    retired.each do |table|
+      refute(conn.table_exists?(table.to_sym), "#{table} is retired (the law is Kquest::Routing)")
+    end
+    assert retired.include?("stop_rules"), "the stop-rule table is retired with its seed"
   end
 
   # The I16 UI listing caps (L15): one `ui.listing_cap.<surface>` row per
@@ -200,23 +141,74 @@ end
                  "F1 (I15 judgment): the two dead rows are dropped"
   end
 
-  # Idempotency/self-healing: the delete+insert seed re-run leaves the
-  # counts unchanged (and would heal a drifted value — the seed-contract
-  # gate's mutation bites at the next prepare).
+  # The two day-one subagent profiles (I05 §8 verbatim): config data — the
+  # registration IS the restriction. The survey profile reads and never
+  # writes and never touches the web; the operator profile disposes
+  # (subagent_spawn, report_bind) and cites its authoring iteration.
+  def test_the_two_subagent_profiles_are_seeded_verbatim
+    survey = conn[:subagent_profiles].where(name: "survey").first
+    refute_nil survey, "the survey profile is missing"
+    assert_equal(
+      %w[status mass node_get neighbors search list paths
+         source_read source_grep source_list retrieve],
+      survey[:tools], "the survey profile's ten tools, I05 §8 verbatim"
+    )
+    refute_includes(survey[:tools], "web_search",
+                    "the survey profile never touches the web")
+    operator = conn[:subagent_profiles].where(name: "operator").first
+    refute_nil operator, "the operator profile is missing"
+    assert_includes(operator[:tools], "subagent_spawn", "the operator spawns subagents")
+    assert_includes(operator[:tools], "report_bind", "the operator binds the report")
+    assert_includes(operator[:tools], "web_fetch",
+                    "the operator reads the web (the survey profile never does)")
+    assert_includes(survey[:provenance], "I05 §8", "the provenance names its author")
+  end
+
+  # The stop rule rows carry the retired table's eight columns, as a Data —
+  # the sweep reads them in rule_id order and the defaults are BigDecimals
+  # (the numeric column's type, so every rendering is the landed one).
+  def test_the_stop_rule_rows_carry_the_retired_tables_eight_columns
+    assert_equal(%i[rule_id scope metric default operator action provenance config_key],
+                 Kquest::Routing::StopRuleRow.members, "the eight columns, as the Data's members")
+    first = Kquest::Routing::StopRules::ROWS.first
+    assert_equal("SR-01", first.rule_id, "the rows open at SR-01")
+    assert_equal("quest.max_phases", first.config_key, "SR-01 reads the phase cap")
+    assert_equal(BigDecimal("200"), first.default, "the landed default, a BigDecimal")
+    assert_equal("route-to-synthesis", first.action, "SR-01 routes to synthesis (never a reportless exit)")
+    assert_equal(Kquest::Routing::StopRules::IDS, Kquest::Routing::StopRules::ROWS.map(&:rule_id),
+                 "IDS is the rows' own rule_id order")
+  end
+
+  # The surviving seeds' exact row census (the contract's shape): one model
+  # registration, one para-800 strategy, two day-one profiles, and the
+  # tool_config rows (the I05 caps + the claim-model ref + the UI listing
+  # caps + the two loop caps).
+  def test_the_surviving_seeds_row_counts
+    assert_equal(1, conn[:embedding_models].count, "one model registration")
+    assert_equal(1, conn[:chunk_strategies].where(name: "para-800").count, "one para-800 strategy")
+    assert_equal(2, conn[:subagent_profiles].count, "two day-one profiles")
+    assert_equal(41, conn[:tool_config].count, "the tool_config rows the seeds ship")
+  end
+
+  # Idempotency/self-healing: the seed re-run leaves the counts of the
+  # SURVIVING seeds unchanged (the retired routing seeds are gone with their
+  # tables) — and heals a drifted value (the seed-contract gate's mutation
+  # bites at the next prepare).
   def test_seed_re_run_is_idempotent
-    before = {
-      transitions: conn[:phase_transitions].count,
-      stop_rules:  conn[:stop_rules].count,
-      models:      conn[:embedding_models].count,
-      para_800:    conn[:chunk_strategies].where(name: "para-800", version: 1).count
+    census = {
+      models:            conn[:embedding_models].count,
+      para_800:          conn[:chunk_strategies].where(name: "para-800", version: 1).count,
+      tool_config:       conn[:tool_config].count,
+      subagent_profiles: conn[:subagent_profiles].count
     }
     load_seeds!
-    after = {
-      transitions: conn[:phase_transitions].count,
-      stop_rules:  conn[:stop_rules].count,
-      models:      conn[:embedding_models].count,
-      para_800:    conn[:chunk_strategies].where(name: "para-800", version: 1).count
-    }
-    assert_equal before, after
+    assert_equal(census,
+                 {
+                   models:            conn[:embedding_models].count,
+                   para_800:          conn[:chunk_strategies].where(name: "para-800", version: 1).count,
+                   tool_config:       conn[:tool_config].count,
+                   subagent_profiles: conn[:subagent_profiles].count
+                 },
+                 "the seed re-run leaves every surviving count unchanged")
   end
 end

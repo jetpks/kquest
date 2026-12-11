@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "bigdecimal"
+require_relative "stop_rules"
 require_relative "state"
 
 module Kquest
@@ -30,32 +31,23 @@ module Kquest
     # config key, operator, default) as a constant; a test asserts it equals `stop_rules` row for
     # row. Nothing here reads a database.
     module Literals
-      STOP_RULE_ROWS = [
-        ["SR-01", "quest.max_phases", ">=", "200"], ["SR-02", "quest.web_call_budget", ">", "1400"],
-        ["SR-03", "quest.token_budget", ">", "0"], ["SR-04", "quest.spend_budget_usd", ">", "0"],
-        ["SR-05", "phase.wall_timeout_s", ">=", "2700"], ["SR-06", "phase.timeout_s", ">=", "7200"],
-        ["SR-07", "phase.activity_timeout_s", ">=", "1800"], ["SR-08", "phase.retry_cap", ">", "3"],
-        ["SR-09", "descent.mass_decay_cut_fraction", "<=", "0.25"], ["SR-10", "descent.mass_decay_window", ">=", "10"],
-        ["SR-11", "descent.plateau_range_max", "<=", "2"], ["SR-12", "descent.plateau_window", ">=", "10"],
-        ["SR-13", "quest.frontier_floor_mass", "<", "200"], ["SR-14", "quest.frontier_build_max", "<", "3"],
-        ["SR-15", "llm_providers.ceiling_warn_tokens", ">=", "0.9"], ["SR-16", "llm_providers.ceiling_hard_tokens", ">=", "1.0"],
-        ["SR-17", "engine.slow_stall_bytes", "<", "100"], ["SR-18", "engine.slow_stall_window_s", ">=", "1200"],
-        ["SR-19", "engine.unattended_pause_s", ">=", "3600"]
-      ].freeze
+      # I68: the rows are Kquest::Routing::StopRules (ONE home, derived from the retired TSV).
+      STOP_RULE_ROWS = StopRules::ROWS.map { |r| [r.rule_id, r.config_key, r.operator, r.default.to_s("F")] }.freeze
       HARD_DEFAULT = %w[quest.web_call_budget quest.token_budget quest.spend_budget_usd].freeze
 
       # The stop rules over a set of literal FIELDS (identifier → value; the config keys' thresholds
       # are the fields' values when present, else the seeded default) — modes at the landed defaults.
       def self.stop_rules(fields)
-        STOP_RULE_ROWS.map do |rule_id, key, operator, default|
+        StopRules::ROWS.map do |row|
+          rule_id, key, operator, default, metric = row.rule_id, row.config_key, row.operator, row.default.to_s("F"), row.metric
           metric = Identifiers::STOP_RULE_METRICS.fetch(rule_id)
           threshold = fields[Identifiers::MEMBERS[key]] || BigDecimal(default)
-          if HARD_DEFAULT.include?(key) && threshold.to_i.zero?
+          if HARD_DEFAULT.include?(key) && threshold.zero? # I67 J7: `to_i.zero?` collapsed a 0.99 budget to OFF
             threshold = nil # the landed "0 = OFF" for the three budget lines
           end
           StopRule.new(rule_id: rule_id, config_key: key, operator: operator,
                        value: fields[Identifiers::MEMBERS.fetch(metric)], threshold: threshold,
-                       mode: HARD_DEFAULT.include?(key) ? "hard" : "advisory")
+                       mode: HARD_DEFAULT.include?(key) ? "hard" : "advisory", metric: metric)
         end.freeze
       end
 

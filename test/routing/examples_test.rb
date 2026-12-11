@@ -3,13 +3,16 @@
 require_relative "../test_helper"
 require "kquest/routing"
 
-# THE NAMED EXAMPLES (I67 `quest-state`, AC11) — 56 boundaries as literal states, each
-# [name, overrides, expected rule NAME (nil = the loud fallback / the briefing await), reason];
-# every one asserts `decide(state).rule`. They include the finding's two real boundaries (the
-# cap crossing that shadows rule 0 at decompose and the return row at synthesis — each through
-# SR-01, finding-20261210T2155Z §4.2), every walker arm (repeat, the θ hand-offs, the map
-# promote, the build return, the staged wait, both termini, the decompose cascade, the budget
-# crossing under both stops) and the ladder rows.
+# THE NAMED EXAMPLES (I67 `quest-state`, AC11; re-aimed by I68 `router-cutover`) — the 60
+# named boundaries as literal states, each [name, overrides, expected rule NAME (nil = the
+# loud fallback / the briefing await), reason]. Since the cutover the expectation is THE
+# FROZEN RECORD (test/routing/examples_record.rb — the landed reader's own answers, extracted
+# at the pre-cutover tip through the seeded table): every example is REPLAYED against
+# `decide` and must answer the record's (rule, target, exit) triple byte-for-byte — the
+# landed table and the code law agree, or the replay names the divergence.
+# PLUS the MUTATION TOOTH (I68): inverting one rule's predicate in a COPY of the decider's
+# index (production's RULES/INDEX stay frozen) must make ≥ 1 NAMED example disagree with the
+# record — the record is a tooth, not a snapshot.
 class RoutingExamplesTest < Minitest::Test
   # marker honesty (hold §4 S4 / R24): EXAMPLES_OK prints ONLY from a fully green run of
   # THIS file — failures AND errors — through the sibling idiom (builder_wiring_test.rb).
@@ -20,9 +23,12 @@ class RoutingExamplesTest < Minitest::Test
     RUN_RESULTS << failures.empty?
   end
 
+  TOOTH = {}
+
   Minitest.after_run do
-    if !RUN_RESULTS.empty? && RUN_RESULTS.all?
-      puts "EXAMPLES_OK n=#{EXAMPLES.size}"
+    if !RUN_RESULTS.empty? && RUN_RESULTS.all? && TOOTH[:bites]
+      puts "EXAMPLES_OK n=#{TOOTH[:n]}"
+      puts "MUTATION_TOOTH_OK rule=cap-route bites=#{TOOTH[:bites]} first=#{TOOTH[:first]}"
       $stdout.flush
     end
   end
@@ -30,6 +36,14 @@ class RoutingExamplesTest < Minitest::Test
   L = Kquest::Routing::Literals
   DECIDE = Kquest::Routing.method(:decide)
   PICK = Kquest::Routing::SectionPick.new(address: "1.1", row_id: "d-1", revision: 1)
+
+  # THE FROZEN RECORD, read as the TEXT it is: exactly 60 literal `  EXAMPLE <name> <rule>
+  # <target> <exit>` lines (the shape examples_record_test.rb pins); `-` = the landed reader
+  # matched NO row (the loud fallback / the briefing await).
+  RECORD = File.readlines(File.expand_path("examples_record.rb", __dir__), chomp: true)
+               .select { |l| l.match?(/^\s{2}EXAMPLE /) }
+               .map { |l| l.strip.sub(/\AEXAMPLE /, "").split(" ").map { |w| w == "-" ? nil : w } }
+               .freeze
 
   # the four default-keyed config fields resolve THE BUILDER'S WAY in literal space (the
   # seeded default when unset — the oracle's resolve_fields reading); otherwise the cap rows'
@@ -43,13 +57,13 @@ class RoutingExamplesTest < Minitest::Test
     L.base_state(**CONFIG_FIELD_DEFAULTS.merge(over) { |_k, a, b| a.nil? ? b : a })
   end
 
-  # [name, overrides, expected rule name, reason]
+  # [name, overrides, expected rule name (the reason's prose), reason]
   EXAMPLES = [
     # ── the finding's two real boundaries (SR-01 at the cap crossing) ──────────────
     ["the-cap-crossing-shadows-rule-0",
      {phase_kind: "decompose", v_sections_to_draft: 98, phases_launched: 201},
      "cap-route",
-     "the finding §4.2: at the decompose boundary with a draftable section (rule 0's own arm) " \
+     "the finding §4.2: at the decompose boundary with a draftable section (rule 44's own arm) " \
      "and the phase cap crossed, SR-01 fires BEFORE ordinal 44 loop-entry@decompose — the sweep " \
      "routes phase_cap through row 108 and the loop row never evaluates"],
     ["the-cap-crossing-shadows-the-return-row",
@@ -61,7 +75,7 @@ class RoutingExamplesTest < Minitest::Test
      {phase_kind: "decompose", v_sections_to_draft: 98, phases_launched: 201, phase_id: "p-42"},
      "cap-route",
      "the same crossing with a boundary phase: the decision carries the detour carrier " \
-     "loop_detour_for attaches (return_to decompose — the interrupted boundary is a point the " \
+     "the landed detour reader attaches (return_to decompose — the interrupted boundary is a point the " \
      "quest returns to); the original match is loop-entry@decompose, no terminus exit"],
 
     # ── the walker arms: repeat ────────────────────────────────────────────────────
@@ -122,9 +136,9 @@ class RoutingExamplesTest < Minitest::Test
     ["the-promote-shadows-the-build-gate-under-churn",
      {phase_kind: "decompose", quest_stop: "churn", v_survey_queue: 1, fb_eligible: true},
      "decompose.map-promote",
-     "under churn with a standing survey row 50 promotes before row 58's build gate — the " \
-     "inventory reports mass-floor-gate@decompose shadowed-by-name; the DECISION follows the " \
-     "first-match chain, never the prose"],
+     "under churn with a standing survey row 50 promotes before the build gate — the four " \
+     "rows the landed table carried between them (57–60) are RETIRED (the shadowed removal, " \
+     "I68-R5): the DECISION follows the first-match chain, never the prose"],
 
     # ── the ladder and the section loop ───────────────────────────────────────────
     ["synthesis-with-a-draftable-section-but-no-row",
@@ -284,22 +298,34 @@ class RoutingExamplesTest < Minitest::Test
      "no-match (the operator is present by definition)"],
     ["rework-pause-is-unresolvable-in-the-landed-evaluator",
      {event: "verification_failed", verification_clean: false}, nil,
-     "row 93: the landed evaluator RAISES on the guard's RHS (= false is not a value, ledger " \
-     "P9) — decide answers the loud unmatched pause whose reason names rework-pause@verification"],
+     "row 93, ADOPTED at the cutover (I68-R1): its predicate answers the intended route from a " \
+     "verification boundary (test/routing/vocabulary_test.rb pins it); THIS example stands at a " \
+     "decompose boundary, where verification_failed matches no row — the loud fallback pauses " \
+     "(P-NOREPORT), exactly as the landed reader answered"],
     ["unmatched-pause-at-a-work-phase",
      {phase_kind: "decompose", event: "verification_failed"}, nil,
      "verification_failed has exactly ONE row and it is keyed to verification (row 93) — from " \
      "decompose nothing applies and the loud fallback pauses (P-NOREPORT)"]
   ].freeze
 
+  # the record's (rule, target, exit) triple for one example, as decide answers it
+  def decided_triple(overrides, index: Kquest::Routing::Decider::INDEX)
+    d = DECIDE.call(state(**overrides), index: index)
+    [d.rule&.name, d.target, d.exit]
+  end
+
   def test_the_named_examples
-    assert_operator EXAMPLES.size, :>=, 40, "40–60 named examples (AC11)"
-    assert_operator EXAMPLES.size, :<=, 60, "40–60 named examples (AC11)"
+    # the record IS the expectation: 60 lines, one per named example, in the EXAMPLES order
+    assert_equal 60, RECORD.size, "the frozen record carries exactly 60 named examples"
+    TOOTH[:n] = RECORD.size unless TOOTH[:n]
+    assert_equal EXAMPLES.map(&:first), RECORD.map(&:first),
+                 "the record's names are the named examples', in order"
     mismatches = []
-    EXAMPLES.each do |name, overrides, expected, reason|
+    EXAMPLES.zip(RECORD).each do |(name, overrides, _expected, _reason), record|
+      actual = decided_triple(overrides)
+      mismatches << "#{name}: the record says #{record[1..].inspect}, decide answers " \
+                    "#{actual.inspect}" if actual != record[1..]
       d = DECIDE.call(state(**overrides))
-      actual = d.rule&.name
-      mismatches << "#{name}: expected #{expected.inspect}, got #{actual.inspect} (#{d.act})" if actual != expected
       if name == "the-cap-crossing-shadows-rule-0" || name == "the-cap-crossing-shadows-the-return-row"
         mismatches << "#{name}: the firing stop rule must be SR-01, got #{d.stop_rule.inspect}" unless d.stop_rule == "SR-01"
       end
@@ -308,14 +334,52 @@ class RoutingExamplesTest < Minitest::Test
           mismatches << "#{name}: the detour carrier is absent (#{d.detour.inspect})"
         end
       end
-      if expected.nil?
+      if record[1].nil?
         unless d.act == :unmatched_pause || (overrides[:phase_kind].nil? && d.act == :await)
           mismatches << "#{name}: expected the loud fallback (or briefing-init's await), got #{d.act.inspect}"
         end
       end
-      puts format("EXAMPLE %s -> %s (%s) — %s", name, actual.inspect, d.act, reason)
+      puts format("EXAMPLE %s -> %s (%s)", name, actual[0].inspect, d.act)
     end
     assert_empty mismatches, mismatches.join("\n")
+    # every named rule the record answers is a rule of the code law (the record cannot name a
+    # rule the table no longer carries — the retired four stay out)
+    unknown = RECORD.filter_map { |r| r[1] }.uniq - Kquest::Routing::RULES.map(&:name)
+    assert_empty unknown, "the record names no rule outside Kquest::Routing::RULES (#{unknown.inspect})"
+    # every recorded target is a legal route target of the vocabulary (the to-phase CHECK's list)
+    illegal = RECORD.filter_map { |r| r[2] }.uniq - Kquest::Routing::Vocabulary::TARGETS
+    assert_empty illegal, "the record answers only Vocabulary::TARGETS targets (#{illegal.inspect})"
+  end
+
+  # THE MUTATION TOOTH: inverting ONE rule's predicate in a COPY of the decider's index must
+  # make ≥ 1 NAMED example disagree with the frozen record — the replay is a test of the law,
+  # never a snapshot of it. cap-route (ordinal 108) is the measured pick: the phase-cap sweep
+  # routes through it at every work phase, three named examples ride it.
+  def test_the_mutation_tooth_bites_on_a_named_example
+    original = Kquest::Routing::Decider::INDEX
+    mutated = original.transform_values do |by_from|
+      by_from.transform_values do |rules|
+        rules.map do |r|
+          next r unless r.name == "cap-route"
+
+          r.with(predicate: ->(s) { !r.predicate.call(s) }) # Rule is a frozen Data value — `.with` copies
+        end
+      end
+    end
+    assert original.frozen?, "production's INDEX stays frozen — only the copy is transformed"
+    assert Kquest::Routing::RULES.find { |r| r.name == "cap-route" }.predicate.call(
+      state(phase_kind: "settle", event: "phase_cap", phases_launched: 250, quest_stop: "churn")
+    ), "production's cap-route still matches (the mutation touched only the copy)"
+
+    bites = []
+    EXAMPLES.zip(RECORD).each do |(name, overrides, _expected, _reason), record|
+      bites << name if decided_triple(overrides, index: mutated) != record[1..]
+    end
+    assert_operator bites.size, :>=, 1, "the inverted predicate bites at least one NAMED example"
+    # the sentinel's values, stashed for Minitest.after_run (column zero, green-run only)
+    TOOTH[:bites] = bites.size
+    TOOTH[:first] = bites.first
+    TOOTH[:n] = RECORD.size
   end
 
   def test_the_finding_examples_name_their_reasons

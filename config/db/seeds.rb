@@ -15,7 +15,7 @@
 #     (the FM-02/DR-06 context_window_fraction flip landed in the seeds
 #     copy, `9999cea`, never in the design copy) is the standing precedent:
 #     the seeds TSVs move, the design artifacts stay at their I06-era bytes;
-#     the rows land in `phase_transitions` / `stop_rules` in FILE ORDER,
+#     the rows land in the two RETIRED routing tables in FILE ORDER,
 #     nothing re-encoded, no logic beyond the header assertion + the insert.
 #   - The D4 first model registration: bge-m3 via OpenRouter with the I03
 #     fixture's fixed uuid `92000000-0000-4000-8000-000000000001`
@@ -64,56 +64,8 @@ CALIBRATED_FLOOR = 0.8387
 
 conn = Kquest::App["db.gateway"].connection
 
-# --- phase_transitions (77 rows, file order = ordinal 1..77; every any-* row is
-# --- written BELOW every specific row — the first applicable row fires, so a
-# --- kind-specific budget row must sit above the wildcard; I21 reorder law) ---
-transitions_header = %w[from_phase event guard to_phase phase_kind_exit evidence]
-transitions_lines  = File.readlines(File.join(seeds_dir, "transitions.tsv"), chomp: true)
-header = transitions_lines.shift&.split("\t", -1)
-unless header == transitions_header
-  raise "config/db/seeds/transitions.tsv header drift: #{header.inspect} (expected #{transitions_header.inspect})"
-end
-
-conn.transaction do
-  conn[:phase_transitions].delete
-  transitions_lines.each_with_index do |line, i|
-    from_phase, event, guard, to_phase, phase_kind_exit, evidence = line.split("\t", -1)
-    conn[:phase_transitions].insert(
-      ordinal:         i + 1,
-      from_phase:      from_phase,
-      event:           event,
-      guard:           guard,
-      to_phase:        to_phase,
-      phase_kind_exit: phase_kind_exit,
-      evidence:        evidence
-    )
-  end
-end
-
-# --- stop_rules (19 rows, file order = rule_id order) ------------------------
-stop_rules_header = %w[rule_id scope metric default operator action provenance config_key]
-stop_rules_lines  = File.readlines(File.join(seeds_dir, "stop-rules.tsv"), chomp: true)
-header = stop_rules_lines.shift&.split("\t", -1)
-unless header == stop_rules_header
-  raise "config/db/seeds/stop-rules.tsv header drift: #{header.inspect} (expected #{stop_rules_header.inspect})"
-end
-
-conn.transaction do
-  conn[:stop_rules].delete
-  stop_rules_lines.each do |line|
-    rule_id, scope, metric, default, operator, action, provenance, config_key = line.split("\t", -1)
-    conn[:stop_rules].insert(
-      rule_id:    rule_id,
-      scope:      scope,
-      metric:     metric,
-      default:    default,
-      operator:   operator,
-      action:     action,
-      provenance: provenance,
-      config_key: config_key
-    )
-  end
-end
+# --- the two routing tables: RETIRED (I68 `router-cutover`) — the routing law is
+# --- Kquest::Routing (lib/kquest/routing/**); no routing seed exists ever again.
 
 # --- the D4 first model registration (insert-if-absent / UPDATE-heal) -------
 # Data-preserving (the 2026-11-30 FK blow): the old delete+insert re-seed

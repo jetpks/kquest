@@ -13,13 +13,12 @@ module Kquest
     #                    is CARRIED (L15: signals never act); the first ROUTEABLE crossing routes
     #                    its event through the table and carries the firing hash and — where the
     #                    interrupted boundary is a point the quest must return to — the detour
-    #                    carrier `loop_detour_for` attaches (phase_runner.rb:1742, R5/F-REF-3)
+    #                    carrier the landed detour reader attaches (the landed runner, R5/F-REF-3)
     #   3. TABLE       — the first applicable rule whose predicate holds, ORDINAL order
     #                    (I65-R20: row order is load-bearing; R21's pre-mints and R7's returns
     #                    are the rules' own shapes)
     #   4. FALLBACK    — briefing-init awaits; any other no-match is the loud unmatched pause
-    #                    (a state of the unresolvable row-93 group names `rework-pause@verifi-
-    #                    cation` in its frozen reason — R3/R17)
+    #                    (I68-R1: row 93's intended route — the rework-pause — is LIVE at the table stage)
     #
     # No IO, no clock, no connection: microseconds. Every state yields a Decision. The decider
     # reads a NIL stop-rule threshold as never crossing and a nil guard RHS as comparing false
@@ -35,7 +34,7 @@ module Kquest
       }.freeze
       SKIPPED_RULES = %w[SR-09 SR-10 SR-11 SR-12 SR-13 SR-14].freeze
       COMPOSITE = %w[SR-17 SR-18 SR-19].freeze
-      # The terminus exits (loop_detour_for's own list, phase_runner.rb:1737): a boundary whose
+      # The terminus exits (the landed detour reader's own list): a boundary whose
       # own match is one of these was already a route into synthesis — no detour carrier.
       TERMINUS_EXIT_LABELS = %w[queue-drained-exit map-empty-exit route-to-synthesis].freeze
       DETOUR_EVENTS = %w[budget_exhausted phase_cap].freeze
@@ -60,32 +59,61 @@ module Kquest
                          [], index, zeros: zeros)
           end
 
+          # I68: ONE sweep — the landed crossing sweep's list (every crossing, in rule
+          # order; the dry-run's `crossed_rules`); decide reads it exactly as the landed boundary
+          # did (the first routeable crossing routes; the advisories before it are carried).
           advisories = []
-          slow = {growth_ok: false, window_ok: false, unattended_ok: false}
-          state.stop_rules.each do |rule|
-            cross = crossing(state, rule, slow)
-            next unless cross
-
+          sweep(state).each do |cross|
             if cross[:routeable]
-              firing = {rule_id: rule.rule_id, config_key: rule.config_key, event: cross[:event],
-                        value: rule.value, threshold: rule.threshold,
-                        reason: "#{rule.rule_id} crossed #{rule.config_key}: value #{fmt(rule.value)} " \
-                                "#{rule.operator} #{fmt(rule.threshold)} — route #{cross[:event]}"}
-              detour = detour_for(state, cross[:event], rule.rule_id,
+              firing = cross.slice(:rule_id, :config_key, :event, :value, :threshold, :reason)
+              detour = detour_for(state, cross[:event], cross[:rule_id],
                                   table_match(state, state.event, index))
-              return route(state, cross[:event], :stop_rule, rule.rule_id, nil, advisories, index,
+              return route(state, cross[:event], :stop_rule, cross[:rule_id], nil, advisories, index,
                            zeros: zeros, firing: firing, detour: detour)
             end
-            advisories << rule.rule_id unless COMPOSITE.include?(rule.rule_id)
+            advisories << cross[:rule_id] unless COMPOSITE.include?(cross[:rule_id])
           end
 
           route(state, state.event, :table, nil, nil, advisories, index, zeros: zeros)
         end
 
+        # EVERY crossing of the sweep in rule order — the landed reader's published shape
+        # (crossing_for: rule_id, config_key, event, value, threshold, operator, mode, routeable,
+        # reason — the reason text byte-identical, the metric truncated to 80 as landed).
+        def sweep(state)
+          slow = {growth_ok: false, window_ok: false, unattended_ok: false}
+          state.stop_rules.filter_map do |rule|
+            next unless crossed?(rule.value, rule.operator, rule.threshold)
+
+            cross = crossing(state, rule, slow)
+            next unless cross
+
+            {rule_id: rule.rule_id, config_key: rule.config_key, event: cross[:event],
+             value: rule.value, threshold: rule.threshold, operator: rule.operator,
+             mode: rule.mode, routeable: cross[:routeable],
+             reason: "#{rule.rule_id} crossed #{rule.config_key}: #{rule.metric[0, 80]} — " \
+                     "value #{format_value(rule.value)} #{rule.operator} #{format_value(rule.threshold)}"}
+          end
+        end
+
+        # The TABLE stage alone — the landed re-fire's own read (refire_interrupted_boundary!
+        # consulted the table for the interrupted boundary alone: no zeros refusal, no sweep).
+        def table_only(state, index: INDEX)
+          route(state, state.event, :table, nil, nil, [], index, zeros: state.zeros)
+        end
+
+        def format_value(v)
+          case v
+          when nil then "nil"
+          when BigDecimal then v.to_s("f")
+          else v.to_s
+          end
+        end
+
+        # One rule's crossing over the state (the landed sweep's own semantics):
+        # nil = not crossed (or consumed through the table's own guards).
         private
 
-        # One rule's crossing over the state (collect_stop_crossings, landed semantics):
-        # nil = not crossed (or consumed through the table's own guards).
         def crossing(state, rule, slow)
           return nil unless crossed?(rule.value, rule.operator, rule.threshold)
 
@@ -128,7 +156,7 @@ module Kquest
           end
         end
 
-        # loop_detour_for (phase_runner.rb:1742) over the STATE: the carrier rides ONLY the
+        # the landed detour reader over the STATE: the carrier rides ONLY the
         # sweep's route — never the zeros' (the landed computes it in the `if firing` branch
         # alone) — and only where the interrupted boundary is a point the quest must return to:
         # a scoped section-review round, or a work boundary whose own match is not a terminus

@@ -116,7 +116,7 @@ class StopDialBoundaryTest < Minitest::Test
   end
 
   def exit_label(dry)
-    conn[:phase_transitions].where(ordinal: dry.fetch(:transition).fetch(:ordinal)).get(:phase_kind_exit)
+    Kquest::Routing::RULES.find { |r| r.ordinal == dry.fetch(:transition).fetch(:ordinal) }.exit
   end
 
   def minted(kind) = conn[:phases].where(quest_id: @quest_id, kind: kind).count
@@ -436,10 +436,9 @@ class StopDialBoundaryTest < Minitest::Test
 
     kind = conn[:phases].where(id: phase_id).get(:kind)
     to = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:id)).first[:kind]
-    rows = conn[:phase_transitions]
-           .where(from_phase: kind, event: "phase_complete", to_phase: to).all
-    row = rows.size == 1 ? rows.first : rows.find { |r| r[:guard].include?("quest_stop = #{quest_row[:stop]}") }
-    row && row[:phase_kind_exit]
+    rows = Kquest::Routing::RULES.select { |r| r.from == kind && r.event == "phase_complete" && r.to == to }
+    row = rows.size == 1 ? rows.first : rows.find { |r| r.guard.include?("quest_stop = #{quest_row[:stop]}") }
+    row && row.exit
   end
 
   def lifecycle_notes

@@ -83,12 +83,12 @@ class SectionLoopInstrumentsTest < Minitest::Test
                     'REFUSAL: SECTION-DRAFT-REQUIRED: this round drafts section 1.1 "T"'
     refute_includes File.read(File.join(repo_root, "lib/kquest/tools/fixtures/report_bind.md")),
                     "SECTION-DRAFT-REQUIRED", "the class lives ONCE, in its own fixture"
-    assert_equal 19, conn[:stop_rules].count, "no new stop rule"
-    assert_equal 108, conn[:phase_transitions].count, "the table's count rides the census gate's shape"
-    # AC11: no new phase kind — the CHECK's vocabulary is the landed 11.
-    kinds = conn.fetch("SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint " \
-                       "WHERE conname = 'ck_phases_kind' AND conrelid = 'phases'::regclass").first.fetch(:def)
-    assert_equal 11, kinds.scan(/'([a-z0-9-]+)'::text/).flatten.size, "no new phase kind (11)"
+    assert_equal Kquest::Routing::StopRules::IDS.size, 19, "no new stop rule"
+    # AC11: no new phase kind — the vocabulary's landed 11; the routing law is code.
+    assert_equal 104, Kquest::Routing::RULES.size, "the landed row count 108 minus the four shadowed rows 57-60"
+    assert_equal (1..56).to_a + (61..108).to_a, Kquest::Routing::RULES.map(&:ordinal),
+                 "ordinals KEEP their landed numbers"
+    assert_equal 11, Kquest::Routing::Vocabulary::PHASE_KINDS.size, "no new phase kind (11)"
   end
 
   # I66-R16(c) — the ruling's boundary, pinned: the loop's verdict tool JOINS

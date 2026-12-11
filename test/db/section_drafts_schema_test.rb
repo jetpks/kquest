@@ -289,8 +289,6 @@ class SectionDraftsSchemaTest < Minitest::Test
     require_relative "../../config/db/migrate/#{MIGRATION.delete_suffix('.rb')}"
     # the I64 migration's constants load with it (the dependent table's down)
     require_relative "../../config/db/migrate/20261216090000_section_defects"
-    require_relative "../../config/db/migrate/20261217090000_ladder_assembly"
-    require_relative "../../config/db/migrate/20261218090000_section_loop"
     # The refusal arm (rollback: :always — the proposal_schema_test shape).
     insert_draft
     conn.transaction(rollback: :always) do
@@ -306,50 +304,26 @@ class SectionDraftsSchemaTest < Minitest::Test
     # I64 section-review re-aim (§G6): the I64 migration's DEPENDENT table
     # drops first — a rollback unwinds I64 before I61, and the I64 table's
     # FK pins the drafts restore (PG::DependentObjectsStillExist otherwise).
+    # The I66/I65/I64 exit-CHECK unwind is GONE (I68 `router-cutover`: the
+    # retired transition table and its exit CHECK are retired) — the unwind
+    # is the two DDL migrations' own tables, newest-first.
     conn[:section_defects].delete
     conn[:section_drafts].delete
     conn.transaction(rollback: :always) do
-      # I65's DOWN runs FIRST (a rollback unwinds I65 before I64): the
-      # seeded ladder-labelled transition rows are the data decision a
-      # rollback owes (the ladder's 37-label restore refuses over them) —
-      # I65 ladder-assembly §G6 re-aim, cleared here inside the same
-      # rolled-back transaction. I66 continuous-acceptance §G6 re-aim:
-      # I66's DOWN runs before I65's (the unwind order, one entry deeper) —
-      # the seeded section-loop rows cleared beside them (the ladder's
-      # 37-label restore refuses over `section-loop`).
-      conn[:phase_transitions].where(
-        phase_kind_exit: KquestContinuousAcceptance::LOOP_EXIT_LABELS
-      ).delete
-      conn.run KquestContinuousAcceptance::EXIT_CHECK_DOWN_REFUSAL
-      conn.run KquestContinuousAcceptance::EXIT_CHECK_DOWN
-      conn[:phase_transitions].where(
-        phase_kind_exit: KquestLadderAssembly::LADDER_EXIT_LABELS
-      ).delete
-      conn.run KquestLadderAssembly::EXIT_CHECK_DOWN_REFUSAL
-      conn.run KquestLadderAssembly::EXIT_CHECK_DOWN
-      # I64's DOWN runs FIRST (a rollback unwinds I64 before I61): the
-      # seeded loop-labelled transition rows are the data decision a
-      # rollback owes (the I64 EXIT_CHECK_DOWN refuses over them) — cleared
-      # here, inside the same rolled-back transaction
-      conn[:phase_transitions].where(
-        phase_kind_exit: KquestSectionDefects::LOOP_EXIT_LABELS
-      ).delete
       conn.run KquestSectionDefects::DDL_DOWN_REFUSAL
-      conn.run KquestSectionDefects::EXIT_CHECK_DOWN_REFUSAL
       conn.run KquestSectionDefects::DDL_DOWN
-      conn.run KquestSectionDefects::EXIT_CHECK_DOWN
       # …then the I61 down is unblocked (section_defects is gone)
       conn.run KquestSectionDrafts::DDL_DOWN_REFUSAL
       conn.run KquestSectionDrafts::DDL_DOWN
       assert_nil conn.fetch(
         "SELECT to_regclass('public.section_drafts') AS t"
       ).first[:t], "the table is gone"
-      # the replay: I61 up, then I64 up, then I66's up re-derives the
-      # migrated state (the replay, one entry deeper)
+      assert_nil conn.fetch(
+        "SELECT to_regclass('public.section_defects') AS t"
+      ).first[:t], "the dependent defects table is gone with the unwind"
+      # the replay: I61 up, then I64 up — re-derives the migrated state
       conn.run KquestSectionDrafts::DDL_UP
       conn.run KquestSectionDefects::DDL_UP
-      conn.run KquestSectionDefects::EXIT_CHECK_UP
-      conn.run KquestContinuousAcceptance::EXIT_CHECK_UP
     end
     assert_equal 0, draft_count, "the replay restored an empty table"
   end

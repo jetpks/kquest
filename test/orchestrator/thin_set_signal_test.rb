@@ -151,7 +151,7 @@ class ThinSetSignalTest < Minitest::Test
         newest = conn[:phases].where(quest_id: quest_id)
                               .order(Sequel.desc(:created_at), Sequel.desc(:id)).first
         result_text = conn[:phases].where(id: newest[:id]).get(Sequel.lit("result::text"))
-        route = [verdict, read[:matched_row]&.fetch(:phase_kind_exit), newest[:kind],
+        route = [verdict, read.fetch(:decision)&.exit, newest[:kind],
                  newest[:attempt_no],
                  result_text && JSON.parse(result_text)["section_review"]
                                   &.slice("section", "draft_revision")]

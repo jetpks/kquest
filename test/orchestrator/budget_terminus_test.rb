@@ -10,8 +10,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # BRIEF §6 L14, §4 "What ends a quest"; AC7). The two `budget-done` rows are
 # RETIRED: no transition row routes a budget crossing to `quest-done`, and
 # `quest-done` keeps exactly one route — `verification / phase_complete /
-# verification-terminal`. Driven through the REAL runner, over the live
-# seeded table, for every kind:
+# verification-terminal`. Driven through the REAL runner, over the CODE
+# routing law (`Kquest::Routing::RULES` through `evaluate_boundary`), for
+# every kind:
 #
 #   decompose   → paused (its own checkpoint row: the operator's raise path)
 #   settle / corroborate / explore / survey / remediate
@@ -89,19 +90,19 @@ class BudgetTerminusTest < Minitest::Test
   # ── the rows: no crossing reaches quest-done ──────────────────────────
 
   def test_no_transition_row_routes_a_budget_crossing_to_quest_done
-    crossings = conn[:phase_transitions].where(event: "budget_exhausted").to_a
+    crossings = Kquest::Routing::RULES.select { |r| r.event == "budget_exhausted" }
     refute_empty crossings
-    assert_empty crossings.select { |r| r[:to_phase] == "quest-done" },
+    assert_empty crossings.select { |r| r.to == "quest-done" },
                  "the budget is never a terminus (BRIEF §6 L14)"
-    assert_empty conn[:phase_transitions].where(phase_kind_exit: "budget-done").to_a,
+    assert_empty Kquest::Routing::RULES.select { |r| r.exit == "budget-done" },
                  "the retired exit label carries no row"
   end
 
   def test_quest_done_keeps_exactly_one_route
-    done = conn[:phase_transitions].where(to_phase: "quest-done").to_a
+    done = Kquest::Routing::RULES.select { |r| r.to == "quest-done" }
     assert_equal 1, done.size
     assert_equal %w[verification phase_complete verification-terminal],
-                 [done[0][:from_phase], done[0][:event], done[0][:phase_kind_exit]],
+                 [done[0].from, done[0].event, done[0].exit],
                  "a clean verification is the only way to complete a quest"
   end
 

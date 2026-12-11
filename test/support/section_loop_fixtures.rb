@@ -96,12 +96,12 @@ module SectionLoopFixtures
                         phase: conn[:phases].where(id: phase_row[:id]).first,
                         config: config(conn, r, t), event: event)
   end
-  # The ONE reader's matched row for a boundary (never a second guard copy).
+  # The boundary event's OWN match for a boundary (never a second guard copy).
   def matched_exit(conn, r, t, phase_row, event: "phase_complete")
-    r.send(:boundary_read, quest: conn[:quests].where(id: t[:quest_id]).first,
-                            phase: conn[:phases].where(id: phase_row[:id]).first,
-                            config: config(conn, r, t), event: event)[:matched_row]&.fetch(:phase_kind_exit)
+    read = r.send(:boundary_read, quest: conn[:quests].where(id: t[:quest_id]).first,
+                                  phase: conn[:phases].where(id: phase_row[:id]).first,
+                                  config: config(conn, r, t), event: event)
+    Kquest::Routing::Decider.table_only(read.fetch(:state)).rule&.exit
   end
-  def live_table(conn) = conn[:phase_transitions].order(:ordinal).to_a
   def cleanup(conn, t) = OrchestratorFixtures.cleanup(conn, user_id: t[:user_id])
 end

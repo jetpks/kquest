@@ -186,14 +186,14 @@ class BriefingExchangeTest < Minitest::Test
     # not landed. I21 explore-survey: EVERY mode hands off from decompose, and
     # this rig's scripted completions spy cannot drive a work-kind round (I20
     # measured a settle round at 317 s; the I21 explore round never reaches
-    # its first completions call) — so the rig keeps the LEGACY arc by
-    # setting the four post-agenda hand-off rows aside for its duration
-    # (restored in ensure; the table is config data and the seeds re-heal).
+    # its first completions call) — so the rig's tail rides the CODE router's
+    # own decompose → synthesis terminus (rule 54): the tail accepts the
+    # second staged proposal and declares both chapters built so the drained
+    # route is the first live match.
     # It proves the PRE-HAND-OFF machinery: the exchange, the sign-off, the
-    # worker's loop taking the autonomy hand-off, the loud pause. The
-    # hand-off itself is proven on the real runner for every θ
-    # (explore_phase_test, theta_boundary_test) and for the legacy-arc
-    # machinery (phase_runner_test / preview_boundary_test under breadth).
+    # release, the loud pause. The hand-off itself is proven on the real
+    # runner for every θ (explore_phase_test, theta_boundary_test) and for
+    # the loop's own machinery (phase_runner_test).
     # I47 `theta-replaces-mode` made the decompose phase_complete family the
     # two θ-free loop rows plus the three θ hand-offs. I57
     # `build-yields-to-owed` grows it to TWELVE: the three re-guarded θ
@@ -204,16 +204,12 @@ class BriefingExchangeTest < Minitest::Test
     # live dial/counters and none on `bare_claims` (that is the legacy block
     # below them). The COUNT is the five-minute-hang tripwire: a new decompose
     # row the selector caught silently would loop the scripted round forever —
-    # here it fails the count, loudly, before the worker starts.
-    handoff = conn[:phase_transitions]
-                       .where(from_phase: "decompose", event: "phase_complete")
-                       .exclude(Sequel.like(:guard, "bare_claims%"))
-                       .select(:ordinal, :from_phase, :event, :guard, :to_phase,
-                               :phase_kind_exit, :evidence).to_a
-    assert_equal 12, handoff.size,
+    # here it fails the count, loudly, before the worker starts. (The retired
+    # table's excise-and-restore trick died WITH the table; the family is code.)
+    assert_equal 12,
+                 Kquest::Routing::RULES.count { |r| r.from == "decompose" && r.event == "phase_complete" },
                  "3 re-guarded θ hand-offs + 3 θ-free owed-band rows + churn's map-promote " \
                  "+ the 2 loop rows + the 3 termini (I57 §S1.3's decompose block)"
-    conn[:phase_transitions].where(ordinal: handoff.map { |r| r[:ordinal] }).delete
     # I56 re-entry: the §S5.1 in-turn finish refusal refuses this rig's
     # text-only synthesis ending by design (no standing bound version) and the
     # exhausted script then answers empty completions — each retry slept the
@@ -402,36 +398,53 @@ class BriefingExchangeTest < Minitest::Test
       assert_equal 1, conn[:chapters].where(quest_id: quest_id, state: "proposed").count,
                    "the second proposal is still STAGED — accepting one is not accepting both"
 
-      # ── the terminus releases the build: the autonomy hand-off ──────────
+      # The CODE router's own decompose → synthesis route (rule 54,
+      # queue-drained-exit): nothing owed, the build done, nothing staged. So
+      # the second staged proposal is accepted through the SAME operator door,
+      # and both active chapters carry the γ `chapter_builds` declaration —
+      # the coverage query's own first signal; the rig drives no build round.
+      reopened2 = Kquest::Ui::OperatorWrite.open_session!(
+        conn, user: {id: user.fetch(:id), username: user.fetch(:username)},
+        quest: conn[:quests].where(id: quest_id).first, purpose: "briefing"
+      )
+      outcome2 = Kquest::Ui::OperatorWrite.write!(conn, session: reopened2, tool_name: "dispose",
+                                                   args: {position: 2, disposition: "accept"})
+      assert outcome2.fetch(:ok), outcome2.fetch(:outcome)
+      Kquest::Ui::OperatorWrite.end_session!(conn, quest_id: quest_id)
+      decompose_r1 = conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1).first
+      conn[:chapters].where(quest_id: quest_id, state: "active").order(:position).each do |c|
+        conn[:chapter_builds].insert(user_id: @user_id, quest_id: quest_id, chapter_id: c[:id],
+                                     phase_id: decompose_r1[:id], note: "the rig's declaration")
+      end
+      assert_equal 2, conn[:chapters].where(quest_id: quest_id, state: "active").count
+      assert_equal 0, Kquest::Queries::ChapterCoverage.new(conn: conn).count(quest_id: quest_id),
+                   "both active chapters are declared built"
+
+      # ── the terminus releases the build: the decompose terminus ─────────
       verdict = worker_for(quest_id).run
-      # The arc's honest end (the LEGACY arc, hand-off rows set aside):
-      # decompose's boundary advances per the table (the frontier rounds
-      # exhausted → not fb_eligible, nothing open → synthesis); the synthesis
-      # boundary with no standing report ends at the loud pause — the in-turn
-      # finish refusal retries until SR-08's retry cap pauses the quest (the
-      # tail's pause is SR-08's, never the P-NOREPORT fallback) — the
-      # worker exits on its own law.
+      # The arc's honest end: decompose's boundary advances per the CODE
+      # router (nothing owed, the build declared, nothing staged → rule 54's
+      # queue-drained-exit to synthesis); the synthesis boundary with no
+      # standing report ends at the loud pause — the in-turn finish refusal
+      # retries until SR-08's retry cap pauses the quest (the tail's pause is
+      # SR-08's, never the P-NOREPORT fallback) — the worker exits on its law.
       assert_equal :paused, verdict
       assert_equal "paused", conn[:quests].where(id: quest_id).get(:state)
       assert @spy.verdicts.any? { |v| v == :entered },
-             "the autonomy hand-off entered the next phase (the transition table)"
+             "the decompose terminus entered the next phase (the routing law)"
       decompose = conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1).first
       refute_nil decompose.fetch(:started_at), "the autonomous attempt STARTED the phase"
       refute_nil conn[:phases].where(quest_id: quest_id, kind: "synthesis").first,
-                 "the boundary advanced per the transition table"
+                 "the boundary advanced per the routing law"
     ensure
-      # the hand-off rows return (config data; the seeds re-heal regardless)
-      handoff&.reverse_each do |r|
-        conn[:phase_transitions].insert(r)
-      end
       # the drain window returns too (the row's landed value is the frozen 45;
       # a nil means the set never ran and there is nothing to undo)
       conn[:engine_config].where(key: "engine.transport_drain_s")
                           .update(value: drain_was || 45) if drain_was
     end
-    assert_equal 12, conn[:phase_transitions].where(from_phase: "decompose", event: "phase_complete")
-                                         .exclude(Sequel.like(:guard, "bare_claims%")).count,
-                 "the hand-off rows are restored (I57's twelve-row decompose family)"
+    assert_equal 12,
+                 Kquest::Routing::RULES.count { |r| r.from == "decompose" && r.event == "phase_complete" },
+                 "the CODE family count stands (I57's twelve-row decompose block)"
   end
 
   # ── the twin: a signed-off, never-finalized briefing still awaits ──────

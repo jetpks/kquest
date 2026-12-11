@@ -25,7 +25,7 @@ class SlicesQuestTest < Minitest::Test
   def test_pinned_relations_resolve_and_count
     %w[quests phases sessions tool_calls usage_events quest_lifecycle_events
        quest_lineage workspaces workspace_members resource_grants
-       resource_visibility phase_transitions stop_rules ladder_passes].each do |key|
+       resource_visibility ladder_passes].each do |key|
       count = rom.relations[key].count
       assert count >= 0, "relation #{key} did not resolve"
     end
@@ -51,53 +51,90 @@ class SlicesQuestTest < Minitest::Test
     conn[:users].where(id: user_id).delete
   end
 
-  # PhaseTransitionsRepo: the ENTRY 4 phase runner's ordered config read —
-  # the seeded rows come back in file order (I21 moved every any-* row below
-  # every specific row, so the wildcard block is last; I47
-  # `theta-replaces-mode` made the table 69 rows: the θ entry/hand-off rows,
-  # the band re-routes and the map-promote rows, with the build loop θ-free;
-  # I56 `stop-dial-conformance` makes it 77: each band's drained row becomes
-  # three (staged-wait → scope-complete drained → churn map-empty), the
-  # three checkpoint rows re-guard on quest_stop = scope-complete; I57
-  # `build-yields-to-owed` makes it 88: each band gains one build-return row
-  # and the decompose block grows the θ-free owed rows, the churn map-promote
-  # and the three termini, the loop rows moving below the hand-offs).
-  def test_phase_transitions_repo_reads_seeded_rows_in_file_order
-    rows = slice["repos.phase_transitions_repo"]
-             .phase_transitions.order(:ordinal).to_a
-    # I01 DR-32 (I30 remediate): the six return rows; ENTRY 4b
-    # `budget-enforcement` (R-13) puts the build's budget-pause row below the
-    # θ hand-offs. I56's +8 shift moved them to 64..69 and 41; I57's +11
-    # decompose shift moves them again: the return rows to 75..80 (rows[74]
-    # is the first), the budget-pause row to 52 (rows[51], its leading
-    # quest_stop conjunct unchanged), and the zeros-refusal route row to 81,
-    # above the byte-unchanged stop-loud row at 82.
-    # I64 section-review re-aims: 88 → 95 (the seven loop rows join at
-    # ordinals 72–78, above the landed finisher rows); the wildcard rows
-    # shift +7 (rows[87] is the first, rows[88] the stop).
-    # I65 ladder-assembly §G6 re-aims: 95 → 102 (the seven ladder rows join
-    # at ordinals 79–85); the wildcard rows shift +7 again (rows[94] the
-    # first, rows[95] the stop; the remediate return rows[88]).
-    # I66 continuous-acceptance §G6 re-aims: 102 → 108 (+7 rows / −1 row: five
-    # band-entry rows at the top of each band block, the return row above the
-    # landed section-review-recheck, the crossing split above the landed
-    # pause row; old 45 — I57's θ-free explore hand-off — deleted, R0/R2/R7/R9);
-    # the wildcard rows shift +6 (rows[99] the first, rows[100] the stop;
-    # the remediate return rows[93]).
-    assert_equal 108, rows.size
-    assert_equal 1, rows.first.ordinal
-    assert_equal "briefing-init", rows.first.from_phase
-    # I64 section-review re-aim: the remediate returns shift +7 (the loop
-    # rows join at ordinals 72–78) — rows[74] → rows[81]; I65 §G6: the
-    # ladder rows join at 79–85 — rows[81] → rows[88]; I66 §G6: the seven
-    # section-loop rows join and old 45 leaves — rows[88] → rows[93]
-    assert_equal "remediated-return", rows[93].phase_kind_exit
-    # I66 §G6: old live 52 (the decompose budget-pause row) shifts +4 → 56
-    assert_equal "decompose", rows[55].from_phase
-    assert_equal "paused", rows[55].to_phase
-    assert_equal "graph_invalid", rows[99].event
-    assert_equal "remediate", rows[99].to_phase
-    assert_equal "stopped", rows[100].to_phase
-    assert_equal 108, rows.last.ordinal
+  # THE ROUTING LAW AS CODE (the retired repo/table): the frozen ordinals
+  # replay exactly — 108 landed numbers minus the four shadowed rows 57–60 —
+  # with ordinal order the priority law (I21's wildcards-last included; the
+  # entry edge still opens on `briefing-init`).
+  def test_the_routing_law_replays_the_landed_ordinal_order
+    ordinals = Kquest::Routing::RULES.map(&:ordinal)
+    assert_equal 104, Kquest::Routing::RULES.size
+    assert_equal ordinals, ordinals.sort, "RULES are stored in ordinal order"
+    assert_equal (1..56).to_a + (61..108).to_a, ordinals
+    assert_equal "briefing-init", Kquest::Routing::RULES.first.from
+    assert_equal 1, Kquest::Routing::RULES.first.ordinal
+    assert_equal 108, Kquest::Routing::RULES.last.ordinal
+  end
+
+  # THE RETIRED REPO'S PROBES, RE-AIMED AT THE CODE: the deleted repo test's
+  # spot reads replay as Rule readers — the remediated return at 94, the
+  # build's budget pause at 56, and the wildcard block's lead pair (the
+  # graph_invalid route, then the loud stop).
+  def test_the_retired_repo_probes_replay_as_rules
+    rules = Kquest::Routing::RULES
+    assert_equal "remediated-return", rules.find { |r| r.ordinal == 94 }.exit,
+                 "the remediated return stands at its landed ordinal"
+    budget = rules.find { |r| r.ordinal == 56 }
+    assert_equal %w[decompose paused], [budget.from, budget.to],
+                 "a budget crossing in the build pauses (pause-and-present)"
+    route = rules.find { |r| r.ordinal == 100 }
+    assert_equal "graph_invalid", route.event, "the route row leads the wildcard block"
+    assert_equal "remediate", route.to, "… routing a fresh remediate round"
+    assert_equal "stopped", rules.find { |r| r.ordinal == 101 }.to,
+                 "the loud stop follows the route row"
+  end
+
+  # THE STOP RULES' KEY IS CODE NOW (the retired table's new home): the
+  # nineteen landed ids, and the vocabulary closes over the SAME frozen
+  # array — one home, never two.
+  def test_the_stop_rules_key_is_code
+    assert_equal ("SR-01".."SR-19").to_a, Kquest::Routing::StopRules::IDS,
+                 "the nineteen stop rules' ids, as code"
+    assert_same Kquest::Routing::StopRules::IDS, Kquest::Routing::Vocabulary::STOP_RULE_IDS,
+                "the vocabulary closes over the stop rules' ONE frozen array"
+  end
+
+  # THE VISIBILITY KEYS (I02 R-025, as the slice reads them): the aggregated
+  # view serves the four keys, a granted source appears with its effective
+  # scope, and a source with no grant row appears NOWHERE (absence = private).
+  def test_the_resource_visibility_keys_are_served
+    assert_equal %i[resource_kind resource_id owner_user_id effective_scope],
+                 conn[:v_resource_visibility].columns,
+                 "the four visibility keys, in the landed order"
+    user_id = SecureRandom.uuid
+    conn[:users].insert(id: user_id, handle: "gh-visibility-keys", github_uid: "vis-keys-uid",
+                        username: "visibility-keys", created_at: Time.now, updated_at: Time.now)
+    quest_id = SecureRandom.uuid
+    conn[:quests].insert(id: quest_id, handle: IdentityFixtures.handle(:quest), user_id: user_id,
+                         topic: "visibility keys", web_call_budget: 1, token_budget: 1,
+                         spend_budget_usd: 0)
+    source = ->(name) {
+      conn[:sources].insert(user_id: user_id, url: "https://example.test/#{name}",
+                            canonical_url: "https://example.test/#{name}",
+                            urn: "kb:src:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10],
+                            title: name, role: "citable",
+                            fetched_at: Time.now.floor(6),
+                            snapshot_sha256: Digest::SHA256.hexdigest(name),
+                            raw_sha256: Digest::SHA256.hexdigest("raw-#{name}"),
+                            snapshot_byte_count: 4)
+    }
+    granted = source.call("granted")
+    private_source = source.call("private")
+    conn[:quest_sources].insert(quest_id: quest_id, source_id: granted, user_id: user_id)
+    conn[:quest_sources].insert(quest_id: quest_id, source_id: private_source, user_id: user_id)
+    conn[:resource_grants].insert(owner_user_id: user_id, source_id: granted, is_public: true)
+    row = conn[:v_resource_visibility].where(resource_id: granted).first
+    refute_nil row, "the granted source appears in the view"
+    assert_equal "source", row[:resource_kind], "sources are the one mechanism, today"
+    assert_equal "public", row[:effective_scope], "a public grant aggregates to public"
+    assert_empty conn[:v_resource_visibility].where(resource_id: private_source),
+                 "absence is private — no grant row, no visibility row"
+  ensure
+    if user_id
+      conn[:resource_grants].where(owner_user_id: user_id).delete
+      conn[:quest_sources].where(user_id: user_id).delete
+      conn[:sources].where(user_id: user_id).delete
+      conn[:quests].where(user_id: user_id).delete
+      conn[:users].where(id: user_id).delete
+    end
   end
 end
