@@ -205,11 +205,11 @@ class SectionLoopTest < Minitest::Test
     quest = conn[:quests].where(id: quest_id).first
     {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
      process: quest.fetch(:process_config) || {}, model_config: {},
-     stop_rules: conn[:stop_rules].order(:rule_id).to_a}
+     stop_rules: Kquest::Routing::StopRules.rows}
   end
 
   # The boundary ACT: evaluate over the REAL rows and read the outcome back
-  # — [verdict, matched_row, newest_phase]. The read-back names every
+  # — [verdict, matched_rule, newest_phase]. The read-back names every
   # differing key path (E34), never two blobs.
   def run_boundary!(quest_id, phase_id)
     quest = conn[:quests].where(id: quest_id).first
@@ -219,7 +219,7 @@ class SectionLoopTest < Minitest::Test
     # never latest_phase, which a pending mint outranks
     read = @runner.send(:boundary_read, quest: quest, phase: phase, config: config,
                         event: "phase_complete", session_id: nil)
-    matched = read[:matched_row]
+    matched = Kquest::Routing::Decider.table_only(read.fetch(:state)).rule
     verdict = @runner.evaluate_boundary(quest: quest, phase: phase,
                                         config: config, event: "phase_complete")
     newest = conn[:phases].where(quest_id: quest_id)
@@ -228,9 +228,9 @@ class SectionLoopTest < Minitest::Test
   end
 
   def assert_exit(expected_label, matched, context)
-    got = matched ? matched[:phase_kind_exit] : "NO ROW (the loud fallback)"
+    got = matched ? matched.exit : "NO ROW (the loud fallback)"
     assert_equal expected_label, got,
-                 "#{context}: the matched row is ordinal #{matched ? matched[:ordinal] : '—'} " \
+                 "#{context}: the matched rule is ordinal #{matched ? matched.ordinal : '—'} " \
                  "exit #{got}, expected #{expected_label}"
   end
 
@@ -670,7 +670,7 @@ class SectionLoopTest < Minitest::Test
     verdict, matched, newest = run_boundary!(quest_id, review_id)
 
     assert_equal :entered, verdict
-    assert_equal "section-review-return", matched[:phase_kind_exit],
+    assert_equal "section-review-return", matched.exit,
                  "the frozen row matched at the scoped accept (table data)"
     assert_equal "synthesis", newest[:kind],
                  "the DECISION is a revise of another section: the scoped synthesis mint — " \
@@ -704,14 +704,14 @@ class SectionLoopTest < Minitest::Test
       updated_at: Time.now
     )
     verdict, matched, recheck = run_boundary!(quest_id, newest[:id])
-    assert_equal "section-review-recheck", matched[:phase_kind_exit]
+    assert_equal "section-review-recheck", matched.exit
     assert_equal 0, conn[:section_defects].where(section_draft_id: row2[:id], resolved_at: nil).count,
                  "the fresh arm supersedes the off-task list (D2 — the stale rule applies to it as to any other)"
 
     complete_phase!(recheck[:id])
     record_accept!(recheck[:id], "1.2", draft_row(quest_id, 1))
     verdict, matched, quest_level = run_boundary!(quest_id, recheck[:id])
-    assert_equal "section-review-return", matched[:phase_kind_exit]
+    assert_equal "section-review-return", matched.exit
     assert_equal "verification", quest_level[:kind]
     # I65 ladder-assembly §G6 re-aim (R7/D6): with BOTH sections accepted and
     # nothing owed to any section, the terminus pick mints the CHAPTER round
@@ -728,7 +728,7 @@ class SectionLoopTest < Minitest::Test
     record_level_accept!(quest_level[:id], "chapter", "1")
     complete_phase!(quest_level[:id])
     verdict, matched, report_round = run_boundary!(quest_id, quest_level[:id])
-    assert_equal "chapter-next", matched[:phase_kind_exit]
+    assert_equal "chapter-next", matched.exit
     assert_equal "report", state_of(report_round[:id])["level"]
 
     record_level_accept!(report_round[:id], "report", nil)
@@ -738,7 +738,7 @@ class SectionLoopTest < Minitest::Test
     )
     verdict, matched, = run_boundary!(quest_id, report_round[:id])
     assert_equal :quest_done, verdict
-    assert_equal "verification-terminal", matched[:phase_kind_exit]
+    assert_equal "verification-terminal", matched.exit
     assert_equal "complete", conn[:quests].where(id: quest_id).get(:state)
     assert_equal 0, conn[:section_defects].where(quest_id: quest_id, resolved_at: nil).count,
                  "quest-done with NO open list"
@@ -763,7 +763,7 @@ class SectionLoopTest < Minitest::Test
     verdict, matched, newest = run_boundary!(quest_id, review_id)
 
     assert_equal :paused, verdict, "the off-task section AT the cap escalates"
-    assert_equal "section-review-return", matched[:phase_kind_exit],
+    assert_equal "section-review-return", matched.exit,
                  "the frozen row matched (table data); the DECISION is the pause"
     assert_equal "paused", conn[:quests].where(id: quest_id).get(:state)
     assert_equal 3, Kquest::Queries::SectionDrafts.new(conn: conn).review_rounds(quest_id, "1.2")
@@ -790,7 +790,7 @@ class SectionLoopTest < Minitest::Test
     )
     verdict, matched, recheck = run_boundary!(quest_id, pending[:id])
     assert_equal :entered, verdict
-    assert_equal "section-review-recheck", matched[:phase_kind_exit]
+    assert_equal "section-review-recheck", matched.exit
     assert_equal "verification", recheck[:kind]
     assert_equal "1.2", state_of(recheck[:id])["section"], "1.2's OWN review round"
     assert_equal 0, conn[:section_defects].where(section_draft_id: row2[:id], resolved_at: nil).count
@@ -875,7 +875,7 @@ class SectionLoopTest < Minitest::Test
         end
         verdict, matched, newest = run_boundary!(quest_id, boundary_id)
         state = state_of(newest[:id])
-        exit_label = matched[:phase_kind_exit]
+        exit_label = matched.exit
 
         expected = expectation_for(sect, bound)
         assert_equal expected[:verdict], verdict,

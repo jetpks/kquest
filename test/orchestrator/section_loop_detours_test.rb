@@ -40,6 +40,9 @@ class SectionLoopDetoursTest < Minitest::Test
     assert_equal expected, actual, name
   end
 
+  # The boundary event's OWN match (the retired matched row's law, as code).
+  def own_match(read) = Kquest::Routing::Decider.table_only(read.fetch(:state)).rule
+
   def cross!(t)
     session_id = conn[:sessions].insert(user_id: t[:user_id], quest_id: t[:quest_id],
                                         phase_id: F.phase(conn, t, "decompose")[:id],
@@ -248,8 +251,8 @@ class SectionLoopDetoursTest < Minitest::Test
     assert_equal "synthesis", bind[:kind]
     read = @r.send(:boundary_read, quest: conn[:quests].where(id: @t[:quest_id]).first, phase: conn[:phases].where(id: bp[:id]).first,
                                          config: F.config(conn, @r, @t), event: "budget_exhausted")
-    cell("the sweep's row is the NEW crossing row (no standing version)", read[:matched_row][:phase_kind_exit], "route-to-synthesis")
-    assert_equal "any-work-phase", read[:matched_row][:from_phase], "from a WORK band the landed wildcard row carries the detour"
+    cell("the sweep's row is the NEW crossing row (no standing version)", own_match(read).exit, "route-to-synthesis")
+    assert_equal "any-work-phase", own_match(read).from, "from a WORK band the landed wildcard row carries the detour"
     # the bind round completes with a version: the landed pause row fires (byte-identical), ZERO pending
     conn[:phases].where(id: bind[:id]).update(started_at: Time.now - 5, ended_at: Time.now - 1, state: "complete")
     sp = F.phase(conn, @t, "synthesis", at: Time.now - 30)
@@ -264,7 +267,7 @@ class SectionLoopDetoursTest < Minitest::Test
     )
     read2 = @r.send(:boundary_read, quest: conn[:quests].where(id: @t[:quest_id]).first, phase: conn[:phases].where(id: bind[:id]).first,
                                           config: F.config(conn, @r, @t), event: "budget_exhausted")
-    cell("a finisher crossing WITH a standing version keeps the landed pause row", read2[:matched_row][:phase_kind_exit], "pause-and-present")
+    cell("a finisher crossing WITH a standing version keeps the landed pause row", own_match(read2).exit, "pause-and-present")
     paused = F.boundary(conn, @r, @t, conn[:phases].where(id: bind[:id]).first)
     cell("after the bind the landed pause row fires (R12: no pre-mint)", [paused, F.marker(conn, conn[:phases].where(id: bind[:id]).first)&.fetch("route"), F.pending(conn, @t).size], [:paused, "pause-and-present", 0])
     # the operator restores the budget and resumes through the ledgered door: run_next re-evaluates through the TABLE
@@ -291,7 +294,7 @@ class SectionLoopDetoursTest < Minitest::Test
     cross!(@t)
     read = @r.send(:boundary_read, quest: conn[:quests].where(id: @t[:quest_id]).first, phase: draft,
                                          config: F.config(conn, @r, @t), event: "budget_exhausted")
-    cell("a scoped round's boundary: the NEW crossing row matches", [read[:matched_row][:phase_kind_exit], read[:matched_row][:guard].include?("v_bound_version = 0")], ["route-to-synthesis", true])
+    cell("a scoped round's boundary: the NEW crossing row matches", [own_match(read).exit, own_match(read).guard.include?("v_bound_version = 0")], ["route-to-synthesis", true])
     verdict = F.boundary(conn, @r, @t, conn[:phases].where(id: draft[:id]).first)
     bind = F.newest(conn, @t)
     cell("the bind round carries the scoped round's resume point", [verdict, F.carrier(conn, bind, "section_loop").dig("resume", "phase_id"), F.carrier(conn, bind, "section_loop")["return_to"]], [:entered, draft[:id], "settle"])
@@ -311,7 +314,7 @@ class SectionLoopDetoursTest < Minitest::Test
     conn[:phases].where(id: bind[:id]).update(state: "complete", started_at: Time.now - 5, ended_at: Time.now - 1)
     read = @r.send(:boundary_read, quest: conn[:quests].where(id: @t[:quest_id]).first, phase: bind,
                                          config: F.config(conn, @r, @t), event: "phase_complete")
-    assert_nil read[:matched_row], "no landed post-synthesis row matches a zero-accepted bind round — and never the return row"
+    assert_nil own_match(read), "no landed post-synthesis row matches a zero-accepted bind round — and never the return row"
     @@cells += 1
   end
 
@@ -336,8 +339,8 @@ class SectionLoopDetoursTest < Minitest::Test
                                    phase: conn[:phases].where(id: draft[:id]).first,
                                    config: F.config(conn, @r, @t), event: "budget_exhausted")
       cell("ONLY #{metric} over budget: the crossing split matches at the scoped round's boundary",
-           [read[:matched_row][:ordinal], read[:matched_row][:phase_kind_exit],
-            read[:matched_row][:guard].include?("v_bound_version = 0")],
+           [own_match(read).ordinal, own_match(read).exit,
+            own_match(read).guard.include?("v_bound_version = 0")],
            [106, "route-to-synthesis", true])
       verdict = F.boundary(conn, @r, @t, conn[:phases].where(id: draft[:id]).first, event: "budget_exhausted")
       bind = F.newest(conn, @t)
@@ -356,7 +359,7 @@ class SectionLoopDetoursTest < Minitest::Test
                                     phase: conn[:phases].where(id: draft2[:id]).first,
                                     config: F.config(conn, @r, @t), event: "budget_exhausted")
       cell("ONLY #{metric} over budget WITH a standing version: the landed pause row",
-           [read2[:matched_row][:ordinal], read2[:matched_row][:phase_kind_exit]],
+           [own_match(read2).ordinal, own_match(read2).exit],
            [107, "pause-and-present"])
     end
   end

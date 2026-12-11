@@ -2,6 +2,7 @@
 
 require "json"
 require "bigdecimal"
+require_relative "stop_rules"
 require_relative "state"
 
 module Kquest
@@ -57,7 +58,7 @@ module Kquest
         @process = quest.fetch(:process_config) || {}
         @engine = Kquest::Engine.config(@conn)
         @tools = Kquest::Tools.config(@conn)
-        @stop_rows = @conn[:stop_rules].order(:rule_id).to_a
+        @stop_rows = StopRules.rows # I68: the retired stop_rules table's rows, as code
         @snapshot = Kquest::Queries::StatusSnapshot.new(conn: @conn).status_fields(user_id: @user_id, quest_id: @quest_id)
         fields = {}
         Identifiers::INVENTORY.each { |name, f| fields[f.member] = resolve(name) }
@@ -596,7 +597,7 @@ module Kquest
           key = row.fetch(:config_key)
           StopRule.new(rule_id: row.fetch(:rule_id), config_key: key, operator: row.fetch(:operator),
                        value: resolve(Identifiers::STOP_RULE_METRICS.fetch(row.fetch(:rule_id))),
-                       threshold: config_value(key), mode: rule_mode(row))
+                       threshold: config_value(key), mode: rule_mode(row), metric: row.fetch(:metric))
         end
       end
 

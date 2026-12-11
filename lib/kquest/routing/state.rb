@@ -38,7 +38,7 @@ module Kquest
     # One stop rule AS READ: the rule's landed row (id, config key, operator) with the state's
     # metric VALUE, the effective THRESHOLD and the effective MODE. The sweep reads these in
     # rule order — nothing else.
-    StopRule = Data.define(:rule_id, :config_key, :operator, :value, :threshold, :mode)
+    StopRule = Data.define(:rule_id, :config_key, :operator, :value, :threshold, :mode, :metric)
 
     STATE_MEMBERS = (Identifiers::MEMBERS.values + Identifiers::CONTEXT_MEMBERS +
                      Identifiers::CARRIER_MEMBERS + Identifiers::PICK_MEMBERS).freeze

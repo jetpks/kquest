@@ -47,7 +47,7 @@ class PhaseContractTest < Minitest::Test
       phase: conn[:phases].where(id: @phase_id).first,
       session: {id: @session_id, user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id},
       config: {engine: Kquest::Engine.config(conn), tools: {}, process: process,
-               model_config: {}, stop_rules: conn[:stop_rules].to_a}
+               model_config: {}, stop_rules: Kquest::Routing::StopRules.rows}
     )
   end
 

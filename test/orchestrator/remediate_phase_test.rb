@@ -11,7 +11,7 @@ require_relative "../../lib/kquest/ui/console_menus"
 
 # The `remediate` phase kind's machine (I30 `remediate` — ENTRY 2 of the
 # suite-remediate-wall plan; I01 DR-32): the REAL PhaseRunner drives the live
-# seeded `phase_transitions` — a non-exempt kind's boundary with the three
+# the routing law as code — a non-exempt kind's boundary with the three
 # zeros red routes THROUGH THE TABLE to a fresh `remediate` round (loud-but-
 # routed: the marker, the `quest.stop` publish and the `assurance_alert`
 # fire, the quest stays `active`, the refused row stays `complete` with its
@@ -76,7 +76,7 @@ class RemediatePhaseTest < Minitest::Test
   end
 
   def exit_label(dry)
-    conn[:phase_transitions].where(ordinal: dry.fetch(:transition).fetch(:ordinal)).first[:phase_kind_exit]
+    Kquest::Routing::RULES.find { |r| r.ordinal == dry.fetch(:transition).fetch(:ordinal) }&.exit
   end
 
   def stop_line = @stderr.string.lines.find { |l| l.start_with?("PROCESS_STOP:") }
@@ -163,7 +163,7 @@ class RemediatePhaseTest < Minitest::Test
       assert_equal kind, marker["phase_kind"]
       assert_equal 2, marker["phase_no"]
       refute_nil stop_line, "the loud line"
-      assert_match(/\APROCESS_STOP: graph_invalid at phase 2 \(#{kind}\) — the three-zeros sweep refused the boundary \(bare=1 unreferenced=1 dual_arm=0 under_parented=0\) — route: graph-remediate/, stop_line)
+      assert_match(/\APROCESS_STOP: graph_invalid at phase 2 \(#{kind}\) — the three-zeros sweep refused the boundary \(bare=1 unreferenced=1 dual_arm=0 under_parented=0\) — .+ — route: graph-remediate/, stop_line)
       types = event_types
       assert_includes types, "quest.stop", "the alert-class stop event published"
       stop = event_payloads("quest.stop").last
@@ -180,7 +180,7 @@ class RemediatePhaseTest < Minitest::Test
   end
 
   def test_the_wildcard_lists_and_the_operator_surface_carry_the_kind_without_a_surface_change
-    wildcards = Kquest::Orchestrator::PhaseRunner::WILDCARDS
+    wildcards = Kquest::Routing::WILDCARDS
     assert_includes wildcards.fetch("any-phase"), "remediate"
     assert_includes wildcards.fetch("any-work-phase"), "remediate"
     refute_includes wildcards.fetch("any-finisher-phase"), "remediate", "a work phase, never a finisher"

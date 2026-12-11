@@ -3,11 +3,12 @@
 require_relative "../test_helper"
 require "json"
 
-# AC3 (the in-process twin of the gate's command) — the identifier map is TOTAL:
-# every guard identifier in config/db/seeds/transitions.tsv and every metric the
-# 19 rows of stop-rules.tsv read is exactly one named `Kquest::Routing::State`
-# field; the script exits 0 and prints IDENTIFIER_MAP_TOTAL; row 93's
-# `verification_clean = false` is reported as the landed raise (R3), never a gap.
+# AC3 (the in-process twin of the gate's command; re-aimed by I68 `router-cutover` — the
+# retired seed TSVs are CODE now) — the identifier map is TOTAL:
+# every guard identifier in `Kquest::Routing::RULES`' guard texts and every metric the
+# 19 rows of `Kquest::Routing::StopRules::RAW` read is exactly one named
+# `Kquest::Routing::State` field; the script exits 0 and prints IDENTIFIER_MAP_TOTAL; row
+# 93's `verification_clean = false` is reported as the landed raise (R3), never a gap.
 class RoutingIdentifierMapTest < Minitest::Test
   RUN_RESULTS = []
 
@@ -39,25 +40,27 @@ class RoutingIdentifierMapTest < Minitest::Test
     used = Hash.new { |h, k| h[k] = [] }
     unresolvable = []
     lits = Kquest::Routing::LITERAL_WORDS
-    File.readlines(File.join(ROOT, "config/db/seeds/transitions.tsv"), chomp: true)
-        .drop(1).each_with_index do |line, i|
-      guard = line.split("\t")[2]
+    # the ROWS are the code law now: one Rule per landed row, ordinals KEEP their landed
+    # numbers (57–60 deleted) — the clause walk is the script's own, keyed by ordinal
+    Kquest::Routing::RULES.each do |rule|
+      i = rule.ordinal
+      guard = rule.guard
       guard.split(/\s+AND\s+/).each do |conj|
         conj.split(/\s+OR\s+/).each do |raw|
           clause = raw.strip.sub(/\s+over\s+\S+\z/, "")
           if (m = clause.match(/\A([a-zA-Z_][a-zA-Z0-9_.]*)\s*(>=|<=|>|<|=)\s*(\S+)\z/))
-            used[m[1]] << i + 1
+            used[m[1]] << i
             rhs = m[3]
             next if rhs.match?(/\A\d+(\.\d+)?\z/) || lits.include?(rhs)
-            next used[rhs] << i + 1 if rhs.match?(/\A(quest|phase|descent|engine|tools|assurance)\.[a-z_]+\z/)
+            next used[rhs] << i if rhs.match?(/\A(quest|phase|descent|engine|tools|assurance)\.[a-z_]+\z/)
 
-            unresolvable << [i + 1, clause]
+            unresolvable << [i, clause]
           elsif clause == "none"
             next
           elsif clause.match?(/\A[a-zA-Z_][a-zA-Z0-9_.]*\z/)
-            used[clause] << i + 1
+            used[clause] << i
           else
-            unresolvable << [i + 1, clause]
+            unresolvable << [i, clause]
           end
         end
       end
@@ -65,15 +68,17 @@ class RoutingIdentifierMapTest < Minitest::Test
     [used, unresolvable]
   end
 
-  def test_the_map_is_total_over_both_tsvs
+  def test_the_map_is_total_over_the_code_law
     inv = Kquest::Routing::Identifiers::INVENTORY
     metrics = Kquest::Routing::Identifiers::STOP_RULE_METRICS
     used, unresolvable = derive
     self.class.guard_count = used.keys.size
 
-    stop_rows = File.readlines(File.join(ROOT, "config/db/seeds/stop-rules.tsv"), chomp: true)
-                    .drop(1).map { |l| l.split("\t") }
+    # the stop rows are the code law now: the 8-column RAW (the retired seed's shape, one
+    # array per row, rule_id order), the config key at the landed column 7
+    stop_rows = Kquest::Routing::StopRules::RAW
     stop_keys = stop_rows.map { |r| r[7] }
+    assert_equal 19, stop_rows.size, "19 stop-rule rows, as landed"
 
     missing = (used.keys - inv.keys)
     assert_empty missing, "every guard identifier is a State field (missing: #{missing.inspect})"
@@ -103,8 +108,8 @@ class RoutingIdentifierMapTest < Minitest::Test
   end
 
   # --json is deleted from ARGV BEFORE the positional reads: the flag alone reads
-  # the two seeded TSVs' default paths and prints the machine form (exit 0)
-  def test_the_json_flag_alone_reads_the_default_tsvs_and_prints_the_machine_form
+  # the code law's rows and prints the machine form (exit 0)
+  def test_the_json_flag_alone_prints_the_machine_form
     out = IO.popen([RbConfig.ruby, File.join(ROOT, "script/routing_identifiers.rb"), "--json"],
                    err: [:child, :out], &:read)
     assert_equal true, $CHILD_STATUS.success?, "the identifier script exits non-zero with --json alone"

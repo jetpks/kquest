@@ -10,8 +10,8 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 
 # θ IS READ AT EVERY BOUNDARY (I47 `theta-replaces-mode`; BRIEF §6 L5, §6 L3,
 # §6 L6, §4.1/§4.2; AC4/AC5/AC6). The REAL `PhaseRunner` — `mark_phase!` then
-# `evaluate_boundary` — over the live seeded `phase_transitions`, never a
-# re-implementation:
+# `evaluate_boundary` — over the routing law as code (`Kquest::Routing`),
+# never a re-implementation:
 #
 #   * the entry kind is the BAND the resolved quest θ selects, for every θ;
 #   * `decompose` loops while an active chapter is unbuilt at EVERY θ (the
@@ -60,18 +60,19 @@ class ThetaBoundaryTest < Minitest::Test
 
 
   # THE ENTRY EDGE AT ITS OWN SEAM (I51 `briefing-pen`, fence extension F-4).
-  # These rigs prove the `briefing-init → band` transition ROW, and since I51
+  # These rigs prove the `briefing-init → band` routing LAW, and since I51
   # the RELEASE belongs to Finalize: `run_next` returns `:awaiting_briefing`
   # until a briefing is accepted (AC4.3). A finalized quest always owns a phase
   # (`open_session!` mints the binding decompose r1; `sessions.phase_id` is NOT
   # NULL with `fk_sessions_phase` and no production path deletes a phase), so the
   # `phase.nil?` branch is unreachable THROUGH `run_next` — the row is therefore
-  # evaluated through the SAME reader `run_next` calls (`evaluate_transition`,
-  # never a copy of the rule), and the release path is proved in
+  # evaluated through the SAME reader `run_next` calls (the frozen no-argument
+  # `resume_decide_and_apply`, never a copy of the rule), and the release path is proved in
   # `briefing_purpose_test.rb` and `finalize_terminus_test.rb`.
   def enter_from_briefing_init
-    @runner.send(:evaluate_transition, quest: quest_row, phase: nil,
-                                       event: "phase_complete", from_phase: "briefing-init")
+    @runner.resume_decide_and_apply() do
+      {quest: quest_row, phase: nil, event: "phase_complete"}
+    end
   end
 
   def dial(theta:, stop: "scope-complete")
@@ -123,7 +124,7 @@ class ThetaBoundaryTest < Minitest::Test
   end
 
   def exit_of(ordinal)
-    conn[:phase_transitions].where(ordinal: ordinal).first[:phase_kind_exit]
+    Kquest::Routing::RULES.find { |r| r.ordinal == ordinal }.exit
   end
 
   def chapter(position: 1, title: "chapter #{position}")
@@ -217,16 +218,16 @@ class ThetaBoundaryTest < Minitest::Test
       assert_equal "synthesis", dry.fetch(:transition).fetch(:to_phase),
                    "#{theta}: nothing owed, the build done → the report"
       assert_equal "queue-drained-exit",
-                   conn[:phase_transitions].where(ordinal: dry.fetch(:transition).fetch(:ordinal))
-                                           .get(:phase_kind_exit), "#{theta}: the terminus row"
+                   Kquest::Routing::RULES.find { |r| r.ordinal == dry.fetch(:transition).fetch(:ordinal) }.exit,
+                   "#{theta}: the terminus row"
 
       # an owed band → θ's hand-off fires
       file_owed_need(phase_id: phase_id, chapter_id: cid)
       dry = @runner.preview_boundary(quest_id: @quest_id, event: "phase_complete")
       assert_equal kind, dry.fetch(:transition).fetch(:to_phase), "#{theta}: the band's kind"
       assert_equal "autonomy-handoff",
-                   conn[:phase_transitions].where(ordinal: dry.fetch(:transition).fetch(:ordinal))
-                                           .get(:phase_kind_exit), "#{theta}: the hand-off row"
+                   Kquest::Routing::RULES.find { |r| r.ordinal == dry.fetch(:transition).fetch(:ordinal) }.exit,
+                   "#{theta}: the hand-off row"
       assert_equal :entered, boundary(phase_id), theta
       assert_equal kind, latest_kind, "#{theta}: the band's kind, never a loop"
     end

@@ -1,19 +1,18 @@
 # frozen_string_literal: true
 
 # `ruby script/routing_identifiers.rb` (from the repo root; `--json` for the machine form) —
-# PROVES the identifier map TOTAL (I67 `quest-state`): every identifier the landed guards name
-# in config/db/seeds/transitions.tsv and every metric the 19 rows of stop-rules.tsv read is
-# exactly one named `Kquest::Routing::State` field (or a stop rule's own threshold key).
-# Prints the inventory (identifier → field → type → reader) and exits non-zero on any gap.
+# PROVES the identifier map TOTAL (I67 `quest-state`): every identifier the ROUTING RULES'
+# guard texts name (`Kquest::Routing::RULES` — I68: the retired seed TSV's rows are CODE now)
+# and every metric the 19 stop rules read (`Kquest::Routing::StopRules::RAW`) is exactly one
+# named `Kquest::Routing::State` field (or a stop rule's own threshold key). Prints the
+# inventory (identifier → field → type → reader) and exits non-zero on any gap.
 $LOAD_PATH.unshift(File.expand_path("../lib", __dir__))
 require "kquest/routing"
 require "bigdecimal"
 
 # the flag is deleted BEFORE the positional reads, so `--json` alone reads the
-# two seeded TSVs' default paths and prints the machine form
+# code law's rows and prints the machine form
 json = ARGV.delete("--json")
-tsv = ARGV[0] || "config/db/seeds/transitions.tsv"
-stop_tsv = ARGV[1] || "config/db/seeds/stop-rules.tsv"
 inv = Kquest::Routing::Identifiers::INVENTORY
 # The literal words (F-REF-1) — the state lane's frozen vocabulary; lane `decide`'s
 # Enumeration::VOCAB is a stage-2 constant and is not referenced here. LITERAL_WORDS
@@ -22,8 +21,9 @@ inv = Kquest::Routing::Identifiers::INVENTORY
 lits = Kquest::Routing::LITERAL_WORDS
 used = Hash.new { |h, k| h[k] = [] }
 unresolvable = []
-File.readlines(tsv, chomp: true).drop(1).each_with_index do |line, i|
-  _from, _event, guard, _to, _exit = line.split("\t")
+Kquest::Routing::RULES.each do |rule|
+  guard = rule.guard
+  i = rule.ordinal - 1
   guard.split(/\s+AND\s+/).each do |conj|
     conj.split(/\s+OR\s+/).each do |raw|
       c = raw.strip.sub(/\s+over\s+\S+\z/, "")
@@ -47,12 +47,11 @@ File.readlines(tsv, chomp: true).drop(1).each_with_index do |line, i|
     end
   end
 end
-stops = 
-File.readlines(stop_tsv, chomp: true).drop(1).map { |l| l.split("\t") }
+stops = Kquest::Routing::StopRules::RAW
 stop_keys = stops.map { |r| r[7] }
 metrics = Kquest::Routing::Identifiers::STOP_RULE_METRICS
 problems = []
-problems << "stop-rule metric map covers #{metrics.size} rules, the TSV has #{stops.size}" unless metrics.size == stops.size && (stops.map(&:first) - metrics.keys).empty?
+problems << "stop-rule metric map covers #{metrics.size} rules, the code carries #{stops.size}" unless metrics.size == stops.size && (stops.map(&:first) - metrics.keys).empty?
 problems.concat((used.keys - inv.keys).map { |n| "GUARD IDENTIFIER #{n.inspect} has no State field" })
 problems.concat((metrics.values - inv.keys).map { |n| "STOP METRIC #{n.inspect} has no State field" })
 problems.concat((stop_keys - inv.keys - Kquest::Routing::Literals::STOP_RULE_ROWS.map { |r| r[1] }).map { |k| "STOP THRESHOLD KEY #{k.inspect} is neither a field nor a stop rule's key" })

@@ -214,7 +214,7 @@ class PreviewBoundaryTest < Minitest::Test
     refute_nil transition, "a row matched"
     assert_equal "settle", transition.fetch(:to_phase),
                  "the ONE agenda round, then the band's kind — the owed plant makes θ's hand-off fire"
-    assert_equal "autonomy-handoff", conn[:phase_transitions].where(ordinal: transition.fetch(:ordinal)).first[:phase_kind_exit]
+    assert_equal "autonomy-handoff", Kquest::Routing::RULES.find { |r| r.ordinal == transition.fetch(:ordinal) }.exit
     assert_instance_of Integer, transition.fetch(:ordinal)
     assert_nil p.fetch(:failing)
   end

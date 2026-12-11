@@ -175,10 +175,11 @@ class ReportBaselinesMigrationTest < Minitest::Test
     # I64 section-review re-aim: 46 → 47 — `section-defects` lands 47.
     # I65 ladder-assembly §G6 re-aim: 47 → 48 — `ladder-assembly` lands 48.
     # I66 continuous-acceptance §G6 re-aim: 48 → 49 — `continuous-acceptance` lands 49.
-    assert_equal 49, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
-                 "the migration census reads 49 (I56 lands 42 and 43; I60 `first-try-tools` lands " \
+    # I68 router-cutover re-aim: 49 → 50 — the routing tables retire (50 migrations).
+    assert_equal 50, Dir[File.join(repo_root, "config", "db", "migrate", "*.rb")].size,
+                 "the migration census reads 50 (I56 lands 42 and 43; I60 `first-try-tools` lands " \
                  "44 the closure-note re-cut and 45 the search-results ledger; I61 `section-drafts` lands 46; " \
-                 "I64 `section-defects` lands 47; I65 `ladder-assembly` lands 48; I66 `continuous-acceptance` lands 49 — " \
+                 "I64 `section-defects` lands 47; I65 `ladder-assembly` lands 48; I66 `continuous-acceptance` lands 49; I68 `router-cutover` lands 50 — " \
                  "a LITERAL on a growing directory by design: every future migration moves this line)"
   end
 

@@ -8,8 +8,11 @@ require_relative "../support/proposal_fixtures"
 # migration (`20261216090000_section_defects.rb` — the spec seat's reference,
 # landed byte-for-byte) creates `section_defects`, ADDS
 # `uq_section_drafts_id_quest` (the composite FK's target, BEFORE the table
-# that references it), DROPS `ck_section_drafts_unaccepted`, and WIDENS
-# `ck_phase_transitions_phase_kind_exit` by the seven loop labels (D18).
+# that references it), DROPS `ck_section_drafts_unaccepted`, and WIDENED
+# the retired exit-label CHECK by the seven loop labels (D18) —
+# the widening is RETIRED by I68 `router-cutover` (the table and its exit
+# CHECK are gone; the label vocabulary is
+# `Kquest::Routing::Vocabulary::EXIT_LABELS`, proven in this file's law test).
 #
 # The catalogue is read from `pg_constraint` / `information_schema` and every
 # CHECK is exercised with a direct INSERT inside
@@ -55,12 +58,6 @@ class SectionDefectsSchemaTest < Minitest::Test
 
   def fk_delete_action(name)
     conn.fetch("SELECT confdeltype FROM pg_constraint WHERE conname = ?", name).first&.fetch(:confdeltype)
-  end
-
-  def exit_label_count
-    conn.fetch("SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint " \
-               "WHERE conname = 'ck_phase_transitions_phase_kind_exit'")
-         .first[:def].scan(/'([a-z0-9-]+)'::text/).size
   end
 
   def insert_defect(overrides = {})
@@ -238,8 +235,6 @@ class SectionDefectsSchemaTest < Minitest::Test
 
   def test_the_down_refuses_while_rows_exist_and_restores_with_none
     require_relative "../../config/db/migrate/#{MIGRATION.delete_suffix('.rb')}"
-    require_relative "../../config/db/migrate/20261217090000_ladder_assembly"
-    require_relative "../../config/db/migrate/20261218090000_section_loop"
 
     # (1) a defect row refuses the table drop
     insert_defect
@@ -264,55 +259,15 @@ class SectionDefectsSchemaTest < Minitest::Test
     end
     conn[:section_drafts].where(id: @draft_id).update(accepted_at: nil)
 
-    # (3) a transition row carrying a loop label refuses the CHECK narrowing
-    # (the failing DO block runs inside a SAVEPOINT — the file's own rule: a
-    # failed statement poisons the transaction it runs in)
-    conn[:phase_transitions].insert(
-      ordinal: 9001, from_phase: "verification", event: "phase_complete", guard: "none",
-      to_phase: "verification", phase_kind_exit: "section-review-rearm",
-      evidence: "section_defects_schema_test-minted loop row"
-    )
+    # (3) with neither, the down runs and restores every change exactly — all
+    # inside a rolled-back transaction; the database stays migrated (the I61
+    # down proof's shape, one entry deeper). The I66/I65/I64 exit-CHECK unwind
+    # is GONE (I68 `router-cutover`: the retired transition table and its
+    # exit CHECK are retired — there is nothing left to unwind but this
+    # migration's own two DDL changes).
     conn.transaction(rollback: :always) do
-      err = assert_raises(Sequel::DatabaseError,
-                          "the down refuses while a transition row carries a loop label") do
-        conn.run KquestSectionDefects::EXIT_CHECK_DOWN_REFUSAL
-      end
-      assert_includes err.message, "SECTION-DEFECTS-DOWN-REFUSED"
-    end
-    conn[:phase_transitions].where(ordinal: 9001).delete
-
-    # (4) with none of the three, the down runs and restores every change
-    # exactly — all inside a rolled-back transaction; the database stays
-    # migrated (the I61 down proof's shape, one entry deeper). The SEEDED
-    # loop-labelled transition rows are the data decision a rollback owes
-    # (the narrowed CHECK cannot re-add over them) — cleared here first,
-    # inside the same rolled-back transaction. I65 ladder-assembly §G6
-    # re-aim: I65's DOWN runs FIRST (a rollback unwinds I65 before I64) —
-    # the seeded ladder-labelled rows cleared beside them (the ladder's
-    # 37-label restore refuses over THEM). I66 continuous-acceptance §G6
-    # re-aim: I66's DOWN runs before I65's (the unwind order, one entry
-    # deeper) — the seeded section-loop rows cleared beside them (the
-    # ladder's 37-label restore refuses over `section-loop`).
-    conn.transaction(rollback: :always) do
-      conn[:phase_transitions].where(
-        phase_kind_exit: KquestContinuousAcceptance::LOOP_EXIT_LABELS
-      ).delete
-      conn.run KquestContinuousAcceptance::EXIT_CHECK_DOWN_REFUSAL
-      conn.run KquestContinuousAcceptance::EXIT_CHECK_DOWN
-      assert_equal 44, exit_label_count, "the exit CHECK is back at I65's 44 labels"
-      conn[:phase_transitions].where(
-        phase_kind_exit: KquestLadderAssembly::LADDER_EXIT_LABELS
-      ).delete
-      conn.run KquestLadderAssembly::EXIT_CHECK_DOWN_REFUSAL
-      conn.run KquestLadderAssembly::EXIT_CHECK_DOWN
-      assert_equal 37, exit_label_count, "the exit CHECK is back at I64's 37 labels"
-      conn[:phase_transitions].where(
-        phase_kind_exit: KquestSectionDefects::LOOP_EXIT_LABELS
-      ).delete
       conn.run KquestSectionDefects::DDL_DOWN_REFUSAL
-      conn.run KquestSectionDefects::EXIT_CHECK_DOWN_REFUSAL
       conn.run KquestSectionDefects::DDL_DOWN
-      conn.run KquestSectionDefects::EXIT_CHECK_DOWN
       assert_nil conn.fetch("SELECT to_regclass('public.section_defects') AS t").first[:t],
                  "the table is gone"
       refute_nil constraint_type("ck_section_drafts_unaccepted"),
@@ -320,21 +275,48 @@ class SectionDefectsSchemaTest < Minitest::Test
       assert_equal "CHECK ((accepted_at IS NULL))", constraint_def("ck_section_drafts_unaccepted")
       assert_nil constraint_type("uq_section_drafts_id_quest"),
                  "the composite FK target is restored away"
-      assert_equal 30, exit_label_count, "the exit CHECK is back at the base's 30 labels"
       # the replay restores the migrated shape byte-for-byte
       conn.run KquestSectionDefects::DDL_UP
-      conn.run KquestSectionDefects::EXIT_CHECK_UP
       assert_equal "u", constraint_type("uq_section_drafts_id_quest")
-      assert_equal 37, exit_label_count
-      # I65's up re-derives the migrated state (the replay, one entry deeper)
-      conn.run KquestLadderAssembly::EXIT_CHECK_UP
-      assert_equal 44, exit_label_count
-      # I66's up re-derives the migrated state (the replay, two entries deeper)
-      conn.run KquestContinuousAcceptance::EXIT_CHECK_UP
-      assert_equal 45, exit_label_count
     end
     assert_equal 0, defect_count
-    assert_equal 45, exit_label_count, "the live database stays migrated (I66 §G6: 44 → 45)"
+    refute_nil conn.fetch("SELECT to_regclass('public.section_defects') AS t").first[:t],
+               "the live database stays migrated — the rollback restored the replay"
+  end
+
+  # The D18 exit-CHECK widening is RETIRED by I68 — the loop labels' law is
+  # CODE: `Vocabulary::EXIT_LABELS` keeps every label the retired CHECK
+  # admitted (45), and each of the migration's own seven loop labels is in
+  # the vocabulary AND still some `Kquest::Routing::RULES` exit — the loop
+  # law is code, never a CHECK's bytes.
+  def test_the_loop_exit_labels_are_the_vocabulary_s_law
+    require_relative "../../config/db/migrate/#{MIGRATION.delete_suffix('.rb')}"
+    assert_equal(45, Kquest::Routing::Vocabulary::EXIT_LABELS.size,
+                 "the vocabulary keeps every label the retired CHECK admitted")
+    assert_equal(KquestSectionDefects::BASE_EXIT_LABELS,
+                 Kquest::Routing::Vocabulary::EXIT_LABELS.first(30),
+                 "the I56-widened base's 30 keep their landed order (the migration's own list)")
+    assert_equal(7, KquestSectionDefects::LOOP_EXIT_LABELS.size,
+                 "the migration's own seven")
+    assert_equal(KquestSectionDefects::LOOP_EXIT_LABELS,
+                 Kquest::Routing::Vocabulary::EXIT_LABELS[30, 7],
+                 "the seven labels keep their landed CHECK place (the I64 widening, as code)")
+    KquestSectionDefects::LOOP_EXIT_LABELS.each do |label|
+      assert_includes(Kquest::Routing::Vocabulary::EXIT_LABELS, label,
+                      "#{label} is in the vocabulary")
+      carriers = Kquest::Routing::RULES.select { |r| r.exit == label }
+      assert_equal(1, carriers.size, "#{label}: exactly one live rule carries it")
+      rule = carriers.first
+      assert_equal("phase_complete", rule.event, "#{label}: the loop rides the boundary event")
+      assert_includes(Kquest::Routing::Vocabulary::FROM_PHASES, rule.from,
+                      "#{label}: the carrier's from leg is vocabulary")
+      assert_includes(Kquest::Routing::Vocabulary::TARGETS, rule.to,
+                      "#{label}: the carrier's target is vocabulary")
+    end
+    assert_equal(42, Kquest::Routing::ExitLabels::ALL.size,
+                 "42 of the 45 labels are live rule exits — the vocabulary is the superset")
+    assert_empty(Kquest::Routing::RULES.map(&:exit).uniq - Kquest::Routing::Vocabulary::EXIT_LABELS,
+                 "no rule carries a label outside the vocabulary — the closure the CHECK enforced")
   end
 end
 

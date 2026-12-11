@@ -593,28 +593,6 @@ CREATE TABLE public.llm_providers (
 
 
 --
--- Name: phase_transitions; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.phase_transitions (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    ordinal integer NOT NULL,
-    from_phase text NOT NULL,
-    event text NOT NULL,
-    guard text NOT NULL,
-    to_phase text NOT NULL,
-    phase_kind_exit text NOT NULL,
-    evidence text NOT NULL,
-    CONSTRAINT ck_phase_transitions_event CHECK ((event = ANY (ARRAY['phase_complete'::text, 'graph_invalid'::text, 'transcript_ceiling'::text, 'slow_stall_unattended'::text, 'retry_cap_exhausted'::text, 'budget_exhausted'::text, 'phase_cap'::text, 'verification_failed'::text]))),
-    CONSTRAINT ck_phase_transitions_from_phase CHECK ((from_phase = ANY (ARRAY['briefing-init'::text, 'decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'any-phase'::text, 'any-work-phase'::text, 'any-finisher-phase'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text]))),
-    CONSTRAINT ck_phase_transitions_guard_nonempty CHECK ((char_length(btrim(guard)) > 0)),
-    CONSTRAINT ck_phase_transitions_ordinal CHECK ((ordinal >= 1)),
-    CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK ((phase_kind_exit = ANY (ARRAY['autonomy-handoff'::text, 'counter-exit'::text, 'mass-floor-gate'::text, 'mass-decay-armed'::text, 'mass-decay-primary'::text, 'plateau-cut-backstop'::text, 'drained-exit'::text, 'descent-repeat'::text, 'citation-coverage-exit'::text, 'verification-terminal'::text, 'rework-pause'::text, 'route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'drain-entry'::text, 'drain-repeat'::text, 'settle-repeat'::text, 'queue-drained-exit'::text, 'corroborate-repeat'::text, 'explore-repeat'::text, 'survey-repeat'::text, 'budget-done'::text, 'graph-remediate'::text, 'remediated-return'::text, 'survey-build'::text, 'explore-build'::text, 'theta-band-handoff'::text, 'map-promote'::text, 'map-empty-exit'::text, 'staged-wait'::text, 'section-review-rearm'::text, 'section-escalate'::text, 'section-revise'::text, 'section-review-return'::text, 'section-review-recheck'::text, 'section-revise-reenter'::text, 'section-review-enter'::text, 'chapter-assemble'::text, 'report-assemble'::text, 'chapter-next'::text, 'level-reopen'::text, 'level-escalate'::text, 'level-redraft'::text, 'report-bind'::text, 'section-loop'::text]))),
-    CONSTRAINT ck_phase_transitions_to_phase CHECK ((to_phase = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'quest-done'::text, 'paused'::text, 'stopped'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text])))
-);
-
-
---
 -- Name: phases; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -636,7 +614,6 @@ CREATE TABLE public.phases (
     CONSTRAINT ck_phases_attempt CHECK ((attempt_no >= 1)),
     CONSTRAINT ck_phases_frontier_mass CHECK (((frontier_mass IS NULL) OR (frontier_mass >= 0))),
     CONSTRAINT ck_phases_frontier_open CHECK (((frontier_open IS NULL) OR (frontier_open >= 0))),
-    CONSTRAINT ck_phases_kind CHECK ((kind = ANY (ARRAY['decompose'::text, 'frontier-build'::text, 'descent'::text, 'synthesis'::text, 'verification'::text, 'descent-drain'::text, 'settle'::text, 'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text]))),
     CONSTRAINT ck_phases_mass_pair CHECK (((frontier_open IS NULL) = (frontier_mass IS NULL))),
     CONSTRAINT ck_phases_round CHECK ((round_no >= 1)),
     CONSTRAINT ck_phases_snapshots_only_after_start CHECK (((frontier_open IS NULL) OR (state = ANY (ARRAY['complete'::text, 'failed'::text])))),
@@ -986,29 +963,6 @@ CREATE TABLE public.sources (
     CONSTRAINT ck_sources_title_nonempty CHECK ((char_length(btrim(title)) > 0)),
     CONSTRAINT ck_sources_url CHECK ((url ~ '^https?://'::text)),
     CONSTRAINT ck_sources_urn_format CHECK ((urn ~ '^kb:src:[1-9A-HJ-NP-Za-km-z]{10}$'::text))
-);
-
-
---
--- Name: stop_rules; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.stop_rules (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    rule_id text NOT NULL,
-    scope text NOT NULL,
-    metric text NOT NULL,
-    "default" numeric NOT NULL,
-    operator text NOT NULL,
-    action text NOT NULL,
-    provenance text NOT NULL,
-    config_key text NOT NULL,
-    CONSTRAINT ck_stop_rules_action CHECK ((action = ANY (ARRAY['route-to-synthesis'::text, 'pause-and-present'::text, 'stop-loud'::text, 'adjust'::text]))),
-    CONSTRAINT ck_stop_rules_config_key_nonempty CHECK ((char_length(btrim(config_key)) > 0)),
-    CONSTRAINT ck_stop_rules_metric_nonempty CHECK ((char_length(btrim(metric)) > 0)),
-    CONSTRAINT ck_stop_rules_operator CHECK ((operator = ANY (ARRAY['>='::text, '>'::text, '<='::text, '<'::text]))),
-    CONSTRAINT ck_stop_rules_rule_id CHECK ((rule_id ~ '^SR-[0-9]{2}$'::text)),
-    CONSTRAINT ck_stop_rules_scope CHECK ((scope = ANY (ARRAY['quest'::text, 'phase'::text])))
 );
 
 
@@ -2007,14 +1961,6 @@ ALTER TABLE ONLY public.llm_providers
 
 
 --
--- Name: phase_transitions phase_transitions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.phase_transitions
-    ADD CONSTRAINT phase_transitions_pkey PRIMARY KEY (id);
-
-
---
 -- Name: phases phases_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2148,14 +2094,6 @@ ALTER TABLE ONLY public.sessions
 
 ALTER TABLE ONLY public.sources
     ADD CONSTRAINT sources_pkey PRIMARY KEY (id);
-
-
---
--- Name: stop_rules stop_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.stop_rules
-    ADD CONSTRAINT stop_rules_pkey PRIMARY KEY (id);
 
 
 --
@@ -2439,14 +2377,6 @@ ALTER TABLE ONLY public.llm_providers
 
 
 --
--- Name: phase_transitions uq_phase_transitions_ordinal; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.phase_transitions
-    ADD CONSTRAINT uq_phase_transitions_ordinal UNIQUE (ordinal);
-
-
---
 -- Name: phases uq_phases_id_quest; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2628,22 +2558,6 @@ ALTER TABLE ONLY public.sources
 
 ALTER TABLE ONLY public.sources
     ADD CONSTRAINT uq_sources_user_urn UNIQUE (user_id, urn);
-
-
---
--- Name: stop_rules uq_stop_rules_config_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.stop_rules
-    ADD CONSTRAINT uq_stop_rules_config_key UNIQUE (config_key);
-
-
---
--- Name: stop_rules uq_stop_rules_rule_id; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.stop_rules
-    ADD CONSTRAINT uq_stop_rules_rule_id UNIQUE (rule_id);
 
 
 --
@@ -3918,4 +3832,5 @@ INSERT INTO schema_migrations (filename) VALUES
 ('20261215090000_section_drafts.rb'),
 ('20261216090000_section_defects.rb'),
 ('20261217090000_ladder_assembly.rb'),
-('20261218090000_section_loop.rb');
+('20261218090000_section_loop.rb'),
+('20261219090000_retire_routing_tables.rb');

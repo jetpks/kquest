@@ -4,7 +4,7 @@
 # The SCRIPTED QUEST (I15 Part 11 — the named observable): ONE quest walks
 # briefing-init → decompose → frontier-build → descent → synthesis →
 # verification → quest-done with EVERY step taken by EVALUATING the seeded
-# `phase_transitions` / `stop_rules` tables (the runner is a pure config
+# the two retired routing tables (the runner is a pure config
 # consumer — nothing here encodes a transition). Standalone (like
 # script/headless_engine_run.rb); runs HANAMI_ENV=test; KEYLESS — its OWN
 # in-process Mock{Completions,Embeddings,Exa}Server rigs ARE the wires; its

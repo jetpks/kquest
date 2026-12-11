@@ -27,7 +27,7 @@ module Kquest
     #             config_key, event, value, threshold, reason), frozen; nil outside the sweep
     # zeros:      R5 — the four integrity counts (bare, unreferenced, dual_arm, under_parented),
     #             frozen Array, the graph_invalid refusal's inputs
-    # detour:     R5 / F-REF-3 — the carrier `loop_detour_for` attaches when the sweep interrupts
+    # detour:     R5 / F-REF-3 — the carrier the landed detour reader attaches when the sweep interrupts
     #             a point the quest must return to ({resume:, return_to:, rule_id:}), frozen;
     #             nil when the sweep does not fire or attaches nothing
     Decision = Data.define(:act, :stage, :rule, :ordinal, :event, :from, :target, :exit, :scope,

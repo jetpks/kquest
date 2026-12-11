@@ -88,7 +88,7 @@ module Kquest
           else
             @classes[r.ordinal] = :shadowed
             @detail[r.ordinal] = "shadowed by " + co[r.ordinal].select { |_i, n| n == holds_n[r.ordinal] }
-                                                 .keys.map { |i| RULES[i - 1].name }.join(" / ")
+                                                 .keys.map { |i| RULES.find { |r| r.ordinal == i }.name }.join(" / ")
           end
         end
         pairs_memo.each_key { |pair| @pairs << pair }

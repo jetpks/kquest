@@ -37,8 +37,9 @@ module Kquest
                  (detail ? "  — #{detail}" : "") + "\n"
         end
         pairs = inventory.pairs.uniq
-        out << "#   order-dependent PAIRS (#{pairs.size}; swapping the pair changes a decision): " +
-               pairs.map { |i, j| "#{RULES[i - 1].name} ↔ #{RULES[j - 1].name}" }.join(", ") + "\n"
+        by_ordinal = RULES.to_h { |r| [r.ordinal, r] } # I68: ordinals keep their landed numbers (gaps where rules were deleted)
+      out << "#   order-dependent PAIRS (#{pairs.size}; swapping the pair changes a decision): " +
+               pairs.map { |i, j| "#{by_ordinal[i].name} ↔ #{by_ordinal[j].name}" }.join(", ") + "\n"
         out
       end
     end

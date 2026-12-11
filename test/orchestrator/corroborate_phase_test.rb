@@ -11,7 +11,7 @@ require_relative "../../lib/kquest/queries/corroborate_queue"
 
 # The depth band's machine (quest restructure stage 2, I20 `corroborate`,
 # ENTRY 3 — AC (3)/(4)), re-read at I47 `theta-replaces-mode`: the REAL
-# PhaseRunner drives the live seeded `phase_transitions` — the entry by θ
+# PhaseRunner drives the CODE routing law — the entry by θ
 # (depth enters corroborate; balanced enters settle; an unknown θ has no row
 # and falls through LOUDLY), the post-agenda hand-off rows (BACKLOG D14: a
 # completed decompose round hands off to the band's kind, never the retired
@@ -75,12 +75,12 @@ class CorroboratePhaseTest < Minitest::Test
   # (`open_session!` mints the binding decompose r1; `sessions.phase_id` is NOT
   # NULL with `fk_sessions_phase` and no production path deletes a phase), so the
   # `phase.nil?` branch is unreachable THROUGH `run_next` — the row is therefore
-  # evaluated through the SAME reader `run_next` calls (`evaluate_transition`,
-  # never a copy of the rule), and the release path is proved in
+  # evaluated through the SAME reader `run_next` calls (the zero-argument
+  # `resume_decide_and_apply` — the TABLE-ONLY resume boundary, never a copy of
+  # the rule), and the release path is proved in
   # `briefing_purpose_test.rb` and `finalize_terminus_test.rb`.
   def enter_from_briefing_init
-    @runner.send(:evaluate_transition, quest: quest_row, phase: nil,
-                                       event: "phase_complete", from_phase: "briefing-init")
+    @runner.resume_decide_and_apply() { {quest: quest_row, phase: nil, event: "phase_complete"} }
   end
 
   def preview(event: "phase_complete")
@@ -92,11 +92,11 @@ class CorroboratePhaseTest < Minitest::Test
                                           config: read_config, session_id: nil, watcher: nil)
   end
 
-  # The matched row's exit label — read from the live table by the preview's
-  # ordinal (the runner never encodes a label).
+  # The matched row's exit label — read from the CODE routing law by the
+  # preview's ordinal (the runner never encodes a label).
   def exit_label(dry)
     ordinal = dry.fetch(:transition).fetch(:ordinal)
-    conn[:phase_transitions].where(ordinal: ordinal).first[:phase_kind_exit]
+    Kquest::Routing::RULES.find { |r| r.ordinal == ordinal }.exit
   end
 
   # ── the planted corpus (the sanctioned direct-insert pattern) ────────
@@ -596,8 +596,17 @@ class CorroboratePhaseTest < Minitest::Test
     values = guard_values
     assert_equal 0, values.value("v_settle_queue")
     assert_equal 0, values.value("v_corroborate_queue"), "a fresh quest owes nothing"
-    assert_equal false, @runner.send(:evaluate_guard, "v_corroborate_queue > 0", values)
-    assert_equal true, @runner.send(:evaluate_guard, "v_corroborate_queue = 0", values)
+    # The RULES' own law (the dying seam's re-aim): the repeat and drain rows'
+    # guard TEXT is the parse's truthiness law, and their PREDICATES read the
+    # same ONE reader over a built State.
+    repeat = Kquest::Routing::RULES.find { |r| r.name == "repeat@corroborate" }
+    drained = Kquest::Routing::RULES.find { |r| r.name == "queue-drained-exit@corroborate" }
+    assert_equal "v_corroborate_queue > 0", repeat.guard
+    assert_equal "v_corroborate_queue = 0 AND quest_stop = scope-complete", drained.guard
+    state = Kquest::Routing::State.build(conn: conn, quest: quest_row, phase: nil,
+                                         event: "phase_complete")
+    assert_equal false, repeat.predicate.call(state)
+    assert_equal true, drained.predicate.call(state)
 
     plant_line # one owed line, settle side empty
     values = guard_values
@@ -605,7 +614,11 @@ class CorroboratePhaseTest < Minitest::Test
     assert_equal 1, values.value("v_corroborate_queue"), "settle (0) + the one line"
     assert_equal Kquest::Queries::CorroborateQueue.new(conn: conn).count(quest_id: @quest_id),
                  values.value("v_corroborate_queue"), "the guard and the prompt read ONE reader"
-    assert_equal true, @runner.send(:evaluate_guard, "v_corroborate_queue > 0", values)
+    state = Kquest::Routing::State.build(conn: conn, quest: quest_row, phase: nil,
+                                         event: "phase_complete")
+    assert_equal true, repeat.predicate.call(state)
+    assert_equal false, drained.predicate.call(state),
+                 "the drained row stops firing once the queue owes"
 
     plant_need(seq: 99, position: 1) # the settle side joins
     values = guard_values

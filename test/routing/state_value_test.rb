@@ -12,10 +12,11 @@ require "bigdecimal"
 #   leaves the original; `case state in {phase_kind: "synthesis"}`; every
 #   nested collection frozen; no Struct under Kquest::Routing (constants
 #   checked); F-REF-1 — value answers the literal words; STOP_RULE_ROWS ==
-#   stop_rules row for row; LITERAL_WORDS == the landed vocabularies' union;
-#   [deferred] Decision is a value; decide runs with every
-#   Sequel::Database#synchronize raising; Routing::WILDCARDS ==
-#   PhaseRunner::WILDCARDS; ExitLabels::ALL ⊆ structure.sql's CHECK vocabulary.
+#   the stop rules AS CODE row for row; LITERAL_WORDS == the code law's
+#   vocabularies' union; Decision is a value; decide runs with every
+#   Sequel::Database#synchronize raising; WILDCARDS are the ONE home
+#   (the runner's copy is retired); ExitLabels::ALL ⊆ Vocabulary::EXIT_LABELS
+#   (the CHECK vocabulary is retired — the code law holds it now).
 #
 # The DATA_VALUE_OK marker prints (in Minitest.after_run) ONLY when every
 # assertion that ran passed and the run had 0 failures and 0 errors.
@@ -98,16 +99,20 @@ class RoutingStateValueTest < Minitest::Test
   end
 
   def test_literal_words_equal_the_landed_vocabularies_union
+    # I68: the runner's literal constants are retired with the tables — the code law holds
+    # the vocabularies now (Vocabulary::PHASE_KINDS, Theta::THETAS/STOPS); the verdict and
+    # ladder-level words stay the landed evaluator's own frozen list
     assert_equal(
       (Kquest::Queries::Theta::THETAS + Kquest::Queries::Theta::STOPS +
-       Kquest::Orchestrator::PhaseRunner::PHASE_KIND_LITERALS +
-       Kquest::Orchestrator::PhaseRunner::SECTION_REVIEW_VERDICT_LITERALS +
-       Kquest::Orchestrator::PhaseRunner::LADDER_LEVEL_LITERALS).sort,
+       %w[briefing-init] + Kquest::Routing::Vocabulary::PHASE_KINDS +
+       %w[accept defects chapter report]).sort,
       Kquest::Routing::LITERAL_WORDS.sort,
-      "LITERAL_WORDS == Theta::THETAS+STOPS + PhaseRunner::PHASE_KIND_LITERALS " \
-      "+ SECTION_REVIEW_VERDICT_LITERALS + LADDER_LEVEL_LITERALS (no drift)"
+      "LITERAL_WORDS == Theta::THETAS+STOPS + briefing-init + Vocabulary::PHASE_KINDS " \
+      "+ the review verdicts + the ladder levels (no drift)"
     )
     assert Kquest::Routing::LITERAL_WORDS.frozen?
+    assert_empty Kquest::Routing::LITERAL_WORDS & Kquest::Routing::Vocabulary::FROM_PHASES.grep(/\Aany/),
+                 "no wildcard word is a literal word (wildcards never compare as values)"
   end
 
   def test_adapter_answers_fields_thresholds_and_the_loud_raise
@@ -131,16 +136,20 @@ class RoutingStateValueTest < Minitest::Test
                     "row 93's RHS is the landed raise (R3), never a silent answer"
   end
 
-  def test_stop_rule_rows_equal_the_seeded_stop_rules_table_row_for_row
-    rows = conn[:stop_rules].order(:rule_id).to_a
-    assert_equal 19, rows.size, "the seeded table has 19 rules"
+  # I68: the seeded stop_rules TABLE is retired — the rows are the code law now. The law the
+  # deleted table-read carried survives as the ONE-home equality: Literals::STOP_RULE_ROWS
+  # (the shape every consumer reads) is StopRules::RAW row for row, defaults as BigDecimal.
+  def test_stop_rule_rows_equal_the_stop_rules_code_law_row_for_row
     assert_equal(
-      Kquest::Routing::Literals::STOP_RULE_ROWS.map do |rid, key, op, default|
-        [rid, key, op, BigDecimal(default)]
-      end,
-      rows.map { |r| [r[:rule_id], r[:config_key], r[:operator], BigDecimal(r[:default].to_s)] },
-      "Literals::STOP_RULE_ROWS == stop_rules row for row"
+      Kquest::Routing::StopRules::RAW.map { |r| [r[0], r[7], r[4], BigDecimal(r[3])] },
+      Kquest::Routing::Literals::STOP_RULE_ROWS.map { |rid, key, op, d| [rid, key, op, BigDecimal(d)] },
+      "Literals::STOP_RULE_ROWS == the code law's rows (id, config key, operator, default)"
     )
+    assert_equal 19, Kquest::Routing::StopRules::ROWS.size, "19 rules, as landed"
+    assert Kquest::Routing::StopRules::ROWS.all? { |r| r.default.is_a?(BigDecimal) },
+           "every default is a BigDecimal (the numeric column's type)"
+    assert_equal %w[SR-01] + (2..19).map { |n| format("SR-%02d", n) }, Kquest::Routing::StopRules::IDS,
+                 "the rule ids are the frozen SR-01..SR-19 in rule order"
   end
 
   def test_stop_rule_tuples_read_in_rule_order_with_the_landed_modes
@@ -198,31 +207,40 @@ class RoutingStateValueTest < Minitest::Test
     end
   end
 
-  def test_routing_wildcards_equal_the_landed_wildcards
-    if defined?(Kquest::Routing::WILDCARDS)
-      assert_equal Kquest::Orchestrator::PhaseRunner::WILDCARDS, Kquest::Routing::WILDCARDS,
-                   "Routing::WILDCARDS == PhaseRunner::WILDCARDS"
-    else
-      puts "STATE_VALUE_DEFERRED Routing::WILDCARDS == PhaseRunner::WILDCARDS — " \
-           "lane decide's constant is absent at this stage"
-    end
+  def test_wildcards_are_the_one_home
+    # I68: the runner's WILDCARDS copy is retired — Kquest::Routing::WILDCARDS is the ONE
+    # home, and the vocabulary derives FROM it: the from-phases are the wildcard expansion
+    # plus the phase-less boundary and the wildcard words themselves
+    wildcards = Kquest::Routing::WILDCARDS
+    assert_equal %w[any-phase any-work-phase any-finisher-phase], wildcards.keys,
+                 "the three landed wildcards, as landed"
+    assert_equal Kquest::Routing::FROM_PHASES, wildcards.fetch("any-phase"),
+                 "any-phase expands to the whole from-phase vocabulary"
+    assert_equal((["briefing-init"] + Kquest::Routing::Vocabulary::PHASE_KINDS).sort,
+                 wildcards.fetch("any-phase").sort,
+                 "any-phase = the phase-less boundary + every stored kind (as a set)")
+    assert_equal(%w[synthesis verification], wildcards.fetch("any-finisher-phase"),
+                 "the finisher wildcard names exactly the two finisher kinds")
+    assert_empty(wildcards.values.flatten.uniq - Kquest::Routing::Vocabulary::PHASE_KINDS - %w[briefing-init],
+                 "every expansion is kinds (no word outside the vocabulary)")
+    stray = Kquest::Routing::RULES.reject do |r|
+      Kquest::Routing::FROM_PHASES.include?(r.from) || wildcards.key?(r.from)
+    end.map(&:name)
+    assert_empty stray, "every rule names a from-phase (a kind, the phase-less boundary, or a wildcard)"
   end
 
-  def test_exit_labels_subset_of_the_check_vocabulary
-    if defined?(Kquest::Routing::ExitLabels)
-      sql = File.read(File.join(ROOT, "config/db/structure.sql"))
-      constraint = sql[/CONSTRAINT ck_phase_transitions_phase_kind_exit CHECK.*?ANY \(ARRAY\[(.*?)\]\)/m, 1]
-      raise "the exit-label CHECK is missing from structure.sql" unless constraint
-
-      vocabulary = constraint.scan(/'([a-z0-9-]+)'::text/).flatten.uniq.sort
-      assert Kquest::Routing::ExitLabels::ALL.frozen?
-      assert_empty(
-        Kquest::Routing::ExitLabels::ALL - vocabulary,
-        "ExitLabels::ALL ⊆ the CHECK vocabulary in structure.sql"
-      )
-    else
-      puts "STATE_VALUE_DEFERRED ExitLabels::ALL ⊆ the CHECK vocabulary in structure.sql — " \
-           "lane decide's constant is absent at this stage"
-    end
+  def test_exit_labels_subset_of_the_vocabulary
+    # I68: the CHECK vocabulary is retired with the table — the exit labels live in the code
+    # law now (Vocabulary::EXIT_LABELS, the landed CHECK's list), and the rules' labels are a
+    # subset of it (a superset: three landed labels no row ever used stay in the vocabulary)
+    assert Kquest::Routing::ExitLabels::ALL.frozen?
+    assert_empty(
+      Kquest::Routing::ExitLabels::ALL - Kquest::Routing::Vocabulary::EXIT_LABELS,
+      "ExitLabels::ALL ⊆ Vocabulary::EXIT_LABELS (the retired CHECK's list, as code)"
+    )
+    assert_equal 45, Kquest::Routing::Vocabulary::EXIT_LABELS.size,
+                 "the vocabulary keeps the landed CHECK's 45 labels"
+    assert_equal 42, Kquest::Routing::ExitLabels::ALL.size,
+                 "the rules carry 42 of them (the printed table's own count)"
   end
 end

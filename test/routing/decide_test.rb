@@ -31,10 +31,11 @@ class RoutingDecideTest < Minitest::Test
     end.freeze
   end.freeze
 
-  # the legal route targets, read from the structure's CHECK (once, at class level — the
-  # derivation hook below also runs there)
-  PHASE_TARGETS = File.read(File.expand_path("../../config/db/structure.sql", __dir__))[/CONSTRAINT ck_phase_transitions_to_phase CHECK.*?ANY \(ARRAY\[(.*?)\]\)/m, 1]
-                   .scan(/'([a-z0-9-]+)'::text/).flatten.uniq.freeze
+  # the legal route targets — I68: the to-phase CHECK is retired with the table; the
+  # vocabulary is the CODE law now (Vocabulary::TARGETS), read once at class level
+  PHASE_TARGETS = Kquest::Routing::Vocabulary::TARGETS
+
+  RULES_BY_ORDINAL = Kquest::Routing::RULES.to_h { |r| [r.ordinal, r] }.freeze
 
   TERMINUS_FROMS = TERMINUS.to_h do |exit|
     [exit, Kquest::Routing::RULES.select { |r| r.exit == exit }.flat_map do |r|
@@ -56,6 +57,9 @@ class RoutingDecideTest < Minitest::Test
 
   Minitest.after_run do
     if !RUN_RESULTS.empty? && RUN_RESULTS.all? && RESULTS[:retired]
+      puts "DECIDE_CELLS cells=#{RESULTS[:cells]} flips=#{RESULTS[:flips]} distinct_rules_fired=#{RESULTS[:fired].size}"
+      puts "DECIDE_THETA_LINK rules=#{Kquest::Routing::RULES.size} theta_readers=#{Kquest::Routing::RULES.count { |r| r.guard.include?('quest_theta') } }"
+      puts "DECIDE_RETIRED retired=#{RESULTS[:retired]} fired_distinct=#{RESULTS[:fired].size} #{RESULTS[:classes]}"
       puts "DECIDE_OK rules=#{RESULTS[:rules]} families=#{RESULTS[:families]} retired=#{RESULTS[:retired]}"
       $stdout.flush
     end
@@ -119,8 +123,13 @@ class RoutingDecideTest < Minitest::Test
     d = derivation
     assert_empty d[:violations], "#{d[:violations].first(12).join("\n")} (#{d[:violations].size} violations)"
     assert_operator d[:flips], :>=, 1, "the θ flip moved at least one decision (the property is live)"
-    assert_operator d[:cells], :>=, 250_000, "the full enumeration ran"
-    puts "DECIDE_CELLS cells=#{d[:cells]} flips=#{d[:flips]} distinct_rules_fired=#{d[:fired].size}"
+    # R16: no cut, no growth — the enumeration's cell count is the derived one (the four
+    # shadowed rows' deletion shrinks every group that indexed them; 179,373 measured)
+    assert_equal 179_373, d[:cells], "the enumeration's cell count is the derived 179,373"
+    # the sentinel's values, stashed for Minitest.after_run (column zero, green-run only)
+    RESULTS[:cells] = d[:cells]
+    RESULTS[:flips] = d[:flips]
+    RESULTS[:fired] = d[:fired]
   end
 
   # THE MECHANICAL LINK (the predicate-level θ law, proven by OBSERVATION for EVERY rule):
@@ -161,7 +170,6 @@ class RoutingDecideTest < Minitest::Test
       leaks << rule.name if reads.include?(:quest_theta) != names
     end
     assert_empty leaks, "rules whose quest_theta reads contradict their guard: #{leaks.join(', ')}"
-    puts "DECIDE_THETA_LINK rules=#{Kquest::Routing::RULES.size} theta_readers=#{Kquest::Routing::RULES.count { |r| r.guard.include?('quest_theta') } }"
   end
 
   def test_no_state_reaches_a_retired_rule
@@ -171,16 +179,26 @@ class RoutingDecideTest < Minitest::Test
     fired = derivation[:fired]
     leaks = fired & retired_ordinals
     assert_empty leaks, "the decider reached retired rules: " +
-                        leaks.map { |o| Kquest::Routing::RULES[o - 1].name }.join(", ")
-    classes = %i[copy live shadowed unreachable order_dependent unresolvable].map do |k|
+                        leaks.map { |o| RULES_BY_ORDINAL.fetch(o).name }.join(", ")
+    # I68: the deletions leave NO unreachable / shadowed / unresolvable row and no gap class —
+    # the derived inventory is copy + live alone (the four retired rows are not in RULES at all,
+    # so this is the STRONGER law: no enumerated state can reach a row the code does not carry)
+    assert_equal 0, retired_ordinals.size, "no unreachable / shadowed / unresolvable row remains"
+    assert_equal 15, derivation[:inventory].by_class(:copy).size, "the 15 per-band copies derive"
+    assert_equal 89, derivation[:inventory].by_class(:live).size, "the 89 live rules derive"
+    assert_equal 104, fired.size, "every one of the 104 rules fires as some state's first match"
+    assert_equal((1..56).to_a + (61..108).to_a, Kquest::Routing::RULES.map(&:ordinal).sort,
+                 "the ordinals KEEP their landed numbers (57–60 deleted, row 93 live)")
+    # the sentinels' values, computed HERE and printed by Minitest.after_run only if every
+    # test of the file passed (R24)
+    RESULTS[:classes] = %i[copy live shadowed unreachable order_dependent unresolvable].map do |k|
       "#{k}=#{inv.by_class(k).size}"
     end.join(" ")
-    puts "DECIDE_RETIRED retired=#{retired.size} fired_distinct=#{fired.size} #{classes}"
-    # the DECIDE_OK values, computed HERE and printed by Minitest.after_run only if every
-    # test of the file passed (R24)
     RESULTS[:rules] = Kquest::Routing::RULES.size
     RESULTS[:families] = Kquest::Routing::RULES.map(&:family).uniq.size
     RESULTS[:retired] = retired.size
+    assert_equal [104, 95, 0], [RESULTS[:rules], RESULTS[:families], RESULTS[:retired]],
+                 "104 rules over 95 families, none retired (the DECIDE_OK values)"
   end
 
   def test_the_stage_order_is_the_landed_order

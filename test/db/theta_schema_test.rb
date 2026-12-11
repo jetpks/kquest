@@ -3,15 +3,17 @@
 require_relative "../test_helper"
 require_relative "../support/orchestrator_fixtures"
 
-# THE θ DDL (I47 `theta-replaces-mode`; BRIEF §6 L5/L6, §3, §4; AC2). The ONE
-# migration (`20261207120000_theta_replaces_mode.rb`) drops `quests.mode` and
-# `ck_quests_mode`, adds θ / `stop` / their provenance on the quest and θ /
-# its provenance on every chapter, and WIDENS the exit-label CHECK. This file
-# proves the shape on the live database and, inside a ROLLED-BACK
-# transaction, the migration's HONEST `down`: it restores `mode` +
-# `ck_quests_mode` byte-exactly as `20261203080000` had them, and it REFUSES
-# LOUDLY on a database still carrying θ-band rows (history is never pruned by
-# a rollback — the operator owes a data decision first). The
+# THE θ DDL (I47 `theta-replaces-mode`; BRIEF §6 L5/L6, §3, §4; AC2), RE-POINTED
+# AT THE I68 CUTOVER. The ONE migration (`20261207120000_theta_replaces_mode.rb`)
+# drops `quests.mode` and `ck_quests_mode`, adds θ / `stop` / their provenance on
+# the quest and θ / its provenance on every chapter, and WIDENED the exit-label
+# CHECK of the — now RETIRED — transition table: the table, its rows and
+# its CHECKs are GONE, so the widening's proofs and the honest-down's
+# transition-table arms leave with the table; the down is now asserted over the
+# MIGRATION'S OWN SQL TEXT, and the widened vocabulary's law is
+# `Kquest::Routing::Vocabulary` code (the closure the CHECKs enforced, pinned
+# here over the 104 live rules). The θ/`stop` quest + chapter DDL is untouched
+# by the cutover and stays exactly as I47 landed it. The
 # settle_kind_schema_test chassis: OrchestratorFixtures tenancy, direct
 # inserts, no ToolRig.
 class ThetaSchemaTest < Minitest::Test
@@ -134,96 +136,110 @@ class ThetaSchemaTest < Minitest::Test
     end
   end
 
-  # ── the widened exit CHECK ────────────────────────────────────────────
+  # ── the routing vocabulary's closure (the CHECKs' law, as code) ────────
 
-  def test_the_exit_check_is_widened_not_narrowed
-    live = labels("ck_phase_transitions_phase_kind_exit", "phase_transitions")
-    # I64 section-review re-aim: 30 → 37 — the accept loop's seven labels append.
-    # I65 ladder-assembly re-aim: 37 → 44 — the accept ladder's seven append after
-    # the loop's (D18 — the labels are table vocabulary). I66 continuous-acceptance
-    # §G6 re-aim: 44 → 45 — `section-loop` appends last (R2).
-    assert_equal 45, live.size,
-                 "the base's 26 + theta-band-handoff + map-promote + I56's map-empty-exit + staged-wait + I64's seven + I65's seven + section-loop"
-    assert_equal %w[theta-band-handoff map-promote], live[26, 2], "I47's two, appended in that order"
-    assert_equal %w[map-empty-exit staged-wait], live[28, 2], "I56's two, in their landed place"
-    assert_equal %w[section-review-rearm section-escalate section-revise section-review-return
-                    section-review-recheck section-revise-reenter section-review-enter],
-                 live[30, 7], "I64's seven, in their landed place"
-    assert_equal %w[chapter-assemble report-assemble chapter-next level-reopen
-                    level-escalate level-redraft report-bind],
-                 live[37, 7], "I65's seven stay in their landed place (I66's label joins after)"
-    assert_equal %w[section-loop], live.last(1), "I66's ONE label appends last, in that order"
-    %w[budget-done explore-build survey-build].each do |retired|
-      assert_includes live, retired, "#{retired}: still ADMITTED — a CHECK cannot be narrowed under live history"
+  # The retired table's CHECKs enforced the vocabulary closure row by row; the
+  # I68 cutover carries the SAME law as code: every one of the 104 live rules'
+  # from/event/to/exit sits in `Kquest::Routing::Vocabulary` (whose EXIT_LABELS
+  # keep I47's two — theta-band-handoff, map-promote — in their landed place),
+  # and every theta-band-handoff hand-off targets a stored phase kind (BRIEF
+  # §4.2 — the hand-off never mints a kind).
+  def test_the_routing_vocabulary_closes_over_every_live_rule
+    rules = Kquest::Routing::RULES
+    assert_equal(104, rules.size, "the live rule census")
+    rules.each do |rule|
+      assert(Kquest::Routing::Vocabulary::FROM_PHASES.include?(rule.from),
+             "#{rule.ordinal} #{rule.name}: the from leg is vocabulary")
+      assert(Kquest::Routing::Vocabulary::EVENTS.include?(rule.event),
+             "#{rule.ordinal} #{rule.name}: the event leg is vocabulary")
+      assert(Kquest::Routing::Vocabulary::TARGETS.include?(rule.to),
+             "#{rule.ordinal} #{rule.name}: the target is vocabulary")
+      assert(Kquest::Routing::Vocabulary::EXIT_LABELS.include?(rule.exit),
+             "#{rule.ordinal} #{rule.name}: the exit label is vocabulary")
+    end
+    rules.select { |r| r.exit == "theta-band-handoff" }.each do |rule|
+      assert(Kquest::Routing::Vocabulary::PHASE_KINDS.include?(rule.to),
+             "#{rule.name}: the hand-off targets a stored phase kind (§4.2)")
     end
   end
 
-  def test_phases_kind_does_not_move
-    base = `git -C #{repo_root} show 739b10f:config/db/structure.sql`.lines
-                                                                    .find { |l| l.include?("CONSTRAINT ck_phases_kind CHECK") }
-    live = File.read(File.join(repo_root, "config/db/structure.sql")).lines
-                                                                     .find { |l| l.include?("CONSTRAINT ck_phases_kind CHECK") }
-    assert_equal base, live, "no new phase kind lands in this iteration (AC12)"
+  # The widened vocabulary's landed ORDER, as code: I47's two in their place
+  # (after the base's 26), I56's two behind them — and the migration's own up
+  # list APPENDS exactly the two (widened only: the retired mint labels stay
+  # admitted in its list; history is never pruned).
+  def test_the_widened_labels_keep_their_landed_place_in_the_code_vocabulary
+    labels = Kquest::Routing::Vocabulary::EXIT_LABELS
+    assert_equal(45, labels.size, "the whole list, as code — the CHECK's 45 labels")
+    assert_equal(%w[theta-band-handoff map-promote], labels[26, 2],
+                 "I47's two, appended in that order after the base's 26")
+    assert_equal(%w[map-empty-exit staged-wait], labels[28, 2],
+                 "I56's two, in their landed place behind them")
+    up_labels = migration_sql(:up).split("ARRAY[").last.scan(/'([a-z0-9-]+)'::text/).flatten
+    assert_equal(%w[theta-band-handoff map-promote], up_labels.last(2),
+                 "the migration's own up list APPENDS exactly the two labels")
+    assert_equal(28, up_labels.size, "the widened list is the base's 26 + I47's two")
+    assert_empty(%w[budget-done explore-build survey-build] - up_labels,
+                 "the retired mint labels stay ADMITTED in the migration's own list")
   end
 
-  # ── the honest down, inside a rolled-back transaction ─────────────────
-
-  def test_the_down_refuses_loudly_while_theta_band_rows_remain
-    conn.transaction do
-      err = assert_raises(Sequel::DatabaseError) { conn.run(migration_sql(:down)) }
-      assert_match(/ck_phase_transitions_phase_kind_exit/, err.message,
-                   "the narrowed 26-label CHECK cannot be re-added over θ-band rows")
-      raise Sequel::Rollback
-    end
-    assert_equal 45, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
-                 "no DDL landed — the refusal is atomic" # I64 re-aim 30 → 37; I65 re-aim 37 → 44; I66 §G6 re-aim 44 → 45
-    assert_nil column("mode", "quests")
+  # The honest down restores the base's 26-label list, unwinds the chapter's
+  # provenance CHECK too, and unwinds θ BEFORE it restores mode (the down's
+  # landed order).
+  def test_the_down_restores_the_base_labels_and_unwinds_theta_first
+    down_sql = migration_sql(:down)
+    restored = down_sql.split("ARRAY[")[1].scan(/'([a-z0-9-]+)'::text/).flatten
+    assert_equal(26, restored.size, "the down restores the base's 26 labels")
+    assert_empty(%w[theta-band-handoff map-promote] & restored,
+                 "the restored list keeps none of I47's two (the down is the widening's inverse)")
+    assert_includes(down_sql, "ck_chapters_theta_provenance",
+                    "the chapter's provenance CHECK unwinds too")
+    assert_operator(down_sql.index("ALTER TABLE quests DROP COLUMN theta;"),
+                    :<, down_sql.index("ADD COLUMN mode"),
+                    "θ unwinds BEFORE mode is restored")
   end
 
-  def test_the_down_restores_mode_and_its_check_byte_exactly
-    conn.transaction do
-      # the data decision a rollback owes: the θ-band rows are the operator's
-      # to re-seed, so a rollback proof clears them first (inside the same
-      # rolled-back transaction — nothing lands). I56's two labels ride the
-      # same decision one widening later — the 26-label CHECK cannot re-add
-      # over THEM either.
-      # I64's loop-labelled rows ride the same decision one widening later,
-      # I65's ladder-labelled rows one after that, and I66's section-loop
-      # rows one after THAT (the 26-label CHECK cannot re-add over THEM
-      # either)
-      conn[:phase_transitions].where(phase_kind_exit: %w[theta-band-handoff map-promote
-                                                              map-empty-exit staged-wait
-                                                              section-review-rearm section-escalate
-                                                              section-revise section-review-return
-                                                              section-review-recheck
-                                                              section-revise-reenter
-                                                              section-review-enter
-                                                              chapter-assemble report-assemble
-                                                              chapter-next level-reopen
-                                                              level-escalate level-redraft
-                                                              report-bind
-                                                              section-loop]).delete
-      conn.run(migration_sql(:down))
-
-      assert_equal "report", column("mode", "quests")[:column_default].delete("'").delete(":").sub("text", ""),
-                   "mode returns with its v2 default"
-      assert_equal "NO", column("mode", "quests")[:is_nullable], "NOT NULL, as 20261203080000 had it"
-      assert_equal %w[report depth breadth library], labels("ck_quests_mode", "quests"),
-                   "ck_quests_mode returns with its four v2 values"
-      %w[theta stop theta_set_by theta_reason].each { |c| assert_nil column(c, "quests"), "#{c} dropped" }
-      %w[theta theta_set_by theta_reason].each { |c| assert_nil column(c, "chapters"), "#{c} dropped" }
-      assert_equal 26, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size,
-                   "the base's 26-label list, restored"
-
-      # and the up re-derives every part of the law inside the same transaction
-      conn.run(migration_sql(:up))
-      assert_nil column("mode", "quests")
-      assert_equal THETA_LABELS, labels("ck_quests_theta", "quests")
-      assert_equal 28, labels("ck_phase_transitions_phase_kind_exit", "phase_transitions").size
-      raise Sequel::Rollback
-    end
-    assert_nil column("mode", "quests"), "rolled back — the live DDL is untouched"
+  # The ENTRY EDGE reads θ (BRIEF §6 L5 — θ is read at EVERY boundary, the
+  # entry edge included): the three briefing hand-offs' guards name the band
+  # the resolved θ selects; the decompose block's θ rows read it too, and
+  # nine live rows carry the band re-route label.
+  def test_the_entry_edge_and_the_decompose_rows_read_quest_theta
+    assert_equal("agenda_staged AND quest_theta = balanced",
+                 Kquest::Routing::RULES.find { |r| r.ordinal == 3 }.guard,
+                 "balanced → settle, at the entry edge")
+    assert_equal("agenda_staged AND quest_theta = depth",
+                 Kquest::Routing::RULES.find { |r| r.ordinal == 13 }.guard,
+                 "depth → corroborate, at the entry edge")
+    assert_equal("agenda_staged AND quest_theta = breadth",
+                 Kquest::Routing::RULES.find { |r| r.ordinal == 23 }.guard,
+                 "breadth → explore, at the entry edge")
+    bands = [45, 46, 47].map { |o| Kquest::Routing::RULES.find { |r| r.ordinal == o } }
+    assert_equal(%w[settle corroborate explore], bands.map(&:to),
+                 "the post-agenda hand-off names the band the resolved θ selects")
+    assert_equal(%w[autonomy-handoff autonomy-handoff autonomy-handoff], bands.map(&:exit),
+                 "the decompose block keeps its OWN hand-off label — theta-band-handoff " \
+                 "would name a θ these rows do not read (I57)")
+    assert_empty(bands.map(&:from) - Kquest::Routing::Vocabulary::PHASE_KINDS,
+                 "the hand-offs' from legs are stored kinds")
+    assert_equal(9, Kquest::Routing::RULES.count { |r| r.exit == "theta-band-handoff" },
+                 "nine live rows carry the band re-route label")
   end
+
+  # The dial's values are the evaluator's literal words (the guard's RHS
+  # resolves each to itself), and the four vocabularies keep the retired
+  # CHECKs' list sizes.
+  def test_the_dial_values_are_the_evaluators_literal_words
+    words = Kquest::Routing::LITERAL_WORDS
+    assert_empty(THETA_LABELS - words, "the three θ values are literal words")
+    assert_empty(STOP_LABELS - words, "the two stop values are literal words")
+    assert_equal([15, 8, 14, 45],
+                 [Kquest::Routing::Vocabulary::FROM_PHASES.size,
+                  Kquest::Routing::Vocabulary::EVENTS.size,
+                  Kquest::Routing::Vocabulary::TARGETS.size,
+                  Kquest::Routing::Vocabulary::EXIT_LABELS.size],
+                 "the four retired CHECKs' list sizes, as code")
+  end
+
+  # ── the honest down, asserted over the migration's own SQL text ──────
 
   def test_the_down_block_carries_the_precedents_own_mode_ddl
     precedent_up = base_migration(:up, PRECEDENT)

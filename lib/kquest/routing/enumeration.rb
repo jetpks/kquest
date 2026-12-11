@@ -28,8 +28,8 @@ module Kquest
 
       module_function
 
-      # Yields each clause of a guard as [lhs, rhs, bare?] — the landed evaluate_guard's own
-      # split (AND binds tighter than OR; the one `over <window>` strip, evaluate_clause).
+      # Yields each clause of a guard as [lhs, rhs, bare?] — the landed guard evaluator's own
+      # split (AND binds tighter than OR; the one `over <window>` strip, landed shape).
       def each_clause(guard)
         guard.split(/\s+AND\s+/).each do |conj|
           conj.split(/\s+OR\s+/).each do |raw|

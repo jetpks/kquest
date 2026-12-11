@@ -31,8 +31,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 #      a live cap.
 #
 # The rig is the I21 budget-exit chassis (`explore_phase_test.rb`): the REAL
-# PhaseRunner against the live seeded `phase_transitions`, planted history as
-# direct inserts, one fresh tenancy per case. All keyless.
+# PhaseRunner over the CODE routing law (`Kquest::Routing.decide` through
+# `evaluate_boundary`), planted history as direct inserts, one fresh tenancy
+# per case. All keyless.
 class BudgetEnforcementTest < Minitest::Test
   SNAPSHOT = "a staged snapshot for the budget-enforcement fixtures"
 
@@ -114,14 +115,6 @@ class BudgetEnforcementTest < Minitest::Test
                                cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: cost)
   end
 
-  def guard_values(quest, phase_id: nil)
-    Kquest::Orchestrator::GuardValues.new(
-      conn: conn, quest: quest_row(quest[:quest_id]),
-      phase: phase_id && conn[:phases].where(id: phase_id).first,
-      config: read_config(quest_row(quest[:quest_id])), session_id: nil, watcher: nil
-    )
-  end
-
   def boundary(quest, phase_id, event: "budget_exhausted")
     @runner.evaluate_boundary(quest: quest_row(quest[:quest_id]),
                               phase: conn[:phases].where(id: phase_id).first,
@@ -133,9 +126,12 @@ class BudgetEnforcementTest < Minitest::Test
            .fetch(:crossed_rules).map { |c| c.fetch(:rule_id) }
   end
 
+  # The State carries each row's EFFECTIVE mode — the builder's landed
+  # precedence: process override → the budget-column hard default.
   def modes_by_key(quest)
-    config = read_config(quest_row(quest[:quest_id]))
-    config.fetch(:stop_rules).to_h { |r| [r.fetch(:config_key), @runner.send(:rule_mode, r, config)] }
+    Kquest::Routing::State.build(conn: conn, quest: quest_row(quest[:quest_id]),
+                                 phase: nil, event: "phase_complete")
+                         .stop_rules.to_h { |r| [r.config_key, r.mode] }
   end
 
   # ── (1) the default flips for exactly the three budget keys ───────────
@@ -225,8 +221,8 @@ class BudgetEnforcementTest < Minitest::Test
                                                  .select_map(:kind), "the report every quest owes"
       assert_match(/route: route-to-synthesis/,
                    @stderr.string.lines.find { |l| l.start_with?("PROCESS_STOP:") }.to_s)
-      assert_empty conn[:phase_transitions].where(phase_kind_exit: "budget-done").to_a,
-                   "no row carries the retired exit label"
+      refute_includes Kquest::Routing::RULES.map(&:exit), "budget-done",
+                      "no row carries the retired exit label"
     end
   end
 
@@ -281,16 +277,19 @@ class BudgetEnforcementTest < Minitest::Test
     quest = subject
     phase_id = plant(quest, "decompose")
     web_calls(quest, 2, phase_id)
-    values = guard_values(quest) # phase: nil — the phase-less boundary's values
 
-    verdict = @runner.send(:fire_event, quest_row(quest[:quest_id]), nil,
-                           read_config(quest_row(quest[:quest_id])), values, "budget_exhausted")
+    # A REAL boundary event is the FULL decide — `decide_and_apply`, never the
+    # table-only resume shape; the phase-less State derives briefing-init.
+    verdict = @runner.decide_and_apply(quest: quest_row(quest[:quest_id]), phase: nil,
+                                       config: read_config(quest_row(quest[:quest_id])),
+                                       event: "budget_exhausted")
 
     assert_equal :paused, verdict
     assert_equal "paused", quest_row(quest[:quest_id])[:state]
-    assert_match(/\APROCESS_STOP: budget_exhausted at phase 0 \(briefing-init\) — /,
-                 @stderr.string.lines.find { |l| l.start_with?("PROCESS_STOP:") }.to_s,
-                 "the phase-less loud line names briefing-init")
+    line = @stderr.string.lines.find { |l| l.start_with?("PROCESS_STOP:") }.to_s
+    assert_match(/\APROCESS_STOP: SR-02 at phase 0 \(briefing-init\) — /, line,
+                 "the phase-less loud line names briefing-init and the FIRING STOP RULE")
+    assert_match(/ — route: pause-and-present\n\z/, line, "the phase-less row's own exit label")
   end
 
   # ── (4) the opt-out still works ───────────────────────────────────────
