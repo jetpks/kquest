@@ -47,8 +47,9 @@ class RoutingMigrationDownTest < Minitest::Test
     assert_equal 2, dropped_tables.size, "the retiring up drops exactly two tables"
 
     # the scratch ledger is the BASE's: the 49 migration filenames the base structure.sql
-    # itself carries, read from HEAD's migrate tree (plus the retiring one for the down run)
-    base_files = `git ls-tree HEAD config/db/migrate/ --name-only`.lines
+    # itself carries, read from the pinned base's migrate tree (plus the retiring one for
+    # the down run)
+    base_files = `git ls-tree f78f7b4cb7abe34ac002ab1716070d242fcfa711 config/db/migrate/ --name-only`.lines
                                        .map { |l| l.strip.sub(%r{\Aconfig/db/migrate/}, "") }
                                        .select { |n| n.end_with?(".rb") }.sort
     applied = conn[:schema_migrations].select_map(:filename).sort
@@ -101,11 +102,14 @@ class RoutingMigrationDownTest < Minitest::Test
   private
 
   # the scratch database: dropped, recreated, restored from the BASE structure.sql
-  # (git show HEAD:config/db/structure.sql piped into psql — reads only, no git writes)
+  # (the pre-cutover pin `git show f78f7b4cb7abe34ac002ab1716070d242fcfa711:config/db/structure.sql`
+  # piped into psql — reads only, no git writes)
   def build_scratch_database
     system("dropdb", SCRATCH, out: File::NULL, err: File::NULL)
     assert system("createdb", SCRATCH, out: File::NULL, err: File::NULL), "createdb #{SCRATCH}"
-    structure = IO.popen(["git", "show", "HEAD:config/db/structure.sql"], err: File::NULL, &:read)
+    structure = IO.popen(["git", "show",
+                          "f78f7b4cb7abe34ac002ab1716070d242fcfa711:config/db/structure.sql"],
+                         err: File::NULL, &:read)
     assert_operator structure.size, :>, 10_000, "the base structure.sql was read"
     ok = IO.popen(["psql", "-q", "-v", "ON_ERROR_STOP=1", "-d", SCRATCH], "w") do |psql|
       psql.write(structure)
@@ -126,7 +130,7 @@ class RoutingMigrationDownTest < Minitest::Test
   end
 
   def base_structure
-    @base_structure ||= `git show HEAD:config/db/structure.sql`
+    @base_structure ||= `git show f78f7b4cb7abe34ac002ab1716070d242fcfa711:config/db/structure.sql`
   end
 
   def present_checks(conn, names)
