@@ -96,24 +96,27 @@ module Kquest
         end
 
         # `citations_resolve` — the SAME pass the binder runs (R8b): the
-        # deliverable is put through `ReportBinding#bind` (no version row, the
-        # quest's newest synthesis phase for the import manifest) — success
-        # true, a refusal false. Computed once per DISTINCT deliverable
-        # text (the same prose in two sections resolves identically).
+        # boolean `ReportBinding#resolve?` answers (no version row, the
+        # quest's newest synthesis phase for the import manifest) — true,
+        # a refusal false. I70 `console-compose` D3: the resolve consumes
+        # the staged index's COUNT and the manifest's ordinals through ONE
+        # binder instance per call (the count and the manifest memoize on
+        # it) — the 836-row index is never fetched for a resolve, and the
+        # equivalence with bind's success boolean is FROZEN in
+        # test/queries/report_binding_resolve_test.rb. Computed once per
+        # DISTINCT deliverable text (the same prose in two sections
+        # resolves identically); the nil/empty arm is exactly as landed
+        # (a nil deliverable resolves to a nil cell value).
+        binder = Kquest::Queries::ReportBinding.new(conn: @conn)
         resolve_cache = {}
         resolve = lambda do |deliverable|
           if deliverable.nil? || deliverable.strip.empty?
             nil
           else
-            resolve_cache[deliverable] ||= begin
-              Kquest::Queries::ReportBinding.new(conn: @conn).bind(
-                user_id: user_id, quest_id: quest_id, version_row: nil,
-                phase_id: phase_id, body: deliverable
-              )
-              true
-            rescue Kquest::Engine::Error
-              false
-            end
+            resolve_cache[deliverable] ||= binder.resolve?(
+              user_id: user_id, quest_id: quest_id, phase_id: phase_id,
+              body: deliverable
+            )
           end
         end
 

@@ -109,6 +109,40 @@ module Kquest
          body_sha256: Digest::SHA256.hexdigest(body)}
       end
 
+      # The RESOLVE PASS (I70 `console-compose` D3): the reader's boolean —
+      # TRUE iff every distinct inline ordinal `[^n]` of the body resolves
+      # under `bind`'s law — answered WITHOUT fetching the index rows. The
+      # operator refinement (Grounds §G1): the resolve consumes ONLY the
+      # index's SIZE and the manifest's ordinals, so every row payload is
+      # discarded and the pass is a COUNT, not an index fetch. The law is
+      # bind's own arm, consumed at the boolean only:
+      #   n <= count        — the staged corpus binds (the landed `[^0]`
+      #                       arm rides the law exactly: `0 <= count` is
+      #                       always true, never "fixed" here)
+      #   else the manifest — an entry must carry the ordinal AND a source
+      #                       with its urn must exist for the user (bind
+      #                       raises `no source with urn` otherwise)
+      # The count (COUNT(*) over the SAME quest_sources INNER JOIN sources
+      # join — a count needs no order) and the manifest are computed ONCE
+      # per instance (memoized): the reader builds ONE instance per
+      # `SectionDrafts#call` and calls this per DISTINCT deliverable. The
+      # equivalence with bind's success boolean is FROZEN as a shipped test
+      # (test/queries/report_binding_resolve_test.rb — I64 R8b holds by
+      # measurement, not prose). `bind` itself is UNCHANGED — the insert
+      # path keeps fetching the rows and rendering the footnotes.
+      def resolve?(user_id:, quest_id:, body:, phase_id: nil)
+        count = index_count(user_id: user_id, quest_id: quest_id)
+        manifest = manifest_for(phase_id: phase_id)
+        body.scan(ORDINAL_TOKEN).map(&:first).map(&:to_i).sort.uniq.all? do |n|
+          next true if n <= count
+
+          entry = manifest.find { |m| m[:ordinal] == n }
+          next false unless entry
+
+          urn_staged?(user_id: user_id, urn: entry[:source_urn])
+        end
+      end
+
       # ── the located values of the finisher's refusals (I02 DR-19) ────────
       # Pure functions of a draft body — no connection, no write.
 
@@ -134,6 +168,40 @@ module Kquest
                  "fetched #{c[:fetched_at].strftime('%Y-%m-%d')}"
           c[:imported] ? line + " [IMPORT from quest #{c[:import_source_quest_id]}]" : line
         end.join("\n")
+      end
+
+      private
+
+      # The index's SIZE — COUNT(*) over the same join `citation_index` runs
+      # (both user- and quest-scoped); a count needs no order and no rows.
+      # Memoized per (user, quest): ONE query per instance, however many
+      # deliverables resolve through it.
+      def index_count(user_id:, quest_id:)
+        @index_counts ||= {}
+        @index_counts[[user_id, quest_id]] ||= @conn[:quest_sources]
+                                               .join(:sources,
+                                                     Sequel[:sources][:id] => Sequel[:quest_sources][:source_id],
+                                                     Sequel[:sources][:user_id] => Sequel[:quest_sources][:user_id])
+                                               .where(Sequel[:quest_sources][:quest_id] => quest_id,
+                                                      Sequel[:quest_sources][:user_id] => user_id)
+                                               .count
+      end
+
+      # The manifest, fetched ONCE per phase (memoized): the reader's own
+      # `phase_id` read stays one per `SectionDrafts#call`, and the
+      # manifest's phase-by-id read rides THIS memo — never per deliverable.
+      def manifest_for(phase_id:)
+        @manifests ||= {}
+        @manifests[phase_id] ||= import_manifest(nil, phase_id: phase_id)
+      end
+
+      # The by-urn existence arm for imported ordinals beyond the count —
+      # the same lookup `bind` runs, consumed as a boolean (memoized per
+      # urn; the manifest's ordinals repeat across deliverables).
+      def urn_staged?(user_id:, urn:)
+        @urn_lookups ||= {}
+        @urn_lookups[[user_id, urn]] ||=
+          @conn[:sources].where(user_id: user_id, urn: urn).count.positive?
       end
     end
   end

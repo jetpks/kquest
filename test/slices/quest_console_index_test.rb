@@ -31,6 +31,11 @@ class QuestConsoleIndexTest < Minitest::Test
   # Minitest.after_run idiom of test/routing/builder_wiring_test.rb:20–38) —
   # never from inside one test, never at the reporter's dot-order mercy.
   RUN_RESULTS = []
+  # I70 `console-compose`: the additive composition markers' measured values
+  # (the state-build count behind ONE console GET; the Inventory constructions
+  # across two GETs in one process).
+  STATE_BUILDS = []
+  TABLE_INVENTORIES = []
 
   def after_teardown
     super
@@ -40,11 +45,19 @@ class QuestConsoleIndexTest < Minitest::Test
   Minitest.after_run do
     if !RUN_RESULTS.empty? && RUN_RESULTS.all?
       puts "CONSOLE_INDEX_OK rules=#{Kquest::Routing::StopRules::IDS.size}"
+      puts "STATE_ONCE_OK builds=#{STATE_BUILDS.first}" unless STATE_BUILDS.empty?
+      unless TABLE_INVENTORIES.empty?
+        puts "TABLE_CACHED_OK inventories=#{TABLE_INVENTORIES.first}"
+      end
       $stdout.flush
     end
   end
 
-  Owner = Struct.new(:id, :github_uid, :username, :name, :email, :avatar_url, keyword_init: true)
+  # I70 lint note: this file is CHANGED by the composition regressions, and the
+  # modern-Ruby lint gate refuses the Struct constructor by name over every
+  # changed file — the landed keyword_init Struct becomes its Data.define
+  # value (frozen, value-equal; the same keyword construction, the same reads).
+  Owner = Data.define(:id, :github_uid, :username, :name, :email, :avatar_url)
 
   def sign_in_as_owner
     row = conn[:users].where(id: @tenancy[:user_id]).first
@@ -337,5 +350,82 @@ class QuestConsoleIndexTest < Minitest::Test
     Process.stub(:spawn, ->(*_args) { flunk "the UI never spawns — the launcher owns worker boot" }) do
       console_get
     end
+  end
+
+  # ── I70 `console-compose` (AC4): the page composes ONCE ───────────────────
+
+  # A counting spy over `State.build` (the alias dance, restored on block
+  # exit — process-safe).
+  def with_state_build_spy(record)
+    klazz = Kquest::Routing::State
+    klazz.singleton_class.alias_method :__landed_build, :build
+    klazz.singleton_class.define_method(:build) do |*args, **kw, &block|
+      record[:builds] += 1
+      __landed_build(*args, **kw, &block)
+    end
+    yield
+  ensure
+    klazz.singleton_class.remove_method :build
+    klazz.singleton_class.alias_method :build, :__landed_build
+    klazz.singleton_class.remove_method :__landed_build
+  end
+
+  # A counting spy over `Inventory#initialize` — every construction counts,
+  # however it is reached (`new` or `cached`'s lazy memo).
+  def with_inventory_spy(record)
+    klazz = Kquest::Routing::Inventory
+    klazz.alias_method :__landed_initialize, :initialize
+    klazz.define_method(:initialize) do |*args, **kw, &block|
+      record[:constructions] += 1
+      __landed_initialize(*args, **kw, &block)
+    end
+    yield
+  ensure
+    klazz.remove_method :initialize
+    klazz.alias_method :initialize, :__landed_initialize
+    klazz.remove_method :__landed_initialize
+  end
+
+  def test_one_console_get_builds_the_routing_state_exactly_once
+    open_repair_session
+    # the transcript reader's L15 cap row (the panel's transcript renders too)
+    seed_listing_cap("briefing_transcript", 50)
+    record = {builds: 0}
+    status, _, body = with_state_build_spy(record) { console_get }
+    assert_equal 200, status
+    assert_equal 1, record[:builds],
+                 "ONE State.build per GET — the panel's preview derives from the page's OWN " \
+                 "build through the additive state: seam, never a second build"
+    props = parse_json(body)["props"]
+    refute_nil props["repair_preview"], "the open-session panel still renders"
+    STATE_BUILDS << record[:builds]
+  end
+
+  def test_the_printed_table_serves_the_shared_cached_inventory
+    # flush the per-process memo, then TWO GETs construct at most ONE Inventory
+    Kquest::Routing::Inventory.instance_variable_set(:@cached, nil)
+    record = {constructions: 0}
+    status_a, _, body_a = with_inventory_spy(record) { console_get }
+    status_b, _, body_b = with_inventory_spy(record) { console_get }
+    assert_equal 200, status_a
+    assert_equal 200, status_b
+    assert_equal 1, record[:constructions],
+                 "at most ONE Inventory per process across GETs — the cached instance serves both"
+    table = parse_json(body_a)["props"]["routing_table"]
+    assert_equal parse_json(body_b)["props"]["routing_table"], table
+    # the cached instance renders BYTE-IDENTICAL to a fresh derivation
+    assert_equal Kquest::Routing::Table.render(inventory: Kquest::Routing::Inventory.new), table
+    TABLE_INVENTORIES << record[:constructions]
+  end
+
+  def test_the_props_key_set_is_the_landed_set
+    status, _, body = console_get
+    assert_equal 200, status
+    assert_equal %w[alert_param briefing_url coverage current_user errors flash
+                    ladder_passes lifecycle menus mutes notice oauth_providers proposals
+                    quest reopen repair_preview routing_table session session_transcript
+                    sidebar_quests snapshot stop_rules stream_url view_url],
+                 parse_json(body)["props"].keys.sort,
+                 "the Inertia props KEYS are byte-compatible (no key added, none dropped)"
   end
 end
