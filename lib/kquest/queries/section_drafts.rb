@@ -50,8 +50,12 @@ module Kquest
         @conn = conn
       end
 
-      def call(quest_id:, user_id:, cap: ContractedOutline::OUTLINE_CAP)
-        outline = ContractedOutline.new(conn: @conn).call(quest_id: quest_id)
+      # I69 D5: the outline is INJECTED when the caller already built it (the
+      # draftable reader builds it once and passes it here — consumed, never
+      # re-derived). A nil injection builds it exactly as landed, at the
+      # outline's own cap. Every existing caller is unchanged.
+      def call(quest_id:, user_id:, cap: ContractedOutline::OUTLINE_CAP, outline: nil)
+        outline ||= ContractedOutline.new(conn: @conn).call(quest_id: quest_id)
         phase_id = @conn[:phases].where(quest_id: quest_id, kind: "synthesis")
                                  .order(Sequel.desc(:id)).get(:id)
         questions = @conn[:v_question].where(quest_id: quest_id)
