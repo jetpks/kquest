@@ -28,6 +28,15 @@
 # any kept file loses an assertion call.
 require "ripper"
 
+# D11 (I69): the audit's BEFORE side is PINNED — the audited set and the BEFORE sources
+# read AUDIT_BASE_SHA (a REQUIRED env: the run aborts without it), never the moving HEAD
+# (the I68-R9 law; the rehearsal's head-pins gate caught this file reading HEAD at
+# :135/:158). The LEDGER below stays HEAD-relative ON PURPOSE: it derives the working
+# tree's own uncommitted delta — the same scope the frozen gate cross-checks.
+AUDIT_BASE_SHA = ENV.fetch("AUDIT_BASE_SHA") do
+  abort "AUDIT_BASE_SHA is REQUIRED — the audit's base is pinned (D11), never the moving HEAD"
+end
+
 AUDIT_DIR = File.expand_path(__dir__)       # test/routing
 TEST_ROOT = File.expand_path("..", AUDIT_DIR) # test/
 ROOT = File.expand_path("..", TEST_ROOT)    # the repo root
@@ -131,8 +140,8 @@ module StrengthCensus
   end
 end
 
-# ── the audited set: EVERY .rb under test/, at HEAD (the base) and in the working tree ──────
-base_files = `git ls-tree -r HEAD --name-only test/`.lines.map(&:strip).select { |p| p.end_with?(".rb") }
+# ── the audited set: EVERY .rb under test/, at the PINNED base and in the working tree ──────
+base_files = `git ls-tree -r #{AUDIT_BASE_SHA} --name-only test/`.lines.map(&:strip).select { |p| p.end_with?(".rb") }
 tip_files = Dir.glob(File.join(TEST_ROOT, "**", "*.rb")).map { |f| f.sub("#{ROOT}/", "") }.sort
 all_files = (base_files + tip_files).uniq.sort
 
@@ -155,7 +164,7 @@ def declarations(sources)
   counts
 end
 
-base_sources = base_files.to_h { |p| [p, `git show HEAD:#{p} 2>/dev/null`] }
+base_sources = base_files.to_h { |p| [p, `git show #{AUDIT_BASE_SHA}:#{p} 2>/dev/null`] }
 tip_sources = all_files.to_h { |p| [p, File.file?(File.join(ROOT, p)) ? File.read(File.join(ROOT, p)) : nil] }
 base_perf = read_perf(PERF_BEFORE)
 tip_perf = read_perf(PERF_AFTER)
@@ -202,11 +211,13 @@ all_files.each do |path|
   if t_dyn_after.positive? && tip # the interpolated generators: Minitest's own count
     measured = StrengthCensus.minitest_test_count(path)
     t_after = measured if measured.positive?
-  end
-  if t_dyn_before.positive? && base && File.file?(File.join(ROOT, path))
-    # the BASE side cannot load (the base code is gone), so its interpolated generators are
-    # counted per occurrence — a documented FLOOR, never an understatement of the deletions
-    nil
+    # D11/I69: the BASE sources are PINNED (AUDIT_BASE_SHA) and reachable — so when a
+    # file is byte-identical at the pinned base, the SAME Minitest count answers BOTH
+    # sides (an unchanged file cannot have two test counts; the old occurrence-floor
+    # reading made the census pin read 10 -> 14 over an untouched file). Where the file
+    # CHANGED, the base side keeps the documented floor (per-occurrence), which can
+    # only over-count the base — never under-count a deletion.
+    t_before = t_after if base && base == tip
   end
   lost_rows << "#{path} #{a_before}->#{a_after}" if tip && base && a_after < a_before
   table << format("%s | %d | %d | %d | %d | %s | %.3f | %.3f",
