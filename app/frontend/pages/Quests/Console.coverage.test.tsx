@@ -99,6 +99,10 @@ const base: ConsoleProps = {
   menus: [],
   alert_param: null,
   ladder_passes: { rows: [], requested: 0, cap: 50, existed: 0 },
+  // I68 AC15: the printed table rides as served (the page renders it, never re-derives).
+  routing_table: `@ Kquest::Routing — the routing rules (2 rules, 2 families, 2 exit labels)
+1         pause      paused            pause-and-present       briefing-init         budget_exhausted        budget-pause@briefing-init
+2         mint       settle            settle-repeat           settle                 phase_complete          repeat@settle`,
   stop_rules: [],
   reopen: { theta: 'balanced', kind: 'settle' },
   lifecycle: { rows: [], requested: 0, cap: 50, existed: 0 },

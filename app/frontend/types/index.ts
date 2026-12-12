@@ -150,6 +150,13 @@ export type StopRuleRow = {
   operator: string
   action: string
   config_key: string
+  // The quest's EFFECTIVE values (I68 `router-cutover` AC15): the ONE
+  // builder's State at the latest boundary phase — value/threshold ride as
+  // the landed fixed-point strings (numeric columns; null = the 0 = OFF
+  // budget line's threshold), mode is the landed precedence's mode.
+  value: string | null
+  threshold: string | null
+  mode: string | null
 }
 export type MuteRow = { key: string; text_value: string | null; provenance: string }
 // `sessions.purpose` — the DOOR that opened the session, and therefore the
@@ -248,6 +255,10 @@ export type ConsoleProps = {
   menus: MenuRow[]
   alert_param?: string | null
   ladder_passes: CappedListing<LadderPassRow>
+  // THE PRINTED TABLE (I68 D11): the routing law AS CODE, served through the
+  // SAME renderer `rake routing:table` runs — ordinal order is the listing's
+  // ordering; the page renders it with an ordering and a cap (BRIEF §6 L17).
+  routing_table: string
   stop_rules: StopRuleRow[]
   // The re-open door's server props (I47): the quest's θ and the work kind
   // its BAND mints — OperatorWrite.reopen_kind_for reads the one band table,
