@@ -16,7 +16,7 @@ require_relative "never_raw"
 # frozen fixture files are the BYTE SOURCE — this rig parses them at runtime
 # and never carries a copied text.
 module ToolRig
-  FIXTURES_DIR = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures", __dir__)
+  FIXTURES_DIR = File.expand_path("../../lib/kquest/tools/fixtures", __dir__)
 
   # The never-raw law rides EVERY ToolRig rig (I15 G1): this include makes
   # the teardown sweep + the raw-class predicate available suite-wide.
@@ -35,7 +35,12 @@ module ToolRig
     # sweep predates — clear them (reverse-FK) before the shared cleanup.
     if @user_id
       conn[:report_citations].where(user_id: @user_id).delete
+      # I61 `section-drafts` (R7): a draft row carries NO delete action on
+      # created_session_id/bound_version_id, so it must go before the first
+      # report_versions/sessions delete it would block.
+      conn[:section_drafts].where(user_id: @user_id).delete
       conn[:report_versions].where(user_id: @user_id).delete
+      conn[:report_baselines].where(user_id: @user_id).delete # I55 `frozen-artifact`: the promise
       conn[:evidence_edges].where(user_id: @user_id).delete
       conn[:evidence].where(user_id: @user_id).delete
       conn[:claim_derivations].where(user_id: @user_id).delete

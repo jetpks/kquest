@@ -33,7 +33,12 @@ module Kquest
       end
 
       def map(quest_id:)
-        chapters = @conn[:chapters].where(quest_id: quest_id).order(:position).to_a
+        # EXCL (§S2 row 8): a staged chapter has no needs and no claims, so
+        # rendering it as an empty chapter would claim scope. The rollups,
+        # the needs and the links are all bounded by this listing, so one
+        # exclusion here fixes the chapter list and every number beside it.
+        chapters = @conn[:chapters].where(quest_id: quest_id).exclude(state: "proposed")
+                          .order(:position).to_a
         rollups = rollups(quest_id)
         needs = on_path_needs(quest_id)
         open_total = @conn[:frontier_entries].where(quest_id: quest_id, state: "open").count
@@ -105,23 +110,32 @@ module Kquest
                                                    has_terminal: r[:has_terminal], path_closed: r[:path_closed]} } }
       end
 
-      # Open needs by the chapter they are filed beside, in mass order (the
-      # v_frontier_open order) — the same row shape the inspector's listing
-      # carries, so the page renders one entry type.
+      # Open questions by the chapter their BRANCH stands beside, in mass order
+      # (the v_frontier_open order) — the same row shape the inspector's
+      # listing carries, so the page renders one entry type. Read from
+      # `v_question` (I48 `question-tree`): a chapter's WHOLE TREE, so a
+      # descent appears under its branch's root's chapter with its own alias,
+      # parent and stance — derived by the walk, never a stored chapter copy.
       def on_path_needs(quest_id)
-        rows = @conn[:v_frontier_open]
-                 .where(Sequel[:v_frontier_open][:quest_id] => quest_id)
-                 .join(:frontier_entries, id: :entry_id)
-                 .where { Sequel[:frontier_entries][:chapter_id] !~ nil }
-                 .select(Sequel[:v_frontier_open][:entry_id], Sequel[:v_frontier_open][:claim_seq],
-                         Sequel[:v_frontier_open][:need], Sequel[:v_frontier_open][:uncertainty],
-                         Sequel[:v_frontier_open][:relevance], Sequel[:v_frontier_open][:mass],
-                         Sequel[:frontier_entries][:chapter_id], Sequel[:frontier_entries][:chapter_set_by],
-                         Sequel[:frontier_entries][:chapter_reason])
-                 .order(Sequel.desc(:mass), :entry_id)
+        vq = Sequel[:v_question]
+        rows = @conn[:v_question]
+                 .where(vq[:quest_id] => quest_id, vq[:state] => "open")
+                 .exclude(vq[:root_chapter_id] => nil)
+                 .select(vq[:id].as(:entry_id), vq[:question_seq], vq[:claim_seq], vq[:parent_seq],
+                         vq[:expansion_kind], vq[:depth], vq[:need], vq[:uncertainty],
+                         vq[:relevance], vq[:mass], vq[:root_chapter_id],
+                         vq[:root_chapter_id].as(:chapter_id),
+                         vq[:root_chapter_position], vq[:root_chapter_title],
+                         vq[:chapter_set_by], vq[:chapter_reason])
+                 .order(Sequel.desc(vq[:mass]), vq[:question_seq])
                  .to_a
         rows.group_by { |r| r[:chapter_id] }
-            .transform_values { |rs| rs.map { |r| r.slice(:entry_id, :claim_seq, :need, :uncertainty, :relevance, :mass, :chapter_set_by, :chapter_reason) } }
+            .transform_values do |rs|
+              rs.map { |r| r.slice(:entry_id, :question_seq, :claim_seq, :parent_seq, :expansion_kind,
+                                    :depth, :need, :uncertainty, :relevance, :mass,
+                                    :root_chapter_id, :root_chapter_position, :root_chapter_title,
+                                    :chapter_set_by, :chapter_reason) }
+            end
       end
     end
   end

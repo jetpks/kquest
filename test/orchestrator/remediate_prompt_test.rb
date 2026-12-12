@@ -104,7 +104,7 @@ class RemediatePromptTest < Minitest::Test
     text = instructions_for(remediate_phase)
 
     preamble_at = text.index("TASK: THE SYSTEM (every work phase carries this preamble")
-    task_at = text.index("REMEDIATE — the boundary's three-zeros sweep refused the previous phase")
+    task_at = text.index("REMEDIATE — the boundary's zeros sweep refused the previous phase")
     status_at = text.index("STATUS: claims=")
     violations_at = text.index("VIOLATIONS (the three zeros this round must clear")
     refute_nil preamble_at

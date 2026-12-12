@@ -27,6 +27,23 @@ class QuestConsoleIndexTest < Minitest::Test
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
+  # The gate marker prints ONLY from a fully green run of THIS FILE (the
+  # Minitest.after_run idiom of test/routing/builder_wiring_test.rb:20–38) —
+  # never from inside one test, never at the reporter's dot-order mercy.
+  RUN_RESULTS = []
+
+  def after_teardown
+    super
+    RUN_RESULTS << failures.empty?
+  end
+
+  Minitest.after_run do
+    if !RUN_RESULTS.empty? && RUN_RESULTS.all?
+      puts "CONSOLE_INDEX_OK rules=#{Kquest::Routing::StopRules::IDS.size}"
+      $stdout.flush
+    end
+  end
+
   Owner = Struct.new(:id, :github_uid, :username, :name, :email, :avatar_url, keyword_init: true)
 
   def sign_in_as_owner
@@ -70,7 +87,7 @@ class QuestConsoleIndexTest < Minitest::Test
     assert_nil props["session"], "no open operator session day one"
     assert_kind_of Array, props["menus"]
     assert_kind_of Array, props["stop_rules"], "the crossed stop_rules rows are echoed"
-    refute_empty props["stop_rules"], "the 19 seeded stop_rules rows are the menus' evidence"
+    refute_empty props["stop_rules"], "the 19 RUBY stop_rules rows are the menus' evidence (I68: the retired table's rows as code)"
     assert props["ladder_passes"].key?("rows"), "the ladder evidence is a capped listing"
     # The snapshot rail (2026-11-27 UI revamp): the console's derived signals
     # load from server truth — the L10 budget derivations + the knowledge
@@ -99,6 +116,71 @@ class QuestConsoleIndexTest < Minitest::Test
       assert snapshot["phase"].key?("session_started_at"),
              "the session clock rides the snapshot (the rail's started/elapsed)"
     end
+  end
+
+  # ── I68 `router-cutover` (AC15): the surface reads the RUBY law ──────────
+
+  # The action's rendering law for a routing number (the test recomputes
+  # the expected text from the State's value — nil stays nil, a BigDecimal
+  # rides as the landed fixed-point string, anything else as to_s).
+  def rendered_number(v)
+    return nil if v.nil?
+
+    v.is_a?(BigDecimal) ? v.to_s("F") : v.to_s
+  end
+
+  def test_the_stop_rules_are_the_ruby_rows_with_the_quest_effective_values
+    # The State's metric VALUES include clock-anchored ones (the phase
+    # clocks, the unattended window — SR-05/06/07/19), so the request's
+    # build and the test-side build read ONE frozen clock: two builds a
+    # second apart would disagree about seconds, not about the law.
+    frozen = Time.at(1_800_000_000)
+    Time.stub(:now, frozen) do
+      verify_ruby_stop_rules_served
+    end
+  end
+
+  def verify_ruby_stop_rules_served
+    status, _, body = console_get
+    assert_equal 200, status
+    rows = parse_json(body)["props"]["stop_rules"]
+    # THE RUBY ROWS: the served ids ARE StopRules::IDS in rule order — the
+    # retired table's rows as code, never a second copy.
+    assert_equal Kquest::Routing::StopRules::IDS, rows.map { |r| r["rule_id"] }
+    # The CONSTANT defaults ride as the landed fixed-point strings.
+    Kquest::Routing::StopRules::ROWS.zip(rows).each do |row, served|
+      assert_equal row.default.to_s("F"), served["default"], row.rule_id
+      assert_equal row.operator, served["operator"], row.rule_id
+      assert_equal row.config_key, served["config_key"], row.rule_id
+      assert_equal row.action, served["action"], row.rule_id
+    end
+    # The quest's EFFECTIVE values — value/threshold/mode per rule — come
+    # from the ONE builder's State at the latest boundary phase (here: the
+    # fixture quest's briefing-init boundary, phase-less).
+    quest_row = conn[:quests].where(id: @tenancy[:quest_id]).first
+    state = Kquest::Routing::State.build(conn: conn, quest: quest_row, phase: nil)
+    by_id = state.stop_rules.to_h { |sr| [sr.rule_id, sr] }
+    rows.each do |served|
+      sr = by_id.fetch(served["rule_id"])
+      [sr.value, sr.threshold, sr.mode].zip(%w[value threshold mode]).each do |want, key|
+        got = rendered_number(want)
+        if got.nil?
+          assert_nil served[key], served["rule_id"]
+        else
+          assert_equal got, served[key], served["rule_id"]
+        end
+      end
+    end
+  end
+
+  def test_the_printed_routing_table_is_the_renderers_output
+    status, _, body = console_get
+    assert_equal 200, status
+    table = parse_json(body)["props"]["routing_table"]
+    # THE PRINTED TABLE (I68 D11): byte-for-byte the renderer the rake task
+    # runs — never a second copy of the law on the page.
+    assert_equal Kquest::Routing::Table.render, table
+    assert_match(/\A# Kquest::Routing — the routing rules \(\d+ rules/, table)
   end
 
   def test_active_quest_derives_no_menus_the_live_view_plus_the_pause_button
@@ -213,7 +295,8 @@ class QuestConsoleIndexTest < Minitest::Test
   def open_repair_session
     quest = conn[:quests].where(id: @tenancy[:quest_id]).first
     Kquest::Ui::OperatorWrite.open_session!(
-      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest
+      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest,
+      purpose: "operator_write"
     )
   end
 

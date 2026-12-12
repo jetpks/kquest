@@ -4,7 +4,7 @@ module Kquest
   module Tools
     # The ONE source of every frozen refusal text and canonical call (I14
     # Part 2): the frozen fixture files under
-    # design/I05-tool-surface/artifacts/fixtures/ are PARSED AT RUNTIME — no
+    # lib/kquest/tools/fixtures/ are PARSED AT RUNTIME — no
     # refusal text, canonical call, or canonical answer shape is copied into
     # any tool, query object, or test (copies drift; the fixtures are the
     # byte source of record). `check-fixtures.sh` parses the same strict
@@ -34,14 +34,19 @@ module Kquest
     # (26 tools / 65 refusal sections + 1 answer segment) parses 1:1 with
     # check-fixtures.sh.
     module Texts
-      FIXTURES_DIR = File.expand_path("../../../design/I05-tool-surface/artifacts/fixtures", __dir__)
+      FIXTURES_DIR = File.expand_path("fixtures", __dir__)
 
       module_function
 
-      # The ordered 28-name inventory (I05 §2's `tools` block verbatim — the
-      # census order; the domain split opened the list with the three write
-      # names; I05 DR-16 added `frontier_list` and I05 DR-17 `chapter_build`
-    # beside their families).
+      # The ordered 32-name inventory (I05 §2's `tools` block, the census
+      # order; the domain split opened the list with the three write names;
+      # I05 DR-16 added `frontier_list` and I05 DR-17 `chapter_build` beside
+      # their families). I50 `proposal-unit` removed `topic_questions` (it
+      # never had a fixture — its canonical call was in-code) and added the
+      # three proposal verbs beside the report pair: `propose` (the agent's
+      # staging verb), `dispose` and `edit` (the operator's). I64
+      # `section-review` added `section_review` beside the report pair (the
+      # arc's one tool — the accept ladder's verifier verb).
       TOOL_NAMES = %w[
         claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
         frontier_file frontier_list
@@ -50,7 +55,8 @@ module Kquest
         source_read source_grep source_list
         web_search web_fetch
         retrieve
-        report_draft report_bind
+        report_draft report_bind section_review
+        propose dispose edit
         harness quest_status subagent_spawn subagent_status
       ].freeze
 

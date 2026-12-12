@@ -13,7 +13,7 @@ class CoercionTest < Minitest::Test
 
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/claim_add.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/claim_add.md", __dir__)
 
   def setup
     mint
@@ -68,18 +68,26 @@ class CoercionTest < Minitest::Test
     end
   end
 
-  # T5: plain-string edge value refused (no coercion of non-JSON strings)
-  def test_T5_plain_string_edge_refused
+  # T5 AMENDED by I60 (§3.5; the operator's principle — accept the natural
+  # shape): a bare claim alias COERCES to the one-element array (the
+  # supports:string→array note names it); a non-ref string keeps the frozen
+  # FUSED-SHAPE refusal.
+  def test_T5_bare_alias_coerces_and_a_non_ref_string_still_refuses
     claim = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id, seq: 1,
                                         text: "a claim")
     source = mint_source(snapshot: "a fixture snapshot line for T5\n")
     mint_receipts(source, [[0, source[:text].bytesize]])
+    answer = execute_tool(@evidence_add, src: "C1",
+                          byte_start: 0, byte_end: source[:text].bytesize - 1, reading: "r",
+                          supports: "K1")
+    assert_includes answer, "supports K1", "the bare alias wires (D8)"
+    assert_includes answer, "coerced supports:string→array"
     produced = assert_raises(Kquest::Engine::Error) do
       execute_tool(@evidence_add, src: "C1",
-                   byte_start: 0, byte_end: source[:text].bytesize - 1, reading: "r",
-                   supports: "K1")
+                   byte_start: 0, byte_end: source[:text].bytesize - 1, reading: "r2",
+                   supports: "not a ref")
     end
-    assert_equal "FUSED-SHAPE", produced.error_class
+    assert_equal "FUSED-SHAPE", produced.error_class, "a non-ref string keeps the frozen refusal"
   end
 
   # T6: a JSON-looking string-RULE value is stored verbatim (never coerced —

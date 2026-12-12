@@ -39,6 +39,11 @@ module Kquest
         def session_live?(session_id) = @set.include?(session_id)
       end
 
+      # The closed four-value vocabulary (`ck_sessions_purpose`), read here so
+      # a caller learns the law at the gate rather than from a raw CHECK
+      # violation (the `driver` check in #launch is the shape).
+      PURPOSES = %w[phase briefing repair operator_write].freeze
+
       # Day-one liveness: the IN-PROCESS registry of live session ids — shared
       # across supervisor instances (one process, one registry); the ENTRY 4
       # worker-registry hosting is its successor via the `liveness:` port.
@@ -59,10 +64,22 @@ module Kquest
       # The gate transaction takes the quests row FOR UPDATE FIRST (the row
       # lock serializes racing launches), then the liveness check + the
       # insert. Returns the new session id.
-      def launch(user_id:, quest_id:, phase_id:, mode:, driver:, model:)
+      #
+      # `purpose:` is REQUIRED (I51 `briefing-pen`, note §2.10): the DOOR that
+      # opens the session names the contract that serves it, so a door added
+      # later cannot compile without saying what it is. The pairing CHECK
+      # (`ck_sessions_purpose_driver`) makes the old status-keyed inference
+      # unrepresentable in the row itself — an operator session can never read
+      # `phase`, so `PhaseRunner` never has to guess one from `quests.state`.
+      def launch(user_id:, quest_id:, phase_id:, mode:, driver:, model:, purpose:)
         raise Error, "driver #{driver.inspect} is not a launch mode (sessions.driver is " \
                      "'orchestrator' | 'operator' — L13: identical tools/constraints/audit)" \
           unless %w[orchestrator operator].include?(driver)
+        unless PURPOSES.include?(purpose.to_s)
+          raise Error, "purpose #{purpose.inspect} is not a contract (sessions.purpose is " \
+                       "'phase' | 'briefing' | 'repair' | 'operator_write' — the door that " \
+                       "opens the session names it)"
+        end
 
         session_id = nil
         @conn.transaction do
@@ -73,7 +90,7 @@ module Kquest
           end
           session_id = @conn[:sessions].insert(
             user_id: user_id, quest_id: quest_id, phase_id: phase_id,
-            mode: mode, driver: driver, model: model
+            mode: mode, driver: driver, model: model, purpose: purpose.to_s
           )
           @liveness.claim_session!(session_id)
         end

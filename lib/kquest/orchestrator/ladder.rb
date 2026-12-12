@@ -153,12 +153,18 @@ module Kquest
         set_tool_config("tools.claim_embedding_model", PipelineFixtures::MINILM_MODEL_ID)
 
         user_id = conn[:users].insert(handle: "gh-#{SecureRandom.hex(6)}",
-                                      github_uid: SecureRandom.uuid,
+                                      github_uid: Kquest::Identity.uuid_v7,
                                       username: "u#{SecureRandom.hex(6)}",
                                       name: "Ladder Fixture", created_at: Time.now)
-        quest_id = conn[:quests].insert(user_id: user_id, topic: web_topic || "ladder fixture topic",
-                                        web_call_budget: 16, token_budget: 1_000_000,
-                                        spend_budget_usd: 1.0)
+        # The probe's quest needs a NAME (I52 `report-identity` §S6.2): a quest
+        # without a handle cannot address the report the probe drafts.
+        quest_id = Kquest::Identity.with_minted_handle(conn, relation: :quests,
+                                                             type: :quest) do |handle|
+          conn[:quests].insert(user_id: user_id, topic: web_topic || "ladder fixture topic",
+                               handle: handle,
+                               web_call_budget: 16, token_budget: 1_000_000,
+                               spend_budget_usd: 1.0)
+        end
         # The probe drafts + binds a report — `report_versions` ' composite FK
         # (synthesis_phase_id, quest_id, synthesis_phase_kind) → phases(id,
         # quest_id, kind) with the landed 'synthesis' default — so the probe's
@@ -166,6 +172,30 @@ module Kquest
         # (evidence_add) and keep the decompose kind.
         phase_kind = corpus ? "decompose" : "synthesis"
         phase_id = conn[:phases].insert(user_id: user_id, quest_id: quest_id, kind: phase_kind)
+        # I61 `section-drafts`: rung 4 drafts by ADDRESS ("1" — the chapter's
+        # position is its address, R1) and only deliverables bind — so the
+        # probe quest mints CHAPTER 1 (a chapter IS a root question — L26;
+        # D2). The corpus rungs never draft a report and keep the base shape.
+        ch1 = conn[:chapters].insert(user_id: user_id, quest_id: quest_id, position: 1,
+                                     title: "the probe's scope") if phase_kind == "synthesis"
+        # I65 §S2.5 §G6 re-aim: the bind's set is the ACCEPTED set only — the
+        # probe rig plants the loop's ACCEPTED section (a direct accepted_at
+        # plant, R6's write) beside the chapter; the scripted report_bind
+        # binds it (the drafted chapter-keyed row the script writes never
+        # binds — it stays on the frontier), and its [^1] resolves against the
+        # source the scripted fetch stages.
+        if phase_kind == "synthesis"
+          need_id = conn[:frontier_entries].insert(
+            user_id: user_id, quest_id: quest_id, need: "the probe's accepted question",
+            uncertainty: 3, relevance: 3, state: "open",
+            spawned_by_phase_id: phase_id, chapter_id: ch1,
+            chapter_set_by: "model", chapter_reason: "the probe's section"
+          )
+          conn[:section_drafts].insert(user_id: user_id, quest_id: quest_id,
+                                       section_question_id: need_id,
+                                       deliverable: "The mechanism's gear train models the lunar cycle. [^1]",
+                                       revision: 1, accepted_at: Time.now)
+        end
         sources = []
         if corpus
           sources << OrchestratorFixtures.mint_source(
@@ -207,7 +237,8 @@ module Kquest
         session_id = supervisor.launch(user_id: rig[:user_id], quest_id: rig[:quest_id],
                                        phase_id: rig[:phase_id], mode: "autonomous",
                                        driver: "orchestrator",
-                                       model: rig[:provider_row][:model_id])
+                                       model: rig[:provider_row][:model_id],
+                                       purpose: "phase")
         # The corpus rungs' fixture source is SERVED to the quest before the
         # scripted work (the substrate-row mint — the serve_receipts rows the
         # citation guard demands; web_fetch renders no snapshot bytes, so a
@@ -259,8 +290,13 @@ module Kquest
 
       # The day-one registered surface (the operator profile's tools minus
       # the subagent pair the rungs never spawn).
+      # I50 `proposal-unit` adds `propose` (§S8.2) — this list is NOT the
+      # phase runner's (it lacks frontier_file, frontier_list and
+      # chapter_build, by the rungs' own landed choice); `dispose`/`edit`
+      # ride neither.
       OPERATOR_SURFACE = %w[
         claim_add evidence_add claim_set node_get edge_add frontier_add frontier_close
+        propose
         status search list paths mass neighbors
         source_read source_grep source_list
         web_search web_fetch
@@ -286,9 +322,9 @@ module Kquest
 
         zeros = Kquest::Queries::StatusSnapshot.new(conn: conn)
                     .status_fields(user_id: rig_user(quest_id), quest_id: quest_id)
-        raise GateFailure, "GRAPH_INVALID shape at the boundary (the three zeros)" if
+        raise GateFailure, "GRAPH_INVALID shape at the boundary (the zeros)" if
           zeros[:bare_claims].positive? || zeros[:unreferenced].positive? ||
-          zeros[:dual_arm_claims].positive?
+          zeros[:dual_arm_claims].positive? || zeros[:under_parented].positive?
 
         peak = @evidence.fetch(session_id).fetch(:transcript_bytes)
         window = conn[:llm_providers].where(name: "ladder-provider").get(:context_window)
@@ -331,7 +367,7 @@ module Kquest
         evidence_ref = "rung=#{rung} session=#{session_id} quest=#{quest_id} " \
                        "turns=#{@evidence.dig(session_id, :turns)} " \
                        "transcript_bytes=#{@evidence.dig(session_id, :transcript_bytes)}"
-        conn[:ladder_passes].insert(id: SecureRandom.uuid,
+        conn[:ladder_passes].insert(id: Kquest::Identity.uuid_v7,
                                     model: model, rung: rung, serving_stack: "in-process mock wires",
                                     passed_at: Time.now, evidence_ref: evidence_ref,
                                     passed_by: @passed_by)
@@ -387,9 +423,9 @@ module Kquest
                                                     supports_new: [{"text": "the Antikythera gear " \
                                                                             "train models the lunar cycle"}]}}]},
         {type: :tool_use, tool_calls: [{id: "ladder-4", name: "report_draft",
-                                        arguments: {section: "Findings",
-                                                    body: "The mechanism's gear train models the " \
-                                                          "lunar cycle. [^1]"}}]},
+                                        arguments: {section: "1",
+                                                    deliverable: "The mechanism's gear train models the " \
+                                                                  "lunar cycle. [^1]"}}]},
         {type: :tool_use, tool_calls: [{id: "ladder-5", name: "report_bind", arguments: {}}]},
         {type: :text, content: "the probe rung's scripted work is complete"}
       ].freeze

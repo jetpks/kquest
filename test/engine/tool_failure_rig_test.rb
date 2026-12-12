@@ -226,11 +226,17 @@ class ToolFailureRigTest < Minitest::Test
 
   def test_the_routes_table_covers_every_frozen_tool_but_harness
     routes = Kquest::Engine::ToolHarness::TOOL_FAILURE_ROUTES
-    assert_equal (Kquest::Tools::Texts.tool_names - %w[harness frontier_file frontier_list chapter_build]).sort,
+    # I50 `proposal-unit`: the three proposal verbs join the DEFAULT route
+    # (the engine table stays frozen — no new route string), so the census name
+    # set minus the frozen exclusions is unchanged at 24.
+    # I64 section-review re-aim: `section_review` joins the DEFAULT route too
+    # (I50's precedent — the engine table stays frozen).
+    rotated = %w[harness frontier_file frontier_list chapter_build propose dispose edit section_review]
+    assert_equal (Kquest::Tools::Texts.tool_names - rotated).sort,
                  routes.keys.sort,
                  "EXACTLY the frozen tool names (every tool_names member except harness; " \
-                 "frontier_file (I19), frontier_list (I05 DR-16) and chapter_build (I05 DR-17) ride the DEFAULT route — " \
-                 "the engine table is frozen)"
+                 "frontier_file (I19), frontier_list (I05 DR-16), chapter_build (I05 DR-17) " \
+                 "and the I50 proposal verbs ride the DEFAULT route — the engine table is frozen)"
     routes.each_value do |route|
       assert_instance_of String, route
       refute_empty route

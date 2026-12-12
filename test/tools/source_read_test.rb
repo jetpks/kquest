@@ -8,7 +8,7 @@ require_relative "../support/tool_rig"
 class SourceReadTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/source_read.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/source_read.md", __dir__)
 
   CHUNKS = 12
 
@@ -61,14 +61,23 @@ class SourceReadTest < Minitest::Test
     assert_equal 3, full.scan(/^chunk \h{8}-\h{4}/).size, "the window truncates at the source's last chunk"
   end
 
+  # I60 D14: the refusal carries the source's first REAL chunk ids (the ids
+  # are in hand at refusal time — the model copies one instead of guessing).
+  def first_chunks_cell(chunks)
+    rows = chunks.first(3).map { |id| conn[:chunks].where(id: id).first }
+    rows.map { |c| "#{c[:id]} (bytes [#{c[:byte_start]},#{c[:byte_end]}))" }.join(", ")
+  end
+
   def test_mismatched_chunk_owner_refusal_byte_matched
     absent = SecureRandom.uuid
     assert_refusal("source_read", "mismatched-chunk-owner",
                    slots: {id: "chunk #{absent}",
                            count: "(#{CHUNKS} chunks)",
                            src: @source[:urn],
-                           owner: @tool.send(:chunk_owner, absent)},
-                   planted: ["is not a chunk of", "no chunk row owns this id"]) do
+                           owner: @tool.send(:chunk_owner, absent),
+                           first_chunks: first_chunks_cell(@chunks)},
+                   planted: ["is not a chunk of", "no chunk row owns this id",
+                             "#{@chunks[0]} (bytes"]) do
       execute_tool(@tool, src: "C1", chunk: absent)
     end
   end
@@ -129,7 +138,7 @@ class SourceReadTest < Minitest::Test
   def test_non_sliced_read_refusal_byte_matched_hard_mode
     big = "x" * 9000
     big_source = mint_source(snapshot: big) # C2
-    mint_chunks(big_source, [[0, big.bytesize]]) # one huge chunk
+    big_chunks = mint_chunks(big_source, [[0, big.bytesize]]) # one huge chunk
     conn[:engine_config].insert_conflict(constraint: :engine_config_pkey).insert(
       key: "engine.read_slice_cap_chars", value: 8000, mode: "hard",
       provenance: "test-minted hard line (I05 DR-04 ruling A)"
@@ -137,7 +146,8 @@ class SourceReadTest < Minitest::Test
     cfg = Kquest::Engine.config(conn)
     tool = build_tool("source_read", config: cfg)
     assert_refusal("source_read", "non-sliced-read",
-                   slots: {src: big_source[:urn], cap_seg: "cap 8000 chars/read"},
+                   slots: {src: big_source[:urn], cap_seg: "cap 8000 chars/read",
+                           first_chunks: first_chunks_cell(big_chunks)},
                    planted: [big_source[:urn]]) do
       execute_tool(tool, src: "C2")
     end

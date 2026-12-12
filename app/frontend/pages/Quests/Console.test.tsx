@@ -84,10 +84,16 @@ const base: ConsoleProps = {
              evidence_ref: 'rung=full', passed_by: 'the rig' }],
     requested: 1, cap: 50, existed: 1,
   },
+  // I68 AC15: the printed table rides as served (the page renders it, never
+  // re-derives); the stop rule carries its quest-EFFECTIVE value/threshold/mode.
+  routing_table: `@ Kquest::Routing — the routing rules (2 rules, 2 families, 2 exit labels)
+1         pause      paused            pause-and-present       briefing-init         budget_exhausted        budget-pause@briefing-init
+2         mint       settle            settle-repeat           settle                 phase_complete          repeat@settle`,
   stop_rules: [{ rule_id: 'SR-16', scope: 'quest', metric: 'transcript', default: '450000.0',
                  operator: '>=', action: 'pause-and-present',
-                 config_key: 'engine.transcript_ceiling_hard_bytes' }],
-  reopen: { mode: 'report', kind: 'settle' },
+                 config_key: 'engine.transcript_ceiling_hard_bytes',
+                 value: '410000', threshold: '450000.0', mode: 'hard' }],
+  reopen: { theta: 'balanced', kind: 'settle' },
   lifecycle: {
     rows: [{ id: 'e1', from_state: 'active', to_state: 'paused', actor: 'orchestrator',
              occurred_at: '', note: 'PROCESS_STOP: SR-16 …' }],

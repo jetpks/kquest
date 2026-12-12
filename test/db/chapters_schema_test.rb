@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 
 # The skeleton tables (stage 1 step (2); migration 20261202040000_add_chapters):
 # chapters, chapter_claims, frontier_entries.chapter_id. The house laws under
@@ -23,7 +24,7 @@ class ChaptersSchemaTest < Minitest::Test
   end
 
   def second_quest
-    @second_quest ||= conn[:quests].insert(user_id: @user_id, topic: "another quest",
+    @second_quest ||= conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "another quest",
                                             web_call_budget: 16, token_budget: 1_000_000,
                                             spend_budget_usd: 1.0)
   end
@@ -47,6 +48,11 @@ class ChaptersSchemaTest < Minitest::Test
     assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { chapter(state: "done") } }
     chapter(position: 1, state: "further_work")
     chapter(position: 2, state: "retired")
+    # I50 `proposal-unit`: `proposed` joins the vocabulary (a staged root is
+    # a real row — §S1.2.1). The list only ever WIDENS.
+    chapter(position: 3, state: "proposed")
+    assert_equal %w[further_work retired proposed],
+                 conn[:chapters].where(quest_id: @quest_id).order(:position).select_map(:state)
   end
 
   def test_title_must_be_non_blank

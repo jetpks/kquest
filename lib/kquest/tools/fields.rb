@@ -35,9 +35,9 @@ module Kquest
         "source_grep"    => %w[src pattern ignore_case context].freeze,
         "source_list"    => %w[after].freeze,
         "web_search"     => %w[query max_results].freeze,
-        "web_fetch"      => %w[url save].freeze,
+        "web_fetch"      => %w[url result save].freeze,
         "retrieve"       => %w[query kinds limit quest model].freeze,
-        "report_draft"   => %w[version section body].freeze,
+        "report_draft"   => %w[version section deliverable working].freeze,
         "report_bind"    => %w[version].freeze,
         "quest_status"   => [].freeze,
         "status"         => [].freeze,
@@ -67,6 +67,18 @@ module Kquest
       }.freeze
 
       module_function
+
+      # A section's WORKING CONTAINER reference (I61 `section-drafts` R9/D13):
+      # the `working:` / `container:` / `section_drafts` prefixes,
+      # case-insensitive, any separator — the ONE predicate, defined ONCE in
+      # the one place `src` is parsed, so the tools cannot drift. The
+      # container is provenance, never evidence: `evidence_add` refuses it
+      # (CONTAINER-NOT-EVIDENCE); the reads keep UNKNOWN-SOURCE. A staged
+      # source's bytes — `C<n>` or `kb:src:…` — is what a warrant source IS,
+      # so those (and anything else) answer false.
+      def container_reference?(ref)
+        /\A\s*(?:working|container|section_drafts)(?![a-z_])/i.match?(ref.to_s)
+      end
 
       # The boundary rule: only Strings whose stripped form starts `{`/`[` AND
       # parse; anything else comes back untouched (the refusal voice is

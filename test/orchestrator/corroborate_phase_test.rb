@@ -9,12 +9,12 @@ require_relative "../../lib/kquest/orchestrator/phase_contract"
 require_relative "../../lib/kquest/engine/session_supervisor"
 require_relative "../../lib/kquest/queries/corroborate_queue"
 
-# The depth work kind's machine (quest restructure stage 2, I20
-# `corroborate`, ENTRY 3 — AC (3)/(4)): the REAL PhaseRunner drives the live
-# seeded `phase_transitions` — the entry by mode (depth enters corroborate;
-# report still enters settle; a mode whose kind has not landed falls through
-# LOUDLY), the post-agenda hand-off rows (BACKLOG D14: a completed
-# decompose round hands off to the mode's kind, never the retired
+# The depth band's machine (quest restructure stage 2, I20 `corroborate`,
+# ENTRY 3 — AC (3)/(4)), re-read at I47 `theta-replaces-mode`: the REAL
+# PhaseRunner drives the CODE routing law — the entry by θ
+# (depth enters corroborate; balanced enters settle; an unknown θ has no row
+# and falls through LOUDLY), the post-agenda hand-off rows (BACKLOG D14: a
+# completed decompose round hands off to the band's kind, never the retired
 # self-loop), the depth queue's two guards (corroborate-repeat /
 # queue-drained-exit) read through the ONE reader, the per-kind boundary
 # contract (corroborate does NOT halt on the three zeros; descent-drain
@@ -67,6 +67,22 @@ class CorroboratePhaseTest < Minitest::Test
                               config: read_config, event: event)
   end
 
+
+  # THE ENTRY EDGE AT ITS OWN SEAM (I51 `briefing-pen`, fence extension F-4).
+  # These rigs prove the `briefing-init → band` transition ROW, and since I51
+  # the RELEASE belongs to Finalize: `run_next` returns `:awaiting_briefing`
+  # until a briefing is accepted (AC4.3). A finalized quest always owns a phase
+  # (`open_session!` mints the binding decompose r1; `sessions.phase_id` is NOT
+  # NULL with `fk_sessions_phase` and no production path deletes a phase), so the
+  # `phase.nil?` branch is unreachable THROUGH `run_next` — the row is therefore
+  # evaluated through the SAME reader `run_next` calls (the zero-argument
+  # `resume_decide_and_apply` — the TABLE-ONLY resume boundary, never a copy of
+  # the rule), and the release path is proved in
+  # `briefing_purpose_test.rb` and `finalize_terminus_test.rb`.
+  def enter_from_briefing_init
+    @runner.resume_decide_and_apply() { {quest: quest_row, phase: nil, event: "phase_complete"} }
+  end
+
   def preview(event: "phase_complete")
     @runner.preview_boundary(quest_id: @quest_id, event: event)
   end
@@ -76,11 +92,11 @@ class CorroboratePhaseTest < Minitest::Test
                                           config: read_config, session_id: nil, watcher: nil)
   end
 
-  # The matched row's exit label — read from the live table by the preview's
-  # ordinal (the runner never encodes a label).
+  # The matched row's exit label — read from the CODE routing law by the
+  # preview's ordinal (the runner never encodes a label).
   def exit_label(dry)
     ordinal = dry.fetch(:transition).fetch(:ordinal)
-    conn[:phase_transitions].where(ordinal: ordinal).first[:phase_kind_exit]
+    Kquest::Routing::RULES.find { |r| r.ordinal == ordinal }.exit
   end
 
   # ── the planted corpus (the sanctioned direct-insert pattern) ────────
@@ -127,6 +143,33 @@ class CorroboratePhaseTest < Minitest::Test
                                    claim_id: claim_id, need: need,
                                    uncertainty: 3, relevance: 3, state: "open",
                                    spawned_by_phase_id: plant_corroborate,
+                                   chapter_id: chapter(position: position),
+                                   chapter_set_by: "operator")
+    claim_id
+  end
+
+  # I57: an owed question whose claim reads zeros-clean at a DECOMPOSE
+  # boundary — anchored (an evidence edge) and typed-terminal (closing it
+  # later never makes it bare). The queue readers read neither, so the queues
+  # move exactly as the raw need would.
+  def file_owed_need(position: 1, need: "an owed question")
+    seq = conn[:claims].where(quest_id: @quest_id).max(:quest_seq).to_i + 1
+    claim_id = claim(seq: seq, text: "an owed need's claim")
+    snapshot = "an owed need's anchored source".ljust(64, ".")
+    minted = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: snapshot)
+    evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                                         source_id: minted[:id], reading: "a reading",
+                                         byte_start: 0, byte_end: 8, snapshot_byte_count: snapshot.bytesize)
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: claim_id, position: 1)
+    conn[:claims].where(id: claim_id).update(terminal_type: "primary-empirical",
+                                             terminal_basis: "fixture")
+    conn[:frontier_entries].insert(user_id: @user_id, quest_id: @quest_id,
+                                   claim_id: claim_id, need: "#{need} ##{claim_id[-8..]}",
+                                   uncertainty: 3, relevance: 3, state: "open",
+                                   spawned_by_phase_id: conn[:phases].where(quest_id: @quest_id)
+                                                                     .order(Sequel.desc(:created_at), Sequel.desc(:id)).first[:id],
                                    chapter_id: chapter(position: position),
                                    chapter_set_by: "operator")
     claim_id
@@ -222,18 +265,18 @@ class CorroboratePhaseTest < Minitest::Test
     ).assemble_context(0).fetch(:instructions)
   end
 
-  # ── (i) the entry edge, by mode ──────────────────────────────────────
+  # ── (i) the entry edge, by θ ────────────────────────────────────────
 
   def test_a_depth_quest_enters_corroborate_from_the_staged_agenda
     stage_agenda
-    conn[:quests].where(id: @quest_id).update(mode: "depth")
+    conn[:quests].where(id: @quest_id).update(theta: "depth")
     fresh_runner
 
     dry = preview
     assert_equal "corroborate", dry.fetch(:transition).fetch(:to_phase)
     assert_equal "autonomy-handoff", exit_label(dry), "the depth entry row's exit label"
 
-    verdict = @runner.run_next(@quest_id)
+    verdict = enter_from_briefing_init
 
     assert_equal :entered, verdict
     minted = conn[:phases].where(quest_id: @quest_id).to_a
@@ -241,35 +284,33 @@ class CorroboratePhaseTest < Minitest::Test
                  "the entry row briefing-init → corroborate fires (autonomy-handoff)"
     assert_equal "pending", minted.first.fetch(:state)
     assert_equal 1, minted.first.fetch(:round_no)
-    assert_equal "depth", conn[:quests].where(id: @quest_id).get(:mode),
-                 "the mode is read exactly once, at the entry"
+    assert_equal "depth", conn[:quests].where(id: @quest_id).get(:theta),
+                 "the θ the operator set is the quest's own — the row reads it, never rewrites it"
   end
 
-  def test_a_report_quest_still_enters_settle
+  def test_a_balanced_quest_still_enters_settle
     stage_agenda
 
-    verdict = @runner.run_next(@quest_id)
+    verdict = enter_from_briefing_init
 
     assert_equal :entered, verdict
     assert_equal %w[settle], conn[:phases].where(quest_id: @quest_id).select_map(:kind),
-                 "report mode is zero-delta: the settle entry row serves it"
+                 "the balanced band's entry row serves it (the column default)"
   end
 
-  # I21 explore-survey: breadth gained its kind, so the fall-through probe
-  # that lived here has no mode left to probe (the loud no-match is still
-  # proven by the no-agenda twin in briefing_exchange_test and by the
-  # empty-queue operator pause in explore_phase_test); the test now pins
-  # the new truth — breadth enters explore on the same no-phase path.
+  # The third θ: breadth enters the breadth band's kind on the same no-phase
+  # path, and the entry is a ROW's decision (the guard names quest_theta),
+  # never a Ruby table in the runner.
   def test_a_breadth_quest_enters_explore_at_the_entry
     stage_agenda
-    conn[:quests].where(id: @quest_id).update(mode: "breadth")
+    conn[:quests].where(id: @quest_id).update(theta: "breadth")
     fresh_runner
 
     dry = preview
     assert_equal "explore", dry.fetch(:transition).fetch(:to_phase)
     assert_equal :green, dry.fetch(:verdict)
 
-    verdict = @runner.run_next(@quest_id)
+    verdict = enter_from_briefing_init
 
     assert_equal :entered, verdict, "the breadth entry row fires (autonomy-handoff)"
     assert_equal %w[explore], conn[:phases].where(quest_id: @quest_id).select_map(:kind)
@@ -279,11 +320,10 @@ class CorroboratePhaseTest < Minitest::Test
   # ── (ii) the post-agenda hand-off (BACKLOG D14) ──────────────────────
 
   # I01 DR-29 (2026-12-04 — the second fresh quest's premature synthesis,
-  # note-20261204T0855Z §9(d)): in REPORT mode the hand-off is reached only
-  # at v_decompose_remaining = 0. While any staged source is unmined the
-  # decompose round REPEATS (the build loops before `settle`) — the row that
-  # made the self-loop unreachable is now conditional on the counter.
-  def test_a_completed_decompose_round_with_sources_unmined_repeats_in_report_mode
+  # note-20261204T0855Z §9(d)), re-read at I47: the hand-off is reached only
+  # at v_decompose_remaining = 0 for EVERY θ (BRIEF §6 L3) — while any staged
+  # source is unmined the decompose round REPEATS.
+  def test_a_completed_decompose_round_with_sources_unmined_repeats_for_every_theta
     plant_decompose
     stage_agenda(role: "citable") # unmined citable: the counter is > 0
 
@@ -296,15 +336,19 @@ class CorroboratePhaseTest < Minitest::Test
     assert_equal :entered, verdict
     assert_equal %w[decompose decompose], conn[:phases].where(quest_id: @quest_id)
                                                  .order(:created_at).select_map(:kind),
-                 "the build loops — DR-29's repeat row, above the report hand-off"
+                 "the build loops — DR-29's repeat row, above the θ hand-off"
   end
 
-  def test_a_completed_decompose_round_hands_a_mined_report_quest_off_to_settle
+  def test_a_completed_decompose_round_hands_a_mined_balanced_quest_off_to_settle
     source = stage_agenda(role: "citable")
     conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id],
                            reading: "a reading", byte_start: 0, byte_end: 5,
                            snapshot_byte_count: "agenda bytes".bytesize)
     plant_decompose
+    # I57: the hand-off carries `v_settle_queue > 0` — the band is entered
+    # only when it OWES work, so the plant files one owed question (anchored
+    # and typed-terminal: decompose is not zeros-exempt)
+    file_owed_need
 
     dry = preview
     assert_equal "settle", dry.fetch(:transition).fetch(:to_phase)
@@ -315,13 +359,18 @@ class CorroboratePhaseTest < Minitest::Test
     assert_equal :entered, verdict
     assert_equal %w[decompose settle], conn[:phases].where(quest_id: @quest_id)
                                                  .order(:created_at).select_map(:kind),
-                 "every staged source mined — one agenda round, then the mode's kind"
+                 "the owed question entered, the mined agenda behind it — the band's kind"
   end
 
   def test_a_completed_decompose_round_hands_a_depth_quest_off_to_corroborate
+    source = stage_agenda(role: "citable")
+    # mined: the loop is θ-free, so the build must hold before any band hands off
+    conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id, source_id: source[:id],
+                           reading: "a reading", byte_start: 0, byte_end: 5,
+                           snapshot_byte_count: "agenda bytes".bytesize)
     plant_decompose
-    stage_agenda(role: "citable")
-    conn[:quests].where(id: @quest_id).update(mode: "depth")
+    conn[:quests].where(id: @quest_id).update(theta: "depth")
+    file_owed_need
     fresh_runner
 
     dry = preview
@@ -333,7 +382,7 @@ class CorroboratePhaseTest < Minitest::Test
     assert_equal :entered, verdict
     assert_equal %w[decompose corroborate], conn[:phases].where(quest_id: @quest_id)
                                                       .order(:created_at).select_map(:kind),
-                 "the depth hand-off row wins over the retired self-loop"
+                 "the owed question entered, the mined agenda behind it — the depth band's hand-off wins"
   end
 
   # ── (iii) the depth queue's two guards ───────────────────────────────
@@ -547,8 +596,17 @@ class CorroboratePhaseTest < Minitest::Test
     values = guard_values
     assert_equal 0, values.value("v_settle_queue")
     assert_equal 0, values.value("v_corroborate_queue"), "a fresh quest owes nothing"
-    assert_equal false, @runner.send(:evaluate_guard, "v_corroborate_queue > 0", values)
-    assert_equal true, @runner.send(:evaluate_guard, "v_corroborate_queue = 0", values)
+    # The RULES' own law (the dying seam's re-aim): the repeat and drain rows'
+    # guard TEXT is the parse's truthiness law, and their PREDICATES read the
+    # same ONE reader over a built State.
+    repeat = Kquest::Routing::RULES.find { |r| r.name == "repeat@corroborate" }
+    drained = Kquest::Routing::RULES.find { |r| r.name == "queue-drained-exit@corroborate" }
+    assert_equal "v_corroborate_queue > 0", repeat.guard
+    assert_equal "v_corroborate_queue = 0 AND quest_stop = scope-complete", drained.guard
+    state = Kquest::Routing::State.build(conn: conn, quest: quest_row, phase: nil,
+                                         event: "phase_complete")
+    assert_equal false, repeat.predicate.call(state)
+    assert_equal true, drained.predicate.call(state)
 
     plant_line # one owed line, settle side empty
     values = guard_values
@@ -556,7 +614,11 @@ class CorroboratePhaseTest < Minitest::Test
     assert_equal 1, values.value("v_corroborate_queue"), "settle (0) + the one line"
     assert_equal Kquest::Queries::CorroborateQueue.new(conn: conn).count(quest_id: @quest_id),
                  values.value("v_corroborate_queue"), "the guard and the prompt read ONE reader"
-    assert_equal true, @runner.send(:evaluate_guard, "v_corroborate_queue > 0", values)
+    state = Kquest::Routing::State.build(conn: conn, quest: quest_row, phase: nil,
+                                         event: "phase_complete")
+    assert_equal true, repeat.predicate.call(state)
+    assert_equal false, drained.predicate.call(state),
+                 "the drained row stops firing once the queue owes"
 
     plant_need(seq: 99, position: 1) # the settle side joins
     values = guard_values

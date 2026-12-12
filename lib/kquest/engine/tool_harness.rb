@@ -457,6 +457,25 @@ module Kquest
       # wedge-guard alert (a stuck model, not a bad call).
       def intercept_unknown!(tool_call)
         name = tool_call[:name]
+        # R1 (I60 D12): the dispatch alias resolves HERE — before any unknown
+        # handling — because this is the only place a name can be rewritten
+        # before the gem's lookup. A name in Kquest::Tools::DISPATCH_ALIASES
+        # is rewritten to its canonical target, the unknown streak resets to
+        # 0, and the method returns: the gem's own lookup then finds the
+        # registered canonical tool and the audit row is written under the
+        # REAL tool (ruling (c): an alias is never a registered row, so the
+        # census's tool figure cannot move by one).
+        if (target = Kquest::Tools::DISPATCH_ALIASES[name])
+          if @names.key?(target)
+            tool_call[:name] = target
+            @unknown_streak = 0
+            return
+          end
+          # the target is not registered THIS session (the registration is
+          # the restriction): fall through to the unknown path, which names
+          # the name the model actually called
+        end
+
         if @names.key?(name)
           @unknown_streak = 0
           return

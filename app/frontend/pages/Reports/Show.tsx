@@ -4,9 +4,22 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import AppLayout from '@/layouts/AppLayout'
 import TraceBackPane from '@/components/TraceBackPane'
+import Outline from '@/components/Outline'
+import { MarkdownText } from '@/components/TranscriptChat'
 import { csrfToken } from '@/lib/csrf'
 import ShowingOf from '@/components/ShowingOf'
-import { CappedListing, GradeCounts, GradeWord, ReportView, SharedProps } from '@/types'
+import {
+  Baseline,
+  BoundOutline,
+  CappedListing,
+  GradeCounts,
+  GradeWord,
+  Outline as OutlineDocument,
+  PromiseDelta,
+  ReportFrame,
+  ReportView,
+  SharedProps,
+} from '@/types'
 
 // The REPORT VIEW (I08 §4 row 5 / I16 Part 7): the version chain (capped),
 // the standing body's citation map, the binding-pass manifest (read-only),
@@ -28,6 +41,29 @@ import { CappedListing, GradeCounts, GradeWord, ReportView, SharedProps } from '
 // page detects nothing and words nothing. The prose report's sections are
 // unchanged inside the first tab (ProseBody — the same render with or
 // without the view).
+//
+// THE OUTLINE (I49 `contracted-outline`; BRIEF §3's skeleton bullet, §6 L22)
+// rides as the THIRD tab: the quest's contracted outline — the question tree
+// with every unary chain contracted to its deepest question, a chapter always
+// a section, θ visible per section — rendered by the ONE
+// `components/Outline.tsx` from the server's `outline` prop, verbatim. That
+// same component is the Frontier page's outline panel, so the document the
+// operator reads here and the surface they steer from there are one artefact
+// and cannot drift. The tab lives INSIDE the Tabs block, so it is present
+// exactly when the server declares tabs (`#props` always sends `view`), and
+// the prose body, the view tab and the no-`view` fallback are untouched.
+//
+// THE FROZEN ARTIFACTS (I55 `frozen-artifact`; Spec §S6, §S10). The promise and
+// the version's own outline are SERVER props, and this page detects nothing:
+// the version chain gains a `v000 — the promise` line (its handle, its created
+// date, its download door — or the server's frozen absence sentence), every
+// version row gains an `outline as bound` link, and the Outline tab renders
+// `bound_outline` when `?version=N` asked for one — the SAME
+// `components/Outline.tsx`, handed the artifact's payload, under the server's
+// own line. With the promise present the live tab also names the difference
+// (`promise.appeared` / `promise.retired` and the server's sentence). Every new
+// prop is OPTIONAL, so a payload without them renders exactly what it rendered
+// before (the three landed Show tests compose unchanged).
 export type VersionRow = {
   id: string
   version_seq: number
@@ -37,6 +73,10 @@ export type VersionRow = {
   model: string
   quest_fingerprint: string
   body_url: string
+  // the composed `kq:` URI (I52) and the per-version `outline as bound` link
+  // (I55 §S10) — both server-built, both optional so a landed fixture composes
+  uri?: string
+  outline_url?: string
 }
 
 export type CitationRow = {
@@ -55,6 +95,24 @@ export type ReportProps = {
   staleness: { stale: boolean; pinned_fingerprint: string | null; live_fingerprint: string | null }
   stop_markers: { rule_id: string; phase_no: number; phase_kind: string; reason: string; route: string }[]
   view?: ReportView
+  // the contracted outline from the ONE reader (I49) — optional so a payload
+  // without it renders the component's absent state rather than crashing the
+  // render on `undefined`; the tab itself only exists when `view` does
+  outline?: OutlineDocument
+  // the quest's promise (I55 §S6/§S10) — always declared by the server, optional
+  // here so a landed fixture without it composes unchanged
+  baseline?: Baseline
+  // a past version's outline, read FROM ITS ARTIFACT — present only when the URL
+  // carried `?version=N`; the live tab is untouched when it is absent
+  bound_outline?: BoundOutline | null
+  // the named difference between the promise and the live outline, or null when
+  // there is no promise (the absence sentence is the server's, rendered below)
+  promise?: PromiseDelta | null
+  // THE FRAME (I65-R16): the standing version's honesty-frame region, read from
+  // its own artifact by the ONE server reader — the markers never travel. Absent
+  // (or nil) when no version stands, so a payload without it renders exactly what
+  // it rendered before (the landed Show tests compose unchanged).
+  frame?: ReportFrame | null
 }
 
 export default function Show() {
@@ -76,6 +134,7 @@ export default function Show() {
             <TabsList>
               <TabsTrigger value="report" data-testid="tab-report">Prose report</TabsTrigger>
               <TabsTrigger value="view" data-testid="tab-view">Graph view</TabsTrigger>
+              <TabsTrigger value="outline" data-testid="tab-outline">Outline</TabsTrigger>
             </TabsList>
             <TabsContent value="report" data-testid="tab-report-content">
               <ProseBody p={p} questId={questId} />
@@ -132,6 +191,9 @@ export default function Show() {
                 </div>
               </section>
             </TabsContent>
+            <TabsContent value="outline" data-testid="tab-outline-content">
+              <OutlineTab p={p} questId={questId} />
+            </TabsContent>
           </Tabs>
         ) : (
           <ProseBody p={p} questId={questId} />
@@ -154,6 +216,7 @@ export function gradeLine(counts: GradeCounts, vocabulary: GradeWord[]): string 
 function ProseBody({ p, questId }: { p: ReportProps; questId: string }) {
   return (
     <>
+        <FrameBlock frame={p.frame} />
         {p.staleness.stale && (
           <Card data-testid="staleness-banner" className="border-destructive">
             <CardHeader>
@@ -169,11 +232,20 @@ function ProseBody({ p, questId }: { p: ReportProps; questId: string }) {
 
         <section data-testid="version-chain">
           <h2 className="text-lg font-semibold">Version chain</h2>
+          {p.baseline && <PromiseLine baseline={p.baseline} />}
           {p.versions.rows.map((v) => (
             <p key={v.id} className="text-sm">
               v{v.version_seq} · {v.standing ? 'standing' : 'archived version'} · {v.model}
               {v.bound_at ? ` · bound (${v.binding_pass})` : ' · unbound'} ·{' '}
               <a href={v.body_url} className="underline">download body</a>
+              {v.outline_url && (
+                <>
+                  {' · '}
+                  <a href={v.outline_url} className="underline" data-testid="outline-as-bound-link">
+                    outline as bound
+                  </a>
+                </>
+              )}
               {!v.standing && v.bound_at && (
                 <form method="post"
                       action={`/quests/${questId}/report/versions/${v.version_seq}/flip`}
@@ -247,5 +319,145 @@ function ProseBody({ p, questId }: { p: ReportProps; questId: string }) {
           ))}
         </section>
     </>
+  )
+}
+
+// THE FRAME (I65-R16): the standing version's honesty-frame REGION, read from
+// the artifact by the ONE server reader (`Kquest::Queries::ReportFrame`) — the
+// bytes between the frame renderer's markers, EXCLUSIVE, the markers never
+// travelling to the page (the app's ONE markdown law renders an HTML comment as
+// escaped text, so a raw artifact would print them as prose). Three states from
+// the prop, and the page chooses none of them:
+//
+//   no `frame` (no version stands, or a payload from before the prop) — nothing
+//       new renders: the landed page byte for byte.
+//   `present: false` — a NAMED absence (a draft, the missing object, a version
+//       bound before the frame): the server's frozen `sentence` verbatim. The
+//       page detects nothing and words nothing.
+//   `present: true` — `markdown` through the ONE markdown law
+//       (`TranscriptChat`'s `MarkdownText`, the same law the agent's prose
+//       renders through). The frame's own heading and coverage lines are the
+//       words; the page adds none.
+//
+// loading is NOT REACHABLE (the landed CoverageGroup's posture): the frame is an
+// Inertia server prop, there is no request to wait for, so it draws no spinner
+// and pretends none exists. A present frame without markdown is not a state this
+// page invents an answer for (the PromiseLine's posture below).
+function FrameBlock({ frame }: { frame?: ReportFrame | null }) {
+  if (!frame) return null
+  if (!frame.present) {
+    return (
+      <section className="space-y-1" data-testid="report-frame-absent" data-reason={frame.reason ?? ''}>
+        <p className="text-sm text-muted-foreground">{frame.sentence}</p>
+      </section>
+    )
+  }
+  return (
+    <section className="space-y-2" data-testid="report-frame">
+      <MarkdownText body={frame.markdown ?? ''} />
+    </section>
+  )
+}
+
+// THE PROMISE, in the version chain (I55 §S10): the `v000` line that stands
+// BEFORE v001 — the accepted skeleton's own handle, the date it was accepted and
+// its download door — or, when there is no promise, the server's frozen absence
+// sentence. The page words none of it: `sentence` is the server's, and a present
+// promise without an id is not a state this page invents an answer for.
+function PromiseLine({ baseline }: { baseline: Baseline }) {
+  if (!baseline.present) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="baseline-absent" data-reason={baseline.reason ?? ''}>
+        {baseline.sentence}
+      </p>
+    )
+  }
+  return (
+    <p className="text-sm" data-testid="baseline-row" data-baseline-id={baseline.id ?? ''}>
+      v000 · the promise{baseline.id ? ` · ${baseline.uri ?? baseline.id}` : ''}
+      {baseline.created_at ? ` · accepted ${baseline.created_at}` : ''} ·{' '}
+      <a href={baseline.download_url ?? '#'} className="underline">
+        download the promise
+      </a>
+    </p>
+  )
+}
+
+// THE OUTLINE TAB (I49 + I55). Three states, and the page chooses none of them:
+//
+//   `bound_outline.present` — `?version=N` and N's artifact carried a region: the
+//       payload through the ONE `components/Outline.tsx`, under the server's own
+//       line saying where it was read from, plus the way back to the live tab.
+//   `bound_outline` but absent — a draft, a missing object or a pre-entry version:
+//       the server's frozen sentence and nothing else. It must NOT fall back to the
+//       live outline: a frozen tab showing the tree is the lie this entry exists to
+//       remove.
+//   no `bound_outline` — the landed live tab, byte for byte (the fragment adds no
+//       element), with the promise's named difference under it when the server
+//       declares one.
+function OutlineTab({ p, questId }: { p: ReportProps; questId: string }) {
+  const bound = p.bound_outline
+  if (bound && bound.present && bound.outline) {
+    return (
+      <section className="space-y-3" data-testid="outline-frozen">
+        <p className="text-sm text-muted-foreground" data-testid="outline-frozen-line">
+          as bound at v{bound.version_seq} — read from the artifact, not the tree
+        </p>
+        <a href={`/quests/${questId}/report`} className="text-sm underline" data-testid="outline-live-link">
+          live outline
+        </a>
+        <Outline outline={bound.outline} testId="outline-report" />
+      </section>
+    )
+  }
+  if (bound) {
+    return (
+      <section className="space-y-3" data-testid="outline-frozen-absent" data-reason={bound.reason ?? ''}>
+        <p className="text-sm text-muted-foreground">{bound.sentence}</p>
+        <a href={`/quests/${questId}/report`} className="text-sm underline" data-testid="outline-live-link">
+          live outline
+        </a>
+      </section>
+    )
+  }
+  return (
+    <>
+      <Outline outline={p.outline} testId="outline-report" />
+      {p.promise && <PromiseDeltaBlock promise={p.promise} />}
+    </>
+  )
+}
+
+// THE NAMED DIFFERENCE (I55 §S10/AC8), under the LIVE outline: the server's
+// sentence, then the two lists it is about. `appeared` is scope the promise did
+// not include; `retired` is a chapter the promise had that is gone — a rename
+// reads as one of each, which is why the sentence says the identity is the title.
+// `identical` says so in the server's words; this block counts nothing.
+function PromiseDeltaBlock({ promise }: { promise: PromiseDelta }) {
+  return (
+    <section className="space-y-1 border-t pt-2" data-testid="promise-delta">
+      <h3 className="text-sm font-medium">The promise, and what has moved since</h3>
+      <p className="text-sm text-muted-foreground" data-testid="promise-sentence">
+        {promise.sentence}
+      </p>
+      {promise.identical ? (
+        <p className="text-sm" data-testid="promise-identical">
+          the outline still carries exactly the chapters the promise named
+        </p>
+      ) : (
+        <>
+          {promise.appeared.length > 0 && (
+            <p className="text-sm" data-testid="promise-appeared">
+              appeared: {promise.appeared.join(' · ')}
+            </p>
+          )}
+          {promise.retired.length > 0 && (
+            <p className="text-sm" data-testid="promise-retired">
+              retired: {promise.retired.join(' · ')}
+            </p>
+          )}
+        </>
+      )}
+    </section>
   )
 }

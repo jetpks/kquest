@@ -3,6 +3,8 @@
 require_relative "../test_helper"
 require_relative "../support/pipeline_fixtures"
 require_relative "../support/mock_embeddings_server"
+require_relative "../support/identity_fixtures"
+require_relative "../support/statement_counter"
 
 # The pre-fix sources' sweep (plan-20261129T052210Z-chunk-chain ENTRY 1 §3):
 # additive-only job-minting for sources with no chunks and no live chunk
@@ -113,7 +115,7 @@ class BackfillTest < Minitest::Test
     tenancy = PipelineFixtures.mint_tenancy(conn)
     @user_id = tenancy[:user_id]
     # A SECOND quest of the same user with NO session at all.
-    bare_quest = conn[:quests].insert(user_id: @user_id, topic: "sessionless quest",
+    bare_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "sessionless quest",
       web_call_budget: 8, token_budget: 1000, spend_budget_usd: 1.0)
     source_id = stage_prefix_source(quest_id: bare_quest, urn_tag: "backfill-sessionless",
                                     text: "sessionless body. " * 60 + "\n")
@@ -255,7 +257,89 @@ class BackfillTest < Minitest::Test
     end
   end
 
+  # THE 2026-12-07 N+1 LAW: the pass is a FIXED handful of statements however
+  # many memberships the corpus holds. The dev log had the per-source shape
+  # at 1,787 memberships × 3 statements every 60 s (88% of everything the
+  # app issued); the triage is now ONE statement per duty and the per-source
+  # work is sized by the survivors. This pins it: a steady-state sweep over
+  # 9 memberships issues exactly the statements a sweep over 2 does.
+  def test_a_steady_state_pass_issues_the_same_statements_for_9_memberships_as_for_2
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    model_id = Kquest::Queries.config_value(conn, "tools.chunk_embedding_model")
+    2.times { |i| stage_settled_source(tenancy, "backfill-count-#{i}", model_id) }
+    _, two = StatementCounter.around(conn) { sweep }
+
+    7.times { |i| stage_settled_source(tenancy, "backfill-count-more-#{i}", model_id) }
+    result, nine = StatementCounter.around(conn) { sweep }
+
+    assert_empty result[:minted]
+    assert_empty result[:embedded]
+    assert_equal two, nine, "the pass's statement count does not grow with the corpus"
+    assert_operator nine.size, :<=, 12,
+                   "steady state: a fixed handful of statements (was 3 per membership, plus the survivors')"
+    # Both duties' triage ran exactly once each — the membership set is read
+    # by ONE statement per duty, never per source.
+    assert_equal 1, nine.count { |sql| sql.include?("DISTINCT ON") && sql.include?("NOT (EXISTS (SELECT * FROM \"chunks\"") && sql.include?("\"embed_jobs\".\"kind\" = 'chunk'") }
+    assert_equal 1, nine.count { |sql| sql.include?("DISTINCT ON") && sql.include?("\"embed_jobs\".\"kind\" = 'embed'") }
+  end
+
+  # The EARLIEST-membership law, now carried by DISTINCT ON (source_id) in
+  # the database: a source staged into two quests mints against the quest it
+  # joined FIRST (added_at) — whichever order the rows were inserted in —
+  # and ties resolve by quest_id, the same order the Ruby-side dedupe had.
+  def test_a_source_in_two_quests_mints_against_its_earliest_membership
+    tenancy = PipelineFixtures.mint_tenancy(conn)
+    @user_id = tenancy[:user_id]
+    later_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id,
+      topic: "later quest", web_call_budget: 8, token_budget: 1000, spend_budget_usd: 1.0)
+    later_phase = conn[:phases].insert(user_id: @user_id, quest_id: later_quest, kind: "descent")
+    PipelineFixtures.mint_session(conn, user_id: @user_id, quest_id: later_quest,
+                                  phase_id: later_phase)
+
+    # Inserted LAST but back-dated: the later quest is this source's
+    # EARLIEST membership.
+    dated = stage_prefix_source(quest_id: tenancy[:quest_id], urn_tag: "backfill-dated",
+                                text: "dated body. " * 60 + "\n")
+    conn[:quest_sources].insert(quest_id: later_quest, source_id: dated, user_id: @user_id,
+                                 added_at: Time.now - 3600)
+    # Same added_at in both quests: the tie breaks by quest_id (the tenancy
+    # quest was inserted first — uuidv7 is time-ordered, so it sorts lower).
+    tied = stage_prefix_source(quest_id: tenancy[:quest_id], urn_tag: "backfill-tied",
+                               text: "tied body. " * 60 + "\n")
+    same_instant = conn[:quest_sources].where(source_id: tied).get(:added_at)
+    conn[:quest_sources].insert(quest_id: later_quest, source_id: tied, user_id: @user_id,
+                                 added_at: same_instant)
+
+    result = sweep
+
+    assert_equal 2, result[:minted].size
+    jobs = conn[:embed_jobs].where(id: result[:minted]).to_a.to_h { |j| [j[:source_id], j] }
+    assert_equal later_quest, jobs.fetch(dated)[:quest_id], "earliest added_at wins over insert order"
+    assert_equal later_phase, jobs.fetch(dated)[:phase_id]
+    assert_equal tenancy[:quest_id], jobs.fetch(tied)[:quest_id], "an added_at tie resolves by quest_id"
+    assert_equal tenancy[:phase_id], jobs.fetch(tied)[:phase_id]
+  end
+
   def source_bytesize(source_id)
     conn[:sources].where(id: source_id).get(:snapshot_byte_count)
+  end
+
+  private
+
+  # A source in STEADY state for both duties: a chunk row under the default
+  # strategy (mint duty skips) and an active embed job for the configured
+  # model (heal duty skips). The per-source work must not run for it.
+  def stage_settled_source(tenancy, urn_tag, model_id)
+    source_id = stage_prefix_source(quest_id: tenancy[:quest_id], urn_tag: urn_tag,
+                                    text: "settled body. " * 60 + "\n")
+    conn[:chunks].insert(source_id: source_id, user_id: @user_id, strategy_id: strategy_id,
+      ordinal: 1, text: "settled body.", byte_start: 0, byte_end: "settled body.".bytesize,
+      snapshot_byte_count: source_bytesize(source_id))
+    PipelineFixtures.mint_embed_job(conn, user_id: @user_id, quest_id: tenancy[:quest_id],
+      phase_id: tenancy[:phase_id], kind: "embed", model_id: model_id, target_kind: "chunk",
+      strategy_id: strategy_id, source_id: source_id,
+      idem_key: "embed:#{model_id}:chunk:#{strategy_id}:src:#{source_id}", state: "pending")
+    source_id
   end
 end

@@ -60,7 +60,9 @@ class OperatorWriteTest < Minitest::Test
   end
 
   def test_open_session_mints_the_decompose_round_one_phase_and_launches_interactive
-    session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    session = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "operator_write"
+    )
     assert_equal "operator", session.fetch(:driver)
     assert_equal "interactive", session.fetch(:mode)
     assert_nil session.fetch(:ended_at), "the session is LIVE"
@@ -76,9 +78,13 @@ class OperatorWriteTest < Minitest::Test
   end
 
   def test_open_session_reuses_the_open_operator_session_and_claims_it_into_liveness
-    first = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    first = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "operator_write"
+    )
     Kquest::Engine::SessionSupervisor.registry_clear
-    second = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    second = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "operator_write"
+    )
     assert_equal first.fetch(:id), second.fetch(:id), "REUSE — never a second session"
     assert_equal 1, conn[:sessions].where(quest_id: @tenancy[:quest_id]).count
     assert_includes Kquest::Engine::SessionSupervisor.registry, first.fetch(:id),
@@ -95,7 +101,9 @@ class OperatorWriteTest < Minitest::Test
     Kquest::Engine::SessionSupervisor.registry << holder
 
     error = assert_raises(Kquest::Engine::Error) do
-      Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+      Kquest::Ui::OperatorWrite.open_session!(
+        conn, user: user, quest: quest, purpose: "operator_write"
+      )
     end
     assert_equal "WriteGuard", error.error_class
     # FM-16 verbatim: the supervisor's own words name the holder session + driver.
@@ -107,7 +115,9 @@ class OperatorWriteTest < Minitest::Test
   end
 
   def test_write_runs_the_guard_the_landed_tool_and_the_audit_in_one_transaction
-    session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    session = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "operator_write"
+    )
     claim = PipelineFixtures.mint_claim(conn, user_id: @tenancy[:user_id],
                                         quest_id: @tenancy[:quest_id], seq: 1, text: "a claim")
     outcome = Kquest::Ui::OperatorWrite.write!(
@@ -127,7 +137,9 @@ class OperatorWriteTest < Minitest::Test
   end
 
   def test_tool_refusals_are_audited_ok_false_with_the_rule_id_and_returned_teaching
-    session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    session = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "operator_write"
+    )
     PipelineFixtures.mint_claim(conn, user_id: @tenancy[:user_id],
                                 quest_id: @tenancy[:quest_id], seq: 1, text: "a claim")
     Kquest::Ui::OperatorWrite.write!(conn, session: session, tool_name: "frontier_add",
@@ -160,7 +172,8 @@ class OperatorWriteTest < Minitest::Test
     Kquest::Engine::SessionSupervisor.registry << holder
     session = conn[:sessions].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
                                      phase_id: phase_id, mode: "interactive",
-                                     driver: "operator", model: "operator")
+                                     driver: "operator", model: "operator",
+                                     purpose: "operator_write")
     # OUR row is deliberately NOT claimed into liveness — live_holder then
     # deterministically resolves to the planted holder regardless of the
     # sessions heap order (the full suite's insertion order is not stable).
@@ -174,7 +187,9 @@ class OperatorWriteTest < Minitest::Test
   end
 
   def test_record_writes_the_tool_calls_shaped_audit_in_the_callers_transaction
-    session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    session = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "operator_write"
+    )
     conn.transaction do
       Kquest::Ui::OperatorWrite.record!(
         conn, session: session, tool: "briefing_agenda",
@@ -189,7 +204,9 @@ class OperatorWriteTest < Minitest::Test
   end
 
   def test_end_session_stamps_ended_at_and_releases_liveness_then_refuses
-    session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    session = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "briefing"
+    )
     ended = Kquest::Ui::OperatorWrite.end_session!(conn, quest_id: @tenancy[:quest_id])
     refute_nil conn[:sessions].where(id: session.fetch(:id)).first.fetch(:ended_at),
                "the DR-04 sign-off stamps ended_at"
@@ -209,7 +226,9 @@ class OperatorWriteTest < Minitest::Test
     conn[:phases].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], kind: "decompose")
     later = conn[:phases].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
                                  kind: "synthesis")
-    session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    session = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "operator_write"
+    )
     assert_equal later, session.fetch(:phase_id), "the latest phase is the binding row"
     assert_equal 2, conn[:phases].where(quest_id: @tenancy[:quest_id]).count,
                  "no extra phase was minted"
@@ -218,7 +237,9 @@ class OperatorWriteTest < Minitest::Test
   # ── the enqueue door (I18 Spec Part 2.1 / AC6) ─────────────────────────
 
   def test_enqueue_turn_inserts_one_enqueued_row_with_the_per_session_seq
-    session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    session = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "briefing"
+    )
     first = Kquest::Ui::OperatorWrite.enqueue_turn!(conn, session: session, body: "what is the scope?")
     second = Kquest::Ui::OperatorWrite.enqueue_turn!(conn, session: session, body: "  padded  ")
     assert_equal 1, first
@@ -234,7 +255,9 @@ class OperatorWriteTest < Minitest::Test
   end
 
   def test_enqueue_turn_refuses_a_blank_body_teaching_with_no_row
-    session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    session = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "briefing"
+    )
     ["", "   ", nil].each do |blank|
       error = assert_raises(Kquest::Engine::Error) do
         Kquest::Ui::OperatorWrite.enqueue_turn!(conn, session: session, body: blank)
@@ -246,7 +269,9 @@ class OperatorWriteTest < Minitest::Test
   end
 
   def test_end_session_marks_still_enqueued_turns_skipped
-    session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    session = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "briefing"
+    )
     Kquest::Ui::OperatorWrite.enqueue_turn!(conn, session: session, body: "first")
     Kquest::Ui::OperatorWrite.enqueue_turn!(conn, session: session, body: "second")
     Kquest::Ui::OperatorWrite.end_session!(conn, quest_id: @tenancy[:quest_id])
@@ -262,7 +287,9 @@ class OperatorWriteTest < Minitest::Test
     # turns stay enqueued and can never be consumed (the row is closed; the
     # runner's branch serves OPEN sessions only). The dead-letter mark keys
     # the QUEST's operator sessions, so the NEXT sign-off reaches them.
-    banked = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    banked = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "briefing"
+    )
     Kquest::Ui::OperatorWrite.enqueue_turn!(conn, session: banked, body: "written before the bank")
     Kquest::Engine::SessionSupervisor.new(conn: conn)
                                      .bank_session!(session_id: banked.fetch(:id))
@@ -271,7 +298,9 @@ class OperatorWriteTest < Minitest::Test
                  "the bank is the engine's law — the mark is end_session!'s"
 
     # The operator returns: a NEW session, one fresh turn, then the sign-off.
-    reopened = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+    reopened = Kquest::Ui::OperatorWrite.open_session!(
+      conn, user: user, quest: quest, purpose: "briefing"
+    )
     refute_equal banked.fetch(:id), reopened.fetch(:id)
     Kquest::Ui::OperatorWrite.enqueue_turn!(conn, session: reopened, body: "written after the bank")
     Kquest::Ui::OperatorWrite.end_session!(conn, quest_id: @tenancy[:quest_id])

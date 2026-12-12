@@ -7,7 +7,7 @@ require_relative "../support/tool_rig"
 class ClaimSetTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/claim_set.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/claim_set.md", __dir__)
 
   def setup
     mint

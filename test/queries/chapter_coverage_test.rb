@@ -5,6 +5,7 @@ require_relative "../support/grade_fixtures"
 require_relative "../../lib/kquest/queries/chapter_coverage"
 require_relative "../../lib/kquest/queries/chapter_map"
 require_relative "../../lib/kquest/queries/claim_grade"
+require_relative "../support/identity_fixtures"
 
 # I25 `build-provenance` (I01 DR-30): the ONE reader of the coverage signals
 # and of the EFFECTIVE association (`chapter_claims ∪ built_for` — the link
@@ -138,7 +139,7 @@ class ChapterCoverageTest < Minitest::Test
   def test_a_retired_chapter_with_nothing_is_never_unbuilt_and_no_chapters_reads_zero
     chapter(position: 1, state: "retired")
     assert_equal 0, @coverage.count(quest_id: @quest_id)
-    assert_empty @coverage.unbuilt(quest_id: conn[:quests].insert(user_id: @user_id, topic: "empty",
+    assert_empty @coverage.unbuilt(quest_id: conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "empty",
                                                                   web_call_budget: 16, token_budget: 1_000_000,
                                                                   spend_budget_usd: 1.0)), "no skeleton → nothing unbuilt"
   end

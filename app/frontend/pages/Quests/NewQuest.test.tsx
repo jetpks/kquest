@@ -30,7 +30,7 @@ describe('Quests/NewQuest', () => {
     expect(form.getAttribute('method')).toBe('post')
     expect(form.getAttribute('action')).toBe('/quests')
     for (const name of [
-      '_csrf_token', 'topic', 'mode', 'web_call_budget', 'token_budget',
+      '_csrf_token', 'topic', 'theta', 'stop', 'web_call_budget', 'token_budget',
       'spend_budget_usd', 'model_config', 'process_config',
     ]) {
       expect(form.querySelector(`[name="${name}"]`), name).not.toBeNull()
@@ -61,10 +61,17 @@ describe('Quests/NewQuest', () => {
     expect(tokens.getAttribute('placeholder')).toBeNull()
   })
 
-  it('carries the mode select defaulting to report, with its terminus line', () => {
+  it('carries the θ + stop dials defaulting to balanced / scope-complete, with the terminus line', () => {
     const { container } = render(<NewQuest />)
-    const mode = container.querySelector('[data-testid="quest-mode-value"]') as HTMLInputElement
-    expect(mode.value).toBe('report')
-    expect(container.textContent).toContain('budget stop is a checkpoint')
+    const theta = container.querySelector('[data-testid="quest-theta-value"]') as HTMLInputElement
+    const stop = container.querySelector('[data-testid="quest-stop-value"]') as HTMLInputElement
+    expect(theta.value).toBe('balanced')
+    expect(stop.value).toBe('scope-complete')
+    expect(container.querySelector('[data-testid="quest-terminus"]')!.textContent)
+      .toContain('a budget crossing is not a terminus')
+    // the budgets card tells the same truth: a crossing never completes a quest
+    expect(container.textContent).toContain('a crossing never completes the')
+    // the retired budget completion is taught nowhere on the page
+    expect(container.textContent).not.toContain('done (budget)')
   })
 })

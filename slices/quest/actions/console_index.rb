@@ -9,8 +9,12 @@ module Quest
     # Quest View still composes it through the shared QuestStatus.line), the menus
     # (Part 0.2's pure derivation — presented, never enforced), the
     # routing-map editor data (ladder_passes rows cited per model, reviewable
-    # — never a blocker, I07 DR-06), the stop_rules config rows echoed (the
-    # menus' evidence), the capped steering history, the mute rows for THIS
+    # — never a blocker, I07 DR-06), the printed routing table (I68
+    # `router-cutover` D11: the law is CODE — the SAME renderer `rake
+    # routing:table` runs, never a second copy) and the stop_rules rows WITH
+    # their constant defaults and the quest's EFFECTIVE value/threshold/mode
+    # (from `Kquest::Routing::State.build` at the latest boundary phase — the
+    # ONE builder's landed precedence), the capped steering history, the mute rows for THIS
     # quest (key/provenance — who/why), the open operator session state, and
     # the read-only live view on the I15 FROZEN stream URL (the shared
     # EventFeed). While `active` the page renders the live view + the landed
@@ -40,8 +44,13 @@ module Quest
 
       def props(quest, user_id, alert_param)
         qid = quest.fetch(:id)
-        stop_rules = conn[:stop_rules].order(:rule_id).to_a
+        stop_rules = Kquest::Routing::StopRules.rows # I68: the retired table's rows, as code
         phase = latest_phase(qid)
+        # The quest's EFFECTIVE stop-rule values (AC15): value/threshold/mode
+        # come from the ONE builder's State at the latest boundary phase —
+        # the same precedence the sweep runs (process override → the quest
+        # budget column → the constant default → the engine/tool line).
+        routing_state = Kquest::Routing::State.build(conn: conn, quest: quest, phase: phase)
         session = Kquest::Ui::OperatorWrite.current_session(conn, quest_id: qid)
         {
           quest: quest_props(quest),
@@ -65,15 +74,34 @@ module Quest
             stop_rules: stop_rules
           )[:menus],
           alert_param: alert_param,
+          # THE COVERAGE PROP (I65 `ladder-assembly` §S2.9/D11): the ONE
+          # payload from Queries::SectionCoverage — the page renders it and
+          # derives nothing (I49's rule: one reader, many presentations).
+          coverage: Kquest::Queries::SectionCoverage.new(conn: conn)
+                                               .call(quest_id: qid, user_id: user_id),
           ladder_passes: capped_ladder(qid, user_id),
-          stop_rules: stop_rules.map { |r| stop_rule_props(r) },
-          # The re-open control's server props (quest restructure stage 2, I19):
-          # the quest's mode and the work kind it re-opens onto (I01 DR-24,
-          # OperatorWrite.reopen_kind_for) — a mode whose kind has not landed
-          # yet yields nil and the control says so; the page never picks.
-          reopen: {mode: quest.fetch(:mode), kind: Kquest::Ui::OperatorWrite.reopen_kind_for(quest.fetch(:mode))},
+          # THE PRINTED TABLE (I68 D11): one source, the renderer the rake task
+          # runs — the page renders it (L17: a listing surface with an ordering
+          # and a cap), the README prints it; neither re-derives the law.
+          routing_table: Kquest::Routing::Table.render,
+          stop_rules: stop_rules.map { |r| stop_rule_props(r, routing_state) },
+          # The re-open control's server props (I47 `theta-replaces-mode`): the
+          # quest's θ and the work kind its BAND re-opens onto (BRIEF §6 L5,
+          # §4.1; OperatorWrite.reopen_kind_for reads the ONE band table) — θ
+          # outside the dial yields a nil kind and the control says so; the page
+          # never picks.
+          reopen: {theta: quest.fetch(:theta),
+                   kind: Kquest::Ui::OperatorWrite.reopen_kind_for(quest.fetch(:theta))},
           lifecycle: capped_lifecycle(qid, user_id),
           mutes: capped_mutes(qid, user_id),
+          # THE PROPOSALS (I59 `rivals` §S1.6; ENTRY 3's amendment — proposed
+          # questions reviewable and disposable while the quest is active):
+          # the staged rows from the ONE read (`ContractedOutline#staged`, the
+          # chapters in position order then the questions by alias) and the
+          # TOTAL from the ONE count reader (I56 — the outline never counts).
+          # The door is the console's own disposal door (the carve-out's
+          # audited arm), never a JSON side-channel.
+          proposals: proposals_props(qid),
           session: session_props(session),
           # The I06 RepairSession panel (Lane B): the open session's transcript
           # (the session-keyed reader, REUSED — BriefingTranscript.for_session)
@@ -100,7 +128,8 @@ module Quest
           spend_budget_usd: quest.fetch(:spend_budget_usd).to_s("F"),
           process_config: quest.fetch(:process_config),
           model_config: quest.fetch(:model_config),
-          mode: quest.fetch(:mode)
+          theta: quest.fetch(:theta),
+          stop: quest.fetch(:stop)
         }
       end
 
@@ -137,7 +166,7 @@ module Quest
       def caps(quest)
         process = quest.fetch(:process_config) || {}
         phase_cap = process["quest.max_phases"] ||
-                    conn[:stop_rules].where(config_key: "quest.max_phases").get(:default) ||
+                    Kquest::Routing::StopRules.default(config_key: "quest.max_phases") ||
                     200
         {turns: (process["phase.max_turns"] ||
                  Kquest::Orchestrator::PhaseContract::DEFAULT_MAX_TURNS).to_i,
@@ -159,10 +188,28 @@ module Quest
          context_window: info[:context_window]}
       end
 
-      def stop_rule_props(row)
+      def stop_rule_props(row, state)
+        # The quest's EFFECTIVE values (AC15): matched by rule_id against the
+        # State's stop rules (the builder answers one StopRule per ROWS row,
+        # so the match is total; the nil-guards are the honest rendering for
+        # a row the State could not resolve — the page shows "—").
+        effective = state.stop_rules.find { |sr| sr.rule_id == row[:rule_id] }
         {rule_id: row[:rule_id], scope: row[:scope], metric: row[:metric],
          default: row[:default].to_s("F"), operator: row[:operator], action: row[:action],
-         config_key: row[:config_key]}
+         config_key: row[:config_key],
+         value: number_text(effective&.value),
+         threshold: number_text(effective&.threshold),
+         mode: effective&.mode}
+      end
+
+      # The operator-facing rendering of a routing number: a BigDecimal rides
+      # as the landed fixed-point string (the numeric-column precedent — spend
+      # rides as string); anything else as its own to_s. nil stays nil (the
+      # 0 = OFF budget line's threshold — the page shows "-").
+      def number_text(v)
+        return nil if v.nil?
+
+        v.is_a?(BigDecimal) ? v.to_s("F") : v.to_s
       end
 
       def session_props(session)
@@ -170,6 +217,18 @@ module Quest
 
         {id: session.fetch(:id), model: session.fetch(:model),
          started_at: session.fetch(:started_at).iso8601, phase_id: session.fetch(:phase_id)}
+      end
+
+      # The Proposals payload (I59 §S1.6): the staged rows from the ONE read
+      # and the total from the ONE count reader (I56 — `ContractedOutline`
+      # lists, `StagedProposals` counts; `rows.size + more` equals the count
+      # by construction, which the props proof asserts). The door is the
+      # console's own — the carve-out's audited arm behind it (§S1.7).
+      def proposals_props(quest_id)
+        staged = Kquest::Queries::ContractedOutline.new(conn: conn).staged(quest_id: quest_id)
+        {staged: staged.fetch(:rows), more: staged.fetch(:more),
+         total: Kquest::Queries::StagedProposals.new(conn: conn).count(quest_id: quest_id),
+         door: "/quests/#{quest_id}/console/proposals/dispose"}
       end
 
       # The RepairSession panel's transcript: the open session's ledger blob

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "json"
-require "securerandom"
 require "socket"
 require "time"
 
@@ -44,7 +43,7 @@ module Kquest
         @heartbeat_s = heartbeat_s
         @ttl_s = ttl_s
         @host = host
-        @worker_uuid = SecureRandom.uuid
+        @worker_uuid = Kquest::Identity.uuid_v7
         @session_ids = []
         @boot_at = Time.now.utc.iso8601
       end

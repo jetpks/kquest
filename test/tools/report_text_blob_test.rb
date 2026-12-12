@@ -1,42 +1,46 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 require "stringio"
 require "tmpdir"
 require "fileutils"
 require "digest"
 require "shrine/storage/file_system"
 
-# The report text-blob encoding rig (I13, contract item G): every `:report`
-# read is UTF-8 at the seam through the ONE canonical reader
-# (Kquest::Pipeline::ReadReport), the silent-wipe rescue is narrowed to the
-# missing-blob class, and BYTE payloads stay BINARY. The suite's default
-# Memory store masks the defect (it hands back the stored string with its
-# original encoding), so EVERY case here runs through the REAL
+# The report text-blob encoding rig (I13, contract item G; re-aimed by I61
+# `section-drafts` §G5): the WRITER no longer stores a draft blob — a revise
+# writes the section_drafts ROW (byte-true UTF-8 columns), and the blob cases
+# moved to the BOUND artifact (the binder composes it at the bind). Every
+# `:report` read stays UTF-8 at the seam through the ONE canonical reader
+# (Kquest::Pipeline::ReadReport); BYTE payloads stay BINARY. The suite's
+# default Memory store masks the defect (it hands back the stored string with
+# its original encoding), so the bound-artifact case runs through the REAL
 # Shrine::Storage::FileSystem store: Kquest::BlobUploader.storages[:store]
-# is swapped for the test's duration and restored in teardown — the
-# SUBCLASS's own hash (Shrine.storages is a different object; swapping it
-# reaches nothing). Under the file-system store a raw uploader read is
-# ASCII-8BIT — the exact bytes the 2026-11-30 shakedown found at the two
-# seams. No skip marking: every case runs.
+# is swapped for the test's duration and restored in teardown. Under the
+# file-system store a raw uploader read is ASCII-8BIT — the exact bytes the
+# 2026-11-30 shakedown found at the two seams. No skip marking: every case
+# runs. (The base's first-write/offline-read rescue cases died with
+# `report_draft#read_body` — no draft blob is read or written any more, R4.)
 class ReportTextBlobTest < Minitest::Test
   include ToolRig
 
   SECTION_BODY = "Séction — “quoted” ✓ the non-ASCII body"
 
-  # A non-missing read-failure double: a storage whose open raises a
-  # StandardError that is NOT Shrine::FileNotFound (the ONLY class
-  # report_draft#read_body swallows). Everything else must be loud.
-  class OfflineStorage
-    def open(_id, **)
-      raise Shrine::Error, "storage offline"
-    end
-  end
-
   def setup
     mint
     conn[:phases].where(id: @session[:phase_id]).update(kind: "synthesis")
     @tool = build_tool("report_draft")
+    # The outline the address resolves against (chapter 1; a filed question
+    # → section 1.1).
+    chapter = conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id,
+                                     position: 1, title: "the scope")
+    conn[:frontier_entries].insert(
+      user_id: @user_id, quest_id: @quest_id, need: "the filed question",
+      uncertainty: 3, relevance: 3, state: "open",
+      spawned_by_phase_id: @session.fetch(:phase_id), chapter_id: chapter,
+      chapter_set_by: "model"
+    )
     @previous_store = Kquest::BlobUploader.storages[:store]
     @store_dir = Dir.mktmpdir("kquest-report-blob-rig")
     Kquest::BlobUploader.storages[:store] = Shrine::Storage::FileSystem.new(@store_dir)
@@ -48,49 +52,51 @@ class ReportTextBlobTest < Minitest::Test
     super
   end
 
-  # ── (1) draft merge, non-ASCII on both sides ──────────────────────────
+  # ── (1) the revise writes the ROW byte-true (no draft blob exists) ─────
 
-  def test_draft_merge_with_non_ascii_on_both_sides_stays_byte_true
-    execute_tool(@tool, section: "trouvailles/un", body: SECTION_BODY)
-    execute_tool(@tool, section: "trouvailles/deux", body: SECTION_BODY)
+  def test_a_revise_stores_the_regions_byte_true_on_the_sections_row
+    execute_tool(@tool, section: "1.1", deliverable: SECTION_BODY,
+                 working: "la relecture — ✓ the container")
+    execute_tool(@tool, section: "1.1", deliverable: "la révision — ✓ the revised prose")
 
-    version = conn[:report_versions].where(quest_id: @quest_id).first
-    raw = stored_blob(version.fetch(:id))
-    expected = "\n## trouvailles/un\n#{SECTION_BODY}\n\n## trouvailles/deux\n#{SECTION_BODY}"
-
-    # The store is REALLY the file-system one: the raw read is BINARY.
-    assert_equal Encoding::ASCII_8BIT, raw.encoding,
-                 "the raw uploader read is ASCII-8BIT under the FileSystem store"
-    assert_equal expected.b, raw,
-                 "the stored bytes equal the expected merged UTF-8 bytes"
-    assert_equal Digest::SHA256.hexdigest(expected), version[:body_sha256],
-                 "body_sha256 pins the merged bytes"
-
-    text = raw.dup.force_encoding(Encoding::UTF_8)
-    assert text.valid_encoding?
-    assert_includes text, "## trouvailles/un"
-    assert_includes text, "## trouvailles/deux", "both sections present"
+    row = conn[:section_drafts].where(quest_id: @quest_id).first
+    assert_equal "la révision — ✓ the revised prose", row[:deliverable],
+                 "the carried region replaces"
+    assert_equal "la relecture — ✓ the container", row[:working],
+                 "the omitted region is KEPT byte-identical"
+    assert_equal 2, row[:revision]
+    assert_equal 1, conn[:section_drafts].where(quest_id: @quest_id).count,
+                 "ONE row for the section — never an appended twin"
+    assert_empty conn[:report_versions].where(quest_id: @quest_id),
+                 "the writer mints no version (R4)"
   end
 
-  # ── (2) the bind footnote merge over a non-ASCII body + title ─────────
+  # ── (2) the bind composes the artifact over a non-ASCII body + title ──
 
-  def test_bind_footnote_merge_over_non_ascii_body_and_title
-    execute_tool(@tool, section: "findings/one",
-                 body: "the bound body cites the staged source[^1] — Séction ✓")
+  def test_bound_artifact_is_valid_utf8_and_ends_with_the_footnote_block
+    execute_tool(@tool, section: "1.1",
+                 deliverable: "the bound body cites the staged source[^1] — Séction ✓")
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds (a direct
+    # accepted_at plant — the section_review accept arm's own write, R6)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     mint_source(snapshot: "snapshot bytes", title: "La Dépêche — l'Originale ✓")
 
     bind = build_tool("report_bind")
     answer = execute_tool(bind)
 
     assert_match(
-      /\Areport_bind: version 1 bound — citations=1 ordinals dense footnote block rendered standing=true\z/,
+      /\Areport_bind: version 1 bound — citations=1 ordinals dense footnote block rendered standing=true — sections=1 bound of 2 in the outline; unplaced drafts not bound: 0\z/,
       answer, "the frozen success line"
     )
     version = conn[:report_versions].where(quest_id: @quest_id).first
     assert version[:standing]
     refute_nil version[:bound_at]
 
-    text = stored_blob(version.fetch(:id)).dup.force_encoding(Encoding::UTF_8)
+    raw = stored_blob(version.fetch(:id))
+    # The store is REALLY the file-system one: the raw read is BINARY.
+    assert_equal Encoding::ASCII_8BIT, raw.encoding,
+                 "the raw uploader read is ASCII-8BIT under the FileSystem store"
+    text = raw.dup.force_encoding(Encoding::UTF_8)
     assert text.valid_encoding?, "the bound blob is valid UTF-8"
     assert_match(/\[\^1\]: kb:src:\S+ — La Dépêche — l'Originale ✓, /, text,
                  "the footnote block renders the non-ASCII title")
@@ -98,82 +104,7 @@ class ReportTextBlobTest < Minitest::Test
                  "the bound blob ENDS with the footnote block")
   end
 
-  # ── (3) the first write + the missing class propagates ────────────────
-
-  def test_first_write_swallows_only_the_missing_blob_class
-    # A version ROW with no blob yet (the pre-first-write state): the
-    # draft's read hits the absent blob and the tool proceeds to the FIRST
-    # write — Shrine::FileNotFound → "" is the ONLY swallowed class.
-    vid = SecureRandom.uuid
-    conn[:report_versions].insert(
-      id: vid, user_id: @user_id, quest_id: @quest_id, version_seq: 1,
-      synthesis_phase_id: @session[:phase_id], created_session_id: @session[:id],
-      model: "test-model", body_blob_key: "reports/#{vid}/v1.md",
-      body_sha256: Digest::SHA256.hexdigest(""), quest_fingerprint: "a" * 64
-    )
-
-    answer = execute_tool(@tool, section: "findings/premiere", body: SECTION_BODY)
-
-    assert_includes answer, "findings/premiere", "the first write succeeds"
-    version = conn[:report_versions].where(id: vid).first
-    assert_equal Digest::SHA256.hexdigest("\n## findings/premiere\n#{SECTION_BODY}"),
-                 version[:body_sha256]
-
-    # The reader NEVER swallows the missing blob: a version with no stored
-    # body raises it straight out.
-    assert_raises Shrine::FileNotFound do
-      Kquest::Pipeline::ReadReport.call(report_version_id: SecureRandom.uuid)
-    end
-  end
-
-  # ── (4) a non-missing read failure is LOUD and never an empty merge ───
-
-  def test_non_missing_read_failure_is_loud_and_the_record_survives
-    execute_tool(@tool, section: "trouvailles/un", body: SECTION_BODY)
-    version = conn[:report_versions].where(quest_id: @quest_id).first
-    vid = version.fetch(:id)
-    snapshot = stored_blob(vid)
-
-    # ONE call over the offline storage: the error surfaces out of execute.
-    # The restore puts back the REAL FileSystem store — the rig's store, not
-    # the class-default Memory one.
-    real_store = Kquest::BlobUploader.storages[:store]
-    Kquest::BlobUploader.storages[:store] = OfflineStorage.new
-    error = assert_raises Shrine::Error do
-      execute_tool(@tool, section: "trouvailles/deux", body: SECTION_BODY)
-    end
-    assert_includes error.message, "storage offline"
-    Kquest::BlobUploader.storages[:store] = real_store
-
-    assert_equal snapshot, stored_blob(vid),
-                 "the stored blob is byte-identical after the failed merge"
-
-    # The next merge still carries every earlier section.
-    execute_tool(@tool, section: "trouvailles/deux", body: SECTION_BODY)
-    text = stored_blob(vid).dup.force_encoding(Encoding::UTF_8)
-    assert_includes text, "## trouvailles/un"
-    assert_includes text, "## trouvailles/deux"
-  end
-
-  # ── (5) invalid bytes are loud, never scrubbed ─────────────────────────
-
-  def test_invalid_bytes_raise_loud_and_the_blob_is_unchanged
-    execute_tool(@tool, section: "trouvailles/un", body: SECTION_BODY)
-    version = conn[:report_versions].where(quest_id: @quest_id).first
-    vid = version.fetch(:id)
-    bad = "ab\xFF".b
-    Kquest::BlobUploader.store(StringIO.new(bad), kind: :report, report_version_id: vid)
-
-    error = assert_raises Kquest::Engine::Error do
-      execute_tool(@tool, section: "trouvailles/deux", body: SECTION_BODY)
-    end
-
-    assert_includes error.message, "is not valid UTF-8"
-    assert_equal bad, stored_blob(vid),
-                 "the bytes are the record — the blob is unchanged"
-  end
-
-  # ── (6) byte payloads stay BINARY (the snapshot pin) ───────────────────
+  # ── (3) byte payloads stay BINARY (the snapshot pin) ───────────────────
 
   def test_snapshot_byte_payload_reads_binary_and_snapshot_render_stays_byte_true
     snapshot = "l'instantané — ✓ the byte payload"
@@ -201,9 +132,11 @@ class ReportTextBlobTest < Minitest::Test
     Kquest::BlobUploader.uploaded_file(report_blob_data(version_id)).read
   end
 
+  # The address comes from the RESOLVER (I52 §AC3.4) — a test that re-derived it
+  # would stop proving the seam.
   def report_blob_data(version_id)
-    JSON.generate({"id" => Kquest::BlobUploader.location_for(
-      :report, report_version_id: version_id
+    JSON.generate({"id" => Kquest::Pipeline::ReadReport.location(
+      conn: conn, report_version_id: version_id
     ), "storage" => "store"})
   end
 end

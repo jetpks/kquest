@@ -18,10 +18,12 @@ module Kquest
     # bank_session!), and the phases writes are the briefing round-1 mint
     # (open_session!, I01 DR-13) and the re-open mint (reopen!, I02 DR-18).
     # The I18 chat (the §8 amendment): the topic
-    # questions are the AGENT's write (the topic_questions tool, worker side)
-    # — this module adds the operator-turn ENQUEUE door (enqueue_turn!, the
-    # ONLY [:briefing_turns] writer in the web tree) and the dead-letter mark
-    # on sign-off (end_session!).
+    # questions are the CHAPTERS' own text (§S2 row 22's I50 re-point; the
+    # `topic_questions` tool is gone), written by the agent through `propose`
+    # and disposed of by the operator through `dispose`, with `edit` as the
+    # operator's pen — this module adds the operator-turn ENQUEUE door
+    # (enqueue_turn!, the ONLY [:briefing_turns] writer in the web tree) and
+    # the dead-letter mark on sign-off (end_session!).
     #
     # The I19 grant-admin (the dashboard's workspace-admin WRITE half, Spec
     # Part 1): the writes are USER-scoped — no quest, no session — and every
@@ -72,11 +74,32 @@ module Kquest
       # synthesis_phase_id to a kind-synthesis phase) makes the binding phase
       # the only shape the L13 report writes can land through. Returns the
       # session row (a Hash).
-      def open_session!(conn, user:, quest:)
+      #
+      # `purpose:` is REQUIRED (I51 `briefing-pen`, note §2.10): the DOOR names
+      # the contract that serves the session, and the REUSE path follows the
+      # table below — this is where a door's purpose could otherwise be lost,
+      # because find-or-launch answers with somebody else's session.
+      #
+      #   open session's purpose | briefing / repair door        | operator_write door
+      #   -----------------------+-------------------------------+--------------------
+      #   the same               | reuse (claimed into liveness) | reuse
+      #   the other conversation | WriteGuard refusal (422)      | reuse
+      #   operator_write         | ADOPT: set purpose = the door's| reuse
+      #
+      # A live CONVERSATION is never re-purposed — you cannot turn a repair into
+      # a briefing under an open session (the supervisor's own refusal). An
+      # inert `operator_write` session has no contract to reinterpret, so a
+      # conversational door ADOPTS it (one column, same transaction) and the
+      # graph/one-off doors in turn reuse any open operator session and never
+      # re-purpose it: they need the gate, not a conversation. Without the
+      # adoption arm, "add a need on the frontier" then "open the briefing"
+      # would refuse the operator with a text about themselves holding the gate.
+      def open_session!(conn, user:, quest:, purpose:)
+        purpose = purpose.to_s
         sup = supervisor(conn)
         if (open = current_session(conn, quest_id: quest.fetch(:id)))
-          sup.live_sessions << open.fetch(:id) # claim into liveness (reuse)
-          return open
+          sup.live_sessions << open.fetch(:id) # claim into liveness (every reuse arm)
+          return reuse!(conn, open: open, purpose: purpose, quest_id: quest.fetch(:id), sup: sup)
         end
 
         # No operator session: a live holder of ANY other session is the
@@ -95,16 +118,122 @@ module Kquest
         model = model_for(conn, quest, "decompose")
         session_id = sup.launch(
           user_id: user.fetch(:id), quest_id: quest.fetch(:id), phase_id: phase.fetch(:id),
-          mode: "interactive", driver: "operator", model: model
+          mode: "interactive", driver: "operator", model: model, purpose: purpose
         )
         conn[:sessions].where(id: session_id).first
       end
 
+      # The reuse table's three arms (see `open_session!`): the same purpose
+      # reuses; an inert `operator_write` row is ADOPTED by a conversational
+      # door (one column, its own transaction — the row had no contract to
+      # reinterpret); a live session of the OTHER conversation is the
+      # supervisor's frozen WriteGuard refusal, verbatim (you cannot turn a
+      # live conversation into a different one). An `operator_write` door
+      # reuses anything and re-purposes nothing.
+      def reuse!(conn, open:, purpose:, quest_id:, sup:)
+        held = open.fetch(:purpose).to_s
+        return open if held == purpose # the same contract — and operator_write on operator_write
+        return open if purpose == "operator_write" # an inert door needs the GATE, not a conversation
+        return adopt!(conn, open: open, purpose: purpose) if held == "operator_write" # ADOPT
+
+        raise Kquest::Engine::Error.new(
+          sup.write_guard_refusal(quest_id: quest_id, session_id: open.fetch(:id), driver: "operator"),
+          error_class: "WriteGuard"
+        )
+      end
+
+      def adopt!(conn, open:, purpose:)
+        conn.transaction do
+          conn[:sessions].where(id: open.fetch(:id)).update(purpose: purpose)
+        end
+        open.merge(purpose: purpose)
+      end
+
       # The open operator session row or nil (read-only — the briefing/write
       # actions 422 with a teaching refusal when a required session is absent).
-      def current_session(conn, quest_id:)
-        conn[:sessions].where(quest_id: quest_id, driver: "operator", ended_at: nil)
-                       .order(Sequel.desc(:started_at), Sequel.desc(:id)).first
+      # `purpose:` nil keeps the every-purpose find (readers); a purpose filters
+      # (the briefing turn/pen doors ask for THEIR contract).
+      def current_session(conn, quest_id:, purpose: nil)
+        dataset = conn[:sessions].where(quest_id: quest_id, driver: "operator", ended_at: nil)
+        dataset = dataset.where(purpose: purpose.to_s) if purpose
+        dataset.order(Sequel.desc(:started_at), Sequel.desc(:id)).first
+      end
+
+      # ── THE TURN GATE (I58 `pen-turn-and-fold`, ENTRY 2 — BRIEF §6 L20:
+      # the skeleton is one artefact fully editable by either party ON THEIR
+      # TURN; L15: the agent proposes, the operator disposes) ─────────────
+      #
+      # The operator's turn, stated once: no `enqueued` `briefing_turns` row
+      # for the session (`enqueue_turn!` is the web tree's only writer of one
+      # — an `enqueued` row IS a turn of the operator's the agent has not
+      # begun), AND the session's last PAGE line through the ONE reader is
+      # `final` (the agent's reply is in) OR the session has no page lines of
+      # its own (fresh — the reopened briefing's shape and the one-off doors').
+      # The reader is BriefingTranscript, the page's own parser; `cap: 1` is
+      # passed explicitly so the gate reads no config row; a tool-call-only
+      # `final` (the gem's tool-turn terminal) is dropped by the reader
+      # exactly as the page drops it — the RAW blob's last type says nothing
+      # the page would contradict.
+
+      # The predicate: reads exactly two things — the session's `enqueued`
+      # rows and its last PAGE line (`cap: 1`) — and nothing else. No
+      # `chapters` row, no count, no θ, no `quests.state`. An unreadable
+      # transcript is the reader's own error, never a silent pass.
+      def operators_turn?(conn, session:)
+        return false unless conn[:briefing_turns]
+                            .where(session_id: session.fetch(:id), state: "enqueued").empty?
+
+        lines = Kquest::Ui::BriefingTranscript.for_session(conn, session, cap: 1).fetch(:lines)
+        lines.empty? || lines.last.fetch(:kind) == "final"
+      end
+
+      # The gate `write!` calls (ONE line inside the transaction, after the
+      # landed WriteGuard, before the tool is built): raises the teaching
+      # refusal WITHOUT an audit row when it is not the operator's turn — no
+      # tool call was made, and the refusal names which condition held. The
+      # class comes from the fixture (Texts.error_class), never a Ruby copy.
+      # The verb and its args are in hand and this entry's predicate reads
+      # neither. THE ENTRY 3 SEAM — TAKEN (I59 `rivals` §S1.7, D8): the ONE
+      # exception the amendment carved out is stated directly under this
+      # line, exactly where the seam was designed — `dispose` with
+      # `disposition=accept|reject` is lawful ON the operator's own turn
+      # (the pen's door mid-turn), keyed on the verb and the disposition
+      # ONLY: `dispose`'s own `not-proposed` check precedes every write, so
+      # the only rows this early return can admit are `proposed` ones. It
+      # never needed a change to the predicate (`operators_turn?`), a move
+      # of this call, a second call site, or a widening of the unaudited set.
+      def operators_turn_gate!(conn, session:, tool_name:, args:)
+        return if operator_disposal?(tool_name, args)
+        return if operators_turn?(conn, session:)
+
+        why = if conn[:briefing_turns].where(session_id: session.fetch(:id),
+                                             state: "enqueued").empty?
+                "the agent's reply is not in yet"
+              else
+                "your turn is still enqueued"
+              end
+        raise Kquest::Engine::Error.new(
+          Kquest::Tools::Texts.refusal("harness", "turn-guard", why: why),
+          error_class: Kquest::Tools::Texts.error_class("harness", "turn-guard")
+        )
+      end
+
+      # ── THE ONE-WRITER CARVE-OUT (I59 `rivals` §S1.7; the ENTRY 3
+      # amendment: the `dispose` verb on `proposed` rows is lawful while an
+      # orchestrator session is live, through the audited funnel, by a path
+      # that never undoes the landed gates) ────────────────────────────
+
+      # ONE predicate, the carve-out's whole law: `dispose` ∧
+      # `disposition ∈ {accept, reject}` — stated in TWO places that share
+      # it: the turn gate's ONE early `return if` (above, so the pen's own
+      # door is lawful mid-turn) and the gate-free arm `dispose_staged!`
+      # (the console's door). Keyed on the verb and the disposition ONLY —
+      # `dispose`'s own `not-proposed` check (`dispose.rb`) precedes every
+      # write, so the only rows this law can write are `proposed` rows;
+      # `retire`/`restore` are a chapter's lifecycle (a pen write on the
+      # work) and are NOT disposals of staged rows.
+      def operator_disposal?(tool_name, args)
+        tool_name == "dispose" && %w[accept reject].include?(args[:disposition].to_s.strip)
       end
 
       # ONE Sequel transaction: the write-guard recheck (the FM-16 defense in
@@ -112,15 +241,32 @@ module Kquest
       # (Kquest::Engine::Error) is audited ok=false (the tool's census rule-id
       # as error_class) and returned as {ok: false, outcome:, error_class:} —
       # the action maps it to 422 carrying the refusal text. The pre-tool
-      # write-guard refusal is returned WITHOUT an audit row: no tool call was
-      # made, and the refusal names the OTHER holder session (the holder's own
-      # ledger is the record — I08 §5.2: not a second ledger).
+      # refusals are returned WITHOUT an audit row: no tool call was made
+      # (the write-guard's words are above; the turn gate's are the comment
+      # on `operators_turn_gate!`).
       def write!(conn, session:, tool_name:, args:)
         sup = supervisor(conn)
+        funnel(conn, session: session, tool_name: tool_name, args: args) do
+          sup.write_guard_for(session).call
+          operators_turn_gate!(conn, session: session, tool_name: tool_name, args: args)
+        end
+      end
+
+      # THE FUNNEL'S AUDITED SEGMENT (I59 §S1.7 — `write!`'s body from
+      # `ledger = …` extracted BYTE-FOR-BYTE): ONE transaction {the caller's
+      # gates (a block), build, execute, record_tool_call!(… ok: true)}, the
+      # rescue returning a pre-tool refusal (WriteGuard/TURN-GUARD) UNAUDITED
+      # and a tool refusal AUDITED ok=false, the else {ok: true, …}.
+      # `write!` passes its two gate lines as the block — the guard first,
+      # the gate second, inside the one transaction: the landed law.
+      # `dispose_staged!` passes NO block — the carve-out's gate-free arm
+      # carries the SAME audit. PRIVATE: `write!` and `dispose_staged!` are
+      # its only public doors (one audit writer, I08 §5.2).
+      def funnel(conn, session:, tool_name:, args:, &gates)
         result = nil
         begin
           conn.transaction do
-            sup.write_guard_for(session).call
+            gates&.call
             ledger = Kquest::Engine::TranscriptLedger.new(conn: conn, session: session)
             tool = Kquest::Tools.build(tool_name, conn: conn, session: session,
                                                    ledger: ledger, config: Kquest::Tools.config(conn))
@@ -129,11 +275,15 @@ module Kquest
                                      result: {content: result, is_error: false}, ok: true)
           end
         rescue Kquest::Engine::Error => e
-          # The pre-tool write-guard refusal (FM-16): returned WITHOUT an
-          # audit row — no tool call was made, and the refusal names the
+          # The PRE-TOOL refusals, one set: the WriteGuard (FM-16) names the
           # OTHER holder session (the holder's own ledger is the record —
-          # I08 §5.2: not a second ledger).
-          return {ok: false, outcome: e.message, error_class: e.error_class} if e.error_class == "WriteGuard"
+          # I08 §5.2: not a second ledger); the TURN-GUARD names the turn.
+          # Both are returned WITHOUT an audit row — no tool call was made —
+          # and neither sentence is spelled here: the rescue names the CLASS
+          # TOKENS only (the words live in the fixture).
+          if %w[WriteGuard TURN-GUARD].include?(e.error_class)
+            return {ok: false, outcome: e.message, error_class: e.error_class}
+          end
 
           # A refusal-that-teach from the tool: the tool's own words, audited
           # ok=false in ONE transaction (refusal paths precede any write, so
@@ -149,6 +299,51 @@ module Kquest
         else
           {ok: true, outcome: result, error_class: nil}
         end
+      end
+      private_class_method :funnel
+
+      # THE GATE-FREE AUDITED ARM (the amendment's second path — lawful
+      # wherever the holder IS visible, because the verb and the disposition
+      # name the only rows it can write): NO WriteGuard, NO turn gate — the
+      # SAME funnel, the SAME audit. The console's one door composes this
+      # and nothing else; it is the only public door beside `write!`.
+      # Anything but a disposal of a staged row raises ArgumentError — a
+      # programmer error the door makes unreachable.
+      def dispose_staged!(conn, user:, quest:, args:)
+        unless operator_disposal?("dispose", args)
+          raise ArgumentError,
+                "dispose_staged! is the staged-proposals disposal arm: dispose with " \
+                "disposition=accept|reject only — retire/restore are the briefing pen's"
+        end
+
+        funnel(conn, session: disposal_session!(conn, user: user, quest: quest),
+               tool_name: "dispose", args: args)
+      end
+
+      # THE DISPOSAL SESSION (D10): reuse the quest's OPEN operator session
+      # of ANY purpose when one exists (read-only — the audit row is its;
+      # no claim, no purpose change), otherwise mint an INERT
+      # `operator_write` row WITHOUT `launch` and WITHOUT a liveness claim —
+      # bound exactly as `open_session!` binds (the quest's latest phase,
+      # else the decompose round-1 mint; the quest's own model; interactive;
+      # operator). An unclaimed row is invisible to `live_holder` in every
+      # process (the gate answers the registry), so the orchestrator's next
+      # launch is as open as it was; the reaper never reaps an operator row
+      # (DR-04); a later door's reuse claims it; the sign-off ends it.
+      def disposal_session!(conn, user:, quest:)
+        if (open = current_session(conn, quest_id: quest.fetch(:id)))
+          return open
+        end
+
+        phase = conn[:phases].where(quest_id: quest.fetch(:id))
+                             .order(Sequel.desc(:created_at), Sequel.desc(:id)).first ||
+                mint_round_one_phase!(conn, user_id: user.fetch(:id), quest_id: quest.fetch(:id))
+        model = model_for(conn, quest, "decompose")
+        session_id = conn[:sessions].insert(
+          user_id: user.fetch(:id), quest_id: quest.fetch(:id), phase_id: phase.fetch(:id),
+          mode: "interactive", driver: "operator", model: model, purpose: "operator_write"
+        )
+        conn[:sessions].where(id: session_id).first
       end
 
       # The `tool_calls`-shaped audit for writes with NO landed tool (I08
@@ -205,12 +400,74 @@ module Kquest
                 "briefing session (open one first)"
         end
         supervisor(conn).bank_session!(session_id: session.fetch(:id))
+        dead_letter_turns!(conn, quest_id: quest_id)
+        session
+      end
+
+      # The briefing's TERMINUS (I51 `briefing-pen`, note §2.6, Spec §S1.3):
+      # ONE transaction of SESSION writes and NOTHING else — the two stamps
+      # (`ended_at` through the landed `bank_session!`, `finalized_at` from the
+      # DATABASE's `now()`, which is the transaction's start and therefore
+      # `<= ended_at`: `ck_sessions_finalized` is the proof the two clocks
+      # cannot invert) and the quest-keyed dead letter of still-`enqueued`
+      # turns. No `quests` row, no `phases`, no `chapters`, no report version —
+      # Finalize ACCEPTS the skeleton, it does not re-run the briefing. Since I55
+      # the terminus ALSO writes the PROMISE: one
+      # `report_baselines` row and its `v000-baseline-…` artifact, stored inside
+      # this same transaction (blob before row) because this command is called
+      # from more than the slice's door — a hook in the action would leave a
+      # Finalize that writes no promise (§S4/§S5, F-55.2) — and a store failure
+      # refuses the whole Finalize rather than leaving a stamp over a missing
+      # artifact. The four preconditions are the four refusals, each teaching,
+      # and each writes nothing.
+      #
+      # The empty-accepted-set guard is a ZERO, never a ceiling (note §2.2
+      # forbids a count cap): a finalized skeleton with nothing accepted owes
+      # nothing (BRIEF §6 L3), which routes straight past the build
+      # (`decompose phase_complete v_unbuilt_chapters > 0` cannot match), so the
+      # door refuses the one shape that would look like a hand-off and be none.
+      # The same door finalizes a skeleton of sixty accepted chapters.
+      #
+      # The four preconditions and their wording live in `Queries::BriefingState`
+      # (`#finalize_refusal`) — the SAME read the briefing page's `can_finalize`
+      # renders, so the door and the page cannot say different things. This module
+      # reads no `chapters` row of its own (Spec §S1.4's one reader).
+      def finalize_briefing!(conn, quest_id:, user:)
+        state = Kquest::Queries::BriefingState.new(conn: conn)
+        finalized = nil
+        conn.transaction do
+          if (refusal = state.finalize_refusal(quest_id: quest_id))
+            raise Kquest::Engine::Error, refusal
+          end
+
+          session = state.open_session(quest_id: quest_id)
+          # THE PROMISE (§S4). The artifact is stored before its row, inside this
+          # transaction: a committed Finalize has exactly one baseline row and exactly
+          # one object, and a store failure aborts the whole Finalize (`finalized_at`
+          # stays NULL). First wins — a later briefing's Finalize finds the row and
+          # writes no second one.
+          Kquest::Queries::ReportBaseline.write!(conn, quest_id: quest_id,
+                                                       session_id: session.fetch(:id))
+          supervisor(conn).bank_session!(session_id: session.fetch(:id))
+          dead_letter_turns!(conn, quest_id: quest_id)
+          conn[:sessions].where(id: session.fetch(:id))
+                         .update(finalized_at: Sequel.lit("now()"))
+          finalized = conn[:sessions].where(id: session.fetch(:id)).first
+        end
+        finalized
+      end
+
+      # The dead-letter mark (I18 Spec Part 2.1 + the banked-session edge):
+      # the QUEST's operator sessions' still-`enqueued` turns flip `skipped` —
+      # ONE UPDATE. Keyed to the QUEST (not just the session being ended)
+      # because a governor-banked session closes its row without this door, and
+      # its leftover enqueued turns can never be consumed afterwards.
+      def dead_letter_turns!(conn, quest_id:)
         conn[:briefing_turns]
           .where(session_id: conn[:sessions].where(quest_id: quest_id,
                                                    driver: "operator").select(:id),
                  state: "enqueued")
           .update(state: "skipped")
-        session
       end
 
       # ── I19 grant-admin doors (the dashboard's workspace-admin WRITE half;
@@ -445,19 +702,18 @@ module Kquest
       # it, and an operator wanting to move a quest from complete to active
       # is valid.") ─────────────────────────────────────────────────────────
       #
-      # The phase kinds the DATABASE's law admits, read from the live
-      # `ck_phases_kind` definition — the CHECK is the one source of truth,
-      # so a kind a later migration admits (`settle`, ENTRY 2) is
-      # re-openable with no change here.
-      PHASE_KINDS_SQL = <<~SQL.freeze
-        SELECT pg_get_constraintdef(oid) AS def
-        FROM pg_constraint
-        WHERE conname = 'ck_phases_kind' AND conrelid = 'phases'::regclass
-      SQL
-
-      def phase_kinds(conn)
-        row = conn.fetch(PHASE_KINDS_SQL).first
-        row ? row[:def].scan(/'([a-z0-9-]+)'::text/).flatten : []
+      # The phase kinds the LAW admits — I68 `router-cutover`: the kind CHECK is retired
+      # with the routing tables and the vocabulary is CODE (`Kquest::Routing::Vocabulary::
+      # PHASE_KINDS`, the one source of truth), so a kind a later arc admits is
+      # re-openable with no change here. The user-facing refusal strings keep the
+      # `ck_phases_kind:` label BYTE-IDENTICAL (the operator's own name for the law).
+      def phase_kinds(_conn)
+        # Kquest::Routing rides lazy in this file (the section_review precedent): load the
+        # vocabulary before the door reads it — the re-open mint is the first reader.
+        unless defined?(Kquest::Routing::Vocabulary)
+          require_relative "../routing/vocabulary"
+        end
+        Kquest::Routing::Vocabulary::PHASE_KINDS.dup
       end
 
       # What the operator does INSTEAD, by the quest's actual state (the
@@ -537,34 +793,43 @@ module Kquest
         end
       end
 
-      # The mode → entry-kind table (quest restructure stage 2, I19; I01
-      # DR-24): the kind a quest re-opens onto is the work kind its MODE
-      # enters at the briefing handoff. Every mode has its kind since I21
-      # (`depth → corroborate` is the I20 line, I01 DR-25; `breadth →
-      # explore` and `library → survey` are the I21 lines, I01 DR-26); a
-      # value outside the four modes still yields nil — the console says
-      # so; it never picks a kind.
-      REOPEN_KIND_BY_MODE = {
-        "report" => "settle", "depth" => "corroborate",
-        "breadth" => "explore", "library" => "survey"
-      }.freeze
-
-      def reopen_kind_for(mode)
-        REOPEN_KIND_BY_MODE[mode.to_s]
+      # The θ → entry-kind read (I47 `theta-replaces-mode`; BRIEF §6 L5, §4.1):
+      # the kind a completed quest re-opens onto is the work kind the resolved
+      # θ's BAND enters — read from Kquest::Queries::Theta::BAND, the ONE
+      # place a θ becomes a kind, so the door and the boundary hand-off cannot
+      # disagree (AC3/AC4). A θ outside the dial still yields nil — the
+      # console says so; it never picks a kind.
+      def reopen_kind_for(theta)
+        Kquest::Queries::Theta::BAND.dig(theta.to_s, :kind)
       end
 
-      # The quest modes the DATABASE's law admits, read from the live
-      # `ck_quests_mode` definition — the CHECK is the one source of truth
-      # (the phase_kinds twin), so the create door's validation never
-      # carries a Ruby list a later migration would have to chase (I21).
-      QUEST_MODES_SQL = <<~SQL.freeze
+      # The θ and `stop` values the DATABASE's law admits, read from the live
+      # `ck_quests_theta` / `ck_quests_stop` definitions — the CHECKs are the
+      # one source of truth (the phase_kinds twin), so the create door's
+      # validation never carries a Ruby list a later migration would have to
+      # chase (I21's law, carried to the dial by I47).
+      THETAS_SQL = <<~SQL.freeze
         SELECT pg_get_constraintdef(oid) AS def
         FROM pg_constraint
-        WHERE conname = 'ck_quests_mode' AND conrelid = 'quests'::regclass
+        WHERE conname = 'ck_quests_theta' AND conrelid = 'quests'::regclass
       SQL
 
-      def quest_modes(conn)
-        row = conn.fetch(QUEST_MODES_SQL).first
+      STOPS_SQL = <<~SQL.freeze
+        SELECT pg_get_constraintdef(oid) AS def
+        FROM pg_constraint
+        WHERE conname = 'ck_quests_stop' AND conrelid = 'quests'::regclass
+      SQL
+
+      def thetas(conn)
+        check_values(conn, THETAS_SQL)
+      end
+
+      def stops(conn)
+        check_values(conn, STOPS_SQL)
+      end
+
+      def check_values(conn, sql)
+        row = conn.fetch(sql).first
         row ? row[:def].scan(/'([a-z0-9-]+)'::text/).flatten : []
       end
 
@@ -621,7 +886,7 @@ module Kquest
                   "path — operator #{user.fetch(:username)}"
           )
           begin
-            session = open_session!(conn, user: user, quest: locked)
+            session = open_session!(conn, user: user, quest: locked, purpose: "repair")
           rescue Kquest::Engine::Error => e
             # Only the write-guard refusal (the in-flight attempt holding the
             # gate) degrades to the held shape; anything else re-raises.

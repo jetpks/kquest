@@ -7,7 +7,7 @@ require_relative "../support/mock_embeddings_server"
 class RetrieveTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/retrieve.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/retrieve.md", __dir__)
 
   def setup
     mint

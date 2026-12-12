@@ -3,16 +3,21 @@
 require_relative "../support/tool_rig"
 
 # The fixture-texts loader's own tests (I14 Part 2 / AC2): the census, the
-# canonical calls, the substitution law's loud failure, spot byte-matches,
-# and the §3.9 success notes byte-pinned against DESIGN.md §3.9 parsed at
-# runtime (the landed I13 pinned-constants pattern).
+# canonical calls, the substitution law's loud failure, and spot byte-matches.
+#
+# The §3.9 success-notes pin is gone with the corpus: the design document is
+# archived under design-archive/v2/, so the comparison has no counterpart and
+# comparing a constant against itself asserts nothing. The loader's byte-pins
+# on lib/kquest/tools/fixtures/ remain.
 class TextsTest < Minitest::Test
   include ToolRig
 
-  DESIGN = File.expand_path("../../design/I05-tool-surface/DESIGN.md", __dir__)
-
-  def test_loader_census_27_tools_80_refusal_sections
-    assert_equal 28, Kquest::Tools::Texts.tool_names.size
+  def test_loader_census_31_tools_122_refusal_sections
+    # 28 → 31 (I50 `proposal-unit`): `propose` (9 classes), `dispose` (7) and
+    # `edit` (5) arrive with their fixture files, and frontier_add gains ONE
+    # (`addition-is-a-proposal`). 100 + 9 + 7 + 5 + 1 = 122.
+    # I64 section-review re-aim: 31 → 32 — the arc's one tool joins.
+    assert_equal 32, Kquest::Tools::Texts.tool_names.size
     # 26 → 27 / 77 → 80 (I05 DR-16, the map made readable): the 27th tool
     # frontier_list — one NEW section (filed-invalid; its cursor refusal is
     # list's frozen line, borrowed — no second copy) and two NEW sections on
@@ -72,7 +77,60 @@ class TextsTest < Minitest::Test
     # count-neutral) + unchunked-source (+1); non-sliced-read/
     # pattern-required re-taught (count-neutral); the other 25 tools
     # unchanged. 49 − 3 + 2 + 1 = 49, +1 dual-arm = 50.
-    assert_equal 85, Kquest::Tools::Texts.tool_names
+    # 85 → 98 (I48 `question-tree`): the tree's own refusals — frontier_add
+    # gains no-anchor, unknown-question, parent-closed, expansion-unknown,
+    # expansion-reason-required and parent-and-chapter (+6); frontier_close
+    # anchor-required, unknown-question and no-open-question (+3);
+    # frontier_file anchor-required, unknown-question and descent-not-filable
+    # (+3); frontier_list question-mode and unknown-question (+2). No section
+    # is removed: every landed refusal keeps its byte copy. 85 + 14 = 99.
+    # 99 → 100 (I49 `contracted-outline`, closing I48's F-1): frontier_add
+    # gains expansion-without-parent (+1) — a stance named with no parent is
+    # refused and taught instead of being silently dropped at the insert.
+    # 99 + 1 = 100.
+    # 100 → 122 (I50 `proposal-unit`), then 122 → 126 (I51 `briefing-pen`): the
+    # pen's widened verbs each freeze the class their new refusal teaches —
+    # dispose `not-active` + `not-retired` (retire/restore), edit
+    # `position-unknown` (move_to), propose `actor-unknown` (the actor argument) —
+    # 122 + 4 = 126. `not-proposed`'s line GREW (both lifecycles taught) and its
+    # class is unchanged, so the count moves by the four NEW sections only.
+    # 126 → 127 (I56 `stop-dial-conformance`): report_bind gains
+    # `finish-requires-bound-version` (§S5.1) — the in-turn finish refusal's
+    # frozen line, rendered only through Texts.refusal.
+    # 127 → 128 (I58 `pen-turn-and-fold`, ENTRY 2): harness.md gains
+    # `turn-guard` — the operator's turn gate in the one funnel
+    # (`OperatorWrite.write!` refuses off-turn), class TURN-GUARD.
+    # 128 → 127 (I60 `first-try-tools`, R3): TWO leave — edge_add's
+    # `lines-required` (unreachable: the first-parent edge is accepted, D2)
+    # and frontier_close's `closure-note-forbidden` (ruling (a): a mechanism
+    # closure may carry its optional note, D7); ONE joins — web_fetch's
+    # `url-not-served` (the served gate, D11); ONE is RENAMED — evidence_add's
+    # `independence-of-self` → `independence-of-invalid` (R3: ONE class over
+    # three located defects). Refusal texts 128 → 127; migrations 43 → 45.
+    # 127 → 132 (I61 `section-drafts`): FIVE join — report_draft's
+    # `empty-draft`; report_bind's `nothing-to-bind`, `version-standing` and
+    # `phase-not-synthesis`; evidence_add's `container-not-evidence` — and
+    # NONE leave (the `## <key>` grammar's three named lines die with their
+    # file's rewrite, inside these same files' re-aims). A LITERAL on the
+    # fixtures by design — every future refusal moves this line.
+    # I62 `attach-saved-sources` (R2): web_fetch's `url-not-served` text is
+    # RE-WORDED in place (E28: two slots, three arms) — COUNT-NEUTRAL; 132
+    # stands.
+    # 132 → 140 (I63 `wire-error-arm`, E33): EIGHT join — FOUR on each wire
+    # door's fixture (web_search.md and web_fetch.md): provider-rate-limited,
+    # provider-credential-rejected, provider-request-refused, provider-failed
+    # (R2 — distinct teachings, distinct classes; the audit census is the
+    # operator's instrument) — and NONE leave.
+    # I64 section-review re-aim: 140 → 152 (eleven classes join
+    # section_review.md, one joins report_draft.md — the census asserts the
+    # shape by what joins, never a frozen total).
+    # I65 ladder-assembly §G6 re-aim: 152 → 157 (FIVE join: the level arm's
+    # four in section_review.md + NOTHING-ACCEPTED in report_bind.md —
+    # AC3's shape, read by what joins).
+    # I66 continuous-acceptance §G6 re-aim: 157 → 158 — ONE joins: the
+    # SECTION-DRAFT-REQUIRED line in report_draft.md (§G4 R5; §S1's frozen
+    # text — the census asserts the shape by what joins, never a total).
+    assert_equal 158, Kquest::Tools::Texts.tool_names
                           .sum { |n| Kquest::Tools::Texts.refusal_classes(n).size }
   end
 
@@ -119,6 +177,18 @@ class TextsTest < Minitest::Test
                                               ordinal: "[^3]", section: 'in section "ch1"',
                                               corpus: "holds 2 sources (ordinals 1..2",
                                               imports: "holds 1 more")
+
+    # R11 (I61, ruled in seat): the VERSION-STANDING template lost its
+    # leading word — the slot alone carries the shared `"version <n>"`
+    # convention (VERSION-FROZEN and VERSION-NOT-DRAFT use it), so the
+    # render reads "version 1 is standing", never "version version 1".
+    line = frozen_refusal("report_bind", "version-standing")
+    assert_includes line, "%{version}"
+    refute_includes line, "version %{version} is standing",
+                   "the duplicated word is gone (the slot names the version)"
+    assert_equal line.gsub("%{version}") { "version 1" },
+                 Kquest::Tools::Texts.refusal("report_bind", "version-standing",
+                                              version: "version 1")
   end
 
   # The template law's mechanical sweep (I07): EVERY refusal class renders
@@ -145,34 +215,8 @@ class TextsTest < Minitest::Test
     end
   end
 
-  def test_harness_fixture_carries_the_four_landed_texts
-    assert_equal %w[tool-deadline tool-failure unknown-tool write-guard], Kquest::Tools::Texts.refusal_classes("harness").sort
-  end
-
-  def test_success_notes_byte_pinned_against_design_39
-    design = File.read(DESIGN)
-    section = design.split("### 3.9 ").fetch(1)
-    bare = section[/`\(satisfies nothing[^\n`]*`/].delete_prefix("`").delete_suffix("`")
-    unreferenced = section[/`\(unreferenced[^\n`]*`/].delete_prefix("`").delete_suffix("`")
-    coercion = section[/`\(coerced [^\n`]*`/].delete_prefix("`").delete_suffix("`")
-    dedup = section[/`dedup candidates: \[K<m>[^\n`]*`/].delete_prefix("`").delete_suffix("`")
-    budget = section[/`web_calls=<used>\/<cap>`/]
-    cap_note = section[/`\(capped at <n> rows[^\n`]*`/].delete_prefix("`").delete_suffix("`")
-    overlap = section[/`\(overlaps [^\n`]*`/].delete_prefix("`").delete_suffix("`")
-
-    assert_equal bare, Kquest::Tools::Texts.bare_note
-    assert_equal unreferenced, Kquest::Tools::Texts.unreferenced_note
-    assert_equal coercion.sub("<what>", "terminal:string→object"),
-                 Kquest::Tools::Texts.coercion_note("terminal:string→object")
-    assert_equal dedup.sub("[K<m> (near_dup, cosine 0.82)]", "[K3 (near_dup, cosine 0.81)]"),
-                 Kquest::Tools::Texts.dedup_candidates_note("K3 (near_dup, cosine 0.81)")
-    assert_equal "web_calls=42/1400", Kquest::Tools::Texts.budget_echo_note(used: 42, cap: 1400)
-    assert_includes budget, "web_calls=<used>/<cap>"
-    assert_equal cap_note.sub("<n>", "50").sub("<last-id>", "K50"),
-                 Kquest::Tools::Texts.cap_note(n: 50, last_id: "K50")
-    assert_equal overlap.sub("<E>", "E7").sub("<s>–<e>", "4010–4057"),
-                 Kquest::Tools::Texts.overlap_note("E7, bytes 4010–4057"),
-                 "the overlap note is byte-pinned against DESIGN.md §3.9 (the landed pattern)"
+  def test_harness_fixture_carries_the_five_landed_texts
+    assert_equal %w[tool-deadline tool-failure turn-guard unknown-tool write-guard], Kquest::Tools::Texts.refusal_classes("harness").sort
   end
 
   def test_error_class_is_the_census_token

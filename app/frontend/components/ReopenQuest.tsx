@@ -6,13 +6,15 @@ import { Button } from '@/components/ui/button'
 import { csrfToken } from '@/lib/csrf'
 
 // THE RE-OPEN CONTROL (quest restructure stage 2, I19 `settle` — the console
-// half of the I18 re-open door, I02 DR-18). Rendered ONLY on a complete
-// quest's console. ONE action, no kind picker: it posts the ledgered door
-// `POST /quests/:id/reopen` with the MODE'S work kind — named by the server
-// in the `reopen_kind` prop (report → settle); a mode whose work kind has
-// not landed yet says so and offers nothing (never a picker, never a guess).
+// half of the I18 re-open door, I02 DR-18; re-pointed at θ by I47
+// `theta-replaces-mode`). Rendered ONLY on a complete quest's console. ONE
+// action, no kind picker: it posts the ledgered door `POST /quests/:id/reopen`
+// with the work kind the quest's θ BAND mints — named by the server in the
+// `reopen` prop (`OperatorWrite.reopen_kind_for` reads
+// `Kquest::Queries::Theta`, the one place a θ becomes a band); a θ that names
+// no band says so and offers nothing (never a picker, never a guess).
 // The FOUR STATES (the AGENTS.md law — each rendered, never implied):
-//   empty   — the mode has no work kind yet: nothing to re-open onto
+//   empty   — the θ names no band: nothing to re-open onto
 //   loading — the POST is in flight (the button is disabled and says so)
 //   error   — the door's refusal rendered verbatim (the server's never-raw
 //             line names the thing and the next step); the retry is offered
@@ -22,7 +24,7 @@ import { csrfToken } from '@/lib/csrf'
 //             copy of server truth is ever rendered)
 export type ReopenQuestProps = {
   questId: string
-  mode: string
+  theta: string
   reopenKind: string | null
 }
 
@@ -32,7 +34,7 @@ type VisitCallbacks = {
   onError?: (errors: unknown) => void
 }
 
-export default function ReopenQuest({ questId, mode, reopenKind }: ReopenQuestProps) {
+export default function ReopenQuest({ questId, theta, reopenKind }: ReopenQuestProps) {
   const [posting, setPosting] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
 
@@ -42,8 +44,8 @@ export default function ReopenQuest({ questId, mode, reopenKind }: ReopenQuestPr
         <CardHeader>
           <CardTitle className="text-sm">Re-open (complete → active)</CardTitle>
           <CardDescription className="text-xs" data-testid="reopen-empty">
-            this quest asks the {mode} question and its work kind has not landed yet —
-            there is nothing to re-open onto.
+            θ &ldquo;{theta}&rdquo; names no band, so there is no work kind to
+            re-open onto — the server never picks one.
           </CardDescription>
         </CardHeader>
       </Card>
@@ -83,7 +85,7 @@ export default function ReopenQuest({ questId, mode, reopenKind }: ReopenQuestPr
       <CardHeader>
         <CardTitle className="text-sm">Re-open (complete → active)</CardTitle>
         <CardDescription className="text-xs">
-          the ledgered complete → active pair: the quest re-opens onto a new{' '}
+          the ledgered complete → active pair: the quest re-opens at θ {theta} onto a new{' '}
           {reopenKind} round and the launcher picks it up on its next tick. The
           standing report is never touched.
         </CardDescription>

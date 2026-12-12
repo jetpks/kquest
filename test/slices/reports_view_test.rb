@@ -2,6 +2,7 @@
 
 require_relative "../actions/action_test_helper"
 require_relative "../support/grade_fixtures"
+require_relative "../support/identity_fixtures"
 require "json"
 
 # GET /quests/:quest_id/report — the grade VIEW beside the prose report
@@ -55,10 +56,11 @@ class ReportsViewTest < Minitest::Test
   def mint_version(version_seq: 1)
     phase_id = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "synthesis", round_no: version_seq)
     session_id = PipelineFixtures.mint_session(conn, user_id: @user_id, quest_id: @quest_id, phase_id: phase_id)
+    vid = IdentityFixtures.handle(:report)
     conn[:report_versions].insert(
-      user_id: @user_id, quest_id: @quest_id, version_seq: version_seq,
+      id: vid, user_id: @user_id, quest_id: @quest_id, version_seq: version_seq,
       synthesis_phase_id: phase_id, created_session_id: session_id, model: "test-model",
-      body_blob_key: "reports/#{SecureRandom.uuid}/v#{version_seq}.md",
+      body_blob_key: IdentityFixtures.body_key(conn, quest_id: @quest_id, report_handle: vid, version_seq: version_seq),
       body_sha256: "c" * 64, quest_fingerprint: "a" * 64, standing: true
     )
   end

@@ -42,6 +42,37 @@ class SynthesisTaskTextTest < Minitest::Test
     assert_includes @text, "the source_list order IS the citation index: one quest-wide table"
     assert_includes @text, "never a per-section count and never an evidence E<n>"
     assert_includes @text, "imports explicitly marked, never silent, R-026/R-027).", "the closing clause is byte-identical"
+    # I61 `section-drafts` (R10b): the per-section clause rides AFTER the
+    # citation-convention clause and BEFORE the finish condition.
+    assert_includes @text,
+                    "The report is written PER SECTION of the outline (a section is a " \
+                    "surviving question — BRIEF §6 L21/L22): report_draft section:\"<the " \
+                    "outline's dotted address>\" deliverable:<the prose that binds> " \
+                    "working:<the working container — notes and reasoning, kept as " \
+                    "provenance, never bound; it cannot mint claims>; the SECTIONS block " \
+                    "below lists every address and its state; a revise omits the region it keeps. "
+    clause_at = @text.index("The report is written PER SECTION")
+    finish_at = @text.index("FINISH CONDITION:")
+    refute_nil clause_at
+    refute_nil finish_at
+    assert_operator clause_at, :<, finish_at, "the clause rides before the finish condition"
+  end
+
+  # I56 §S5.2: the finish condition is TAUGHT FIRST (the depth-synthesis
+  # finding — the correct refusal used to land only after the attempt could
+  # no longer be saved). Every earlier clause is byte-identical.
+  def test_the_text_carries_the_finish_condition
+    # I66 continuous-acceptance §G6 re-aim (R8): the finish condition is now
+    # the UNSCOPED round's — the clause names the ACCEPTED set as what binds
+    # and forbids drafting to fill; the bytes are the amended instrument's.
+    assert_includes @text,
+                    "UNSCOPED ROUND (no section block) — FINISH CONDITION: this phase ENDS only " \
+                    "with a STANDING BOUND version — report_bind binds the ACCEPTED set (the " \
+                    "sections accepted in their own rounds; a drafted section binds never), " \
+                    "and only then end with your summary; do not draft here to fill — a " \
+                    "section whose questions are still open is the labelled frontier; a " \
+                    "text-only ending before a version is bound is refused in-turn.",
+                    "the finish sentence rides after the closing clause"
   end
 
   def test_the_ambiguous_phrase_is_gone_from_the_text
@@ -55,6 +86,18 @@ class SynthesisTaskTextTest < Minitest::Test
     assert_includes @provenance, "amended 2026-12-04 (I02 DR-19, a logged instrument change"
     assert_includes @provenance, "truth quest K69"
     assert_includes @provenance, "source_list"
+    # I56 §S5.2: the amendment is APPENDED — the landed provenance stays.
+    assert_includes @provenance, "amended 2026-12-08 by I56 stop-dial-conformance, a logged instrument change"
+    assert_includes @provenance, "BRIEF §6 L10, §6 L14"
+    assert_includes @provenance, "finding-20261207T1016Z-depth-synthesis-died-without-a-bound-report.md"
+    # I61 `section-drafts` (R10b): the amendment is APPENDED after the I56
+    # amendment's closing words — never inserted inside a citation.
+    assert_includes @provenance,
+                    "amended 2026-12-09 by I61 section-drafts, a logged instrument change " \
+                    "(BRIEF §6 L21, L22, L25; θ note §2.7, §7.7): the report is drafted per " \
+                    "section of the outline with the two regions L25 names — the free-form " \
+                    "“## <key>” whole-report draft is gone; every other clause is byte-identical"
+    assert_includes @provenance, "every other clause is byte-identical"
   end
 
   def test_no_other_task_text_row_carries_the_ambiguous_phrase

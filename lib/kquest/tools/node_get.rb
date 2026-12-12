@@ -10,23 +10,28 @@ module Kquest
 
       parameters do
         {"type" => "object",
-         "properties" => {"node" => {"type" => "string"}},
+         "properties" => {
+           "node" => {"type" => "string",
+                      "description" => "the node to read — a CLAIM by K-alias (K1) or kb:claim: urn, or ONE " \
+                                       "evidence by its E-ordinal (\"E2\", as list label:\"evidence\" prints them)"}
+         },
          "required" => ["node"]}
       end
 
       def execute(**args)
-        # The E-id shape is LISTED, never resolved (BACKLOG H10): the live
-        # audit rows passed evidence ordinals to node_get four times —
-        # teach the listing route (with the resume cursor past the asked
-        # ordinal) instead of refusing a truth-adjacent unknown-node.
+        # The E-id shape READS one evidence (I60 D13, amended 2026-12-08 —
+        # a logged instrument change; the finding §8: five EVIDENCE-ID
+        # refusals in one repair session — there was no evidence read; the
+        # landed live audit passed evidence ordinals here four times). An
+        # ordinal that matches no evidence of this quest refuses the
+        # re-worded EVIDENCE-ID with the listing route.
         if (m = args[:node].to_s.match(/\AE\d+\z/))
           n = m[0].delete_prefix("E").to_i
-          route = if n > 1
-                    JSON.generate("label" => "evidence", "after" => "E#{n - 1}")
-                  else
-                    JSON.generate("label" => "evidence")
-                  end
-          refuse("node_get", "evidence-id", id: m[0], route: route)
+          row = evidence_by_ordinal(n)
+          unless row
+            refuse("node_get", "evidence-id", id: m[0])
+          end
+          return evidence_render(n, row)
         end
         node = find_node!(args[:node], tool: "node_get", param: :node)
 
@@ -57,6 +62,57 @@ module Kquest
           end,
           evidence: evidence.map { |e| "E#{evidence_ordinal(conn[:evidence].where(id: e.fetch(:id)).first)}" }
         }.to_json
+      end
+
+      private
+
+      # The E-ordinal's reverse lookup (the dense rank's nth row in the
+      # (created_at, id) order — evidence_ordinal's own ranking).
+      def evidence_by_ordinal(n)
+        return nil if n < 1
+
+        conn[:evidence].where(user_id: user_id, quest_id: quest_id)
+                       .order(:created_at, :id).offset(n - 1).first
+      end
+
+      # The evidence render (D13, §S1.7's key set): the source by C-id,
+      # its urn/title, the byte range, the reading, the source's declared
+      # independence, and the evidence's edges by position.
+      def evidence_render(n, row)
+        source = conn[:sources].where(id: row.fetch(:source_id)).first
+        c_id = "C" + (Kquest::Queries.source_index(conn, user_id: user_id, quest_id: quest_id)
+                       .index { |r| r[:id] == source[:id] }.to_i + 1).to_s
+        edges = conn[:evidence_edges]
+                .join(:claims, Sequel[:claims][:id] => Sequel[:evidence_edges][:claim_id])
+                .where(Sequel[:evidence_edges][:evidence_id] => row.fetch(:id))
+                .order(Sequel[:evidence_edges][:position])
+                .select(Sequel[:evidence_edges][:position], Sequel[:evidence_edges][:relation],
+                        Sequel[:claims][:quest_seq]).to_a
+        independence = source[:independence_set_by] ? evidence_independence(source) : nil
+        {
+          alias: "E#{n}", label: "evidence", source: c_id,
+          urn: source[:urn], title: source[:title],
+          bytes: [row.fetch(:byte_start), row.fetch(:byte_end)],
+          reading: row.fetch(:reading),
+          independence: independence,
+          edges: edges.map do |e|
+            {alias: "K#{e.fetch(:quest_seq)}", relation: e.fetch(:relation),
+             position: e.fetch(:position)}
+          end
+        }.to_json
+      end
+
+      # The source's declared independence cell: `kind→C<n>` when the
+      # declaration references another staged source (the ONE C-id
+      # derivation), else the bare kind.
+      def evidence_independence(source)
+        kind = source[:independence_kind]
+        return kind.to_s if source[:independence_of].nil?
+
+        of_id = source[:independence_of]
+        c_id = Kquest::Queries.source_index(conn, user_id: user_id, quest_id: quest_id)
+                              .each_with_index.find { |r, _| r[:id] == of_id }
+        c_id ? "#{kind}→C#{c_id.last + 1}" : kind.to_s
       end
     end
   end

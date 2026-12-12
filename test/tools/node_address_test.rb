@@ -40,21 +40,14 @@ class NodeAddressTest < Minitest::Test
 
   # (1) the E-id shape is LISTED, never resolved: E90 teaches the resume
   # route past the asked ordinal; E1 (and E0) teach the bare listing.
-  def test_e_ordinal_refuses_with_the_listing_route
-    assert_refusal("node_get", "evidence-id",
-                   slots: {id: "E90", route: '{"label":"evidence","after":"E89"}'},
-                   planted: ["E90", '{"label":"evidence","after":"E89"}']) do
+  # I60 (D13): node_get READS one evidence by its ordinal — the refusal
+  # narrows to an ordinal that matches NO evidence of this quest, naming the
+  # evidence listing.
+  def test_an_unminted_e_ordinal_refuses_evidence_id
+    assert_refusal("node_get", "evidence-id", slots: {id: "E90"},
+                   planted: ["is not an evidence of this quest",
+                             "ONE evidence by its E-ordinal"]) do
       execute_tool(@node_get, node: "E90")
-    end
-    assert_refusal("node_get", "evidence-id",
-                   slots: {id: "E1", route: '{"label":"evidence"}'},
-                   planted: ["E1", '{"label":"evidence"}']) do
-      execute_tool(@node_get, node: "E1")
-    end
-    assert_refusal("node_get", "evidence-id",
-                   slots: {id: "E0", route: '{"label":"evidence"}'},
-                   planted: ["E0"]) do
-      execute_tool(@node_get, node: "E0")
     end
   end
 
@@ -70,16 +63,32 @@ class NodeAddressTest < Minitest::Test
   end
 
   # (3) the BLANK refs render the frozen composed locate for their param —
-  # the id slot is never empty. frontier_add's shape is the live audit row
-  # #6: the whole call wrapped as a fields: JSON string.
+  # the id slot is never empty.
+  #
+  # frontier_add's own case moved with I48: `claim=` is OPTIONAL now, so the
+  # live audit row #6's shape (the whole call wrapped as a `fields:` JSON
+  # string) no longer names a claim AT ALL — it names no anchor. The teaching
+  # line for that shape is `no-anchor`, which names the three anchors and the
+  # top-level form; the composed locate still owns the BLANK claim
+  # (`claim: ""`), proved right below.
   def test_blank_refs_render_the_composed_locate
+    anchors = assert_refusal("frontier_add", "no-anchor",
+                             slots: {aliases: "claim=<K-alias>, parent=<Q-alias>, " \
+                                             "chapter_position=<N>"},
+                             planted: ["claim=<K-alias>", "parent=<Q-alias>",
+                                       "chapter_position=<N>"]) do
+      execute_tool(@frontier_add,
+                   fields: "{\"claim\":\"K87\",\"need\":\"x\",\"relevance\":4,\"uncertainty\":3}")
+    end
+    refute_equal "", anchors.message
+
     produced = assert_refusal("frontier_add", "unknown-node",
                               slots: {id: "(no claim in the call — pass the claim alias " \
                                       "at the top level, e.g. claim:\"K<n>\", " \
                                       "never nested under fields:)"},
                               planted: ["never nested under fields:"]) do
-      execute_tool(@frontier_add,
-                   fields: "{\"claim\":\"K87\",\"need\":\"x\",\"relevance\":4,\"uncertainty\":3}")
+      execute_tool(@frontier_add, claim: "", chapter_position: 1, need: "x",
+                    uncertainty: 3, relevance: 4)
     end
     refute_equal "", id_slot_of(produced.message)
 

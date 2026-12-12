@@ -2,6 +2,7 @@
 
 require_relative "../test_helper"
 require_relative "../support/pipeline_fixtures"
+require_relative "../support/identity_fixtures"
 
 # The chunk body: the quest's staged sources, per-chunk REPLACE + durable
 # cursor, no usage row. BYTE coordinates (chunk-substrate): rows byte-slice
@@ -271,7 +272,7 @@ class ChunkBodyTest < Minitest::Test
     @phase_id = tenancy[:phase_id]
     strategy_id = PipelineFixtures.mint_strategy(conn, name: "para-800")
     # A SECOND quest of the same user with NO session at all.
-    bare_quest = conn[:quests].insert(user_id: @user_id, topic: "sessionless chunk quest",
+    bare_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "sessionless chunk quest",
       web_call_budget: 8, token_budget: 1000, spend_budget_usd: 1.0)
     register_source(quest_id: bare_quest, urn_tag: "no-session",
                     paragraphs: ["unsponsored paragraph. " * 20 + "\n"])

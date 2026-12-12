@@ -10,12 +10,14 @@ module Kquest
     # `v_survey_queue` (PhaseRunner::GuardValues) and the `survey` prompt's
     # SURVEY QUEUE listing both read it here — never re-derived — and the
     # breadth queue (ExploreQueue) is this same predicate bounded to the
-    # entries filed beside a chapter (the one definition of "untouched").
+    # entries whose BRANCH stands beside a chapter (the one definition of
+    # "untouched").
     #
     #   UNTOUCHED — an OPEN need no session ever WORKED since it was posed
     #   (ruling (f), frozen here):
-    #     • no tool call of a WRITE tool names the need's claim (by its
-    #       K-alias `K<quest_seq>` or its urn, in ANY argument slot) —
+    #     • no tool call of a WRITE tool NAMES the question — by its subject
+    #       claim's K-alias `K<quest_seq>` or its urn, OR by the question
+    #       itself, its `Q<n>` alias, in ANY argument slot —
     #     • in a session of a LATER phase than the one that posed it
     #       (`sessions.phase_id <> frontier_entries.spawned_by_phase_id` —
     #       the posing round's own calls are its by-product, not work on
@@ -32,6 +34,13 @@ module Kquest
     #   question is tool-mediated (the harness audit row, I05 DR-10), so
     #   the audit trail is the one source of truth.
     #
+    # THE TREE (I48 `question-tree`): the predicate is UNCHANGED and gains
+    # exactly one arm — the question's OWN alias. That arm is the whole
+    # reason a question with no subject claim can ever be worked: a descent
+    # is named by `Q<n>`, never by a K it does not have. The claims side is a
+    # LEFT JOIN now, because a claim-less question is a question like any
+    # other and the INNER JOIN was the only thing dropping it.
+    #
     # ORDER: production order — the spawning phase's created_at, then the
     # entry's opened_at (K113: the archive's warrant is the production
     # order and co-occurrence with siblings; `spawned_by_phase_id` preserves
@@ -47,30 +56,36 @@ module Kquest
         NOT EXISTS (
           SELECT 1 FROM tool_calls tc
           JOIN sessions s ON s.id = tc.session_id
-          WHERE tc.quest_id = frontier_entries.quest_id
+          WHERE tc.quest_id = v_question.quest_id
             AND tc.tool IN ?
-            AND s.phase_id <> frontier_entries.spawned_by_phase_id
-            AND tc.created_at >= frontier_entries.opened_at
+            AND s.phase_id <> v_question.spawned_by_phase_id
+            AND tc.created_at >= v_question.opened_at
             AND EXISTS (SELECT 1 FROM jsonb_each_text(tc.args) kv
-                        WHERE kv.value IN ('K' || claims.quest_seq, claims.urn)))
+                        WHERE kv.value IN ('K' || claims.quest_seq, claims.urn,
+                                           'Q' || v_question.question_seq::text)))
       SQL
 
       def initialize(conn:)
         @conn = conn
       end
 
-      # The shared scope: the quest's OPEN ∧ UNTOUCHED entries in
-      # production order (the one definition — ExploreQueue bounds it).
+      # The shared scope: the quest's OPEN ∧ UNTOUCHED questions in
+      # production order (the one definition — ExploreQueue bounds it). Read
+      # from `v_question` so the row carries the tree position the listing
+      # names; the claims join is LEFT because a claim is optional now.
       def entries(quest_id:)
-        f = Sequel[:frontier_entries]
-        @conn[:frontier_entries]
-          .where(f[:quest_id] => quest_id, f[:state] => "open")
-          .join(:claims, id: f[:claim_id])
-          .join(:phases, id: f[:spawned_by_phase_id])
+        vq = Sequel[:v_question]
+        @conn[:v_question]
+          .where(vq[:quest_id] => quest_id, vq[:state] => "open")
+          .left_join(:claims, id: vq[:claim_id], quest_id: vq[:quest_id])
+          .join(:phases, id: vq[:spawned_by_phase_id])
           .where(Sequel.lit(UNTOUCHED_SQL, UNTOUCHED_TOOLS))
-          .select(f[:id], f[:claim_id], f[:need], Sequel[:claims][:quest_seq].as(:claim_seq),
-                  f[:opened_at], f[:chapter_id])
-          .order(Sequel[:phases][:created_at], f[:opened_at], f[:id])
+          .select(vq[:id], vq[:question_seq], vq[:claim_id], vq[:claim_seq], vq[:need],
+                  vq[:opened_at], vq[:root_chapter_id],
+                  vq[:root_chapter_position].as(:root_position),
+                  vq[:root_chapter_title].as(:root_title),
+                  vq[:parent_seq], vq[:expansion_kind], vq[:depth])
+          .order(Sequel[:phases][:created_at], vq[:opened_at], vq[:id])
       end
 
       # The guard's number.

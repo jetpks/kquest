@@ -30,10 +30,11 @@ import {
 import { useQuestStream } from '@/lib/use-quest-stream'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
+import ProposalsBlock from '@/components/ProposalsBlock'
 import RepairSessionPanel from '@/components/RepairSessionPanel'
 import ReopenQuest from '@/components/ReopenQuest'
 import { AgentTranscript } from '@/components/TranscriptChat'
-import { AgentLine, AgentLive, applyLiveOps, ConsoleProps, LiveBlock, LiveOp, MenuRow } from '@/types'
+import { AgentLine, AgentLive, applyLiveOps, ConsoleProps, Coverage, LiveBlock, LiveOp, MenuRow, StopRuleRow } from '@/types'
 
 // THE STEERING CONSOLE (I08 §4 row 6 / I08 §5 / I17 Part 1 / 2026-11-27 UI
 // revamp) — mission control, not a listing page. The operator's glance, top
@@ -293,10 +294,37 @@ const AgentPane = memo(function AgentPane({ questId, streamUrl }: { questId: str
   )
 })
 
+// THE ROUTING LAW'S LISTINGS (I68 `router-cutover` AC15, BRIEF §6 L17):
+// every listing surface has an ordering and a cap. Both surfaces are
+// ordered by the law's own order (the printed table's ordinal order; the
+// stop rules' rule_id order — the sweep's rule order) and capped: the head
+// shows first and "show all" expands — never silent truncation. Neither
+// surface re-derives the law: the printed table IS the server renderer's
+// output (the same bytes `rake routing:table` prints), and the stop rules
+// ride the quest's EFFECTIVE values from the ONE builder's State.
+const ROUTING_LISTING_CAP = 12
+const ROUTING_TABLE_RULES_CAP = 8
+
+// The cap caption: "showing N of M" + the expansion door (L17 — never
+// silent truncation). Renders nothing once the whole list is shown.
+function ListingCap({ shown, total, onShowAll }: { shown: number; total: number; onShowAll: () => void }) {
+  if (shown >= total) return null
+  return (
+    <p className="flex items-center gap-2 pt-1 text-xs text-muted-foreground" data-testid="listing-cap">
+      showing {shown} of {total}
+      <Button type="button" size="xs" variant="ghost" onClick={onShowAll}>
+        show all
+      </Button>
+    </p>
+  )
+}
+
 // A firing rule's definition, shown CONTEXTUALLY (the 2026-11-28 ruling
 // that retired the stop-rules wall): when a signal's detail names SR-XX,
 // the banner carries that rule's own metric line — the operator learns the
-// rule exactly when it matters, never as a wall of prose.
+// rule exactly when it matters, never as a wall of prose. The FULL rules
+// listing lives in the Routing & ladder tab (I68 AC15) — the wall stays
+// retired; the law is reviewable where the routing edits sit.
 export function StopRuleRef({ detail, stopRules }: { detail: string; stopRules: { rule_id: string; metric: string; action: string }[] }) {
   const match = detail.match(/\bSR-(\d{2})\b/)
   if (!match) return null
@@ -306,6 +334,88 @@ export function StopRuleRef({ detail, stopRules }: { detail: string; stopRules: 
     <p data-testid="stop-rule-ref" className="font-mono text-[11px] text-muted-foreground">
       {rule.rule_id}: {rule.metric} — {rule.action}
     </p>
+  )
+}
+
+// THE TWO ROUTING LISTINGS (I68 `router-cutover` AC15, BRIEF §6 L17) — the
+// printed table and the stop rules, under the Routing & ladder tab beside the
+// routing edits: the law is reviewable where the overrides are made. Neither
+// surface re-derives the law: the printed table IS the server renderer's
+// output shown as printed, and the stop rules ride the quest's EFFECTIVE
+// value/threshold/mode from the ONE builder's State.
+export function RoutingListings({ routingTable, stopRules }: { routingTable: string; stopRules: StopRuleRow[] }) {
+  const [showAllTable, setShowAllTable] = useState(false)
+  const [showAllRules, setShowAllRules] = useState(false)
+  // The printed table's shape is one title line, one column-header line,
+  // then three lines per rule (the row, its sentence, its evidence) — the
+  // cap slices on RULE boundaries, never mid-rule. The split is
+  // presentation only: the string is printed as the renderer printed it.
+  const tableLines = routingTable.split('\n')
+  const tableRules = Math.max(0, Math.floor((tableLines.length - 2) / 3))
+  const tableShown = showAllTable ? tableRules : Math.min(ROUTING_TABLE_RULES_CAP, tableRules)
+  const tableHead = tableLines.slice(0, 2 + tableShown * 3).join('\n')
+  const rulesShown = showAllRules ? stopRules.length : Math.min(ROUTING_LISTING_CAP, stopRules.length)
+  return (
+    <div className="space-y-4">
+      <Card data-testid="routing-table-card">
+        <CardHeader>
+          <CardTitle className="text-sm">The routing rules (the printed table)</CardTitle>
+          <CardDescription className="text-xs">
+            ordinal order · printed by the same renderer `rake routing:table` runs — the law is code, never seeded
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <pre data-testid="routing-table" className="max-h-96 overflow-auto rounded bg-muted p-2 font-mono text-xs">
+            {tableHead}
+          </pre>
+          <ListingCap shown={tableShown} total={tableRules} onShowAll={() => setShowAllTable(true)} />
+        </CardContent>
+      </Card>
+      <Card data-testid="stop-rules-card">
+        <CardHeader>
+          <CardTitle className="text-sm">Stop rules — constant defaults · this quest's effective values</CardTitle>
+          <CardDescription className="text-xs">
+            rule_id order (the sweep's rule order) · threshold = the landed precedence at the latest
+            boundary: process override → quest budget column → constant default → engine line; `—` is the
+            0 = OFF budget line (no threshold, no crossing)
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {stopRules.length === 0 ? (
+            <span className="text-xs text-muted-foreground">no stop rules defined</span>
+          ) : (
+            <table data-testid="stop-rules-listing" className="w-full text-left text-xs">
+              <thead>
+                <tr className="text-muted-foreground">
+                  <th className="py-1 pr-2 font-medium">rule</th>
+                  <th className="py-1 pr-2 font-medium">default</th>
+                  <th className="py-1 pr-2 font-medium">this quest</th>
+                  <th className="py-1 pr-2 font-medium">threshold</th>
+                  <th className="py-1 pr-2 font-medium">mode</th>
+                  <th className="py-1 pr-2 font-medium">action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {stopRules.slice(0, rulesShown).map((rule) => (
+                  <tr key={rule.rule_id} className="border-t border-border/40 align-top">
+                    <td className="py-1 pr-2 font-mono">
+                      {rule.rule_id} {rule.operator}
+                      <span className="block max-w-64 text-muted-foreground">{rule.config_key}</span>
+                    </td>
+                    <td className="py-1 pr-2 font-mono">{rule.default}</td>
+                    <td className="py-1 pr-2 font-mono">{rule.value ?? '—'}</td>
+                    <td className="py-1 pr-2 font-mono">{rule.threshold ?? '—'}</td>
+                    <td className="py-1 pr-2">{rule.mode ?? '—'}</td>
+                    <td className="py-1 pr-2">{rule.action}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <ListingCap shown={rulesShown} total={stopRules.length} onShowAll={() => setShowAllRules(true)} />
+        </CardContent>
+      </Card>
+    </div>
   )
 }
 
@@ -600,10 +710,24 @@ export default function Console() {
                   <Stat label="frontier mass" value={live.knowledge.frontierMass} />
                   <Stat label="decompose left" value={live.knowledge.decomposeRemaining} />
                 </KnowledgeGroup>
+                {/* THE COVERAGE GROUP (I65 `ladder-assembly` §S2.9): accepted
+                    coverage from the ONE payload — the group renders its
+                    words and derives nothing (one reader, many
+                    presentations). */}
+                <CoverageGroup coverage={p.coverage} />
               </CardContent>
             </Card>
           </div>
         </div>
+
+        {/* THE PROPOSALS (I59 `rivals` §S2.1): the staged rows, reviewable
+            and disposable WHILE THE QUEST RUNS — the ENTRY 3 amendment's
+            console block, fed from the server's ONE payload and disposed
+            through the ONE door the carve-out sits behind. NOT a steering
+            control: it renders in every quest state and the "disabled while
+            active" law does not reach it. The Frontier badge's anchor is
+            `#proposals`. */}
+        <ProposalsBlock proposals={p.proposals} />
 
         {/* The I06 RepairSession panel — under the console WHEN AN OPERATOR
             SESSION IS OPEN: the shared transcript box, the send box, and the
@@ -700,6 +824,7 @@ export default function Console() {
                   </CardContent>
                 </Card>
               </div>
+              <RoutingListings routingTable={p.routing_table} stopRules={p.stop_rules} />
             </section>
           </TabsContent>
 
@@ -841,6 +966,81 @@ function KnowledgeGroup({ title, note, children }: { title: string; note?: strin
   )
 }
 
+// THE COVERAGE GROUP (I65 `ladder-assembly` §S2.9/D11): accepted coverage
+// from the ONE payload (`coverage`), rendered verbatim in the knowledge
+// block — the pair and the percent are the payload's own
+// numbers (never recomputed here), ONE line per chapter (its promised and
+// accepted pair, the escalated sections' addresses NAMED, θ with its
+// provenance exactly as the payload states it — R4). The four states, from
+// props (AGENTS.md): success is the payload below; empty is a server that
+// answered with nothing promised (promised 0 — the frontier is the report);
+// error is the prop the server did not supply, said out loud instead of
+// crashing on `undefined`; loading is NOT REACHABLE — the group is an
+// Inertia server prop, there is no request to wait for, so it draws no
+// spinner and pretends none exists.
+function CoverageGroup({ coverage }: { coverage?: Coverage }) {
+  // error: the server sent no payload at all
+  if (!coverage) {
+    return (
+      <KnowledgeGroup title="coverage">
+        <p className="text-[11px] text-muted-foreground" data-testid="coverage-absent">
+          the coverage was not supplied by the server
+        </p>
+      </KnowledgeGroup>
+    )
+  }
+  // empty: the server answered, and nothing is promised yet
+  if (coverage.promised === 0) {
+    return (
+      <KnowledgeGroup title="coverage" note={denominatorNote(coverage)}>
+        <p className="text-[11px] text-muted-foreground" data-testid="coverage-empty">
+          nothing promised yet — the outline appears when the briefing stages chapters
+        </p>
+      </KnowledgeGroup>
+    )
+  }
+  return (
+    <KnowledgeGroup title="coverage" note={denominatorNote(coverage)}>
+      <div data-testid="coverage-group">
+        <p className="flex items-baseline justify-between gap-2" data-testid="coverage-headline">
+          <span className="text-muted-foreground">accepted</span>
+          <span className="font-mono font-medium">
+            {coverage.accepted} of {coverage.promised} ({coverage.percent} %)
+          </span>
+        </p>
+        {coverage.chapters.map((ch) => (
+          <p
+            key={ch.address}
+            className="text-[11px] text-muted-foreground"
+            data-testid="coverage-chapter"
+            data-address={ch.address}
+            data-promised={ch.promised}
+            data-accepted={ch.accepted}
+          >
+            &ldquo;{ch.title}&rdquo; {ch.accepted} of {ch.promised}
+            {ch.escalated.length > 0 && (
+              <> · ({ch.escalated.length} escalated: {ch.escalated.join(', ')})</>
+            )}
+            {' · θ '}
+            {ch.theta}, set by {ch.set_by}
+            {ch.reason ? `: ${ch.reason}` : ''}
+            {ch.inherited ? ' (inherited from the quest)' : ''}
+          </p>
+        ))}
+      </div>
+    </KnowledgeGroup>
+  )
+}
+
+// The denominator's own sentence — the payload states which promise the
+// numbers are read against (`denominator`), and the group says so instead of
+// letting a zero read as a fault (the reader's law: never a silent zero).
+function denominatorNote(coverage: Coverage): string {
+  return coverage.denominator === 'baseline'
+    ? "promised = the baseline's question sections"
+    : 'no baseline yet — the live outline stands as the promise'
+}
+
 // A phase's start: DATE (with the year) + 24-hour time + the local time zone
 // (operator, 2026-12-06 — a bare clock time neither dates the phase nor says
 // which zone the reader is in; a date without the year is ambiguous across a
@@ -883,7 +1083,7 @@ function DoorForms({ questId, state, sessionOpen, muted, reopen }: {
   state: string
   sessionOpen: boolean
   muted: { key: string }[]
-  reopen: { mode: string; kind: string | null }
+  reopen: { theta: string; kind: string | null }
 }) {
   const mutedPairs = muted.map((m) => m.key.split('.').slice(-2).join('.'))
   // The 2026-11-28 visibility law: show only what is CURRENTLY actionable.
@@ -911,7 +1111,7 @@ function DoorForms({ questId, state, sessionOpen, muted, reopen }: {
           nothing to steer — the quest is archived; an archived quest has no doors.
         </p>
       )}
-      {state === 'complete' && <ReopenQuest questId={questId} mode={reopen.mode} reopenKind={reopen.kind} />}
+      {state === 'complete' && <ReopenQuest questId={questId} theta={reopen.theta} reopenKind={reopen.kind} />}
       {showRepairOpen && (
       <Card data-testid="repair-open-card">
         <CardHeader>

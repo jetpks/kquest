@@ -10,16 +10,18 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 
 # THE BUDGET LINES ENFORCE (ENTRY 4b `budget-enforcement`; BRIEF §6 L14, the
 # operator's ruling R-13 2026-12-06). The three `quest.*` budget lines are HARD
-# by default — every quest, every mode — and the per-quest
+# by default — every quest, every θ — and the per-quest
 # `process_config["modes"]` toggle is the operator's opt-out to advisory.
 # What this file proves, item by item:
 #
 #   1. the mode default flips for exactly the three budget keys and no other
 #      quest.* line (and the engine.* reader is untouched);
-#   2. a hard crossing routes as the landed table says, kind by kind:
-#      `decompose` → paused, `settle`/`corroborate`/`remediate` → synthesis
-#      (never reportless), `explore`/`survey` → quest-done (`budget-done`, the
-#      map remaining), a finisher → paused;
+#   2. a hard crossing routes as the landed table says, kind by kind, and I47's
+#      law holds over all of it (BRIEF §6 L14): `decompose` → paused, and
+#      `settle`/`corroborate`/`explore`/`survey`/`remediate` → synthesis — the
+#      `budget-done` rows are RETIRED, so no crossing can produce a reportless
+#      quest and `quest-done` is reachable only through a clean verification;
+#      a finisher → paused;
 #   3. the new `decompose` row is the matched row — the loud line names the
 #      rule and `route: pause-and-present`, and the note is NOT the unmatched
 #      fallback's (P-NOREPORT's shape reads like a defect; this is not one);
@@ -29,8 +31,9 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 #      a live cap.
 #
 # The rig is the I21 budget-exit chassis (`explore_phase_test.rb`): the REAL
-# PhaseRunner against the live seeded `phase_transitions`, planted history as
-# direct inserts, one fresh tenancy per case. All keyless.
+# PhaseRunner over the CODE routing law (`Kquest::Routing.decide` through
+# `evaluate_boundary`), planted history as direct inserts, one fresh tenancy
+# per case. All keyless.
 class BudgetEnforcementTest < Minitest::Test
   SNAPSHOT = "a staged snapshot for the budget-enforcement fixtures"
 
@@ -62,16 +65,16 @@ class BudgetEnforcementTest < Minitest::Test
   end
 
   # One fresh quest per case (the budgets are the quest columns — L9).
-  def subject(mode: "report", web_call_budget: 1, token_budget: 1_000_000,
-              spend_budget_usd: 1.0, process_config: {})
+  def subject(theta: "balanced", stop: "scope-complete", web_call_budget: 1,
+              token_budget: 1_000_000, spend_budget_usd: 1.0, process_config: {})
     tenancy = OrchestratorFixtures.mint_tenancy(conn,
                                                 web_call_budget: web_call_budget,
                                                 token_budget: token_budget,
                                                 spend_budget_usd: spend_budget_usd,
-                                                process_config: process_config)
+                                                process_config: process_config,
+                                                theta: theta, stop: stop)
     @user_ids << tenancy[:user_id]
     @quest_ids << tenancy[:quest_id]
-    conn[:quests].where(id: tenancy[:quest_id]).update(mode: mode)
     tenancy.merge(quest: conn[:quests].where(id: tenancy[:quest_id]).first)
   end
 
@@ -112,14 +115,6 @@ class BudgetEnforcementTest < Minitest::Test
                                cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: cost)
   end
 
-  def guard_values(quest, phase_id: nil)
-    Kquest::Orchestrator::GuardValues.new(
-      conn: conn, quest: quest_row(quest[:quest_id]),
-      phase: phase_id && conn[:phases].where(id: phase_id).first,
-      config: read_config(quest_row(quest[:quest_id])), session_id: nil, watcher: nil
-    )
-  end
-
   def boundary(quest, phase_id, event: "budget_exhausted")
     @runner.evaluate_boundary(quest: quest_row(quest[:quest_id]),
                               phase: conn[:phases].where(id: phase_id).first,
@@ -131,9 +126,12 @@ class BudgetEnforcementTest < Minitest::Test
            .fetch(:crossed_rules).map { |c| c.fetch(:rule_id) }
   end
 
+  # The State carries each row's EFFECTIVE mode — the builder's landed
+  # precedence: process override → the budget-column hard default.
   def modes_by_key(quest)
-    config = read_config(quest_row(quest[:quest_id]))
-    config.fetch(:stop_rules).to_h { |r| [r.fetch(:config_key), @runner.send(:rule_mode, r, config)] }
+    Kquest::Routing::State.build(conn: conn, quest: quest_row(quest[:quest_id]),
+                                 phase: nil, event: "phase_complete")
+                         .stop_rules.to_h { |r| [r.config_key, r.mode] }
   end
 
   # ── (1) the default flips for exactly the three budget keys ───────────
@@ -189,9 +187,9 @@ class BudgetEnforcementTest < Minitest::Test
                  "the build does not route to synthesis — the operator disposes"
   end
 
-  { "settle" => "settle", "corroborate" => "corroborate", "remediate" => "remediate" }.each do |kind, _|
+  { "settle" => "balanced", "corroborate" => "depth", "remediate" => "balanced" }.each do |kind, theta|
     define_method("test_a_#{kind}_budget_crossing_routes_to_synthesis_never_reportless") do
-      quest = subject
+      quest = subject(theta: theta)
       phase_id = plant(quest, kind)
       web_calls(quest, 2, phase_id)
 
@@ -206,35 +204,66 @@ class BudgetEnforcementTest < Minitest::Test
     end
   end
 
-  { "explore" => "breadth", "survey" => "library" }.each do |kind, mode|
-    define_method("test_a_#{kind}_budget_crossing_completes_done_budget_with_the_map_remaining") do
-      quest = subject(mode: mode)
+  # The retired rows: `explore` / `survey` used to complete `done (budget)`.
+  # BRIEF §6 L14 (applied) retires that terminus — a crossing routes to
+  # synthesis, because every quest owes a report.
+  { "explore" => "breadth", "survey" => "breadth" }.each do |kind, theta|
+    define_method("test_a_#{kind}_budget_crossing_routes_to_synthesis_never_done_budget") do
+      quest = subject(theta: theta, stop: "churn")
       phase_id = plant(quest, kind)
       web_calls(quest, 2, phase_id)
 
       verdict = boundary(quest, phase_id)
 
-      assert_equal :quest_done, verdict
-      assert_equal "complete", quest_row(quest[:quest_id])[:state], "done (budget), never paused"
-      note = lifecycle_notes(quest[:quest_id]).last
-      assert_match(/\Adone \(budget\) — SR-02 at phase 1 \(#{kind}\): the budget is the declared terminus/, note)
-      assert_match(/\(I01 DR-26\)\z/, note, "the map's remaining counts ride the note")
-      assert_empty conn[:phases].where(quest_id: quest[:quest_id], kind: "synthesis").to_a
+      assert_equal :entered, verdict
+      assert_equal "active", quest_row(quest[:quest_id])[:state], "never complete — `done (budget)` is retired"
+      assert_equal ["synthesis"], conn[:phases].where(quest_id: quest[:quest_id], kind: "synthesis")
+                                                 .select_map(:kind), "the report every quest owes"
+      assert_match(/route: route-to-synthesis/,
+                   @stderr.string.lines.find { |l| l.start_with?("PROCESS_STOP:") }.to_s)
+      refute_includes Kquest::Routing::RULES.map(&:exit), "budget-done",
+                      "no row carries the retired exit label"
     end
   end
 
-  { "synthesis" => "synthesis", "verification" => "verification" }.each do |kind, _|
+  { "synthesis" => "balanced", "verification" => "balanced" }.each do |kind, _|
     define_method("test_a_#{kind}_finisher_budget_crossing_pauses_for_the_operator") do
       quest = subject
       phase_id = plant(quest, kind)
       web_calls(quest, 2, phase_id)
 
+      # I66 continuous-acceptance §G6 re-aim (R4/R12 — the crossing split):
+      # with NO standing bound version the finisher crossing routes to the
+      # round that binds the ACCEPTED set (row 106) — never an unbound pause.
+      # The operator is presented AFTER the bind: a version stands and the
+      # LANDED pause row (byte-identical, now 107) fires with ZERO pending.
       verdict = boundary(quest, phase_id)
+      assert_equal :entered, verdict, "#{kind}: the crossing binds the accepted set first (R4)"
+      bind = conn[:phases].where(quest_id: quest[:quest_id]).order(Sequel.desc(:id)).first
+      assert_equal "synthesis", bind[:kind], "#{kind}: the bind round"
+      session_id = conn[:sessions].insert(user_id: quest[:user_id], quest_id: quest[:quest_id],
+                                          phase_id: bind[:id], mode: "autonomous",
+                                          driver: "orchestrator", model: "m")
+      handle = IdentityFixtures.handle(:report)
+      conn[:report_versions].insert(
+        id: handle || SecureRandom.uuid, user_id: quest[:user_id], quest_id: quest[:quest_id],
+        version_seq: 1, standing: true, synthesis_phase_id: bind[:id],
+        synthesis_phase_kind: "synthesis", created_session_id: session_id, model: "m",
+        body_blob_key: IdentityFixtures.body_key(conn, quest_id: quest[:quest_id], report_handle: handle, version_seq: 1),
+        body_sha256: Digest::SHA256.hexdigest("the crossing's bound middle"),
+        quest_fingerprint: Digest::SHA256.hexdigest("the crossing's graph"),
+        bound_at: Time.now, binding_pass: "budget-crossing"
+      )
+      conn[:phases].where(id: bind[:id]).update(state: "complete", started_at: Time.now - 5,
+                                                ended_at: Time.now - 1)
+      verdict2 = boundary(quest, bind[:id])
 
-      assert_equal :paused, verdict
+      assert_equal :paused, verdict2
       assert_equal "paused", quest_row(quest[:quest_id])[:state]
       assert_match(/route: pause-and-present/,
                    lifecycle_notes(quest[:quest_id]).last, "a half-written report is preserved")
+      assert_empty conn[:phases].where(quest_id: quest[:quest_id], state: "pending").to_a,
+                   "R12: no pre-mint at the sweep-fired pause"
     end
   end
 
@@ -248,16 +277,19 @@ class BudgetEnforcementTest < Minitest::Test
     quest = subject
     phase_id = plant(quest, "decompose")
     web_calls(quest, 2, phase_id)
-    values = guard_values(quest) # phase: nil — the phase-less boundary's values
 
-    verdict = @runner.send(:fire_event, quest_row(quest[:quest_id]), nil,
-                           read_config(quest_row(quest[:quest_id])), values, "budget_exhausted")
+    # A REAL boundary event is the FULL decide — `decide_and_apply`, never the
+    # table-only resume shape; the phase-less State derives briefing-init.
+    verdict = @runner.decide_and_apply(quest: quest_row(quest[:quest_id]), phase: nil,
+                                       config: read_config(quest_row(quest[:quest_id])),
+                                       event: "budget_exhausted")
 
     assert_equal :paused, verdict
     assert_equal "paused", quest_row(quest[:quest_id])[:state]
-    assert_match(/\APROCESS_STOP: budget_exhausted at phase 0 \(briefing-init\) — /,
-                 @stderr.string.lines.find { |l| l.start_with?("PROCESS_STOP:") }.to_s,
-                 "the phase-less loud line names briefing-init")
+    line = @stderr.string.lines.find { |l| l.start_with?("PROCESS_STOP:") }.to_s
+    assert_match(/\APROCESS_STOP: SR-02 at phase 0 \(briefing-init\) — /, line,
+                 "the phase-less loud line names briefing-init and the FIRING STOP RULE")
+    assert_match(/ — route: pause-and-present\n\z/, line, "the phase-less row's own exit label")
   end
 
   # ── (4) the opt-out still works ───────────────────────────────────────

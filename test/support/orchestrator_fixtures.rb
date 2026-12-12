@@ -3,6 +3,7 @@
 require "securerandom"
 require "digest"
 require_relative "pipeline_fixtures"
+require_relative "identity_fixtures"
 
 # The orchestrator suite's fixture mint (all keyless — the mock wires ARE the
 # wires; local redis/postgres are infrastructure, never credentials). Follows
@@ -25,15 +26,17 @@ module OrchestratorFixtures
   # minted explicitly by the tests that need them.
   def mint_tenancy(conn, topic: "Orchestrator fixture quest", state: "active",
                    web_call_budget: 16, token_budget: 1_000_000, spend_budget_usd: 1.0,
-                   process_config: {}, model_config: {})
+                   process_config: {}, model_config: {},
+                   theta: "balanced", stop: "scope-complete")
     user_id = conn[:users].insert(handle: "gh-#{SecureRandom.hex(6)}",
                                   github_uid: SecureRandom.uuid,
                                   username: "u#{SecureRandom.hex(6)}",
                                   name: "Orchestrator Fixture", created_at: Time.now)
     quest_id = conn[:quests].insert(
       user_id: user_id, topic: topic, state: state,
+      handle: IdentityFixtures.handle(:quest),
       web_call_budget: web_call_budget, token_budget: token_budget,
-      spend_budget_usd: spend_budget_usd,
+      spend_budget_usd: spend_budget_usd, theta: theta, stop: stop,
       process_config: Sequel.lit("?::jsonb", JSON.generate(process_config)),
       model_config: Sequel.lit("?::jsonb", JSON.generate(model_config))
     )
@@ -41,13 +44,18 @@ module OrchestratorFixtures
   end
 
   # A quest with its steering config (the budgets are the quest columns, L9;
-  # process_config is the quest-local config carrier, R-060/R-064).
+  # process_config is the quest-local config carrier, R-060/R-064; θ and `stop`
+  # are the I47 dial and terminus axis — their defaults are the columns' own,
+  # so every pre-I47 caller is unchanged).
   def mint_quest(conn, user_id:, topic: "Orchestrator fixture quest", state: "active",
                  web_call_budget: 16, token_budget: 1_000_000, spend_budget_usd: 1.0,
-                 process_config: {}, model_config: {})
+                 process_config: {}, model_config: {},
+                 theta: "balanced", stop: "scope-complete")
     quest_id = conn[:quests].insert(
-      user_id: user_id, topic: topic, state: state, web_call_budget: web_call_budget,
+      user_id: user_id, topic: topic, state: state,
+      handle: IdentityFixtures.handle(:quest), web_call_budget: web_call_budget,
       token_budget: token_budget, spend_budget_usd: spend_budget_usd,
+      theta: theta, stop: stop,
       process_config: Sequel.lit("?::jsonb", JSON.generate(process_config)),
       model_config: Sequel.lit("?::jsonb", JSON.generate(model_config))
     )
@@ -77,12 +85,19 @@ module OrchestratorFixtures
   # the quest's latest row by default (sessions.phase_id is NOT NULL); the
   # session is held BY ITS ROW (ended_at NULL) until sign-off. Returns the
   # session id.
-  def open_operator_session(conn, user_id:, quest_id:, phase_id: nil)
+  #
+  # `purpose:` is REQUIRED (I51 `briefing-pen`): a session row now records the
+  # DOOR that opened it (`ck_sessions_purpose_driver` refuses an operator row
+  # that does not say), and the runner serves by that column instead of reading
+  # `quests.state`. A caller that cannot name its purpose is a wedge the CHECK
+  # is there to catch.
+  def open_operator_session(conn, user_id:, quest_id:, purpose:, phase_id: nil)
     phase_id ||= conn[:phases].where(quest_id: quest_id)
                               .order(Sequel.desc(:created_at), Sequel.desc(:id)).first
                               &.fetch(:id)
     conn[:sessions].insert(user_id: user_id, quest_id: quest_id, phase_id: phase_id,
-                           mode: "interactive", driver: "operator", model: "test-provider")
+                           mode: "interactive", driver: "operator", model: "test-provider",
+                           purpose: purpose)
   end
 
   def redis_endpoint
@@ -122,7 +137,12 @@ module OrchestratorFixtures
   # default's own law.
   def sweep_all(conn)
     conn[:report_citations].delete
+    # I61 `section-drafts` (R7): the no-action FKs make a draft row block the
+    # report_versions delete below — this sweep deletes report_versions FIRST
+    # of every block, so the one line sits here.
+    conn[:section_drafts].delete
     conn[:report_versions].delete
+    conn[:report_baselines].delete # I55 `frozen-artifact`: FKs onto quests and sessions
     conn[:conflict_sources].delete
     conn[:conflicts].delete
     conn[:evidence_edges].delete
@@ -157,7 +177,11 @@ module OrchestratorFixtures
     return unless user_id
 
     conn[:report_citations].where(user_id: user_id).delete
+    # I61 `section-drafts` (R7): before the block's FIRST report_versions
+    # delete (no-action FKs on created_session_id/bound_version_id).
+    conn[:section_drafts].where(user_id: user_id).delete
     conn[:report_versions].where(user_id: user_id).delete
+    conn[:report_baselines].where(user_id: user_id).delete # I55 `frozen-artifact`: the promise
     conn[:conflict_sources].where(user_id: user_id).delete
     conn[:conflicts].where(user_id: user_id).delete
     conn[:evidence_edges].where(user_id: user_id).delete

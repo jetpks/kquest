@@ -4,6 +4,7 @@ require_relative "../test_helper"
 require_relative "../support/orchestrator_fixtures"
 require_relative "../../lib/kquest/orchestrator/phase_contract"
 require_relative "../../lib/kquest/orchestrator/phase_runner"
+require_relative "../support/identity_fixtures"
 
 # I24 `map-visibility` (I05 DR-16) — THE SKELETON IN EVERY PROMPT. Before
 # this the prompt carried `TOPIC_QUESTIONS 1..N` and never said a chapter
@@ -48,18 +49,18 @@ class TopicSkeletonTest < Minitest::Test
      process: {}, model_config: {}, stop_rules: []}
   end
 
-  def chapter(position:, state: "active", title: "chapter #{position}")
+  def chapter(position:, state: "active", title: "chapter #{position}", intent: nil)
     conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: position,
-                           title: title, state: state, source: "test")
+                           title: title, intent: intent, state: state, source: "propose")
   end
 
-  # A completed phase whose result carries the briefing's topic questions.
-  def plant_questions(*questions, kind: "decompose", at: Time.now - 3600)
-    conn[:phases].insert(
-      user_id: @user_id, quest_id: @quest_id, kind: kind, round_no: 1, state: "complete",
-      started_at: at, ended_at: at + 60, created_at: at,
-      result: Sequel.lit("?::jsonb", JSON.generate({"topic_questions" => questions}))
-    )
+  # I50 `proposal-unit`: a quest's questions ARE its chapters' `intent || title`
+  # — there is no `phases.result` carrier any more, and a planted one is
+  # proved unread by `test_a_planted_carrier_is_never_read` below.
+  def plant_chapters(*questions, state: "active", from: 1)
+    questions.each_with_index do |q, i|
+      chapter(position: from + i, title: "chapter #{from + i}", intent: q, state: state)
+    end
   end
 
   def instructions(kind)
@@ -74,55 +75,73 @@ class TopicSkeletonTest < Minitest::Test
   end
 
   def test_every_work_kind_carries_the_chapter_list_under_the_topic_questions
-    plant_questions("what do the signatures prove", "how is the key kept secret")
-    chapter(position: 1, title: "the signatures chapter")
-    chapter(position: 2, title: "the key chapter")
+    chapter(position: 1, title: "the signatures chapter", intent: "what do the signatures prove")
+    chapter(position: 2, title: "the key chapter", intent: "how is the key kept secret")
 
     KINDS.each do |kind|
       text = instructions(kind)
-      questions_at = text.index("TOPIC_QUESTIONS (the briefing's decomposition — your anchors):")
+      questions_at = text.index("TOPIC_QUESTIONS (the accepted skeleton's questions — your anchors):")
       refute_nil questions_at, "#{kind}: the topic questions ride every prompt"
       assert_includes text, "\n1. what do the signatures prove\n2. how is the key kept secret\n",
                       "#{kind}: the questions block is byte-identical to the landed shape"
       header_at = text.index(HEADER)
       refute_nil header_at, "#{kind}: the skeleton header rides the prompt"
       assert_operator questions_at, :<, header_at, "#{kind}: the chapter list sits UNDER the questions"
-      assert_includes text, "CHAPTER 1 — \"the signatures chapter\"\nCHAPTER 2 — \"the key chapter\"",
-                      "#{kind}: one line per chapter"
+      assert_includes text, "CHAPTER 1 — \"the signatures chapter\" [theta=balanced]\n" \
+                            "CHAPTER 2 — \"the key chapter\" [theta=balanced]",
+                      "#{kind}: one line per chapter, each carrying its resolved θ (I47)"
       assert_operator header_at, :<, text.index("STATUS:"), "#{kind}: before the status surface"
     end
   end
 
   def test_the_chapter_lines_come_from_the_chapters_table_in_position_order
-    plant_questions("q1", "q2", "q3", "q4")
-    chapter(position: 2, title: "the second chapter")
-    chapter(position: 4, state: "retired", title: "the retired chapter")
-    chapter(position: 1, title: "the first chapter")
-    chapter(position: 3, state: "further_work", title: "the parked chapter")
+    chapter(position: 2, title: "the second chapter", intent: "q2")
+    chapter(position: 4, state: "retired", title: "the retired chapter", intent: "q4")
+    chapter(position: 1, title: "the first chapter", intent: "q1")
+    chapter(position: 3, state: "further_work", title: "the parked chapter", intent: "q3")
 
     text = instructions("settle")
     assert_includes text, "CHAPTERS (the skeleton — chapter N answers question N above):\n" \
-                          "CHAPTER 1 — \"the first chapter\"\n" \
-                          "CHAPTER 2 — \"the second chapter\"\n" \
-                          "CHAPTER 3 — \"the parked chapter\" (further_work)\n" \
-                          "CHAPTER 4 — \"the retired chapter\" (retired)",
-                    "position order from the chapters table; a non-active chapter says its state"
+                          "CHAPTER 1 — \"the first chapter\" [theta=balanced]\n" \
+                          "CHAPTER 2 — \"the second chapter\" [theta=balanced]\n" \
+                          "CHAPTER 3 — \"the parked chapter\" (further_work) [theta=balanced]\n" \
+                          "CHAPTER 4 — \"the retired chapter\" (retired) [theta=balanced]",
+                    "position order from the chapters table; a non-active chapter says its state; " \
+                    "the θ cell is appended LAST so the state marker keeps its place (I47)"
   end
 
   def test_a_quest_with_no_chapters_says_so
-    plant_questions("q1", "q2")
-
     text = instructions("decompose")
-    assert_includes text, "2. q2\nCHAPTERS: none seeded\n",
-                    "never silence — the knowledge-graph quest's shape (questions, no skeleton)"
-
-    conn[:phases].where(quest_id: @quest_id).delete
-    text = instructions("synthesis")
-    assert_includes text, "CHAPTERS: none seeded", "no questions and no chapters still says so"
-    refute_includes text, "TOPIC_QUESTIONS"
+    assert_includes text, "TOPIC: Orchestrator fixture quest\nCHAPTERS: none seeded\n",
+                    "never silence"
+    refute_includes text, "TOPIC_QUESTIONS", "no chapters → no question lines at all"
   end
 
-  def test_chapters_are_listed_even_when_no_result_carries_the_questions
+  # AC6's positional-and-total pairing, both halves: no `intent` falls back to
+  # the title on BOTH lines, and a STAGED chapter contributes to NEITHER.
+  def test_the_pairing_is_positional_and_a_staged_chapter_contributes_to_neither
+    chapter(position: 1, title: "the titled one", intent: nil)
+    chapter(position: 2, title: "the staged one", intent: "the staged question", state: "proposed")
+
+    text = instructions("settle")
+    assert_includes text, "\n1. the titled one\n", "no intent → the title, on the question line"
+    refute_includes text, "the staged question", "a staged chapter contributes to neither line"
+    refute_includes text, '"the staged one"', "nor to the CHAPTERS list"
+    assert_includes text, 'CHAPTER 1 — "the titled one" [theta=balanced]' 
+  end
+
+  def test_a_planted_carrier_is_never_read
+    conn[:phases].insert(
+      user_id: @user_id, quest_id: @quest_id, kind: "decompose", round_no: 1, state: "complete",
+      result: Sequel.lit("?::jsonb",
+                         JSON.generate({"topic_questions" => ["a dead carrier's question"]}))
+    )
+    text = instructions("decompose")
+    refute_includes text, "a dead carrier's question",
+                    "the phases.result topic_questions carrier is not read any more"
+  end
+
+  def test_chapters_are_listed_even_when_no_phase_carries_anything
     chapter(position: 1, title: "the seeded chapter")
 
     assert_includes instructions("corroborate"), "CHAPTER 1 — \"the seeded chapter\""
@@ -134,7 +153,7 @@ class TopicSkeletonTest < Minitest::Test
                                      github_uid: SecureRandom.uuid,
                                      username: "u#{SecureRandom.hex(6)}", name: "Other Fixture",
                                      created_at: Time.now)
-    other_quest = conn[:quests].insert(user_id: other_user, topic: "elsewhere",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: other_user, topic: "elsewhere",
                                        web_call_budget: 16, token_budget: 1_000_000,
                                        spend_budget_usd: 1.0)
     conn[:chapters].insert(user_id: other_user, quest_id: other_quest, position: 1,

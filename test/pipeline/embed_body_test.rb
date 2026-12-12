@@ -2,6 +2,7 @@
 
 require_relative "../test_helper"
 require_relative "../support/pipeline_fixtures"
+require_relative "../support/identity_fixtures"
 
 # The embed body — the iteration's core, one named property per frozen law.
 # All keyless: the hermetic mock IS the wire.
@@ -406,7 +407,7 @@ class EmbedBodyTest < Minitest::Test
   def test_chunk_family_enumeration_is_quest_narrowed
     mint_tenancy!
     quest_a = @tenancy[:quest_id]
-    quest_b = conn[:quests].insert(user_id: @user_id, topic: "Quest B shares a source with quest A",
+    quest_b = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "Quest B shares a source with quest A",
       web_call_budget: 16, token_budget: 1_000_000, spend_budget_usd: 1.0)
     phase_b = conn[:phases].insert(user_id: @user_id, quest_id: quest_b, kind: "descent")
     PipelineFixtures.mint_session(conn, user_id: @user_id, quest_id: quest_b, phase_id: phase_b)

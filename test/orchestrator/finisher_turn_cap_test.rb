@@ -6,6 +6,7 @@ require_relative "../support/orchestrator_fixtures"
 require_relative "../../lib/kquest/orchestrator/phase_runner"
 require_relative "../../lib/kquest/orchestrator/phase_contract"
 require_relative "../../lib/kquest/engine/session_supervisor"
+require_relative "../support/identity_fixtures"
 
 # The finisher turn-cap rig (I13, contract item H): a :turn_cap verdict on a
 # FINISHER phase marks the attempt FAILED (the rescue arm's four-step ledger;
@@ -13,8 +14,8 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 # `complete` for a finisher phase lacking its terminal artifact. The rig
 # drives the REAL machinery: a real PhaseRunner over a real
 # SessionSupervisor; the synthesis/verification/descent phases are MINTED by
-# the real enter_phase! over a REAL seeded transition row (never inserted by
-# the test); the states change ONLY through run_next/mark_phase!. The
+# the real enter_phase! over a REAL routing rule of the CODE law (never
+# inserted by the test); the states change ONLY through run_next/mark_phase!. The
 # verdict's source is a drive_session seam-double returning the RAW loop
 # verdict (e.g. [nil, :turn_cap]) — classification moved into
 # run_phase_attempt (the phase kind is known there), so the raw verdict
@@ -61,13 +62,18 @@ class FinisherTurnCapTest < Minitest::Test
   # ── the rig's mints ───────────────────────────────────────────────────
 
   # The phase under test is minted by the REAL enter_phase! over a REAL
-  # seeded transition row — never inserted by the test.
+  # routing rule of the CODE law — never inserted by the test.
   def mint_phase_via_enter_phase!(to_phase:, from_phase: "descent")
     quest = conn[:quests].where(id: @quest_id).first
     config = @runner.send(:read_config, quest)
-    row = conn[:phase_transitions]
-          .where(from_phase: from_phase, to_phase: to_phase).order(:ordinal).first
-    raise "seeded transition row to #{to_phase} missing — the rig needs the seeds" unless row
+    rule = Kquest::Routing::RULES.select { |r| r.from == from_phase && r.to == to_phase }
+                                 .min_by(&:ordinal)
+    raise "routing rule to #{to_phase} missing — the rig needs the CODE law" unless rule
+    # The Actuator's own row hash — exactly the keys `enter_phase!` reads;
+    # `min_by(&:ordinal)` preserves the landed `.order(:ordinal).first` pick
+    # (e.g. 65 for descent→synthesis, 81 for synthesis→verification).
+    row = {ordinal: rule.ordinal, from_phase: rule.from, event: rule.event,
+           guard: rule.guard, to_phase: rule.to, phase_kind_exit: rule.exit}
 
     phase_id = @runner.send(:enter_phase!, quest, row, config)
     # The attempt-start mark (the real run_phase_attempt's own first write —
@@ -105,11 +111,11 @@ class FinisherTurnCapTest < Minitest::Test
   end
 
   def plant_standing_bound_report
-    vid = SecureRandom.uuid
+    vid = IdentityFixtures.handle(:report)
     conn[:report_versions].insert(
       id: vid, user_id: @user_id, quest_id: @quest_id, version_seq: 1,
       synthesis_phase_id: @phase_id, created_session_id: session_ids.first || mint_session_row,
-      model: "test-model", body_blob_key: "reports/#{vid}/v1.md",
+      model: "test-model", body_blob_key: IdentityFixtures.body_key(conn, quest_id: @quest_id, report_handle: vid, version_seq: 1),
       body_sha256: Digest::SHA256.hexdigest("bound"), quest_fingerprint: "a" * 64,
       standing: true, bound_at: Time.now, binding_pass: "i02-9/i14"
     )

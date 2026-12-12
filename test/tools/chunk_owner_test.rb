@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 require "kernel/sync"
 
 # The mismatched-chunk law (BACKLOG H7 / I14 G3): the renamed class names
@@ -23,12 +24,20 @@ class ChunkOwnerTest < Minitest::Test
     @grep = build_tool("source_grep")
   end
 
+  # I60 D14: the refusal carries the source's first REAL chunk ids — the
+  # id is in hand at refusal time; the cell is computed from the rows.
+  def first_chunks_cell(source)
+    conn[:chunks].where(source_id: source[:id]).order(:ordinal).limit(3)
+                 .map { |c| "#{c[:id]} (bytes [#{c[:byte_start]},#{c[:byte_end]}))" }
+                 .join(", ")
+  end
+
   # A foreign quest OF THE SAME USER (the realistic cross-quest shape —
   # the chunk rows are user-scoped, so the staged-elsewhere branch keys on
   # the missing THIS-quest staging row). Direct quests insert; the shared
   # cleanup sweeps it (quests where user_id: @user_id).
   def mint_foreign_quest
-    conn[:quests].insert(user_id: @user_id, topic: "chunk-owner foreign quest",
+    conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "chunk-owner foreign quest",
                          web_call_budget: 16, token_budget: 1_000_000,
                          spend_budget_usd: 1.0)
   end
@@ -40,7 +49,8 @@ class ChunkOwnerTest < Minitest::Test
                               slots: {id: "chunk #{@c2_chunk}",
                                       count: "(1 chunks)",
                                       src: @source1[:urn],
-                                      owner: @read.send(:chunk_owner, @c2_chunk)},
+                                      owner: @read.send(:chunk_owner, @c2_chunk),
+                                      first_chunks: first_chunks_cell(@source1)},
                               planted: ["is not a chunk of", @source2[:urn],
                                         "(C2)", "re-address the read with src:\"C2\""]) do
       execute_tool(@read, src: "C1", chunk: @c2_chunk)
@@ -55,7 +65,8 @@ class ChunkOwnerTest < Minitest::Test
                               slots: {id: "chunk first",
                                       count: "(1 chunks)",
                                       src: @source1[:urn],
-                                      owner: @read.send(:chunk_owner, "first")},
+                                      owner: @read.send(:chunk_owner, "first"),
+                                      first_chunks: first_chunks_cell(@source1)},
                               planted: ["no chunk row owns this id",
                                         "copied from a SERVED parcel header"]) do
       execute_tool(@read, src: "C1", chunk: "first")
@@ -71,7 +82,8 @@ class ChunkOwnerTest < Minitest::Test
                    slots: {id: "chunk #{absent}",
                            count: "(1 chunks)",
                            src: @source1[:urn],
-                           owner: @read.send(:chunk_owner, absent)},
+                           owner: @read.send(:chunk_owner, absent),
+                           first_chunks: first_chunks_cell(@source1)},
                    planted: ["no chunk row owns this id"]) do
       execute_tool(@read, src: "C1", chunk: absent)
     end
@@ -105,7 +117,8 @@ class ChunkOwnerTest < Minitest::Test
                    slots: {id: "chunk #{fchunk}",
                            count: "(1 chunks)",
                            src: @source1[:urn],
-                           owner: @read.send(:chunk_owner, fchunk)},
+                           owner: @read.send(:chunk_owner, fchunk),
+                           first_chunks: first_chunks_cell(@source1)},
                    planted: ["it is a chunk of #{urn}", "staged in another quest",
                              "not this one (uncitable here)"]) do
       execute_tool(@read, src: "C1", chunk: fchunk)

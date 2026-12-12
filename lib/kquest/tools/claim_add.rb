@@ -28,9 +28,22 @@ module Kquest
       parameters do
         {"type" => "object",
          "properties" => {
-           "text" => {"type" => "string"},
-           "terminal" => {},
-           "chapter_position" => {"type" => "integer", "minimum" => 1}
+           "text" => {"type" => "string",
+                      "description" => "ONE atomic statement, ≤ 2048 bytes — a passage belongs in evidence " \
+                                       "with a byte-range citation; an exact duplicate refuses"},
+           "terminal" => {"description" => "the typed terminal object {\"type\":T,\"basis\":\"…\"} — T one of " \
+                                           "definitional-mathematical | primary-empirical | residual-uncertainty; " \
+                                           "a JSON-encoded string that parses is coerced, and the shorthand " \
+                                           "\"primary-empirical\" with a top-level basis is coerced too (the " \
+                                           "PARSED object is stored)"},
+           "basis" => {"type" => "string",
+                       "description" => "what warrants the terminal — the evidence or reasoning the type " \
+                                        "stands on; REQUIRED with the shorthand terminal:\"<T>\", inside the " \
+                                        "terminal object otherwise"},
+           "chapter_position" => {"type" => "integer", "minimum" => 1,
+                                  "description" => "WHICH QUESTION you were answering — the chapter's position " \
+                                                   "from the prompt's chapter list (1, 2, …); provenance, never " \
+                                                   "the analysis association"}
          },
          "required" => ["text"]}
       end
@@ -55,7 +68,14 @@ module Kquest
         validate_claim_text!(text)
 
         terminal = flat[:terminal] || nested[:terminal]
-        validate_terminal!(terminal)
+        # D9 (I60): the ONE terminal coercion + validation — the shorthand
+        # terminal:"<T>" + a top-level basis coerces into the object (the
+        # landed basis stray was silently ignored; the model's natural
+        # shorthand now lands). Returns the LAWFUL object; the coercion note
+        # joins the reply.
+        terminal, shorthand_note = validate_terminal!(terminal,
+                                                      basis: flat[:basis] || nested[:basis])
+        coerced << shorthand_note if shorthand_note
 
         # The chapter is the structural referent (I01 DR-30): resolved and
         # validated BEFORE the dedup probe and the write — the frontier_file

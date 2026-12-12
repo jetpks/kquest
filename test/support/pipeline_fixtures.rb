@@ -2,6 +2,7 @@
 
 require "securerandom"
 require "digest"
+require_relative "identity_fixtures"
 require_relative "mock_embeddings_server"
 
 # The pipeline suite's fixture mint (all keyless — the mock wire IS the wire).
@@ -31,7 +32,10 @@ module PipelineFixtures
   def mint_tenancy(conn, started_at: Time.now)
     user_id = conn[:users].insert(handle: "gh-#{SecureRandom.hex(6)}", github_uid: SecureRandom.uuid,
       username: "u#{SecureRandom.hex(6)}", name: "Pipeline Fixture", created_at: Time.now)
+    # I52 `report-identity`: `quests.handle` is NOT NULL, so the fixture names its
+    # identity the same way the door does. The uuid PK is untouched (§AC6).
     quest_id = conn[:quests].insert(user_id: user_id, topic: "Pipeline fixture quest #{SecureRandom.hex(4)}",
+      handle: IdentityFixtures.handle(:quest),
       web_call_budget: 16, token_budget: 1_000_000, spend_budget_usd: 1.0)
     phase_id = conn[:phases].insert(user_id: user_id, quest_id: quest_id, kind: "decompose")
     session_id = conn[:sessions].insert(user_id: user_id, quest_id: quest_id, phase_id: phase_id,
@@ -151,6 +155,13 @@ module PipelineFixtures
     conn[:claims].where(user_id: user_id).update(built_for_chapter_id: nil)
     conn[:chapters].where(user_id: user_id).delete
     conn[:claims].where(user_id: user_id).delete
+    # I55 `frozen-artifact`: the promise FKs onto quests (composite) AND sessions,
+    # so it goes before both — one line, grouped with the other reverse-FK deletes.
+    conn[:report_baselines].where(user_id: user_id).delete
+    # I61 `section-drafts` (R7): the two no-action FKs (created_session_id,
+    # bound_version_id) make a draft row block the sessions delete — one line,
+    # before the block's FIRST sessions/report_versions delete.
+    conn[:section_drafts].where(user_id: user_id).delete
     conn[:sessions].where(user_id: user_id).delete
     conn[:phases].where(user_id: user_id).delete
     conn[:quests].where(user_id: user_id).delete

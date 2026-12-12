@@ -2,6 +2,7 @@
 
 require_relative "../../../lib/kquest/queries/chapter_map"
 require_relative "../../../lib/kquest/queries/claim_grade"
+require_relative "../../../lib/kquest/queries/contracted_outline"
 require_relative "../../../lib/kquest/ui/claim_grades"
 
 module Graph
@@ -39,6 +40,10 @@ module Graph
         # counts over its linked claims (the map's own rollup scope) —
         # read from the ONE grade reader; additive, the rollup line stays.
         grades = Kquest::Queries::ClaimGrade.new(conn: conn).by_chapter(quest_id: quest_id)
+        # ONE read of the outline per request (I49's rule): the document, the
+        # blind spot over it, and the staged TOTAL from the ONE count reader
+        # (I56's law — the outline lists, `StagedProposals` counts; I59 §S1.6).
+        outline = Kquest::Queries::ContractedOutline.new(conn: conn).call(quest_id: quest_id)
         {
           listing: listing,
           mass: mass_fuse(quest_id),
@@ -50,7 +55,28 @@ module Graph
           # on-path / filed split — additive; the landed inspector props ride.
           chapters: map[:chapters].map { |ch| ch.merge(grades: grades.fetch(ch[:id], Kquest::Queries::ClaimGrade::EMPTY)) },
           split: map[:split],
-          grade_labels: Kquest::Ui::ClaimGrades.labels
+          grade_labels: Kquest::Ui::ClaimGrades.labels,
+          # The DOCUMENT (I49 `contracted-outline`; BRIEF §3, §6 L22): the
+          # quest's contracted outline from the ONE reader — the same value
+          # the other page hands its page. Nothing here derives an address, a
+          # θ, a partition or a count.
+          outline: outline,
+          # THE BLIND SPOT (I59 `rivals` §S1.6) and the staged total (the ONE
+          # count reader, I56) — the badge's number is the server's, never a
+          # count the page takes.
+          blind_spot: Kquest::Queries::BlindSpot.new(conn: conn)
+                                               .call(quest_id: quest_id, outline: outline),
+          staged_total: Kquest::Queries::StagedProposals.new(conn: conn).count(quest_id: quest_id),
+          # THE SECTION STATES (I65 `ladder-assembly` §S2.9/D11): the SAME
+          # payload's rows as {address => {state, escalated}} — the outline
+          # rows render one badge each and derive nothing.
+          section_states: Kquest::Queries::SectionCoverage.new(conn: conn)
+                                                     .call(quest_id: quest_id, user_id: user.id)
+                                                     .fetch(:chapters)
+                                                     .flat_map { |ch| ch.fetch(:sections) }
+                                                     .to_h { |r| [r.fetch(:address),
+                                                                  {state: r.fetch(:state),
+                                                                   escalated: r.fetch(:escalated)}] }
         }
       end
 
@@ -59,48 +85,51 @@ module Graph
       # shared helper.
       def capped_entries(user, quest_id, params)
         dataset = entries_dataset(quest_id, params)
-        # The open map is a JOIN (the law view × its chapter_id), so its order
-        # columns are qualified; the closed set selects from the table direct.
+        # BOTH branches read the ONE tree view (I48 `question-tree`), so every
+        # order column is qualified the same way and the tree fields travel
+        # with every row.
+        vq = Sequel[:v_question]
         open = params[:state]&.to_s != "closed"
-        q = ->(col) { open ? Sequel[:v_frontier_open][col] : Sequel[col] }
         default_order = open ? :mass : :opened_at
+        tie = vq[:question_seq]
         order = case params[:sort]&.to_s
-                when "age" then [Sequel.desc(q[:opened_at]), q[:entry_id]]
-                when "uncertainty" then [Sequel.desc(q[:uncertainty]), q[:entry_id]]
-                when "relevance" then [Sequel.desc(q[:relevance]), q[:entry_id]]
-                else [Sequel.desc(q[default_order]), q[:entry_id]]
+                when "age" then [Sequel.desc(vq[:opened_at]), tie]
+                when "uncertainty" then [Sequel.desc(vq[:uncertainty]), tie]
+                when "relevance" then [Sequel.desc(vq[:relevance]), tie]
+                else [Sequel.desc(vq[default_order]), tie]
                 end
         Kquest::Ui::CappedListing.call(conn, dataset, surface: "frontier",
                                        user_id: user.id, quest_id: quest_id, order: order)
       end
 
+      # Both listings read `v_question` (I48 `question-tree`) with the tree
+      # fields the page renders — the alias, the subject claim (nullable), the
+      # parent, the stance, the DEPTH and the branch's inherited chapter. The
+      # props are the SERVER's: the page never walks the tree itself.
+      TREE_FIELDS = %i[claim_id need uncertainty relevance mass opened_at
+                       question_seq claim_seq parent_seq expansion_kind depth
+                       root_chapter_id root_chapter_position root_chapter_title].freeze
+
       def entries_dataset(quest_id, params)
         state = params[:state]&.to_s == "closed" ? "closed" : "open"
-        dataset = if state == "open"
-                    open_dataset(quest_id, params)
-                  else
-                    conn[:frontier_entries].where(quest_id: quest_id, state: "closed")
-                                           .select(Sequel.lit("id AS entry_id"), :claim_id,
-                                                   :need, :uncertainty, :relevance,
-                                                   :opened_at, :closed_at, :closure_type, :chapter_id)
-                  end
+        dataset = question_dataset(quest_id, state, params)
         dataset = apply_mass_decile(dataset, quest_id, params) if state == "open"
         apply_age_filter(dataset, params, open: state == "open")
       end
 
-      # The open MAP: the law view × its row, carrying each entry's ADJACENCY
-      # (chapter_id; NULL = filed), narrowed by `where` — filed / on-path /
-      # all (default). Stage 1 step (3) of the quest restructure.
-      def open_dataset(quest_id, params)
-        ds = conn[:v_frontier_open]
-               .where(Sequel[:v_frontier_open][:quest_id] => quest_id)
-               .left_join(:frontier_entries, id: :entry_id)
-               .select_all(:v_frontier_open)
-               .select_more(Sequel[:frontier_entries][:chapter_id], Sequel[:frontier_entries][:chapter_set_by],
-                            Sequel[:frontier_entries][:chapter_reason])
+      # The listing rows over the ONE tree view. `where=` filters on the
+      # EFFECTIVE filing — the branch's root chapter, so a DESCENT counts as
+      # filed exactly when its root is: `filed` = the map (no root chapter),
+      # `onpath` = beside a chapter (the map's landed vocabulary).
+      def question_dataset(quest_id, state, params)
+        vq = Sequel[:v_question]
+        ds = conn[:v_question].where(vq[:quest_id] => quest_id, vq[:state] => state)
+        ds = ds.select(Sequel[:id].as(:entry_id), *TREE_FIELDS.map { |f| vq[f] },
+                       vq[:closed_at], vq[:closure_type], vq[:chapter_id], vq[:chapter_set_by],
+                       vq[:chapter_reason])
         case params[:where]&.to_s
-        when "filed" then ds.where(Sequel[:frontier_entries][:chapter_id] => nil)
-        when "onpath" then ds.where { Sequel[:frontier_entries][:chapter_id] !~ nil }
+        when "filed" then ds.where(vq[:root_chapter_id] => nil)
+        when "onpath" then ds.exclude(vq[:root_chapter_id] => nil)
         else ds
         end
       end
@@ -111,9 +140,9 @@ module Graph
         decile = Integer(params[:mass_decile].to_s, 10)
         return dataset unless decile.between?(1, 10)
 
-        max_mass = conn[:v_frontier_open].where(quest_id: quest_id).max(:mass) || 0
+        max_mass = conn[:v_question].where(quest_id: quest_id, state: "open").max(:mass) || 0
         floor = (max_mass * (decile - 1)) / 10.0
-        dataset.where(Sequel[:v_frontier_open][:mass] >= floor)
+        dataset.where(Sequel[:v_question][:mass] >= floor)
       rescue ArgumentError, TypeError
         dataset
       end
@@ -122,7 +151,7 @@ module Graph
         days = Integer(params[:age_days].to_s, 10)
         return dataset unless days.positive?
 
-        col = open ? Sequel[:v_frontier_open][:opened_at] : Sequel[:opened_at]
+        col = Sequel[:v_question][:opened_at]
         dataset.where(Sequel.lit("? < now() - (? || ' days')::interval", col, days))
       rescue ArgumentError, TypeError
         dataset

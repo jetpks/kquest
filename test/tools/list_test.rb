@@ -6,7 +6,7 @@ require_relative "../support/tool_rig"
 class ListTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/list.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/list.md", __dir__)
 
   def setup
     mint
