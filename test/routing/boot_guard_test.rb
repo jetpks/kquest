@@ -91,11 +91,14 @@ class RoutingBootGuardTest < Minitest::Test
   end
 
   # the scratch database, dropped/recreated and restored from the BASE structure.sql
-  # (git show HEAD:config/db/structure.sql piped into psql — reads only, no git writes)
+  # (the pre-cutover pin `git show f78f7b4cb7abe34ac002ab1716070d242fcfa711:config/db/structure.sql`
+  # piped into psql — reads only, no git writes)
   def build_scratch_database
     system("dropdb", "--if-exists", SCRATCH, out: File::NULL, err: File::NULL)
     assert system("createdb", SCRATCH, out: File::NULL, err: File::NULL), "createdb #{SCRATCH}"
-    structure = IO.popen(["git", "show", "HEAD:config/db/structure.sql"], err: File::NULL, &:read)
+    structure = IO.popen(["git", "show",
+                          "f78f7b4cb7abe34ac002ab1716070d242fcfa711:config/db/structure.sql"],
+                         err: File::NULL, &:read)
     assert_operator structure.size, :>, 10_000, "the base structure.sql was read"
     ok = IO.popen(["psql", "-q", "-v", "ON_ERROR_STOP=1", "-d", SCRATCH], "w") do |psql|
       psql.write(structure)
