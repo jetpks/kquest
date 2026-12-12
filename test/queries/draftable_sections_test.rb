@@ -90,6 +90,33 @@ class DraftableSectionsTest < Minitest::Test
     _ = f
   end
 
+  # I69 D5 — the cost fix's shipped regression: the EMPTY common path (nothing
+  # draftable) builds NO outline — the reader's SQL pre-check short-circuits
+  # before `ContractedOutline` (and `SectionDrafts`) run at all. A counting
+  # stub around the outline's `call`, restored in ensure (the landed method
+  # re-installed from its captured UnboundMethod).
+  def test_the_empty_path_builds_no_outline
+    t = t!
+    F.question(conn, t, state: "open", at: Time.now - 50) # the settle band owes; nothing is draftable
+    outlines = 0
+    klass = Kquest::Queries::ContractedOutline
+    orig = klass.instance_method(:call)
+    klass.define_method(:call) do |**kw|
+      outlines += 1
+      orig.bind_call(self, **kw)
+    end
+    begin
+      cell("the empty path reads count 0 and builds no outline",
+           [F.reader(conn, t)[:count], outlines], [0, 0])
+    ensure
+      klass.remove_method(:call)
+      klass.define_method(:call, orig)
+    end
+    # the landed reader still answers the FULL path through the outline
+    F.close!(conn, conn[:frontier_entries].where(quest_id: t[:quest_id]).first)
+    cell("the full path still reads through the outline", F.reader(conn, t)[:count], 1)
+  end
+
   # AC1's remaining exclusions and the choice law (the builder's extension).
   def test_bound_running_order_cap_and_the_one_home
     t = t!

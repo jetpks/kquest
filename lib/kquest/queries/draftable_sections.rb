@@ -39,8 +39,39 @@ module Kquest
       # → {quest_id:, count:, sections: [{address, title, chapter, question_id, question_seq}],
       #    more:, cap:, open_loop: [addresses]}
       def call(quest_id:, user_id:, cap: ContractedOutline::OUTLINE_CAP)
+        # I69 D5 — THE EMPTY COMMON PATH: one cheap SQL pre-check asks whether
+        # ANY closed, undrafted, unaccepted question (filed under a chapter)
+        # exists. When none does, no section can be draftable (a draftable
+        # section's survivor IS such a question: its chain and its whole
+        # subtree are closed, and no deliverable- or acceptance-carrying
+        # draft names it) — so the reader returns the SAME empty payload
+        # without building `ContractedOutline` or `SectionDrafts` at all.
+        # The pre-check is deliberately a SUPERSET probe: a question it
+        # admits that the full predicate would refuse (an open descendant,
+        # a non-active chapter, an open-loop address, a chain member's
+        # draft) costs only the full path — never a wrong payload. The
+        # chapter's ACTIVE state is NOT read here (I69-R1, ruled in seat):
+        # the frozen reader census (`test/db/proposal_reader_census_test.rb`)
+        # refuses a new `chapters` reader outside its §S2 table, so the
+        # ACTIVE half of the predicate stays the full path's own — the
+        # pre-check only ever short-circuits the EMPTY common path.
+        unless draftable_candidate?(quest_id)
+          return {
+            quest_id: quest_id,
+            count: 0,
+            sections: [],
+            more: 0,
+            cap: cap,
+            open_loop: open_scoped_addresses(quest_id)
+          }
+        end
+
+        # The FULL path builds the outline ONCE and passes it into
+        # `SectionDrafts` (`outline:`) — the outline is consumed, never
+        # re-derived, so one boundary evaluation reads it once, not twice.
         outline = ContractedOutline.new(conn: @conn).call(quest_id: quest_id, cap: cap)
-        drafts = SectionDrafts.new(conn: @conn).call(quest_id: quest_id, user_id: user_id, cap: cap)
+        drafts = SectionDrafts.new(conn: @conn)
+                                .call(quest_id: quest_id, user_id: user_id, cap: cap, outline: outline)
         draft_by_address = drafts[:sections].to_h { |c| [c[:address], c] }
 
         question_cells = outline[:sections].select { |c| c[:kind] == "question" }
@@ -70,6 +101,44 @@ module Kquest
       end
 
       private
+
+      # I69 D5 (as amended by I69-R1) — THE PRE-CHECK (one statement). TRUE
+      # iff some question COULD head a draftable section: a CLOSED question
+      # (`v_question`, the ONE derived tree read) FILED under a chapter
+      # (a map question is never a section), with NO open descendant (the
+      # subtree-closure half of the predicate — the recursion propagates
+      # the open set upward through non-proposed rows only, exactly the
+      # walk the outline makes; `UNION`, not `UNION ALL`, so a hand-made
+      # cycle terminates), and with NO draft row naming it that already
+      # carries a deliverable or an acceptance (an unplaced `stage_key`
+      # row names no question and never attaches). Deliberately looser
+      # than the landed predicate — the chapter's ACTIVE state is read by
+      # the full path alone (I69-R1: no `chapters` read here, the frozen
+      # reader census refuses a new one) — so it never refuses a cell the
+      # full path would admit; a TRUE here only means "read the outline".
+      def draftable_candidate?(quest_id)
+        sql = <<~SQL
+          WITH RECURSIVE blocked(id, parent_id) AS (
+              SELECT v.id, v.parent_id
+              FROM v_question v
+              WHERE v.quest_id = ? AND v.state = 'open'
+            UNION
+              SELECT p.id, p.parent_id
+              FROM blocked b
+              JOIN v_question p ON p.id = b.parent_id AND p.quest_id = ? AND p.state <> 'proposed'
+          )
+          SELECT 1
+          FROM v_question v
+          WHERE v.quest_id = ? AND v.state = 'closed' AND v.root_chapter_id IS NOT NULL
+            AND v.id NOT IN (SELECT id FROM blocked)
+            AND NOT EXISTS (
+              SELECT 1 FROM section_drafts d
+              WHERE d.quest_id = ? AND d.section_question_id = v.id
+                AND (d.deliverable ~ '\S' OR d.accepted_at IS NOT NULL))
+          LIMIT 1
+        SQL
+        !@conn[sql, quest_id, quest_id, quest_id, quest_id].first.nil?
+      end
 
       # Per question cell: the count of OPEN questions in its subtree — its
       # own chain plus every descendant cell's chain. Addresses are
