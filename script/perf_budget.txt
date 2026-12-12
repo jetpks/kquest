@@ -1,4 +1,4 @@
-# I70 `console-compose` (D7) — the per-class BUDGET line, enforced by `rake test:perf`
+# I71 `timestamp-decoding` (D1) — the per-class BUDGET line, enforced by `rake test:perf`
 # (lib/tasks/test_perf.rake + script/perf_plugin.rb): every class's seconds <= N, else
 # `PERF_BUDGET_RED class=<k> seconds=<s> budget=<N>` and a NON-ZERO exit. The wall
 # (PERF wall) itself stays a measurement line; the budget is the per-class regression
@@ -6,26 +6,27 @@
 #
 # N's DERIVATION (I69-D6, re-derived from THIS lane's own post-change profile —
 # the slowest class rounded UP to the next whole second, floor 2 s, ceiling 20 s):
-#   Source profile: build/I70-console-compose-collapse/perf-tip.classes
-#   (the collapse tip, this seat: HANAMI_ENV=test, db kquest_i70_collapse_test,
+#   Source profile: build/I71-timestamp-decoding-decode/perf-tip.classes
+#   (the decode tip, this seat: HANAMI_ENV=test, db kquest_i71_decode_test,
 #   redis /14; the run that enforced this very file and printed
-#   `PERF_BUDGET_OK max=4.616 budget=5 classes=377`).
-#   Slowest class: QuestConsoleIndexTest — 4.616 s over 18 tests -> ceil(4.616) = 5.
+#   `PERF_BUDGET_OK max=4.689 budget=5 classes=378`).
+#   Slowest class: QuestConsoleIndexTest — 4.689 s over 18 tests -> ceil(4.689) = 5.
 #   floor 2 s <= 5 <= ceiling 20 s -> N = 5.
-#   (The class fell from 18.290 s at the I69 tip / 22.716 s at this entry's base
-#   to 4.616 s: the console page's ~20 s of per-GET routing-table enumeration is
-#   gone — the cached inventory serves the render — and the citation resolve is a
-#   COUNT. The re-derivation is the honest movement, never a silent keep.)
+#   (The class did NOT move with the seam — the SAME window read 5.998/5.959
+#   solo from the git-archive BASE tree and 5.937/5.992 solo from the tip;
+#   per-test medians match base. The window, not the decode, moved the class
+#   totals between 4.6 and 6.2 this seat; the re-derivation is the honest
+#   movement, never a silent keep.)
 #
 # The tip profile's top-10 classes (seconds / tests / class):
-#     4.616   18 QuestConsoleIndexTest
-#     4.491    4 RoutingShadowedRemovalTest
-#     3.889   11 WebWireErrorTest
-#     3.365    4 RoutingDecideTest
-#     2.914   18 LevelAssemblyTest
-#     2.561   11 SectionLoopDetoursTest
-#     2.274    2 RoutingFreshQuestTest
-#     2.137    2 BriefingExchangeTest
-#     2.118   14 SectionLoopTest
-#     1.902    2 RoutingBootGuardTest
+#     4.689   18 QuestConsoleIndexTest
+#     4.511    4 RoutingShadowedRemovalTest
+#     3.556   11 WebWireErrorTest
+#     3.424    4 RoutingDecideTest
+#     2.895   18 LevelAssemblyTest
+#     2.447   11 SectionLoopDetoursTest
+#     2.435    2 RoutingFreshQuestTest
+#     1.954   14 SectionLoopTest
+#     1.941    2 RoutingBootGuardTest
+#     1.633    2 BriefingExchangeTest
 N=5

@@ -21,6 +21,22 @@ Sequel::Database.register_extension(:kquest_schema_cached_table_exists,
                                     Kquest::DB::SchemaCachedTableExists)
 Sequel::Database.extension :kquest_schema_cached_table_exists
 
+# Postgres timestamp cells decode in C — pg's native text decoders through a
+# per-connection results type map — never in Ruby per cell. Registered here,
+# before any connect, so EVERY Sequel Database this process creates (the ROM
+# gateway's, the BootGuard's short-lived connect, every future pool member)
+# carries the map. The per-value `to_application_timestamp` procs for OIDs
+# 1184/1114 are removed from the gateway Database at `after(:start)` — AFTER
+# ROM's pg_array/pg_range registrations (which read those procs to build
+# their timestamp array/range converters) and BEFORE any app fetch. Every
+# other OID keeps Sequel's own procs. The decode law, the removal, and its
+# proof live in the module (app/db/pg_native_timestamps.rb) and the corpus
+# test (test/db/timestamp_decode_test.rb).
+require_relative "../../app/db/pg_native_timestamps"
+Sequel::Database.register_extension(:kquest_pg_native_timestamps,
+                                    Kquest::DB::PgNativeTimestamps)
+Sequel::Database.extension :kquest_pg_native_timestamps
+
 module Kquest
   module DB
     # THE BOOT GUARD (I68 `router-cutover`, D8 / ledger L6): the code that knows no routing
@@ -102,5 +118,16 @@ Hanami.app.configure_provider :db do
     url = config.gateways[:default]&.database_url
     url = ENV.fetch("DATABASE_URL") if url.nil? || url.empty?
     Kquest::DB::BootGuard.refuse_unless_migrated!(url: url)
+  end
+
+  # The decode seam's second half: after ROM's gateway setup has taken its
+  # own references (pg_array/pg_range read conversion_procs[1114]/[1184] to
+  # register the timestamp array/range types — deleting earlier raises
+  # `Sequel::Error: no conversion proc for :subtype_oid=>1114` at the
+  # connect), drop the per-value Ruby timestamp conversion from the fetch
+  # path. From here on, every timestamp cell the app fetches decodes in C
+  # through the connection type map (app/db/pg_native_timestamps.rb).
+  after(:start) do
+    target["db.gateway"].connection.remove_ruby_per_value_procs!
   end
 end
