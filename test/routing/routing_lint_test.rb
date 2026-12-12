@@ -34,6 +34,12 @@ class RoutingLintTest < Minitest::Test
       "lib/kquest/routing/*.rb", "lib/kquest/routing.rb", "lib/tasks/*routing*.rake",
       "test/routing/*.rb", "test/routing/oracle/*.rb"
     ], base: ROOT).sort.map { |f| File.join(ROOT, f) }
+        # I69 `routing-tests` step 4: the scope covers EVERY support file this entry
+        # touches (the four in the lane's ```lanes set — the plant seam itself), by name.
+        .concat(%w[test/support/grade_fixtures.rb test/support/orchestrator_fixtures.rb
+                   test/support/outline_fixtures.rb test/support/section_loop_fixtures.rb]
+                  .map { |f| File.join(ROOT, f) })
+        .uniq.sort
   end
 
   # The forbidden primitives, by name — every needle assembled from pieces so

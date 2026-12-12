@@ -1,0 +1,27 @@
+# I69 `routing-tests` (D6) — the per-class BUDGET line, enforced by `rake test:perf`
+# (lib/tasks/test_perf.rake + script/perf_plugin.rb): every class's seconds <= N, else
+# `PERF_BUDGET_RED class=<k> seconds=<s> budget=<N>` and a NON-ZERO exit. The wall
+# (PERF wall) itself stays a measurement line; the budget is the per-class regression
+# guard a future suite cannot silently move.
+#
+# N's DERIVATION (D6): the post-conversion profile's slowest class, rounded UP to the
+# next whole second, floor 2 s, ceiling 20 s.
+#   Source profile: build/I69-routing-tests-convert-slices/perf-tip.classes
+#   (the COMBINED tip, this seat: HANAMI_ENV=test, db kquest_i69_slices_test, redis /14;
+#   the run that enforced this very file and printed
+#   `PERF_BUDGET_OK max=18.290 budget=19 classes=375`).
+#   Slowest class: QuestConsoleIndexTest — 18.290 s over 15 tests -> ceil(18.290) = 19.
+#   floor 2 s <= 19 <= ceiling 20 s -> N = 19.
+#
+# The tip profile's top-10 classes (seconds / tests / class):
+#    18.290   15 QuestConsoleIndexTest
+#     5.642    5 QuestConsoleReopenControlTest
+#     4.486    4 RoutingShadowedRemovalTest
+#     4.331   11 WebWireErrorTest
+#     3.785   18 LevelAssemblyTest
+#     3.344    4 RoutingDecideTest
+#     2.943   11 SectionLoopDetoursTest
+#     2.771   14 SectionLoopTest
+#     2.575    2 RoutingFreshQuestTest
+#     2.202    3 ContinuousAcceptanceWalkerTest
+N=19

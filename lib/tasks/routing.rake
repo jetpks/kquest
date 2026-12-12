@@ -9,3 +9,13 @@ task "routing:table" do
   require "kquest/routing"
   $stdout.write Kquest::Routing::Table.render
 end
+
+# I69 `routing-tests` (ledger R4 / D7 / AC8): the rules-fired census — pure, test-side,
+# CPU-bound OUTSIDE any reactor (E5): its own rake gate, never a default-suite class.
+desc "The rules-fired census: decide over the full Enumeration + the hand-built cells; every live rule fires on >= 1 cell or prints UNFIRED <rule> BECAUSE <reason>"
+task "routing:census" do
+  $LOAD_PATH.unshift(File.expand_path("../../lib", __dir__))
+  require "kquest/routing"
+  require_relative "../../test/routing/rules_fired_census"
+  Kquest::Routing::RulesFiredCensus.run
+end
