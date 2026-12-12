@@ -128,8 +128,11 @@ module Kquest
         when "section_review_level" then section_review.level
         when "v_section_defect_rounds"
           section_review.scoped? ? section_drafts.review_rounds(@quest_id, section_review.section) : 0
-        when "v_sections_to_review" then section_drafts.call(quest_id: @quest_id, user_id: @user_id).dig(:totals, :to_review) || 0
-        when "v_sections_to_revise" then section_drafts.call(quest_id: @quest_id, user_id: @user_id).dig(:totals, :to_revise) || 0
+        # I70 `console-compose` D4: the guards dig the totals from the ONE
+        # memoized `sections_owed` payload — three full `SectionDrafts#call`
+        # runs per build become ONE (the payload already carries both).
+        when "v_sections_to_review" then sections_owed.dig(:totals, :to_review) || 0
+        when "v_sections_to_revise" then sections_owed.dig(:totals, :to_revise) || 0
         when "quest.section_review_max_rounds" then section_review_max_rounds
         # The landed code fallbacks (GuardValues#resolve — the ruled caps survive an
         # unseeded database and the suite's config teardowns): I01 DR-32's 4 and the

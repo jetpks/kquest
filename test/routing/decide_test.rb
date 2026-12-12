@@ -56,10 +56,16 @@ class RoutingDecideTest < Minitest::Test
   end
 
   Minitest.after_run do
+    # I70 D10's nil-guard: a NARROWED run (a solo sweep process) may execute
+    # no enumeration pass — `RESULTS[:fired]` is then nil and the bare `.size`
+    # crashed every solo RoutingDecideTest process at exit while its test
+    # passed. The guard changes nothing on a FULL run (fired is always set
+    # there — the marker's arithmetic stays byte-identical).
+    fired = RESULTS[:fired] || []
     if !RUN_RESULTS.empty? && RUN_RESULTS.all? && RESULTS[:retired]
-      puts "DECIDE_CELLS cells=#{RESULTS[:cells]} flips=#{RESULTS[:flips]} distinct_rules_fired=#{RESULTS[:fired].size}"
+      puts "DECIDE_CELLS cells=#{RESULTS[:cells]} flips=#{RESULTS[:flips]} distinct_rules_fired=#{fired.size}"
       puts "DECIDE_THETA_LINK rules=#{Kquest::Routing::RULES.size} theta_readers=#{Kquest::Routing::RULES.count { |r| r.guard.include?('quest_theta') } }"
-      puts "DECIDE_RETIRED retired=#{RESULTS[:retired]} fired_distinct=#{RESULTS[:fired].size} #{RESULTS[:classes]}"
+      puts "DECIDE_RETIRED retired=#{RESULTS[:retired]} fired_distinct=#{fired.size} #{RESULTS[:classes]}"
       puts "DECIDE_OK rules=#{RESULTS[:rules]} families=#{RESULTS[:families]} retired=#{RESULTS[:retired]}"
       $stdout.flush
     end

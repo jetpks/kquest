@@ -454,7 +454,22 @@ module Kquest
       # ruling 8) — the surface doors and the guard consume exactly these
       # keys: zeros / zeros_ok / crossed_rules / firing_rule / transition /
       # verdict / failing.
-      def preview_boundary(quest_id:, event: "phase_complete", session_id: nil)
+      # I70 `console-compose` D5: an ADDITIVE `state:` keyword — with a state
+      # GIVEN, the published REQUIRED-KEY preview hash is derived from THAT
+      # state through the SAME derivation `boundary_read` runs (the ONE
+      # `preview_hash` method below — dry-run and boundary cannot drift), and
+      # NO boundary build happens (the console passes its own build — the
+      # panel's preview reads the CONSOLE's boundary, the ruled tiebreak).
+      # With state nil the path is EXACTLY as landed: the quest is loaded, the
+      # latest phase read, ONE State.build — the standalone doors
+      # (console_repair_session_preview, console_repair_session_end_and_resume,
+      # phase_contract) keep working unchanged.
+      def preview_boundary(quest_id:, event: "phase_complete", session_id: nil, state: nil)
+        if state
+          return preview_hash(state: state, decision: Kquest::Routing.decide(state),
+                              event: event)
+        end
+
         quest = load_quest(quest_id)
         raise Kquest::Engine::Error, "preview_boundary: quest #{quest_id} not found" unless quest
 
@@ -487,27 +502,37 @@ module Kquest
       end
 
       def boundary_read(quest:, phase:, config:, event:, session_id: nil, values: nil)
-      state = Kquest::Routing::State.build(conn: @conn, quest: quest, phase: phase, event: event,
-                                           session_id: session_id, watcher: @watcher)
-      decision = Kquest::Routing.decide(state)
-      zeros = state.zeros
-      crossed = Kquest::Routing::Decider.sweep(state)
-      firing = crossed.find { |c| c.fetch(:routeable) }
-      # The boundary event's OWN table match — computed BEFORE the zeros and the sweep, exactly
-      # as the landed reader did (the detour and the dry-run read it, never a second copy).
-      matched = decision.stage == :table ? decision.rule : Kquest::Routing::Decider.table_only(state).rule
-      green = state.zeros_ok? && firing.nil? && !matched.nil?
-      {preview: {
-         zeros: {bare_claims: zeros[0], unreferenced: zeros[1], dual_arm_claims: zeros[2],
-                 under_parented: zeros[3]},
-         zeros_ok: state.zeros_ok?,
-         crossed_rules: crossed,
-         firing_rule: firing && firing.slice(:rule_id, :config_key, :event, :value, :threshold, :reason),
-         transition: matched && {ordinal: matched.ordinal, to_phase: matched.to},
-         verdict: green ? :green : :red,
-         failing: green ? nil : failing_check(state: state, firing: firing, event: event)
-       }, decision: decision, state: state}
-    end
+        state = Kquest::Routing::State.build(conn: @conn, quest: quest, phase: phase, event: event,
+                                             session_id: session_id, watcher: @watcher)
+        decision = Kquest::Routing.decide(state)
+        {preview: preview_hash(state: state, decision: decision, event: event),
+         decision: decision, state: state}
+      end
+
+      # The ONE preview-hash derivation (I70 D5: extracted verbatim from the
+      # landed boundary_read body so the dry-run, the boundary and the
+      # state:-reuse path cannot drift). Returns the REQUIRED-KEY shape: the
+      # three-zeros sweep, the stop-rule sweep, the transition-table match —
+      # a pure function of the state, its decision and the event.
+      def preview_hash(state:, decision:, event:)
+        zeros = state.zeros
+        crossed = Kquest::Routing::Decider.sweep(state)
+        firing = crossed.find { |c| c.fetch(:routeable) }
+        # The boundary event's OWN table match — computed BEFORE the zeros and the sweep, exactly
+        # as the landed reader did (the detour and the dry-run read it, never a second copy).
+        matched = decision.stage == :table ? decision.rule : Kquest::Routing::Decider.table_only(state).rule
+        green = state.zeros_ok? && firing.nil? && !matched.nil?
+        {
+          zeros: {bare_claims: zeros[0], unreferenced: zeros[1], dual_arm_claims: zeros[2],
+                  under_parented: zeros[3]},
+          zeros_ok: state.zeros_ok?,
+          crossed_rules: crossed,
+          firing_rule: firing && firing.slice(:rule_id, :config_key, :event, :value, :threshold, :reason),
+          transition: matched && {ordinal: matched.ordinal, to_phase: matched.to},
+          verdict: green ? :green : :red,
+          failing: green ? nil : failing_check(state: state, firing: firing, event: event)
+        }
+      end
 
     # The failing check (the FIRST failure in the boundary's own priority order: three zeros,
     # then stop rule, then no transition) rendered with its values — the shape the doors and the

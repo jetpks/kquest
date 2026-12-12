@@ -14,6 +14,26 @@ require_relative "../../lib/kquest/orchestrator/event_publisher"
 # publishes. The real boundary composes THE SAME reader (the no-drift proof
 # is the landed phase_runner battery staying green verbatim).
 class PreviewBoundaryTest < Minitest::Test
+  # The I70 additive marker prints ONLY from a fully green run of THIS FILE
+  # (the Minitest.after_run idiom), column zero.
+  RUN_RESULTS = []
+
+  def after_teardown
+    super
+    RUN_RESULTS << failures.empty?
+  end
+
+  Minitest.after_run do
+    if !RUN_RESULTS.empty? && RUN_RESULTS.all?
+      puts "PREVIEW_STATE_OK members=#{PreviewBoundaryTest::REQUIRED_KEYS.size}"
+      $stdout.flush
+    end
+  end
+
+  # The REQUIRED-KEY shape (Grounds ruling 8) — the frozen cross-lane
+  # interface the doors and the guard consume.
+  REQUIRED_KEYS = %i[zeros zeros_ok crossed_rules firing_rule transition verdict failing].freeze
+
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
   def setup
@@ -255,5 +275,32 @@ class PreviewBoundaryTest < Minitest::Test
       @runner.preview_boundary(quest_id: SecureRandom.uuid)
     end
     assert_includes error.message, "preview_boundary: quest"
+  end
+
+  # ── I70 `console-compose` (D5): the additive state: reuse path ───────────
+
+  def test_the_state_path_derives_the_same_required_key_shape_as_the_standalone_read
+    complete_phase("decompose")
+    quest_row = conn[:quests].where(id: @quest_id).first
+    phase = conn[:phases].where(quest_id: @quest_id)
+                         .order(Sequel.desc(:created_at), Sequel.desc(:id)).first
+    # ONE frozen clock for both derivations: the clock-anchored metrics
+    # (phase elapsed, the unattended window) move with Time.now, and the
+    # stop-rule sweep must read the SAME values on both sides.
+    Time.stub(:now, Time.at(1_800_000_000)) do
+      state = Kquest::Routing::State.build(conn: conn, quest: quest_row, phase: phase,
+                                           event: "phase_complete", session_id: nil)
+      via_state = @runner.preview_boundary(quest_id: @quest_id, state: state)
+      via_reader = @runner.preview_boundary(quest_id: @quest_id)
+      assert_equal REQUIRED_KEYS, via_state.keys, "the REQUIRED-KEY shape"
+      REQUIRED_KEYS.each do |key|
+        want = via_reader.fetch(key)
+        if want.nil?
+          assert_nil via_state.fetch(key), key.to_s
+        else
+          assert_equal want, via_state.fetch(key), key.to_s
+        end
+      end
+    end
   end
 end

@@ -850,10 +850,18 @@ module Kquest
       # console panel's resumeability preview both compose THIS construction;
       # never a second one. The reader's own law: ZERO writes, ZERO publishes
       # (a dry-run that alerts would lie).
-      def repair_preview(conn, quest_id:)
+      # I70 `console-compose` D5: an ADDITIVE `state:` keyword — when the
+      # caller already built the routing state (the console page's own
+      # build), the panel's preview is derived from THAT state through the
+      # SAME derivation boundary_read runs (no second State.build; the
+      # panel's preview reads the CONSOLE's boundary — the ruled tiebreak).
+      # nil (the default) is EXACTLY the landed path — the standalone doors
+      # keep their own build.
+      def repair_preview(conn, quest_id:, state: nil)
         Kquest::Orchestrator::PhaseRunner.new(conn: conn, supervisor: supervisor(conn))
                                          .preview_boundary(quest_id: quest_id,
-                                                           event: "phase_complete")
+                                                           event: "phase_complete",
+                                                           state: state)
       end
 
       # The COMPOSED pause+open — the ACTIVE quest's repair open (Grounds

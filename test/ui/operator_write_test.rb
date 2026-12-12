@@ -602,10 +602,15 @@ class OperatorWriteTest < Minitest::Test
   # Lane A's frozen cross-lane interface, stubbed per-test (process-safe —
   # Minitest's Object#stub restores on block exit; the doors' own tests carry
   # the same double in test/support/repair_preview_stub.rb).
+  # I70 `console-compose` D5 NAMED DEVIATION (the file's ONE landed-line
+  # change): the fake's kwarg signature is re-aimed to absorb the additive
+  # `state:` keyword — the state rides through to the record so the reuse
+  # path is observable; with no state passed the record is byte-identical
+  # to the landed shape.
   def with_repair_preview(hash, record)
     fake = Object.new
-    fake.define_singleton_method(:preview_boundary) do |quest_id:, event:, session_id: nil|
-      record[:calls] << {quest_id: quest_id, event: event, session_id: session_id}
+    fake.define_singleton_method(:preview_boundary) do |quest_id:, event:, session_id: nil, state: nil|
+      record[:calls] << {quest_id: quest_id, event: event, session_id: session_id, state: state}
       hash
     end
     Kquest::Orchestrator::PhaseRunner.stub(
@@ -629,6 +634,21 @@ class OperatorWriteTest < Minitest::Test
     assert_equal "phase_complete", record[:calls].dig(0, :event),
                  "the frozen interface's default event, named at the call site"
     assert_equal conn, record[:conn], "the runner is constructed over the SHARED conn"
+  end
+
+  def test_repair_preview_passes_the_callers_state_through_the_seam
+    record = {calls: []}
+    shape = {verdict: :green, zeros_ok: true}
+    state = Object.new
+    result = with_repair_preview(shape, record) do
+      Kquest::Ui::OperatorWrite.repair_preview(conn, quest_id: @tenancy[:quest_id],
+                                               state: state)
+    end
+    assert_equal shape, result, "the ONE reader's object rides through verbatim"
+    assert_equal @tenancy[:quest_id], record[:calls].dig(0, :quest_id)
+    assert_equal state, record[:calls].dig(0, :state),
+                 "the caller's state rides the additive seam to the reader"
+    assert_equal "phase_complete", record[:calls].dig(0, :event)
   end
 
   def test_pause_and_open_repair_session_lands_both_ledgered_rows_on_an_active_quest

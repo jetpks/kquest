@@ -83,7 +83,12 @@ module Quest
           # THE PRINTED TABLE (I68 D11): one source, the renderer the rake task
           # runs — the page renders it (L17: a listing surface with an ordering
           # and a cap), the README prints it; neither re-derives the law.
-          routing_table: Kquest::Routing::Table.render,
+          # I70 `console-compose` D6: the instance is the SHARED cached
+          # inventory (the classes are a pure function of RULES — the output
+          # is byte-identical; the rake keeps its FRESH derivation).
+          routing_table: Kquest::Routing::Table.render(
+            inventory: Kquest::Routing::Inventory.cached
+          ),
           stop_rules: stop_rules.map { |r| stop_rule_props(r, routing_state) },
           # The re-open control's server props (I47 `theta-replaces-mode`): the
           # quest's θ and the work kind its BAND re-opens onto (BRIEF §6 L5,
@@ -111,8 +116,11 @@ module Quest
           # the end-and-resume area's load state and the preview DOOR is its
           # live refresh.
           session_transcript: session_transcript(session),
+          # I70 `console-compose` D5: the panel's preview is derived from the
+          # routing state THIS page already built (one State.build per GET —
+          # the panel reads the console's boundary, never a second build).
           repair_preview: session && Kquest::Ui::OperatorWrite.repair_preview(
-            conn, quest_id: qid
+            conn, quest_id: qid, state: routing_state
           ),
           stream_url: "/quests/#{qid}/stream",
           view_url: "/quests/#{qid}",
