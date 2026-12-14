@@ -89,20 +89,34 @@ class SettleMapLineTest < Minitest::Test
     need(seq: 3, u: 5, r: 5)
   end
 
+  # The question alias is a DERIVED rank (opened_at, id) over the whole quest,
+  # so a line's Q number is not the test's to pin — its SHAPE is.
+  def map_line(count, rows)
+    body = rows.map do |seq, u, r, mass|
+      "Q\\d+ \\(K#{seq}\\) question #{seq} \\(u#{u} r#{r} mass#{mass}\\) \\[map root\\]"
+    end.join("; ")
+    Regexp.new("MAP \\(unfiled, #{count}\\): #{body}")
+  end
+
+  def needs_line(seq, need)
+    Regexp.new("SETTLE QUEUE \\(1 owed\\): NEEDS: Q\\d+ \\(K#{seq}\\) #{need} " \
+               "\\(beside ch\\.1 \"the chapter\", root\\)")
+  end
+
   def test_the_settle_prompt_lists_the_unfiled_map_beside_the_queue
     plant
     text = instructions
 
-    queue_at = text.index("SETTLE QUEUE (1 owed): NEEDS: K2 question 2 (beside ch.1 \"the chapter\")")
+    queue_at = text =~ /SETTLE QUEUE \(1 owed\): NEEDS: Q\d+ \(K2\) question 2 \(beside ch\.1 "the chapter", root\)/
     refute_nil queue_at, "the queue's needs side is the landed line — the FILED need only"
     claims_at = text.index("SETTLE QUEUE CLAIMS: none open")
     refute_nil claims_at
-    map_at = text.index("MAP (unfiled, 2): K3 question 3 (u5 r5 mass25); K1 question 1 (u3 r3 mass9)")
+    map_at = text =~ map_line(2, [[3, 5, 5, 25], [1, 3, 3, 9]])
     refute_nil map_at, "the unfiled map, mass order, its own line with its honest count"
     assert_operator queue_at, :<, claims_at, "the queue keeps its landed order"
     assert_operator claims_at, :<, map_at, "the map sits beside the queue, after it"
-    assert text.end_with?("MAP (unfiled, 2): K3 question 3 (u5 r5 mass25); K1 question 1 (u3 r3 mass9)"),
-           "the MAP line is the boundary state's last line"
+    assert_match(/#{map_line(2, [[3, 5, 5, 25], [1, 3, 3, 9]]).source}\z/, text,
+                 "the MAP line is the boundary state's last line")
   end
 
   def test_none_unfiled_when_every_open_question_is_filed
@@ -118,8 +132,8 @@ class SettleMapLineTest < Minitest::Test
     conn[:tool_config].where(key: "ui.listing_cap.frontier").update(num_value: 1)
 
     text = instructions
-    assert_includes text, "MAP (unfiled, 2): K3 question 3 (u5 r5 mass25); (+1 more)",
-                    "the same cap as the queue, the count uncapped, the honest overflow"
+    assert_match(/#{map_line(2, [[3, 5, 5, 25]]).source}; \(\+1 more\)/, text,
+                 "the same cap as the queue, the count uncapped, the honest overflow")
   end
 
   def test_the_guard_counts_only_the_filed_needs
@@ -157,8 +171,7 @@ class SettleMapLineTest < Minitest::Test
     refute_includes corroborate, "MAP (unfiled", "corroborate: zero-delta — settle's line alone"
     refute_includes corroborate.lines.map(&:chomp).reject { |l| l.start_with?("TASK:") }.join("\n"),
                  "unfiled", "corroborate's boundary state reads the queue, never the map"
-    assert_includes corroborate, "SETTLE QUEUE (1 owed): NEEDS: K2 question 2 (beside ch.1 " \
-                                  "\"the chapter\")",
-                    "corroborate's own queue listing is untouched"
+    assert_match(needs_line(2, "question 2"), corroborate,
+                 "corroborate's own queue listing is untouched")
   end
 end

@@ -4,7 +4,7 @@
 # The SCRIPTED QUEST (I15 Part 11 — the named observable): ONE quest walks
 # briefing-init → decompose → frontier-build → descent → synthesis →
 # verification → quest-done with EVERY step taken by EVALUATING the seeded
-# `phase_transitions` / `stop_rules` tables (the runner is a pure config
+# the two retired routing tables (the runner is a pure config
 # consumer — nothing here encodes a transition). Standalone (like
 # script/headless_engine_run.rb); runs HANAMI_ENV=test; KEYLESS — its OWN
 # in-process Mock{Completions,Embeddings,Exa}Server rigs ARE the wires; its
@@ -139,8 +139,8 @@ ARC_SCRIPT = [
                                   arguments: {url: SCRIPT_PAGE.fetch("url")}}]},
   {type: :text, content: "the descent phase's scripted work is complete"},
   {type: :tool_use, tool_calls: [{id: "sq-10", name: "report_draft",
-                                  arguments: {section: "Findings",
-                                              body: "The fixture corpus holds: the screening " \
+                                  arguments: {section: "1",
+                                              deliverable: "The fixture corpus holds: the screening " \
                                                     "precedes the weighting step [^1], and " \
                                                     "momentum profits persist after controlling " \
                                                     "for market beta [^2]."}}]},
@@ -207,6 +207,11 @@ module ScriptedQuest
     )
     user_id = tenancy.fetch(:user_id)
     quest_id = tenancy.fetch(:quest_id)
+    # I61 `section-drafts`: sq-10 drafts by ADDRESS ("1" — the chapter's
+    # position is its address, R1) and only deliverables bind — the scripted
+    # quest mints CHAPTER 1 (a chapter IS a root question — L26; D2).
+    conn[:chapters].insert(user_id: user_id, quest_id: quest_id, position: 1,
+                           title: "the scripted scope")
 
     # ── the fixture corpus: 2 citable + 1 agenda source, each citable one
     #    chunked whole (the chunk-window reads the receipts ride) ──────────
@@ -280,7 +285,8 @@ module ScriptedQuest
               race_supervisor.launch(user_id: user_id, quest_id: quest_id,
                                      phase_id: decompose_phase.fetch(:id),
                                      mode: "interactive", driver: "operator",
-                                     model: "scripted-quest-model")
+                                     model: "scripted-quest-model",
+                                     purpose: "briefing")
               race_error = "SECOND-WRITER-LEAKED: the racing launch was NOT refused"
               break
             rescue Kquest::Engine::Error => e
@@ -341,7 +347,7 @@ module ScriptedQuest
 
       if ladder
         conn[:ladder_passes].insert(
-          id: SecureRandom.uuid, model: "scripted-quest-model", rung: "full",
+          id: Kquest::Identity.uuid_v7, model: "scripted-quest-model", rung: "full",
           serving_stack: "in-process mock wires",
           passed_at: Time.now,
           evidence_ref: "rung=full quest=#{quest_id} sessions=#{session_ids.join(',')} " \

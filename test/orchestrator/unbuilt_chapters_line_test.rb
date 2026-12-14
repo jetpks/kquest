@@ -177,7 +177,9 @@ class UnbuiltChaptersLineTest < Minitest::Test
     assert_includes provenance, "I01 DR-31", "the decision is named"
     assert_includes provenance, "a logged instrument change", "truth quest K69 — the prompt is the codebook"
     assert_includes decompose_row[1], "The citable corpus starts EMPTY: you build it", "the landed clauses stay"
-    assert_includes decompose_row[1], "THIS phase: pick ONE OR TWO directions"
+    assert_includes decompose_row[1], "THIS phase: work up to %{fan_out} direction(s)",
+                    "I47: the hard-coded breadth setting is the resolved band's fan-out ceiling"
+    assert_includes decompose_row[1], "the θ band is %{theta} (%{effort} effort per direction, %{order})"
   end
 
   def test_the_prompt_puts_the_instruction_before_the_listing_it_names

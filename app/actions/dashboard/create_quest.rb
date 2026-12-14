@@ -5,12 +5,15 @@ module Kquest
     module Dashboard
       # POST /quests — CREATE QUEST (I16 Part 3; U18, 2026-12-06): the
       # one-submit create door. The topic (a textarea on the new-quest page) +
-      # budgets + routing map + mode become a `quests` row — state `active`,
-      # provenance `fresh`, process_config/model_config from the form's routing
-      # map, `mode` = the question the quest asks (quest restructure stage 2,
-      # I21 `explore-survey`; I01 DR-26) — validated against the LIVE
-      # `ck_quests_mode` catalog, never a Ruby list; a blank mode is the
-      # column's own default, `report`.
+      # budgets + routing map + θ + `stop` become a `quests` row — state
+      # `active`, provenance `fresh`, process_config/model_config from the
+      # form's routing map, `theta` = the shape of attention this quest runs at
+      # and `stop` = what ends it when nothing is owed (I47
+      # `theta-replaces-mode`; BRIEF §6 L5/L6, §4.1 — θ is selected at the door
+      # that opens the briefing) — each validated against the LIVE
+      # `ck_quests_theta` / `ck_quests_stop` catalog, never a Ruby list; a blank
+      # is the column's own default (`balanced` / `scope-complete`), and
+      # `theta_set_by` records that the operator set it.
       #
       # The operator's 2026-12-06 ruling (U18): ONE form submission must land
       # in a LIVE briefing. After the row is inserted the composed half opens
@@ -36,21 +39,35 @@ module Kquest
           spend_budget_usd = spend_budget(req.params[:spend_budget_usd], errors)
           model_config = config_param(req.params[:model_config], "model_config", errors)
           process_config = config_param(req.params[:process_config], "process_config", errors)
-          mode = mode_param(req.params[:mode], errors)
+          theta = theta_param(req.params[:theta], errors)
+          stop = stop_param(req.params[:stop], errors)
 
           return halt_unprocessable(res, errors) unless errors.empty?
 
-          quest_id = conn[:quests].insert(
-            user_id: user.id, topic: topic, state: "active", provenance_kind: "fresh",
-            web_call_budget: web_call_budget, token_budget: token_budget,
-            spend_budget_usd: spend_budget_usd, mode: mode,
-            model_config: Sequel.lit("?::jsonb", JSON.generate(model_config)),
-            process_config: Sequel.lit("?::jsonb", JSON.generate(process_config))
-          )
+          # THE DOOR MINTS THE QUEST'S NAME (I52 `report-identity` §S6.1):
+          # `quests.handle` is NOT NULL because the blob layout needs a printable
+          # PARENT (`reports/quest-<b58>/…`), and base58 has no SQL encoder — so
+          # the mint is Ruby's and rides the name-collision retry loop. The uuid
+          # PK is untouched: the block returns the id its insert produced, and
+          # nothing downstream re-reads the quest by anything else (§AC6).
+          quest_id = Kquest::Identity.with_minted_handle(conn, relation: :quests,
+                                                               type: :quest) do |handle|
+            conn[:quests].insert(
+              handle: handle,
+              user_id: user.id, topic: topic, state: "active", provenance_kind: "fresh",
+              web_call_budget: web_call_budget, token_budget: token_budget,
+              spend_budget_usd: spend_budget_usd, theta: theta, stop: stop,
+              theta_set_by: "operator",
+              model_config: Sequel.lit("?::jsonb", JSON.generate(model_config)),
+              process_config: Sequel.lit("?::jsonb", JSON.generate(process_config))
+            )
+          end
           quest = conn[:quests].where(id: quest_id).first
           begin
+            # purpose "briefing" — a CONVERSATION (BriefingState::CONVERSATIONS): the launcher summons, the runner serves.
             Kquest::Ui::OperatorWrite.open_session!(
-              conn, user: {id: user.id, username: user.username}, quest: quest
+              conn, user: {id: user.id, username: user.username}, quest: quest,
+              purpose: "briefing"
             )
           rescue Kquest::Engine::Error => e
             # The row survives a refused session (the write gate may be held,
@@ -105,21 +122,38 @@ module Kquest
           BigDecimal("0")
         end
 
-        # The quest's mode — the question it asks (report | depth | breadth |
-        # library) — validated against the LIVE `ck_quests_mode` catalog
-        # (OperatorWrite.quest_modes, the phase_kinds twin); a blank is the
-        # column's own default. The 422's teaching line names the admitted
-        # modes and what a mode is — never a DB CHECK 500.
-        def mode_param(raw, errors)
+        # The quest's θ — the shape of attention (depth | balanced | breadth) —
+        # validated against the LIVE `ck_quests_theta` catalog
+        # (OperatorWrite.thetas, the phase_kinds twin); a blank is the column's
+        # own default. The 422's teaching line names the admitted values and
+        # what the field IS — never a DB CHECK 500.
+        def theta_param(raw, errors)
           value = raw.to_s.strip
-          return "report" if value.empty?
+          return "balanced" if value.empty?
 
-          admitted = Kquest::Ui::OperatorWrite.quest_modes(conn)
+          admitted = Kquest::Ui::OperatorWrite.thetas(conn)
           return value if admitted.include?(value)
 
-          errors << "mode must be one of #{admitted.join(', ')} — the question this quest asks " \
-                     "(its work kind); got \"#{value}\""
-          "report"
+          errors << "theta must be one of #{admitted.join(', ')} — the shape of attention, how " \
+                     "wide a round works (depth: one direction, worked all the way; balanced: the " \
+                     "skeleton's owed set; breadth: fan out and grade); got \"#{value}\""
+          "balanced"
+        end
+
+        # The quest's `stop` — what ends it when nothing is owed (scope-complete
+        # | churn) — validated against the LIVE `ck_quests_stop` catalog; a
+        # blank is the column's own default.
+        def stop_param(raw, errors)
+          value = raw.to_s.strip
+          return "scope-complete" if value.empty?
+
+          admitted = Kquest::Ui::OperatorWrite.stops(conn)
+          return value if admitted.include?(value)
+
+          errors << "stop must be one of #{admitted.join(', ')} — what ends the quest when nothing " \
+                     "is owed (scope-complete: the owed set empties; churn: keep promoting from " \
+                     "the map until it is empty); got \"#{value}\""
+          "scope-complete"
         end
 
         # The routing map rides the form as a JSON object string; a missing

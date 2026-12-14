@@ -20,16 +20,24 @@ module Graph
           conn, user_id: user.id, quest_id: quest_id
         )
 
+        # The ONE tree view (I48 `question-tree`): the question's own alias
+        # leads, so a claim-less question exports with a real address and an
+        # empty `claim_seq` — never a dropped row and never a bare `K`.
+        vq = Sequel[:v_question]
+        dataset = conn[:v_question].where(vq[:quest_id] => quest_id, vq[:state] => "open")
+                      .select(Sequel[:id].as(:entry_id), vq[:question_seq], vq[:claim_seq],
+                              vq[:need], vq[:uncertainty], vq[:relevance], vq[:mass],
+                              vq[:opened_at])
         listing = Kquest::Ui::CappedListing.call(
-          conn, conn[:v_frontier_open].where(quest_id: quest_id),
+          conn, dataset,
           surface: "frontier", user_id: user.id, quest_id: quest_id,
-          order: [Sequel.desc(:mass), :entry_id]
+          order: [Sequel.desc(:mass), :question_seq]
         )
 
         body = CSV.generate do |csv|
-          csv << %w[entry_id claim_seq need uncertainty relevance mass opened_at]
+          csv << %w[question_seq entry_id claim_seq need uncertainty relevance mass opened_at]
           listing[:rows].each do |r|
-            csv << [r[:entry_id], r[:claim_seq], r[:need], r[:uncertainty],
+            csv << [r[:question_seq], r[:entry_id], r[:claim_seq], r[:need], r[:uncertainty],
                     r[:relevance], r[:mass], r[:opened_at]&.utc&.iso8601]
           end
         end

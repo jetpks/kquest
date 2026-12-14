@@ -7,7 +7,7 @@ require "kernel/sync"
 class SubagentStatusTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/subagent_status.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/subagent_status.md", __dir__)
 
   def setup
     mint

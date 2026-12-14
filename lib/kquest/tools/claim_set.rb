@@ -8,15 +8,25 @@ module Kquest
     # optional field; a claim TERMINATES or DERIVES, never both (the
     # dual-arm refusal); urns are stamped, never supplied.
     class ClaimSet < Base
+      include CreationCommon
+
       tool_name "claim_set"
 
       parameters do
         {"type" => "object",
          "properties" => {
-           "node" => {"type" => "string"},
-           "fields" => {"type" => "object"},
-           "text" => {"type" => "string"},
-           "terminal" => {}
+           "node" => {"type" => "string",
+                      "description" => "the claim to update — its K-alias (K24) or kb:claim: urn"},
+           "fields" => {"type" => "object",
+                        "description" => "the field values nested under fields: {\"text\":…,\"terminal\":…} — " \
+                                         "or flat at the top level (one place, one value); a nested null deletes " \
+                                         "an optional field"},
+           "text" => {"type" => "string",
+                      "description" => "the claim's replacement text — ONE atomic statement, ≤ 2048 bytes"},
+           "terminal" => {"description" => "the typed terminal object {\"type\":T,\"basis\":\"…\"} (T one of " \
+                                           "definitional-mathematical | primary-empirical | residual-uncertainty) " \
+                                           "— or null to clear it (a claim TERMINATES or DERIVES, never both); " \
+                                           "the shorthand \"residual-uncertainty\" with a basis beside it coerces"}
          },
          "required" => ["node"]}
       end
@@ -41,6 +51,13 @@ module Kquest
         end
 
         fields = flat.merge(nested)
+        # D9 (I60): the shorthand's basis rides BESIDE terminal in the
+        # fields — consumed by the terminal coercion below (the model's
+        # natural shorthand lands). Without a shorthand terminal it stays a
+        # stray (the unknown-field hint teaches the object shape).
+        shorthand = fields[:terminal].is_a?(String) && !Fields.coerced?(fields[:terminal])
+        shorthand_basis = shorthand ? fields[:basis] : nil
+        fields = fields.except(:basis) if shorthand
         legal = Fields::LEGAL_FIELDS.fetch("claim")
         stray = fields.keys - legal.map(&:to_sym)
         if stray.any?
@@ -94,9 +111,13 @@ module Kquest
             updates[:terminal_type] = nil
             updates[:terminal_basis] = nil
           else
-            validate_terminal!(terminal)
-            updates[:terminal_type] = terminal["type"]
-            updates[:terminal_basis] = terminal["basis"]
+            # D9 (I60): the ONE coercion + validation — the shorthand with
+            # the basis beside it coerces into the object; the stored values
+            # are the VALIDATED object's, never a re-derivation.
+            object, shorthand_note = validate_terminal!(terminal, basis: shorthand_basis)
+            notes << coercion_note(shorthand_note) if shorthand_note
+            updates[:terminal_type] = object["type"]
+            updates[:terminal_basis] = object["basis"]
           end
         end
 
@@ -113,18 +134,6 @@ module Kquest
 
       def deriving?(node)
         conn[:claim_derivations].where(claim_id: node.fetch(:id)).count.positive?
-      end
-
-      def validate_terminal!(terminal)
-        unless terminal.is_a?(Hash) &&
-               %w[definitional-mathematical primary-empirical residual-uncertainty].include?(terminal["type"]) &&
-               terminal["basis"].is_a?(String) && !terminal["basis"].strip.empty?
-          # The frozen terminal-shape teaching text (claim_add's fixture is
-          # the contract for this exact shape — claim_set freezes no second
-          # copy).
-          raise Kquest::Engine::Error.new(Texts.refusal("claim_add", "terminal-shape"),
-                                          error_class: "TERMINAL-SHAPE")
-        end
       end
     end
   end

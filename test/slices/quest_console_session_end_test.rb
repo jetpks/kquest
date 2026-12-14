@@ -39,7 +39,7 @@ class QuestConsoleSessionEndTest < Minitest::Test
   def test_the_sign_off_stamps_ended_at_with_no_lifecycle_row
     quest = conn[:quests].where(id: @tenancy[:quest_id]).first
     session_id = Kquest::Ui::OperatorWrite.open_session!(
-      conn, user: {id: @tenancy[:user_id], username: "op"}, quest: quest
+      conn, user: {id: @tenancy[:user_id], username: "op"}, quest: quest, purpose: "briefing"
     ).fetch(:id)
     status, = post("/quests/#{@tenancy[:quest_id]}/console/session/end", params: {})
     assert_equal 302, status

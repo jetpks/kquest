@@ -7,7 +7,7 @@ require "json"
 class NodeGetTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/node_get.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/node_get.md", __dir__)
 
   def setup
     mint

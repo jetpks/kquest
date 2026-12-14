@@ -64,7 +64,9 @@ module Kquest
         links = @conn[:chapter_claims].where(quest_id: quest_id)
                                       .select(:chapter_id, :claim_id, :cosine).to_a
         by_chapter = links.group_by { |l| l[:chapter_id] }
-        @conn[:chapters].where(quest_id: quest_id).order(:position).to_a.map do |ch|
+        # EXCL (§S2 row 10): the report is the view of the ACCEPTED skeleton.
+        @conn[:chapters].where(quest_id: quest_id).exclude(state: "proposed")
+              .order(:position).to_a.map do |ch|
           pool = (by_chapter[ch[:id]] || []).filter_map do |l|
             r = grades[l[:claim_id]]
             next unless r && POOL.include?(r[:grade])

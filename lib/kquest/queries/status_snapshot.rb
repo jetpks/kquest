@@ -14,15 +14,25 @@ module Kquest
         @conn = conn
       end
 
-      # The THREE ZEROS' predicates, defined ONCE (I30 `remediate`, I01 DR-32):
-      # the `status` counts and the remediate prompt's VIOLATIONS lists read
-      # the SAME three datasets over v_claim_closure — the prompt and the
-      # gate cannot disagree about which claims a zero names. Each predicate
-      # is byte-identical to the one the landed counts carried.
+      # The FOUR ZEROS' predicates, defined ONCE (I30 `remediate`, I01 DR-32;
+      # the fourth joined by I60 `first-try-tools` — D3, operator ruling (b):
+      # the parent-count law enforces IN THE SWEEP, routed exactly like the
+      # other three, exempt on the same kinds). The `status` counts and the
+      # remediate prompt's VIOLATIONS lists read the SAME datasets over
+      # v_claim_closure — the prompt and the gate cannot disagree about which
+      # claims a zero names. The first three predicates are byte-identical to
+      # the landed ones; the fourth reads the kind through an EXISTS over
+      # claim_derivations inside the ONE hash (the view carries
+      # derives_from_count but no kind — no view change, no third migration).
       ZERO_PREDICATES = {
         bare_claims: ->(closure) { closure.where(bare: true) },
         unreferenced: ->(closure) { closure.where(Sequel.lit("evidence_count = 0")) },
-        dual_arm_claims: ->(closure) { closure.where(Sequel.lit("has_terminal AND derives_from_count > 0")) }
+        dual_arm_claims: ->(closure) { closure.where(Sequel.lit("has_terminal AND derives_from_count > 0")) },
+        under_parented: ->(closure) {
+          closure.where(Sequel.lit("derives_from_count < 2 AND EXISTS (SELECT 1 FROM claim_derivations cd " \
+                                   "WHERE cd.claim_id = v_claim_closure.claim_id " \
+                                   "AND cd.kind IN ('synthesis', 'accumulation'))"))
+        }
       }.freeze
 
       # {zero => dataset} for one quest's claims — the ONE definition of the
@@ -42,7 +52,8 @@ module Kquest
         end
       end
 
-      # The `status` dashboard: the eight frozen fields.
+      # The `status` dashboard: the eight frozen fields + the fourth zero
+      # (I60 D3 — the ninth field, routed exactly like the other three).
       def status_fields(user_id:, quest_id:)
         claims = @conn[:claims].where(user_id: user_id, quest_id: quest_id).count
         evidence = @conn[:evidence].where(user_id: user_id, quest_id: quest_id).count
@@ -50,6 +61,7 @@ module Kquest
         bare = sets.fetch(:bare_claims).count
         unreferenced = sets.fetch(:unreferenced).count
         dual_arm = sets.fetch(:dual_arm_claims).count
+        under_parented = sets.fetch(:under_parented).count
         decompose_remaining =
           @conn[:v_decompose_remaining].where(quest_id: quest_id).get(:unmined_citable) || 0
         mass_row = @conn[:v_frontier_mass].where(quest_id: quest_id).first
@@ -58,7 +70,8 @@ module Kquest
           decompose_remaining: decompose_remaining,
           frontier_open: mass_row ? mass_row.fetch(:open_entries) : 0,
           frontier_mass: mass_row ? mass_row.fetch(:mass) : 0,
-          bare_claims: bare, unreferenced: unreferenced, dual_arm_claims: dual_arm
+          bare_claims: bare, unreferenced: unreferenced, dual_arm_claims: dual_arm,
+          under_parented: under_parented
         }
       end
 

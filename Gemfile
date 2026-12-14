@@ -45,6 +45,11 @@ gem "fast-completions", "0.12.0"
 # File attachments
 gem "shrine", "3.10.2"
 
+# The uuid mint (I52 `report-identity`): Fast::UUID.uuid returns the canonical
+# RFC 9562 v7 STRING — the drop-in for SecureRandom.uuid, which this build
+# retires from production code (§AC7). Exact pin, the house style.
+gem "fast-uuid", "0.1.0"
+
 # Persistence
 gem "rom", "5.4.3"
 gem "rom-sql", "3.7.0"

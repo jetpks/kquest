@@ -13,6 +13,12 @@ class FrontierAddChapterTest < Minitest::Test
 
   def setup
     mint
+    # I50 `proposal-unit` (§S4.1's door table): a ROOT-LEVEL filing beside a
+    # chapter is the OPERATOR's own hand now — the agent proposes
+    # (`propose chapter_position=`) and the operator disposes. This file tests
+    # the FILING's shape, so it drives the door whose session that shape is
+    # legal in; the agent-side refusal is `frontier_add_proposal_test.rb`'s.
+    @session[:driver] = "operator"
     @claim = PipelineFixtures.mint_claim(conn, user_id: @user_id, quest_id: @quest_id,
                                          seq: 1, text: "a posed claim")
     @tool = build_tool("frontier_add")
@@ -45,8 +51,12 @@ class FrontierAddChapterTest < Minitest::Test
     assert_equal "posed beside chapter 2", row[:chapter_reason],
                  "the provenance sentence names the pose when no reason is given"
     assert_equal "open", row[:state]
-    assert_includes answer, "frontier entry opened: K1 uncertainty=4 relevance=5 mass=20"
-    assert_includes answer, "filed beside chapter 2 (\"the hinge chapter\") (chapter_set_by=model)"
+    # I48: the answer now names the question's OWN alias and its position; the
+    # filing it performed is still announced.
+    assert_includes answer, "frontier entry opened: Q1 (K1) — root, " \
+                            "beside ch.2 \"the hinge chapter\"",
+                    "the reply names Q<n> and the position (BRIEF §3)"
+    assert_includes answer, "uncertainty=4 relevance=5 mass=20"
   end
 
   def test_reason_is_the_filings_audit_trail_when_given
@@ -66,8 +76,9 @@ class FrontierAddChapterTest < Minitest::Test
     assert_nil row[:chapter_id]
     assert_nil row[:chapter_set_by]
     assert_nil row[:chapter_reason]
-    assert_equal "frontier entry opened: K1 uncertainty=4 relevance=5 mass=20", answer,
-                 "the landed answer line, byte-identical"
+    assert_equal "frontier entry opened: Q1 (K1) — root, unfiled map — " \
+                 "uncertainty=4 relevance=5 mass=20", answer,
+                 "the landed answer's facts (scores/mass) plus the alias and the position"
   end
 
   def test_a_whitespace_reason_is_no_reason

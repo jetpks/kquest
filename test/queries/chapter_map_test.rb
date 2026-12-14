@@ -101,7 +101,11 @@ class ChapterMapTest < Minitest::Test
     need(k3, chapter_id: c2)
     m = @map.map(quest_id: @quest_id)
     assert_equal [25, 4], m[:chapters][0][:on_path_needs].map { |n| n[:mass] }
-    assert_equal %i[chapter_reason chapter_set_by claim_seq entry_id mass need relevance uncertainty], m[:chapters][0][:on_path_needs].first.keys.sort
+    assert_equal %i[chapter_reason chapter_set_by claim_seq depth entry_id expansion_kind mass need
+                    parent_seq question_seq relevance root_chapter_id root_chapter_position
+                    root_chapter_title uncertainty],
+                 m[:chapters][0][:on_path_needs].first.keys.sort,
+                 "I48 adds the tree position to the row the page renders"
     assert_equal 1, m[:chapters][1][:on_path_needs].size
     assert_equal({open: 3, on_path: 3, filed: 0}, m[:split])
   end

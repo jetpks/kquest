@@ -38,7 +38,8 @@ module Kquest
       def self.open_session!(conn:, quest:)
         user_row = conn[:users].where(id: quest[:user_id]).first or raise "no owner"
         user = {id: user_row[:id], username: user_row[:username]}
-        session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+        session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest,
+                                                           purpose: "operator_write")
         [user, session]
       end
     end

@@ -18,11 +18,17 @@ module Kquest
         rows = index[start, cap + 1] || []
 
         chunk_state = chunk_state(rows)
+        # D8 (I60): the declared independence cell — a source's declaration
+        # (independence_set_by marks it; the columns DEFAULT to 'unknown', so
+        # the default is never a declaration) renders what it derives from or
+        # shares a sphere with, by the referenced source's C-id.
+        c_ids = {}
+        rows.each_with_index { |row, i| c_ids[row.fetch(:id)] = "C#{i + 1}" }
         lines = rows.first(cap).map.with_index(start) do |row, i|
           chunks = chunk_state[row.fetch(:id)]
           "C#{i + 1} [#{row.fetch(:urn)}] #{row.fetch(:role)} \"#{row.fetch(:title)}\" " \
             "#{row.fetch(:snapshot_byte_count)} bytes chunks=#{chunks[:chunks]} " \
-            "#{chunks[:embedded] ? 'embedded' : 'not-embedded'}"
+            "#{chunks[:embedded] ? 'embedded' : 'not-embedded'}#{independence_cell(row, c_ids)}"
         end
         if rows.size > cap
           lines << cap_note(n: cap, last_id: "C#{start + cap}")
@@ -31,6 +37,21 @@ module Kquest
       end
 
       private
+
+      # The declared cell (D8): ` independence=<kind>→<C-id>` when the
+      # declaration references another staged source; ` independence=<kind>`
+      # for a declaration with no reference (independent). Undeclared rows
+      # render no cell (the landed line byte-identical).
+      def independence_cell(row, c_ids)
+        return "" if row[:independence_set_by].nil? || row[:independence_set_by] == "unknown"
+
+        kind = row[:independence_kind]
+        of_id = row[:independence_of]
+        return " independence=#{kind}" if of_id.nil?
+
+        c_id = c_ids.fetch(of_id, nil)
+        c_id ? " independence=#{kind}→#{c_id}" : " independence=#{kind}"
+      end
 
       # The staging cursor's ISSUED-RANGE law (BACKLOG H3): a well-formed
       # C-cursor past the corpus index refuses with the SAME invalid-cursor

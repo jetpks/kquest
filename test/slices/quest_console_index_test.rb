@@ -27,7 +27,37 @@ class QuestConsoleIndexTest < Minitest::Test
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 
-  Owner = Struct.new(:id, :github_uid, :username, :name, :email, :avatar_url, keyword_init: true)
+  # The gate marker prints ONLY from a fully green run of THIS FILE (the
+  # Minitest.after_run idiom of test/routing/builder_wiring_test.rb:20–38) —
+  # never from inside one test, never at the reporter's dot-order mercy.
+  RUN_RESULTS = []
+  # I70 `console-compose`: the additive composition markers' measured values
+  # (the state-build count behind ONE console GET; the Inventory constructions
+  # across two GETs in one process).
+  STATE_BUILDS = []
+  TABLE_INVENTORIES = []
+
+  def after_teardown
+    super
+    RUN_RESULTS << failures.empty?
+  end
+
+  Minitest.after_run do
+    if !RUN_RESULTS.empty? && RUN_RESULTS.all?
+      puts "CONSOLE_INDEX_OK rules=#{Kquest::Routing::StopRules::IDS.size}"
+      puts "STATE_ONCE_OK builds=#{STATE_BUILDS.first}" unless STATE_BUILDS.empty?
+      unless TABLE_INVENTORIES.empty?
+        puts "TABLE_CACHED_OK inventories=#{TABLE_INVENTORIES.first}"
+      end
+      $stdout.flush
+    end
+  end
+
+  # I70 lint note: this file is CHANGED by the composition regressions, and the
+  # modern-Ruby lint gate refuses the Struct constructor by name over every
+  # changed file — the landed keyword_init Struct becomes its Data.define
+  # value (frozen, value-equal; the same keyword construction, the same reads).
+  Owner = Data.define(:id, :github_uid, :username, :name, :email, :avatar_url)
 
   def sign_in_as_owner
     row = conn[:users].where(id: @tenancy[:user_id]).first
@@ -70,7 +100,7 @@ class QuestConsoleIndexTest < Minitest::Test
     assert_nil props["session"], "no open operator session day one"
     assert_kind_of Array, props["menus"]
     assert_kind_of Array, props["stop_rules"], "the crossed stop_rules rows are echoed"
-    refute_empty props["stop_rules"], "the 19 seeded stop_rules rows are the menus' evidence"
+    refute_empty props["stop_rules"], "the 19 RUBY stop_rules rows are the menus' evidence (I68: the retired table's rows as code)"
     assert props["ladder_passes"].key?("rows"), "the ladder evidence is a capped listing"
     # The snapshot rail (2026-11-27 UI revamp): the console's derived signals
     # load from server truth — the L10 budget derivations + the knowledge
@@ -99,6 +129,71 @@ class QuestConsoleIndexTest < Minitest::Test
       assert snapshot["phase"].key?("session_started_at"),
              "the session clock rides the snapshot (the rail's started/elapsed)"
     end
+  end
+
+  # ── I68 `router-cutover` (AC15): the surface reads the RUBY law ──────────
+
+  # The action's rendering law for a routing number (the test recomputes
+  # the expected text from the State's value — nil stays nil, a BigDecimal
+  # rides as the landed fixed-point string, anything else as to_s).
+  def rendered_number(v)
+    return nil if v.nil?
+
+    v.is_a?(BigDecimal) ? v.to_s("F") : v.to_s
+  end
+
+  def test_the_stop_rules_are_the_ruby_rows_with_the_quest_effective_values
+    # The State's metric VALUES include clock-anchored ones (the phase
+    # clocks, the unattended window — SR-05/06/07/19), so the request's
+    # build and the test-side build read ONE frozen clock: two builds a
+    # second apart would disagree about seconds, not about the law.
+    frozen = Time.at(1_800_000_000)
+    Time.stub(:now, frozen) do
+      verify_ruby_stop_rules_served
+    end
+  end
+
+  def verify_ruby_stop_rules_served
+    status, _, body = console_get
+    assert_equal 200, status
+    rows = parse_json(body)["props"]["stop_rules"]
+    # THE RUBY ROWS: the served ids ARE StopRules::IDS in rule order — the
+    # retired table's rows as code, never a second copy.
+    assert_equal Kquest::Routing::StopRules::IDS, rows.map { |r| r["rule_id"] }
+    # The CONSTANT defaults ride as the landed fixed-point strings.
+    Kquest::Routing::StopRules::ROWS.zip(rows).each do |row, served|
+      assert_equal row.default.to_s("F"), served["default"], row.rule_id
+      assert_equal row.operator, served["operator"], row.rule_id
+      assert_equal row.config_key, served["config_key"], row.rule_id
+      assert_equal row.action, served["action"], row.rule_id
+    end
+    # The quest's EFFECTIVE values — value/threshold/mode per rule — come
+    # from the ONE builder's State at the latest boundary phase (here: the
+    # fixture quest's briefing-init boundary, phase-less).
+    quest_row = conn[:quests].where(id: @tenancy[:quest_id]).first
+    state = Kquest::Routing::State.build(conn: conn, quest: quest_row, phase: nil)
+    by_id = state.stop_rules.to_h { |sr| [sr.rule_id, sr] }
+    rows.each do |served|
+      sr = by_id.fetch(served["rule_id"])
+      [sr.value, sr.threshold, sr.mode].zip(%w[value threshold mode]).each do |want, key|
+        got = rendered_number(want)
+        if got.nil?
+          assert_nil served[key], served["rule_id"]
+        else
+          assert_equal got, served[key], served["rule_id"]
+        end
+      end
+    end
+  end
+
+  def test_the_printed_routing_table_is_the_renderers_output
+    status, _, body = console_get
+    assert_equal 200, status
+    table = parse_json(body)["props"]["routing_table"]
+    # THE PRINTED TABLE (I68 D11): byte-for-byte the renderer the rake task
+    # runs — never a second copy of the law on the page.
+    assert_equal Kquest::Routing::Table.render, table
+    assert_match(/\A# Kquest::Routing — the routing rules \(\d+ rules/, table)
   end
 
   def test_active_quest_derives_no_menus_the_live_view_plus_the_pause_button
@@ -213,7 +308,8 @@ class QuestConsoleIndexTest < Minitest::Test
   def open_repair_session
     quest = conn[:quests].where(id: @tenancy[:quest_id]).first
     Kquest::Ui::OperatorWrite.open_session!(
-      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest
+      conn, user: {id: @tenancy[:user_id], username: "the-operator"}, quest: quest,
+      purpose: "operator_write"
     )
   end
 
@@ -254,5 +350,82 @@ class QuestConsoleIndexTest < Minitest::Test
     Process.stub(:spawn, ->(*_args) { flunk "the UI never spawns — the launcher owns worker boot" }) do
       console_get
     end
+  end
+
+  # ── I70 `console-compose` (AC4): the page composes ONCE ───────────────────
+
+  # A counting spy over `State.build` (the alias dance, restored on block
+  # exit — process-safe).
+  def with_state_build_spy(record)
+    klazz = Kquest::Routing::State
+    klazz.singleton_class.alias_method :__landed_build, :build
+    klazz.singleton_class.define_method(:build) do |*args, **kw, &block|
+      record[:builds] += 1
+      __landed_build(*args, **kw, &block)
+    end
+    yield
+  ensure
+    klazz.singleton_class.remove_method :build
+    klazz.singleton_class.alias_method :build, :__landed_build
+    klazz.singleton_class.remove_method :__landed_build
+  end
+
+  # A counting spy over `Inventory#initialize` — every construction counts,
+  # however it is reached (`new` or `cached`'s lazy memo).
+  def with_inventory_spy(record)
+    klazz = Kquest::Routing::Inventory
+    klazz.alias_method :__landed_initialize, :initialize
+    klazz.define_method(:initialize) do |*args, **kw, &block|
+      record[:constructions] += 1
+      __landed_initialize(*args, **kw, &block)
+    end
+    yield
+  ensure
+    klazz.remove_method :initialize
+    klazz.alias_method :initialize, :__landed_initialize
+    klazz.remove_method :__landed_initialize
+  end
+
+  def test_one_console_get_builds_the_routing_state_exactly_once
+    open_repair_session
+    # the transcript reader's L15 cap row (the panel's transcript renders too)
+    seed_listing_cap("briefing_transcript", 50)
+    record = {builds: 0}
+    status, _, body = with_state_build_spy(record) { console_get }
+    assert_equal 200, status
+    assert_equal 1, record[:builds],
+                 "ONE State.build per GET — the panel's preview derives from the page's OWN " \
+                 "build through the additive state: seam, never a second build"
+    props = parse_json(body)["props"]
+    refute_nil props["repair_preview"], "the open-session panel still renders"
+    STATE_BUILDS << record[:builds]
+  end
+
+  def test_the_printed_table_serves_the_shared_cached_inventory
+    # flush the per-process memo, then TWO GETs construct at most ONE Inventory
+    Kquest::Routing::Inventory.instance_variable_set(:@cached, nil)
+    record = {constructions: 0}
+    status_a, _, body_a = with_inventory_spy(record) { console_get }
+    status_b, _, body_b = with_inventory_spy(record) { console_get }
+    assert_equal 200, status_a
+    assert_equal 200, status_b
+    assert_equal 1, record[:constructions],
+                 "at most ONE Inventory per process across GETs — the cached instance serves both"
+    table = parse_json(body_a)["props"]["routing_table"]
+    assert_equal parse_json(body_b)["props"]["routing_table"], table
+    # the cached instance renders BYTE-IDENTICAL to a fresh derivation
+    assert_equal Kquest::Routing::Table.render(inventory: Kquest::Routing::Inventory.new), table
+    TABLE_INVENTORIES << record[:constructions]
+  end
+
+  def test_the_props_key_set_is_the_landed_set
+    status, _, body = console_get
+    assert_equal 200, status
+    assert_equal %w[alert_param briefing_url coverage current_user errors flash
+                    ladder_passes lifecycle menus mutes notice oauth_providers proposals
+                    quest reopen repair_preview routing_table session session_transcript
+                    sidebar_quests snapshot stop_rules stream_url view_url],
+                 parse_json(body)["props"].keys.sort,
+                 "the Inertia props KEYS are byte-compatible (no key added, none dropped)"
   end
 end

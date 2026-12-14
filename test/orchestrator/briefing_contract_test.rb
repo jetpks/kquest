@@ -28,7 +28,8 @@ class BriefingContractTest < Minitest::Test
                                      round_no: 1, attempt_no: 1, state: "pending")
     @session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
                                          phase_id: @phase_id, mode: "interactive",
-                                         driver: "operator", model: "operator")
+                                         driver: "operator", model: "operator",
+                                         purpose: "briefing")
     set_task_text(TASK_TEXT)
   end
 
@@ -52,7 +53,7 @@ class BriefingContractTest < Minitest::Test
      tools: Kquest::Tools.config(conn),
      process: process,
      model_config: model_config,
-     stop_rules: conn[:stop_rules].order(:rule_id).to_a}
+     stop_rules: Kquest::Routing::StopRules.rows}
   end
 
   def ledger
@@ -65,6 +66,12 @@ class BriefingContractTest < Minitest::Test
       phase: conn[:phases].where(id: @phase_id).first,
       session: session_hash, config: config(process: process), ledger: ledger
     )
+  end
+
+  # A chapter row (the repointed source of the briefing's question list).
+  def stage_chapter(position:, title:, intent:)
+    conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: position,
+                           title: title, intent: intent, state: "proposed", source: "propose")
   end
 
   def stage_agenda(title)
@@ -123,9 +130,10 @@ class BriefingContractTest < Minitest::Test
 
   def test_boundary_state_carries_the_staged_agenda_questions_and_topic
     source = stage_agenda("The decay primer")
-    conn[:phases].where(id: @phase_id)
-                 .update(result: Sequel.lit("?::jsonb",
-                                           JSON.generate({"topic_questions" => ["Q one?", "Q two?"]})))
+    # I50 `proposal-unit`: the questions are the CHAPTER rows' own text,
+    # staged ones included (the briefing is where staged rows live).
+    stage_chapter(position: 1, title: "Q one?", intent: "Q one?")
+    stage_chapter(position: 2, title: "Q two?", intent: nil)
     conn[:quests].where(id: @quest_id).update(topic: "the agreed topic")
     conn[:tool_config].where(key: "ui.listing_cap.briefing").delete
     conn[:tool_config].insert(key: "ui.listing_cap.briefing", num_value: 30,
@@ -141,7 +149,7 @@ class BriefingContractTest < Minitest::Test
   def test_boundary_state_honest_when_nothing_staged_yet
     instructions = contract.assemble_context(0).fetch(:instructions)
     assert_includes instructions, "AGENDA STAGED: none yet"
-    assert_includes instructions, "TOPIC QUESTIONS: none recorded yet"
+    assert_includes instructions, "TOPIC QUESTIONS: none proposed yet"
   end
 
   # ── terminal? / max_turns (the PhaseContract's exact shapes) ─────────

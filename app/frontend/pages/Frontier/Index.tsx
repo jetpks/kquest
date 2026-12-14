@@ -5,7 +5,10 @@ import { Badge } from '@/components/ui/badge'
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
-import { CappedListing, GradeCounts, OverhangRow, SharedProps } from '@/types'
+import Outline from '@/components/Outline'
+import BlindSpotLine from '@/components/BlindSpotLine'
+import { CappedListing, GradeCounts, Outline as OutlineDocument, OverhangRow, SectionState, SharedProps } from '@/types'
+import type { BlindSpot } from '@/types'
 
 // THE MAP (stage 1 step (3) of the quest restructure; space note
 // notes/plan-20261202T021930Z-quest-restructure.md §12). The frontier is the
@@ -26,9 +29,27 @@ import { CappedListing, GradeCounts, OverhangRow, SharedProps } from '@/types'
 //
 // The GRADES (stage 2, I22 `report-view`): each chapter's rollup gains a
 // second line — the grade counts over its linked claims.
+// THE TREE (I48 `question-tree`): every row carries the question's own alias
+// (`question_seq` — the Q the tools address), its subject claim WHEN it has
+// one (`claim_seq` is nullable now: a question may hang off a parent question
+// or off nothing but its chapter), and its derived position — the parent's
+// alias, the expansion stance, the depth and the branch's INHERITED root
+// chapter. All of it is the SERVER's (v_question); the page never walks.
+// THE OUTLINE (I49 `contracted-outline`): above the skeleton cards sits the
+// quest's contracted outline — the same document the Report page's Outline tab
+// renders, from the same prop through the same `components/Outline.tsx`, so
+// the operator steers from the thing they read. It is READ-ONLY here: no
+// control, no form, no "go deep here" — the steer write is arc 2/3's.
 export type FrontierEntry = {
   entry_id: string
-  claim_seq: number
+  question_seq: number
+  claim_seq: number | null
+  parent_seq?: number | null
+  expansion_kind?: 'aspect' | 'refinement' | 'rival' | null
+  depth?: number | null
+  root_chapter_id?: string | null
+  root_chapter_position?: number | null
+  root_chapter_title?: string | null
   need: string
   uncertainty: number
   relevance: number
@@ -53,7 +74,7 @@ export type ChapterRollup = {
   terminal: number
   path_closed: number
   open: number
-  on_path_needs: Pick<FrontierEntry, 'entry_id' | 'claim_seq' | 'need' | 'uncertainty' | 'relevance' | 'mass' | 'chapter_set_by' | 'chapter_reason'>[]
+  on_path_needs: Pick<FrontierEntry, 'entry_id' | 'question_seq' | 'claim_seq' | 'parent_seq' | 'expansion_kind' | 'depth' | 'need' | 'uncertainty' | 'relevance' | 'mass' | 'root_chapter_id' | 'root_chapter_position' | 'root_chapter_title' | 'chapter_set_by' | 'chapter_reason'>[]
   links?: ChapterLink[]
   grades?: GradeCounts
 }
@@ -81,6 +102,20 @@ export type FrontierProps = {
   chapters?: ChapterRollup[]
   split?: { open: number; on_path: number; filed: number }
   grade_labels?: Record<string, string>
+  // the contracted outline from the ONE reader (I49) — optional so a payload
+  // without it renders the component's absent state rather than crashing on
+  // `undefined`
+  outline?: OutlineDocument
+  // I59 `rivals` §S2.3: the ONE blind-spot payload (over the same outline)
+  // and the badge's count — both from the server, both optional, neither
+  // derived here; a payload without them renders neither
+  blind_spot?: BlindSpot
+  staged_total?: number
+  // THE SECTION STATES (I65 `ladder-assembly` §S2.9/D11): the ONE coverage
+  // payload's rows as {address => {state, escalated}} — question addresses
+  // only; the outline rows render one badge each and derive nothing. Optional
+  // so a payload without it renders the landed badge-less rows byte-for-byte.
+  section_states?: Record<string, SectionState>
 }
 
 export default function Index() {
@@ -100,7 +135,38 @@ export default function Index() {
           <p className="text-sm text-muted-foreground">
             the field&apos;s open questions. Nothing here is owed — the queue is derived from the skeleton below.
           </p>
+          {/* THE STAGED-PROPOSALS BADGE (I59 `rivals` §S2.3, D18): the
+              server's count, one link to the console's block (#proposals).
+              It sits in the HEADER, OUTSIDE the read-only outline panel —
+              I49's law is pinned on `a` inside the panel. Not the `proposed`
+              FILING badge: that one (`FilingProvenance`, below) marks a
+              model filing of an OPEN row and is untouched. */}
+          {(p.staged_total ?? 0) > 0 && (
+            <a href={`/quests/${questId}/console#proposals`} data-testid="staged-proposals-badge"
+               data-total={p.staged_total}
+               className="inline-flex w-fit items-center rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:underline">
+              {p.staged_total} proposed — review and dispose on the console
+            </a>
+          )}
         </header>
+
+        {/* THE OUTLINE (I49 `contracted-outline`; BRIEF §3, §6 L22): the
+            document, above the map it derives from. The one component the
+            Report page also mounts, verbatim from the server's `outline` prop
+            — read-only, because the steer write does not exist yet (§S10). */}
+        <section data-testid="outline-panel" className="space-y-2">
+          <h2 className="text-lg font-semibold">Outline</h2>
+          {/* THE BLIND SPOT (I59 `rivals` §S2.3): the payload's own line —
+              headline, per-section rows in the server's order, the map —
+              above the document; span/ul/li only, so the panel stays
+              read-only. No payload → no line. */}
+          <BlindSpotLine blindSpot={p.blind_spot} sections />
+          <Card>
+            <CardContent className="pt-4">
+              <Outline outline={p.outline} states={p.section_states} testId="outline-frontier" />
+            </CardContent>
+          </Card>
+        </section>
 
         <section data-testid="map-split" className="flex flex-wrap items-baseline gap-3 text-sm">
           <span className="font-medium">{split.open} open</span>
@@ -119,8 +185,9 @@ export default function Index() {
           <h2 className="text-lg font-semibold">The skeleton</h2>
           {chapters.length === 0 ? (
             <p className="text-sm text-muted-foreground" data-testid="skeleton-empty">
-              No chapters yet. The briefing&apos;s topic questions seed the skeleton
-              (<code className="font-mono">script/seed_chapters_from_topic_questions.rb</code>).
+              No chapters yet. The briefing&apos;s proposals seed the skeleton — propose there, and
+              accept the ones that are scope: a staged row is not a section and nothing owes it
+              until you accept it.
             </p>
           ) : (
             <ol className="space-y-2">
@@ -179,9 +246,12 @@ export default function Index() {
                       {ch.on_path_needs.length > 0 && (
                         <ul className="space-y-1 border-l border-border pl-3" data-testid="chapter-needs">
                           {ch.on_path_needs.map((n) => (
-                            <li key={n.entry_id} className="flex items-baseline gap-2">
-                              <span className="font-mono text-muted-foreground">K{n.claim_seq}</span>
+                            <li key={n.entry_id} className="flex flex-wrap items-baseline gap-2">
+                              <span className="font-mono text-muted-foreground">{questionAlias(n)}</span>
                               <span className="flex-1">{n.need}</span>
+                              <span className="text-xs text-muted-foreground" data-testid="chapter-need-tree">
+                                {positionLabel(n)}
+                              </span>
                               <FilingProvenance setBy={n.chapter_set_by} reason={n.chapter_reason} />
                             </li>
                           ))}
@@ -251,11 +321,17 @@ export default function Index() {
                 <Card key={e.entry_id} data-testid="entry" data-chapter-id={e.chapter_id ?? undefined}>
                   <CardContent className="space-y-2 pt-4 text-sm">
                     <div className="flex items-baseline gap-3">
-                      <span className="font-mono text-muted-foreground">K{e.claim_seq}</span>
+                      <span className="font-mono text-muted-foreground">{questionAlias(e)}</span>
                       <span className="flex-1">{e.need}</span>
                       <span className="text-muted-foreground">u{e.uncertainty} r{e.relevance} · mass {e.mass}</span>
                       {e.closed_at && <span className="text-muted-foreground">closed ({e.closure_type})</span>}
                     </div>
+                    <p className="text-xs text-muted-foreground" data-testid="entry-tree"
+                       data-depth={e.depth ?? undefined}
+                       data-parent={e.parent_seq ?? undefined}
+                       data-expansion={e.expansion_kind ?? undefined}>
+                      {positionLabel(e)}
+                    </p>
                     {!e.closed_at && (
                       <p className="text-xs text-muted-foreground" data-testid="entry-filing"
                          data-chapter-id={e.chapter_id ?? undefined}>
@@ -284,6 +360,28 @@ export function gradeLine(counts: GradeCounts, labels: Record<string, string>): 
     .filter(([, n]) => n > 0)
     .map(([g, n]) => `${n} ${labels[g] ?? g}`)
   return parts.length > 0 ? parts.join(' · ') : 'no claims linked yet'
+}
+
+// THE QUESTION'S ADDRESS (I48 `question-tree`): its own alias, with the
+// subject claim's K beside it WHEN it has one — never a bare `K` with no
+// number and never `Knull`.
+function questionAlias(e: Pick<FrontierEntry, 'question_seq' | 'claim_seq'>): string {
+  return e.claim_seq ? `Q${e.question_seq} (K${e.claim_seq})` : `Q${e.question_seq}`
+}
+
+// THE POSITION LINE, derived on the SERVER (v_question): `root ch.3 "…"` /
+// `descent from Q7 (refinement, depth 2)` / `map root` /
+// `map · descent from Q11 (aspect)`. The page renders, it never walks.
+function positionLabel(e: Pick<FrontierEntry, 'parent_seq' | 'expansion_kind' | 'depth' |
+  'root_chapter_position' | 'root_chapter_title' | 'root_chapter_id'>): string {
+  const root = e.root_chapter_id
+    ? `ch.${e.root_chapter_position} "${e.root_chapter_title}"`
+    : null
+  if (e.parent_seq) {
+    const stance = [e.expansion_kind, e.depth ? `depth ${e.depth}` : null].filter(Boolean).join(', ')
+    return `descent from Q${e.parent_seq}${stance ? ` (${stance})` : ''}${root ? ` · ${root}` : ' · map'}`
+  }
+  return root ? `root ${root}` : 'map root'
 }
 
 // A chapter's display label (position + title), or an honest fallback when

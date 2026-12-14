@@ -40,7 +40,10 @@ module Kquest
       parameters do
         {"type" => "object",
          "properties" => {"src" => {"type" => "string"},
-                          "chunk" => {"type" => "string"},
+                          "chunk" => {"type" => "string",
+                                      "description" => "the window's first chunk — the FULL chunk id copied " \
+                                                       "VERBATIM from a served parcel header (a uuid); omitted, " \
+                                                       "the read starts at the source's first chunk"},
                           "limit" => {"type" => "integer"}},
          "required" => ["src"]}
       end
@@ -57,11 +60,16 @@ module Kquest
         unless args[:chunk].nil?
           start_idx = chunks.index { |c| c.fetch(:id).to_s == args[:chunk].to_s }
           unless start_idx
+            # D14 (I60): the ids are IN HAND at refusal time — carry the
+            # source's first real chunk ids so the model copies one instead
+            # of guessing a shape (the finding §3.9: the refusal said
+            # chunk:"<chunk id>" and the model guessed "0").
             refuse("source_read", "mismatched-chunk-owner",
                    id: "chunk #{args[:chunk]}",
                    count: "(#{chunks.size} chunks)",
                    src: source.fetch(:urn),
-                   owner: chunk_owner(args[:chunk].to_s))
+                   owner: chunk_owner(args[:chunk].to_s),
+                   first_chunks: first_chunks(chunks))
           end
         end
 
@@ -75,7 +83,8 @@ module Kquest
           if cfg_mode("engine.read_slice_cap_chars") == "hard"
             refuse("source_read", "non-sliced-read",
                    src: source.fetch(:urn),
-                   cap_seg: "cap #{cap} chars/read")
+                   cap_seg: "cap #{cap} chars/read",
+                   first_chunks: first_chunks(chunks))
           end
           # advisory mode truncates WITH the cap-continuation note — never
           # silent; the receipts stop at the truncation (byte-precise).
@@ -89,6 +98,14 @@ module Kquest
       end
 
       private
+
+      # D14: the source's first <= 3 REAL chunk ids, comma-joined, each as
+      # `<id> (bytes [a,b))` — the exact fetch-handle shape a served parcel
+      # header carries.
+      def first_chunks(chunks)
+        chunks.first(3).map { |c| "#{c.fetch(:id)} (bytes [#{c.fetch(:byte_start)},#{c.fetch(:byte_end)}))" }
+              .join(", ")
+      end
 
       def resolve(ref)
         source = Kquest::Queries.resolve_source(conn, user_id: user_id, quest_id: quest_id, ref: ref.to_s)

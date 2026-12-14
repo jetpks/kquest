@@ -51,14 +51,20 @@ module Kquest
         @complete = complete
       end
 
-      # The open needs with their claim for context, in mass order.
+      # The open questions with their subject claim for context, in mass order,
+      # ROOT-LEVEL only (I48 `question-tree`): a DESCENT is filed by its branch
+      # ROOT, so proposing a chapter for it would be the second parent the DDL
+      # makes unrepresentable — it is not a candidate here. The claims join is
+      # LEFT because a question may have no claim; the need is its own text.
       def open_needs(quest_id:)
-        @conn[:v_frontier_open]
-          .where(Sequel[:v_frontier_open][:quest_id] => quest_id)
-          .join(:claims, id: :claim_id)
-          .select(Sequel[:v_frontier_open][:entry_id], Sequel[:v_frontier_open][:claim_seq],
-                  Sequel[:v_frontier_open][:need], Sequel[:claims][:text])
-          .order(Sequel.desc(:mass), :entry_id)
+        vq = Sequel[:v_question]
+        @conn[:v_question]
+          .where(vq[:quest_id] => quest_id, vq[:state] => "open")
+          .where(vq[:parent_id] => nil)
+          .left_join(:claims, id: vq[:claim_id], quest_id: vq[:quest_id])
+          .select(vq[:id].as(:entry_id), vq[:question_seq], vq[:claim_seq],
+                  vq[:need], Sequel[:claims][:text])
+          .order(Sequel.desc(vq[:mass]), vq[:question_seq])
           .to_a
       end
 
@@ -160,6 +166,10 @@ module Kquest
         proposals.each do |p|
           entry = @conn[:frontier_entries].where(id: p[:entry_id], quest_id: quest_id).first
           next unless entry
+          # A DESCENT is filed by its branch ROOT (I48 `question-tree`): the
+          # filing door's own refusal, enforced here before the write so a bulk
+          # apply can never reach `ck_frontier_parent_exclusive` as a raw error.
+          next if entry[:parent_id]
           next if !overwrite && entry[:chapter_set_by] == "operator"
 
           @conn[:frontier_entries].where(id: p[:entry_id]).update(

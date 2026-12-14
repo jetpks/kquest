@@ -1,5 +1,5 @@
 import { Head, usePage, router } from '@inertiajs/react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
 import {
   Card,
@@ -18,8 +18,10 @@ import { InputGroupAddon } from '@/components/ui/input-group'
 import { InputGroupButton } from '@/components/ui/input-group'
 import { InputGroupTextarea } from '@/components/ui/input-group'
 import { csrfToken } from '@/lib/csrf'
+import { PenTurnContext, type PenHandoffEntry } from '@/lib/pen-door'
 import AppLayout from '@/layouts/AppLayout'
 import ShowingOf from '@/components/ShowingOf'
+import SkeletonPen from '@/components/SkeletonPen'
 import TranscriptChat, { MarkdownText } from '@/components/TranscriptChat'
 import { AgendaRow, BriefingProps, SharedProps } from '@/types'
 
@@ -28,14 +30,27 @@ import { AgendaRow, BriefingProps, SharedProps } from '@/types'
 // operator's send box ENQUEUEs a turn (POST to the turns door with the
 // `_csrf_token` wire name — NO LLM in the web process; the worker executes
 // the agent half), still-enqueued turns render as queued, and the agenda
-// list + the agenda_staged gate state + the topic questions + the topic
-// render AS TRANSCRIPT CONTEXT — never as forms (no staging inputs, no
-// question inputs, no topic-freeze box anywhere in this tree). The
-// open-session button (absent session) and the sign-off button (the console
-// door, disabled without a session) carry the honest gate line: sign-off
-// without staged agenda leaves the worker awaiting_briefing — presented,
-// never blocked. ONE EventSource on the frozen stream URL; EVERY event
-// reloads the page props (the transcript + queued + gate context refetch).
+// list + the agenda_staged gate state + the topic render AS TRANSCRIPT
+// CONTEXT — never as forms (no staging inputs, no question inputs, no
+// topic-freeze box anywhere in this tree). The open-session button (absent
+// session) carries the honest gate line. ONE EventSource on the frozen
+// stream URL; EVERY event reloads the page props (the transcript + queued +
+// gate context refetch).
+//
+// I51 `briefing-pen` gives the page the PEN and a TERMINUS (Spec §S5.3, note
+// §2.4/§2.6): the skeleton arrives as the ONE `p.skeleton` payload — the same
+// artefact the Report tab and the frontier panel mount, through the same
+// `components/Outline.tsx` — with its staged rows, the operator's controls on
+// each chapter, the add form, the staged/accepted/budget signal and the
+// `Finalize` button, all composed by `components/SkeletonPen.tsx`. The flat
+// `Topic questions` list is GONE (it was the chapter texts' stand-in; the
+// artefact itself is here now — BRIEF §6 L17/L22), and so is the console
+// sign-off form this page used to offer: Finalize is the terminus, and the
+// sign-off door stays reachable from the console (§2.6). The two `sign-off`
+// sentences are rewritten with it: staging an agenda is still a conjunct of
+// the build's own transition, but it no longer hands autonomy off — the
+// Finalize does (D4).
+//
 // ONE agenda row — expand-under, lazily fetched: the snapshot text rides
 // its own GET (briefing_agenda_source), fetched on FIRST open only, so a
 // thirty-page agenda never bloats the page props. The briefing stays the
@@ -91,7 +106,38 @@ function AgendaDoc({ questId, doc }: { questId: string; doc: AgendaRow }) {
 export default function Briefing() {
   const { current_user } = usePage<SharedProps>().props
   const p = usePage<BriefingProps>().props
-  const live = !!p.session
+  // `live` means an open CONVERSATION, never merely "a session row exists"
+  // (I53 `creation-door`, Spec §S2): the runner serves a session BY ITS PURPOSE
+  // and the launcher summons a worker only for the two conversations
+  // (`Queries::BriefingState::CONVERSATIONS` — briefing | repair). An
+  // `operator_write` session holds the write gate for its own tool calls and
+  // has nothing for a worker to serve. Keying this on `!!p.session` hid the one
+  // control that would ADOPT such a row while it held the gate — the stop the
+  // creation door produced (the operator: "there's no open briefing button").
+  // That Ruby list is the ONE copy; this is its two-value transcription (the
+  // page cannot import Ruby). A session with no purpose is NOT a conversation.
+  const open = p.session
+  const live = !!open && (open.purpose === 'briefing' || open.purpose === 'repair')
+  // The inert state: a session is open and no conversation serves it. The
+  // briefing door ADOPTS such a row (one column, `OperatorWrite.reuse!`), so the
+  // page names that door instead of pretending nothing is open.
+  const inert = !!open && !live
+
+  // THE TURN (I58 §S2.1): ONE derivation from the three signals the page
+  // already reads — `open`/`inert`, `p.queued`, the last transcript line — and
+  // the status line and every pen control read this one value. A queued turn
+  // reads `turn queued` WHATEVER the last line says (the base derivation
+  // ignored `p.queued` and let a just-enqueued turn read `reply in`); a
+  // line-less session reads `your move` — nothing said yet, the pen is yours;
+  // steer the agent when you want a reply.
+  const lastLine = p.transcript.lines[p.transcript.lines.length - 1]
+  const turn: 'none' | 'inert' | 'queued' | 'operator' | 'working' = (() => {
+    if (!open) return 'none'
+    if (inert) return 'inert'
+    if (p.queued.length > 0 || lastLine?.kind === 'operator') return 'queued'
+    if (!lastLine || lastLine.kind === 'final') return 'operator'
+    return 'working'
+  })()
 
   // The draft + the Inertia send: preserveScroll keeps the page where it
   // was (the old native full-page POST landed at the top — the 2026-11-27
@@ -101,22 +147,73 @@ export default function Briefing() {
   // CSRF header.
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  // THE HAND-OFF (I58 §S2.4): the pen closes while it is in flight — the dirty
+  // forms' bytes were read in the synchronous block in `send` (a disabled
+  // field is EXCLUDED from FormData, so nothing is read from the DOM after
+  // that block), the saves go out one at a time, and the turn is enqueued only
+  // after the last save lands. A refused save stops the hand-off and the pen
+  // re-opens: the turn is still the operator's.
+  const [handoff, setHandoff] = useState(false)
+  const registry = useRef(new Map<string, PenHandoffEntry>())
+  const register = useCallback((entry: PenHandoffEntry) => {
+    registry.current.set(entry.order, entry)
+    return () => {
+      if (registry.current.get(entry.order) === entry) registry.current.delete(entry.order)
+    }
+  }, [])
+  // THE PEN IS THE OPERATOR'S (I58 §S2.1) iff the open conversation is a
+  // BRIEFING (under `repair` the doors refuse `no open briefing session`
+  // server-side, and the page already says why at the session card), the turn
+  // is `operator`, and no hand-off is in flight. The composer is NOT a pen
+  // control: it stays enabled whenever a conversation is live.
+  const operatorsTurn = !!open && open.purpose === 'briefing' && turn === 'operator' && !handoff
+  const turnContext = useMemo(() => ({ operatorsTurn, register }), [operatorsTurn, register])
 
   function send(e: FormEvent) {
     e.preventDefault()
     if (!live || !draft.trim() || sending) return
+    // THE HAND-OFF'S SYNCHRONOUS BLOCK (I58 §S2.4): everything below happens
+    // before the FIRST await — React renders nothing inside a handler, so the
+    // flip cannot disable a field before its bytes are read, and nothing is
+    // read from the DOM after the block.
+    const body = draft
+    const turnData = new FormData()
+    turnData.append('_csrf_token', csrfToken())
+    turnData.append('body', body)
     setSending(true)
-    const data = new FormData()
-    data.append('_csrf_token', csrfToken())
-    data.append('body', draft)
-    router.post(`/quests/${p.quest.id}/briefing/turns`, data, {
-      preserveScroll: true,
-      onSuccess: () => {
-        setDraft('')
-        setSending(false)
-      },
-      onError: () => setSending(false),
-    })
+    setHandoff(true)
+    const saves = [...registry.current.values()]
+      .filter((entry) => entry.dirty())
+      .sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0))
+      .map((entry) => ({ entry, data: entry.data() }))
+    void (async () => {
+      // One at a time, each awaited to its end — Inertia's sync visit stream
+      // is `maxConcurrent: 1, interruptible: true`, so a second `router.post`
+      // would CANCEL the one in flight. The first refused save stops the
+      // hand-off: the door's own line is already rendered under the refused
+      // form, the saves that landed stay landed, the composer keeps its draft,
+      // the pen re-opens.
+      for (const { entry, data } of saves) {
+        const landed = await entry.save(data)
+        if (!landed) {
+          setHandoff(false)
+          setSending(false)
+          return
+        }
+      }
+      // The last save has landed — and only then — the turn is posted exactly
+      // as before; on its success the composer's draft clears. A refused turn
+      // post leaves the saves landed and the pen re-open.
+      router.post(`/quests/${p.quest.id}/briefing/turns`, turnData, {
+        preserveScroll: true,
+        onFinish: () => setHandoff(false),
+        onSuccess: () => {
+          setDraft('')
+          setSending(false)
+        },
+        onError: () => setSending(false),
+      })
+    })()
   }
 
   useEffect(() => {
@@ -147,14 +244,18 @@ export default function Briefing() {
     const t = setInterval(() => setNow(Date.now()), 5_000)
     return () => clearInterval(t)
   }, [])
-  const lastLine = p.transcript.lines[p.transcript.lines.length - 1]
   const age = lastEventAt === null ? null : now - lastEventAt
   const status: { label: string; detail: string; dot: string } = (() => {
-    if (!live) return { label: 'no session', detail: 'open a briefing session to steer the agent', dot: 'bg-muted-foreground/40' }
-    if (!lastLine || lastLine.kind === 'operator')
+    if (turn === 'none') return { label: 'no session', detail: 'open a briefing session to steer the agent', dot: 'bg-muted-foreground/40' }
+    // A session IS open here — never say "no session" over one (an inert row is
+    // the stop, not an absence: the adopt door below is the next step).
+    if (turn === 'inert') return { label: 'session inert', detail: 'no conversation to serve — open the briefing session to adopt it and the queued turns run', dot: 'bg-chart-5' }
+    if (turn === 'queued')
       return { label: 'turn queued', detail: 'the worker picks it up on its next tick', dot: 'bg-chart-3' }
-    if (lastLine.kind === 'final')
+    if (turn === 'operator' && lastLine)
       return { label: 'reply in', detail: 'the agent is done — your move', dot: 'bg-chart-2' }
+    if (turn === 'operator')
+      return { label: 'your move', detail: 'nothing said yet — the pen is yours; steer the agent when you want a reply', dot: 'bg-chart-2' }
     if (age === null)
       return { label: 'working', detail: 'mid-turn — waiting for the first event', dot: 'bg-chart-3' }
     if (age < 120_000)
@@ -184,14 +285,38 @@ export default function Briefing() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
-              {live ? (
+              {/* "a session is open" — keyed on `open`, NOT on `live`: an inert
+                  session holds the write gate and is not absent (§S2.2). */}
+              {open ? (
                 <p data-testid="session-live">
-                  live session {p.session!.id.slice(0, 8)} ({p.session!.model}) — the operator holds
+                  live session {open.id.slice(0, 8)} ({open.model}) — the operator holds
                   the write gate
+                  {open.purpose && <> · purpose {open.purpose}</>}
                 </p>
               ) : (
                 <p data-testid="session-absent" className="text-muted-foreground">
                   no open briefing session.
+                </p>
+              )}
+              {/* A session's PURPOSE is the contract that serves it (§S1.5): a
+                  repair session is not a briefing, and the pen writes through a
+                  briefing one. The server's word, never a guess. The warning is
+                  the REPAIR case only — printing it over an `operator_write`
+                  session would call an inert row a repair (§S2.3). */}
+              {open?.purpose === 'repair' && (
+                <p data-testid="session-purpose" className="text-xs text-muted-foreground">
+                  this is a repair session — a repair session stewards the graph and
+                  cannot accept a skeleton; the pen writes through a briefing session.
+                </p>
+              )}
+              {/* …and the INERT case says its own truth: the gate is held, no
+                  worker has anything to serve, and the form below is the adopt. */}
+              {inert && (
+                <p data-testid="session-inert" className="text-xs text-muted-foreground">
+                  {open!.purpose ? `this is a ${open!.purpose} session` : 'this session names no purpose'} — it
+                  holds the write gate, but no conversation is queued for a worker to serve.
+                  “Open the briefing session” below ADOPTS this same session (one column) and the
+                  turns already queued are then served.
                 </p>
               )}
               {!live && (
@@ -202,28 +327,30 @@ export default function Briefing() {
                   </button>
                 </form>
               )}
-              <form method="post" action={`/quests/${p.quest.id}/console/session/end`}>
-                <input type="hidden" name="_csrf_token" value={csrfToken()} />
-                <button type="submit" disabled={!live}
-                        className="rounded border px-2 py-1 text-sm disabled:opacity-40">
-                  Sign-off (ends the session)
-                </button>
-                <span className="ml-2 text-xs text-muted-foreground" data-testid="gate-honesty">
-                  {p.agenda_staged
-                    ? 'the sign-off is the autonomy threshold — the orchestrator resumes at its next tick'
-                    : 'sign-off without staged agenda leaves the worker awaiting_briefing (presented, never blocked)'}
-                </span>
-              </form>
+              {/* The TERMINUS (I51 §S5.3, note §2.6): this page used to offer
+                  the console sign-off as its end. It does not any more —
+                  Finalize accepts the skeleton and releases the build, and
+                  signing a session off without it leaves the quest in briefing.
+                  The console door stays reachable (the links below). */}
+              <span className="text-xs text-muted-foreground" data-testid="gate-honesty">
+                Finalize (below) is the terminus — it accepts the skeleton and releases the build.
+                Closing this session without it leaves the quest in briefing; the sign-off door is
+                still on the console.
+              </span>
             </CardContent>
           </Card>
         </section>
 
+        {/* The agenda_staged STATE is still the build's own conjunct
+            (`briefing-init phase_complete agenda_staged AND quest_theta=…`) — but
+            it no longer hands autonomy off, so the sentence says what it is now: a
+            conjunct of the build's transition, not the hand-off. I51 §D4. */}
         <section data-testid="agenda-gate" className="text-sm">
           <span className="font-medium">agenda_staged gate: </span>
           <span data-testid="agenda-staged-state" className={p.agenda_staged ? '' : 'text-muted-foreground'}>
             {p.agenda_staged
-              ? 'STAGED — the briefing-init phase_complete → decompose transition hands autonomy.'
-              : 'not staged — sign-off without staged agenda leaves the worker awaiting_briefing (presented, never blocked).'}
+              ? 'STAGED — the decompose transition still needs a readable corpus; Finalize is what hands the build off (until it, the worker holds awaiting_briefing).'
+              : 'not staged — the decompose transition needs a readable corpus; until you Finalize, the worker holds awaiting_briefing.'}
           </span>
         </section>
 
@@ -277,7 +404,13 @@ export default function Briefing() {
               <InputGroupTextarea
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder={live ? 'steer the agent — it searches, stages, and writes the questions' : 'open a briefing session first'}
+                placeholder={
+                  live
+                    ? 'steer the agent — it searches, stages, and writes the questions'
+                    : inert
+                      ? 'this session is inert — open the briefing session above to adopt it, then steer the agent'
+                      : 'open a briefing session first'
+                }
                 disabled={!live}
                 rows={3}
               />
@@ -290,10 +423,30 @@ export default function Briefing() {
           </form>
         </section>
 
+        {/* THE SKELETON AND THE PEN (I51 §S5.3): the one artefact, its staged
+            rows, the operator's controls on each chapter, the add form, the
+            signal and the Finalize terminus — all from `p.skeleton` /
+            `p.terminus`, rendered by ONE component that derives nothing. It sits
+            between the conversation and the context: the operator reads, then
+            writes the skeleton, then checks what it stands on. */}
+        <section data-testid="briefing-skeleton" className="space-y-2">
+          <header className="space-y-1">
+            <h2 className="text-lg font-semibold">The skeleton</h2>
+            <p className="text-sm text-muted-foreground">
+              the briefing&apos;s product — the same document the report and the frontier show.
+            </p>
+          </header>
+          <PenTurnContext.Provider value={turnContext}>
+            <SkeletonPen questId={p.quest.id} skeleton={p.skeleton} terminus={p.terminus}
+                         blindSpot={p.blind_spot} />
+          </PenTurnContext.Provider>
+        </section>
+
         {/* The lower area's own sections: Context heads it (an h2 peer
-            of Conversation), then Topic, Topic questions, and Agenda each
-            carry their own labeled block — three subsections, not one
-            strip. */}
+            of Conversation), and Topic and Agenda each carry their own
+            labeled block. The `Topic questions` block that used to sit between
+            them is GONE (I51): it was the chapter texts flattened into a list,
+            and the skeleton above is the artefact itself (BRIEF §6 L17/L22). */}
         <section data-testid="context-strip" className="space-y-5">
           <header className="space-y-1">
             <h2 className="text-lg font-semibold">Context</h2>
@@ -307,30 +460,6 @@ export default function Briefing() {
               Topic
             </h3>
             <p className="text-base leading-relaxed">{p.topic}</p>
-          </div>
-          <div className="space-y-2">
-            <h3 className="text-sm font-semibold">
-              Topic questions ({p.topic_questions.length})
-            </h3>
-            {/* The briefing's product: each question is its own scannable
-                row — a number chip, breathing room, readable leading —
-                never a wall of text. */}
-            {p.topic_questions.length > 0 ? (
-              <ol className="mt-2 space-y-3">
-                {p.topic_questions.map((q, i) => (
-                  <li key={`${i}-${q}`} className="flex gap-3">
-                    <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-xs text-muted-foreground">
-                      {i + 1}
-                    </span>
-                    <p className="text-sm leading-relaxed">{q}</p>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                none recorded yet — the agent writes them.
-              </p>
-            )}
           </div>
           <div className="space-y-2">
             <h3 className="text-sm font-semibold">Agenda ({p.agenda.rows.length})</h3>

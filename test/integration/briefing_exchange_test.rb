@@ -17,7 +17,7 @@ require_relative "../../lib/kquest/ui/operator_write"
 # is ENQUEUEed (a direct `briefing_turns` row — the door law is the UI
 # lane's), and the QUEST WORKER consumes it and drives the agent half through
 # the engine loop bound to the OPERATOR session: a scripted web_search →
-# agenda_stage (the exa mock serves the fetch) → topic_questions → text
+# agenda_stage (the exa mock serves the fetch) → propose → text
 # final. Asserts the row flip, the transcript lines (operator + tool +
 # final), the audited tool_calls, the role-agenda source, the merged
 # `phases.result`, the usage_events spend rows, and then BOTH sign-off tails:
@@ -165,6 +165,19 @@ class BriefingExchangeTest < Minitest::Test
     end
   end
 
+  # The LAST text-carrying `final` line's text. `TranscriptLedger#append_turn`
+  # writes a `final` line for EVERY turn, so "a final exists" is already true
+  # after turn 1's tool-use completion — whose `message.content[0]` has no
+  # "text" part — and the closing text is only the last final that CARRIES
+  # one. Gating on anything weaker is the 2026-11-29 race this file records
+  # twice.
+  def closing_text(lines)
+    line = lines.reverse.find do |l|
+      l["type"] == "final" && l.dig("message", "content", 0, "text").is_a?(String)
+    end
+    line && line.dig("message", "content", 0, "text")
+  end
+
   # ── the full-stack exchange + the autonomy hand-off ────────────────────
 
   def test_the_keyless_exchange_and_both_signoff_tails
@@ -173,35 +186,40 @@ class BriefingExchangeTest < Minitest::Test
     # not landed. I21 explore-survey: EVERY mode hands off from decompose, and
     # this rig's scripted completions spy cannot drive a work-kind round (I20
     # measured a settle round at 317 s; the I21 explore round never reaches
-    # its first completions call) — so the rig keeps the LEGACY arc by
-    # setting the four post-agenda hand-off rows aside for its duration
-    # (restored in ensure; the table is config data and the seeds re-heal).
+    # its first completions call) — so the rig's tail rides the CODE router's
+    # own decompose → synthesis terminus (rule 54): the tail accepts the
+    # second staged proposal and declares both chapters built so the drained
+    # route is the first live match.
     # It proves the PRE-HAND-OFF machinery: the exchange, the sign-off, the
-    # worker's loop taking the autonomy hand-off, the loud pause. The
-    # hand-off itself is proven on the real runner for all four modes
-    # (explore_phase_test) and for the legacy-arc machinery
-    # (phase_runner_test / preview_boundary_test under breadth). I01 DR-29
-    # (2026-12-04) added a FIFTH row to the family — the report-mode decompose
-    # repeat that sits above the report hand-off — and it is set aside with
-    # them (report-only, so it could not fire under this rig's breadth mode
-    # anyway; the family is one unit). I01 DR-31 (2026-12-05, I26
-    # coverage-gate) added the SIXTH and SEVENTH — the report and the depth
-    # coverage repeats (`v_unbuilt_chapters > 0`), each above its hand-off —
-    # set aside with them by the same selector (report/depth-only, so
-    # neither could fire under breadth anyway). The COUNT below is the
-    # five-minute-hang tripwire: a new `quest_mode = …` decompose row that
-    # the selector caught silently would loop the scripted round forever —
-    # here it fails the count, loudly, before the worker starts.
-    handoff = conn[:phase_transitions]
-                       .where(from_phase: "decompose", event: "phase_complete")
-                       .where { guard.like("quest_mode =%") }
-                       .select(:ordinal, :from_phase, :event, :guard, :to_phase,
-                               :phase_kind_exit, :evidence).to_a
-    assert_equal 7, handoff.size,
-                 "the four mode hand-off rows (I19 report, I20 depth, I21 breadth/library) + the DR-29 report " \
-                 "repeat + the two DR-31 coverage repeats"
-    conn[:phase_transitions].where(ordinal: handoff.map { |r| r[:ordinal] }).delete
-    conn[:quests].where(id: quest_id).update(mode: "breadth")
+    # release, the loud pause. The hand-off itself is proven on the real
+    # runner for every θ (explore_phase_test, theta_boundary_test) and for
+    # the loop's own machinery (phase_runner_test).
+    # I47 `theta-replaces-mode` made the decompose phase_complete family the
+    # two θ-free loop rows plus the three θ hand-offs. I57
+    # `build-yields-to-owed` grows it to TWELVE: the three re-guarded θ
+    # hand-offs (`quest_theta = <θ> AND v_<band>_queue > 0`), the three θ-free
+    # owed-band rows, churn's map-promote, the two loop rows (now BELOW the
+    # hand-offs — the loop is the last resort), and the three termini
+    # (staged-wait → queue-drained-exit → map-empty-exit) — all keyed on the
+    # live dial/counters and none on `bare_claims` (that is the legacy block
+    # below them). The COUNT is the five-minute-hang tripwire: a new decompose
+    # row the selector caught silently would loop the scripted round forever —
+    # here it fails the count, loudly, before the worker starts. (The retired
+    # table's excise-and-restore trick died WITH the table; the family is code.)
+    assert_equal 12,
+                 Kquest::Routing::RULES.count { |r| r.from == "decompose" && r.event == "phase_complete" },
+                 "3 re-guarded θ hand-offs + 3 θ-free owed-band rows + churn's map-promote " \
+                 "+ the 2 loop rows + the 3 termini (I57 §S1.3's decompose block)"
+    # I56 re-entry: the §S5.1 in-turn finish refusal refuses this rig's
+    # text-only synthesis ending by design (no standing bound version) and the
+    # exhausted script then answers empty completions — each retry slept the
+    # production drain window `engine.transport_drain_s` (45 s, seven of them
+    # ≈ the 317 s this file cost the I56 verdict). A hermetic mock has no
+    # pooled stream to drain: the window is 0 for the rig's duration
+    # (restored in ensure beside the hand-off rows).
+    drain_was = conn[:engine_config].where(key: "engine.transport_drain_s").get(:value)
+    conn[:engine_config].where(key: "engine.transport_drain_s").update(value: 0)
+    conn[:quests].where(id: quest_id).update(theta: "breadth")
     user = conn[:users].where(id: @user_id).first
 
     Sync do
@@ -209,7 +227,8 @@ class BriefingExchangeTest < Minitest::Test
       # the decompose round-1 mint).
       session = Kquest::Ui::OperatorWrite.open_session!(conn, user: {id: user.fetch(:id),
                                                                      username: user.fetch(:username)},
-                                                        quest: conn[:quests].where(id: quest_id).first)
+                                                        quest: conn[:quests].where(id: quest_id).first,
+                                                        purpose: "briefing")
       @session_id = session.fetch(:id)
 
       # ENQUEUE (a direct row — the write door is the UI lane's).
@@ -224,10 +243,18 @@ class BriefingExchangeTest < Minitest::Test
         {type: :tool_use, tool_calls: [{id: "ix2", name: "agenda_stage",
                                         arguments: {url: PAGE.fetch("url"),
                                                     title: PAGE.fetch("title")}}]},
-        {type: :tool_use, tool_calls: [{id: "ix3", name: "topic_questions",
-                                        arguments: {questions: ["What is the decay horizon?",
-                                                                "How fast does it decay?"],
+        {type: :tool_use, tool_calls: [{id: "ix3", name: "propose",
+                                        arguments: {question: "What is the decay horizon?",
+                                                    title: "What is the decay horizon?",
+                                                    expansion: "refinement",
+                                                    reason: "the topic's first cut",
                                                     topic: "Momentum decay"}}]},
+        {type: :tool_use, tool_calls: [{id: "ix4", name: "propose",
+                                        arguments: {question: "How fast does it decay?",
+                                                    title: "How fast does it decay?",
+                                                    expansion: "aspect",
+                                                    reason: "the same topic, measured",
+                                                    operator_asked: true}}]},
         {type: :text, content: "Staged the primer and recorded two questions — refine anything?"},
         {type: :text, content: "the scripted decompose attempt is complete"},
         {type: :text, content: "the scripted synthesis attempt is complete"}
@@ -239,19 +266,30 @@ class BriefingExchangeTest < Minitest::Test
 
       # The WORKER (the §8 loop law: the agent half of the chat). The
       # controller signs off once the exchange is durable; the worker's next
-      # tick takes the autonomy hand-off; the arc ends at the loud
-      # P-NOREPORT pause (no standing report — the never-reportless law),
-      # which exits the worker.
+      # tick takes the autonomy hand-off; the arc ends at the loud pause (the
+      # tail's synthesis boundary has no standing report — the in-turn finish
+      # refusal retries until SR-08's retry cap pauses: SR-08 owns the
+      # escalation, never P-NOREPORT), which exits the worker.
       worker = worker_for(quest_id)
       worker_task = Async { worker.run }
 
       await!("the exchange to consume the turn") do
         conn[:briefing_turns].where(session_id: @session_id).get(:state) == "consumed"
       end
-      await!("the exchange to land the questions carrier") do
-        text = conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1)
-                            .get(Sequel.lit("result::text"))
-        text && JSON.parse(text).key?("topic_questions")
+      await!("the exchange to land the staged rows") do
+        conn[:chapters].where(quest_id: quest_id, state: "proposed").count == 2
+      end
+      # And the CLOSING text. The base awaited the questions carrier (the
+      # `phases.result` write at turn end); §S5.2 deletes that write, so the
+      # wait moves to the same turn-end fact in the transcript — the last
+      # TEXT-CARRYING final, not merely "a final" (every turn appends one).
+      # The rows land on the fourth call, the closing text one completion
+      # later: a synchronous read here sees four tool_results and the
+      # tool-use turn's final, whose content[0] has no text at all.
+      await!("the exchange to land the closing text") do
+        blob = @shared_sink.read("sessions/#{@session_id}/transcript.jsonl")
+        lines = blob.to_s.split("\n").filter_map { |l| JSON.parse(l) rescue nil }
+        closing_text(lines).to_s.include?("Staged the primer")
       end
 
       # ── the exchange's durable receipts ─────────────────────────────────
@@ -260,9 +298,19 @@ class BriefingExchangeTest < Minitest::Test
       refute_nil row.fetch(:consumed_at)
 
       tools = conn[:tool_calls].where(session_id: @session_id).order(:seq).select_map(:tool)
-      assert_equal %w[web_search agenda_stage topic_questions], tools
+      assert_equal %w[web_search agenda_stage propose propose], tools
       assert conn[:tool_calls].where(session_id: @session_id).to_a.all? { |r| r[:ok] },
              "the audited tool_calls (session-attributed, ok=true)"
+
+      # I50 `proposal-unit`: the proposals are ROWS and `phases.result` carries
+      # NO `topic_questions` key — the carrier stops being written (§S5.2).
+      staged = conn[:chapters].where(quest_id: quest_id, state: "proposed").order(:position).to_a
+      assert_equal ["What is the decay horizon?", "How fast does it decay?"],
+                   staged.map { |c| c[:intent] }
+      carrier = conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1)
+                             .get(Sequel.lit("result::text"))
+      refute(carrier && JSON.parse(carrier).key?("topic_questions"),
+             "the carrier stops being written: an agent's questions are proposals now")
 
       source = conn[:sources].where(role: "agenda").first
       refute_nil source, "the role-agenda source exists (content-addressed)"
@@ -284,8 +332,8 @@ class BriefingExchangeTest < Minitest::Test
                      "the staged primer is mined — the legacy arc's counter reads 0"
 
       # The spend rows are AWAITED, never raced (the 2026-11-29 flake,
-      # surfaced by the parallel suite's load): the carrier-landed await
-      # gates on phases.result, and the last turn's usage row commits in
+      # surfaced by the parallel suite's load): the closing-text await above
+      # gates on the transcript, and the last turn's usage row commits in
       # its own transaction — a synchronous read here can see the turn's
       # effects with the fourth row still in flight.
       await!("the spend ledger rows to land (D10)") do
@@ -299,57 +347,107 @@ class BriefingExchangeTest < Minitest::Test
       lines = blob.split("\n").filter_map { |l| JSON.parse(l) rescue nil }
       assert_equal "operator", lines.first["type"]
       assert_includes lines.first["body"], "search for a momentum-decay primer"
-      assert_equal 3, lines.count { |l| l["type"] == "tool_result" }
-      final = lines.reverse.find { |l| l["type"] == "final" }
-      assert_includes final.dig("message", "content", 0, "text"), "Staged the primer"
+      assert_equal 4, lines.count { |l| l["type"] == "tool_result" },
+                   "four scripted calls (search, stage, propose, propose)"
+      final = closing_text(lines)
+      assert_includes final, "Staged the primer"
 
-      # ── the sign-off + the autonomy hand-off ────────────────────────────
-      # The hold is AWAITED, never raced (the 2026-11-29 flake, surfaced by
-      # the parallel suite's load): signing off as soon as the exchange is
-      # durable raced the worker's post-turn poll — under load the poll
-      # slipped past the sign-off and the verdict sequence lost
-      # :briefing_hold entirely. The hold poll is the worker's own law while
-      # the session is open, so the gate always resolves.
+      # ── the wrong door does not release the pen (AC4.3) ──────────────────
+      # The base's tail: the SIGN-OFF was the hand-off — the next tick took the
+      # autonomy path because `agenda_staged` was true. I51 `briefing-pen` moves
+      # the release to Finalize (note §2.6, D4), so the sign-off now ends the
+      # session and the quest STAYS in briefing: the worker's next verdict is
+      # `:awaiting_briefing` and NOTHING runs beneath it.
       await!("the worker to hold while the operator session is open") do
         @spy.verdicts.include?(:briefing_hold)
       end
       Kquest::Ui::OperatorWrite.end_session!(conn, quest_id: quest_id)
       refute_nil conn[:sessions].where(id: @session_id).get(:ended_at), "the sign-off ends"
 
-      await!("the decompose phase to run autonomously to completion") do
-        conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1)
-                     .get(:state) == "complete"
-      end
-      # The arc's honest end (the LEGACY arc, hand-off rows set aside):
-      # decompose's boundary advances per the table (the frontier rounds
-      # exhausted → not fb_eligible, nothing open → synthesis); the synthesis
-      # boundary with no standing report is the loud fallback pause — the
-      # worker exits on its own law.
       verdict = worker_task.wait
-      assert_equal :paused, verdict
-      assert_equal "paused", conn[:quests].where(id: quest_id).get(:state)
-
+      assert_equal :awaiting_briefing, verdict,
+                   "the sign-off is NOT the terminus — the quest stays in briefing"
       assert_includes @spy.verdicts, :briefing_ran, "the worker served the queue"
-      assert @spy.verdicts.any? { |v| v == :entered },
-             "the autonomy hand-off entered the next phase (the transition table)"
       assert_includes @spy.verdicts, :briefing_hold,
                       "the worker held while the operator session was open"
       decompose = conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1).first
+      assert_nil decompose.fetch(:started_at),
+                 "no phase ran beneath the sign-off: Finalize is the release"
+      assert_equal "active", conn[:quests].where(id: quest_id).get(:state)
+      assert Kquest::Queries::BriefingState.new(conn: conn).awaiting?(quest_id: quest_id)
+      assert_nil conn[:sessions].where(quest_id: quest_id).get(:finalized_at),
+                 "nothing was accepted — closing a briefing is not finalizing one"
+
+      # ── Finalize: the one door that accepts the skeleton ────────────────
+      # Reopen the briefing, ACCEPT one staged chapter with the operator's own
+      # verb (`dispose` through the audited funnel), then Finalize: the two
+      # stamps and the dead letter, and NOTHING else.
+      reopened = Kquest::Ui::OperatorWrite.open_session!(
+        conn, user: {id: user.fetch(:id), username: user.fetch(:username)},
+        quest: conn[:quests].where(id: quest_id).first, purpose: "briefing"
+      )
+      outcome = Kquest::Ui::OperatorWrite.write!(conn, session: reopened, tool_name: "dispose",
+                                                 args: {position: 1, disposition: "accept"})
+      assert outcome.fetch(:ok), outcome.fetch(:outcome)
+      finalized = Kquest::Ui::OperatorWrite.finalize_briefing!(
+        conn, quest_id: quest_id, user: {id: user.fetch(:id), username: user.fetch(:username)}
+      )
+      refute_nil finalized.fetch(:ended_at), "a finalize both ENDS…"
+      refute_nil finalized.fetch(:finalized_at), "…and ACCEPTS"
+      assert_equal 1, conn[:chapters].where(quest_id: quest_id, state: "active").count
+      assert_equal 1, conn[:chapters].where(quest_id: quest_id, state: "proposed").count,
+                   "the second proposal is still STAGED — accepting one is not accepting both"
+
+      # The CODE router's own decompose → synthesis route (rule 54,
+      # queue-drained-exit): nothing owed, the build done, nothing staged. So
+      # the second staged proposal is accepted through the SAME operator door,
+      # and both active chapters carry the γ `chapter_builds` declaration —
+      # the coverage query's own first signal; the rig drives no build round.
+      reopened2 = Kquest::Ui::OperatorWrite.open_session!(
+        conn, user: {id: user.fetch(:id), username: user.fetch(:username)},
+        quest: conn[:quests].where(id: quest_id).first, purpose: "briefing"
+      )
+      outcome2 = Kquest::Ui::OperatorWrite.write!(conn, session: reopened2, tool_name: "dispose",
+                                                   args: {position: 2, disposition: "accept"})
+      assert outcome2.fetch(:ok), outcome2.fetch(:outcome)
+      Kquest::Ui::OperatorWrite.end_session!(conn, quest_id: quest_id)
+      decompose_r1 = conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1).first
+      conn[:chapters].where(quest_id: quest_id, state: "active").order(:position).each do |c|
+        conn[:chapter_builds].insert(user_id: @user_id, quest_id: quest_id, chapter_id: c[:id],
+                                     phase_id: decompose_r1[:id], note: "the rig's declaration")
+      end
+      assert_equal 2, conn[:chapters].where(quest_id: quest_id, state: "active").count
+      assert_equal 0, Kquest::Queries::ChapterCoverage.new(conn: conn).count(quest_id: quest_id),
+                   "both active chapters are declared built"
+
+      # ── the terminus releases the build: the decompose terminus ─────────
+      verdict = worker_for(quest_id).run
+      # The arc's honest end: decompose's boundary advances per the CODE
+      # router (nothing owed, the build declared, nothing staged → rule 54's
+      # queue-drained-exit to synthesis); the synthesis boundary with no
+      # standing report ends at the loud pause — the in-turn finish refusal
+      # retries until SR-08's retry cap pauses the quest (the tail's pause is
+      # SR-08's, never the P-NOREPORT fallback) — the worker exits on its law.
+      assert_equal :paused, verdict
+      assert_equal "paused", conn[:quests].where(id: quest_id).get(:state)
+      assert @spy.verdicts.any? { |v| v == :entered },
+             "the decompose terminus entered the next phase (the routing law)"
+      decompose = conn[:phases].where(quest_id: quest_id, kind: "decompose", round_no: 1).first
       refute_nil decompose.fetch(:started_at), "the autonomous attempt STARTED the phase"
       refute_nil conn[:phases].where(quest_id: quest_id, kind: "synthesis").first,
-                 "the boundary advanced per the transition table"
+                 "the boundary advanced per the routing law"
     ensure
-      # the hand-off rows return (config data; the seeds re-heal regardless)
-      handoff&.reverse_each do |r|
-        conn[:phase_transitions].insert(r)
-      end
+      # the drain window returns too (the row's landed value is the frozen 45;
+      # a nil means the set never ran and there is nothing to undo)
+      conn[:engine_config].where(key: "engine.transport_drain_s")
+                          .update(value: drain_was || 45) if drain_was
     end
-    assert_equal 7, conn[:phase_transitions].where(from_phase: "decompose", event: "phase_complete")
-                                         .where { guard.like("quest_mode =%") }.count,
-                 "the hand-off rows are restored (the four mode rows + the DR-29 repeat + the two DR-31 repeats)"
+    assert_equal 12,
+                 Kquest::Routing::RULES.count { |r| r.from == "decompose" && r.event == "phase_complete" },
+                 "the CODE family count stands (I57's twelve-row decompose block)"
   end
 
-  # ── the no-agenda twin (the honest sign-off tail) ──────────────────────
+  # ── the twin: a signed-off, never-finalized briefing still awaits ──────
 
   def test_signoff_without_staged_agenda_leaves_the_worker_awaiting_briefing
     quest_id = mint_quest_with_machinery
@@ -359,11 +457,14 @@ class BriefingExchangeTest < Minitest::Test
       Kquest::Ui::OperatorWrite.open_session!(conn,
                                               user: {id: user.fetch(:id),
                                                      username: user.fetch(:username)},
-                                              quest: conn[:quests].where(id: quest_id).first)
+                                              quest: conn[:quests].where(id: quest_id).first,
+                                              purpose: "briefing")
       Kquest::Ui::OperatorWrite.end_session!(conn, quest_id: quest_id)
 
-      # No agenda staged, no open operator session, decompose r1 pending and
-      # never started → the worker waits honestly and exits on the verdict.
+      # No open operator session and no finalized briefing, decompose r1
+      # pending and never started → the worker waits honestly and exits on the
+      # verdict (I51: the release is Finalize, not `agenda_staged` and not the
+      # sign-off).
       verdict = worker_for(quest_id).run
 
       assert_equal :awaiting_briefing, verdict

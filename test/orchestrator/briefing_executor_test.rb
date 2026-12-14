@@ -51,7 +51,8 @@ class BriefingExecutorTest < Minitest::Test
                               provenance: "test-minted config data")
     @session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
                                          phase_id: @phase_id, mode: "interactive",
-                                         driver: "operator", model: "briefing-test-provider")
+                                         driver: "operator", model: "briefing-test-provider",
+                                         purpose: "briefing")
     @supervisor = Kquest::Engine::SessionSupervisor.new(conn: conn)
     # The liveness Set is CLASS-level (one process, one registry — the landed
     # shape): other suite tests hold ids in it. Assert the DELTA (this
@@ -121,8 +122,11 @@ class BriefingExecutorTest < Minitest::Test
       {type: :tool_use, tool_calls: [{id: "bx2", name: "agenda_stage",
                                       arguments: {url: "https://example.test/primer",
                                                   title: "The primer"}}]},
-      {type: :tool_use, tool_calls: [{id: "bx3", name: "topic_questions",
-                                      arguments: {questions: ["What decays first?"],
+      {type: :tool_use, tool_calls: [{id: "bx3", name: "propose",
+                                      arguments: {question: "What decays first?",
+                                                  title: "What decays first?",
+                                                  expansion: "refinement",
+                                                  reason: "the topic's first cut",
                                                   topic: "Momentum decay"}}]},
       {type: :text, content: "staged and recorded — your call"}
     ])
@@ -152,7 +156,7 @@ class BriefingExecutorTest < Minitest::Test
 
     # the audit: the three scripted tool calls landed, session-attributed, ok
     tools = conn[:tool_calls].where(session_id: @session_id).order(:seq).select_map(:tool)
-    assert_equal %w[web_search agenda_stage topic_questions], tools
+    assert_equal %w[web_search agenda_stage propose], tools
     assert conn[:tool_calls].where(session_id: @session_id).to_a.all? { |r| r[:ok] }
 
     # the ingestion door: a role-agenda source, content-addressed
@@ -161,9 +165,14 @@ class BriefingExecutorTest < Minitest::Test
     assert_equal "The primer", source.fetch(:title)
     assert source.fetch(:urn).start_with?("kb:src:")
 
-    # the questions carrier: the binding phase's result jsonb
-    result = JSON.parse(conn[:phases].where(id: @phase_id).get(Sequel.lit("result::text")))
-    assert_equal({"topic_questions" => ["What decays first?"]}, result)
+    # I50 `proposal-unit`: the questions are ROWS, not a carrier. A staged
+    # chapter exists and `phases.result` holds no `topic_questions` key.
+    staged = conn[:chapters].where(quest_id: @quest_id, state: "proposed").first
+    refute_nil staged
+    assert_equal "What decays first?", staged[:intent]
+    carrier = conn[:phases].where(id: @phase_id).get(Sequel.lit("result::text"))
+    refute(carrier && JSON.parse(carrier).key?("topic_questions"),
+           "the carrier is no longer written")
     assert_equal "Momentum decay", conn[:quests].where(id: @quest_id).get(:topic)
 
     # the spend ledger (D10): usage rows landed for the exchange
@@ -309,7 +318,7 @@ class BriefingExecutorTest < Minitest::Test
       refusal = lines.find { |l| l["type"] == "tool_result" }
       assert_includes refusal["content"], "no such tool: claim_add"
       assert_includes refusal["content"], "web_search", "the refusal names the FOUR-tool surface"
-      assert_includes refusal["content"], "topic_questions"
+      assert_includes refusal["content"], "propose"
     end
   end
 
@@ -318,6 +327,6 @@ class BriefingExecutorTest < Minitest::Test
   # session shape injects (the frozen briefing tests are the no-drift proof).
   def test_the_default_surface_is_the_frozen_briefing_registration
     assert_equal Kquest::Orchestrator::BriefingExecutor::BRIEFING_SURFACE, @executor.surface
-    assert_equal %w[web_search web_fetch agenda_stage topic_questions], @executor.surface
+    assert_equal %w[web_search web_fetch agenda_stage propose], @executor.surface
   end
 end

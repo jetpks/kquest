@@ -44,9 +44,9 @@ class RepairServeTest < Minitest::Test
                                                       stderr: @stderr)
   end
 
-  def open_session(quest_id, phase_id:)
+  def open_session(quest_id, phase_id:, purpose: "repair")
     OrchestratorFixtures.open_operator_session(conn, user_id: @user_id, quest_id: quest_id,
-                                               phase_id: phase_id)
+                                               phase_id: phase_id, purpose: purpose)
   end
 
   def enqueue(quest_id, session_id, seq)
@@ -144,7 +144,9 @@ class RepairServeTest < Minitest::Test
   def test_active_quest_with_open_session_still_serves_briefing_byte_preserved
     quest_id = mint_quest(state: "active")
     phase_id = mint_phase(quest_id, state: "pending")
-    open_session(quest_id, phase_id: phase_id)
+    # I51: the contract is the DOOR's (`purpose`), never the quest's state — an
+    # `active` quest's BRIEFING session serves the briefing, byte-preserved.
+    open_session(quest_id, phase_id: phase_id, purpose: "briefing")
     fake = Class.new do
       attr_reader :served
 
@@ -171,7 +173,7 @@ class RepairServeTest < Minitest::Test
   def test_paused_quest_serves_repair_never_briefing
     quest_id = mint_quest(state: "paused")
     phase_id = mint_phase(quest_id)
-    open_session(quest_id, phase_id: phase_id)
+    open_session(quest_id, phase_id: phase_id, purpose: "repair")
     repair = Class.new do
       attr_reader :calls
 
@@ -225,6 +227,31 @@ class RepairServeTest < Minitest::Test
 
     assert_equal :not_active, runner.run_next(quest_id),
                  "no operator session → the existing state gate, UNCHANGED"
+  end
+
+  # I51 `briefing-pen` (AC2.2's second half, inverted): the door decides BOTH
+  # ways. A BRIEFING session on a PAUSED quest is served as a briefing (the
+  # reported bug), and a REPAIR session on an ACTIVE quest is served as a repair.
+  def test_a_paused_quests_briefing_session_serves_the_briefing_exchange
+    quest_id = mint_quest(state: "paused")
+    phase_id = mint_phase(quest_id)
+    open_session(quest_id, phase_id: phase_id, purpose: "briefing")
+
+    assert_equal :briefing_hold, runner.run_next(quest_id),
+                 "the BRIEFING door's session is a briefing on ANY allowed state"
+    assert_nil runner.instance_variable_get(:@repair_executor),
+               "the repair executor was never built"
+  end
+
+  def test_an_active_quests_repair_session_serves_the_repair_exchange
+    quest_id = mint_quest(state: "active")
+    phase_id = mint_phase(quest_id)
+    open_session(quest_id, phase_id: phase_id, purpose: "repair")
+
+    assert_equal :repair_hold, runner.run_next(quest_id),
+                 "the REPAIR door's session is a repair on ANY state"
+    assert_nil runner.instance_variable_get(:@briefing_executor),
+               "the briefing executor was never built"
   end
 
   def test_session_end_unresumed_exits_the_loop_via_not_active

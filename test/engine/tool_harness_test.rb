@@ -8,11 +8,11 @@ require_relative "../support/mock_completions_server"
 # The ToolHarness — the dispatch contract (I04 §2.4). FM-04 / FM-11 / FM-12 /
 # the FM-16 write-guard leg / E-AUDIT / E-WEDGE land here. The three frozen
 # `harness.md` refusal texts are BYTE-MATCHED by runtime-parsing the frozen
-# fixture file (design/ is read-only law — the parse path below is the only
-# place the texts come from; no copies in test code).
+# fixture file (the product's fixture copy is read-only law — the parse path
+# below is the only place the texts come from; no copies in test code).
 class ToolHarnessTest < Minitest::Test
   # ── the frozen fixture, parsed AT RUNTIME (never copied) ───────────────
-  HARNESS_FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/harness.md", __dir__)
+  HARNESS_FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/harness.md", __dir__)
 
   def self.frozen_refusal(section)
     text = File.read(HARNESS_FIXTURE)

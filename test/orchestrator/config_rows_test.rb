@@ -50,9 +50,27 @@ class ConfigRowsTest < Minitest::Test
                     "the R-003 amendment's clause: already-staged sources need no " \
                     "re-fetch — the residual framing made agents hesitate to anchor " \
                     "what they hadn't fetched this phase"
-    assert_includes text, "THIS phase: pick ONE OR TWO directions",
+    assert_includes text, "THIS phase: work up to %{fan_out} direction(s)",
                     "the bounded-goal law (2026-11-28): each phase is ONE context " \
-                    "window — the genesis framing, lost in migration"
+                    "window — the genesis framing, lost in migration; since I47 the " \
+                    "bounded directions are the resolved band's fan-out CEILING"
+  end
+
+  # I51 `briefing-pen` (§S2.3; BRIEF §6 L10 — the prompt is the codebook): the
+  # seeded briefing text said "the session ends at the operator's sign-off",
+  # which is FALSE once Finalize is the terminus. The instrument is amended in
+  # the same iteration that changes the law, and the row's provenance says so.
+  def test_briefing_task_text_names_finalize_and_no_longer_names_the_signoff
+    row = rows.fetch("phase_task_text.briefing")
+    text = row.fetch(:text_value).to_s
+
+    assert_includes text, "FINALIZE", "the terminus is named for the agent to read"
+    refute_includes text.downcase, "sign-off",
+                    "the sign-off is no longer the end of the session's authority"
+    assert_includes text, "ACCEPTED chapter is scope and a STAGED one is not"
+    assert_includes text, "closing the session WITHOUT finalizing leaves the quest in briefing"
+    assert_includes row.fetch(:provenance), "I51 `briefing-pen`",
+                    "a seeded instrument edit is a logged change"
   end
 
   def test_descent_task_text_is_transcribed_from_i06_s9_3

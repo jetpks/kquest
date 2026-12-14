@@ -61,7 +61,9 @@ class GraphFrontierExportTest < Minitest::Test
     assert_match "text/csv", headers["content-type"]
     assert_match(/attachment.*frontier-#{@tenancy[:quest_id]}\.csv/, headers["content-disposition"])
     lines = Array(body).join.lines
-    assert_equal "entry_id,claim_seq,need,uncertainty,relevance,mass,opened_at\n", lines.first
+    assert_equal "question_seq,entry_id,claim_seq,need,uncertainty,relevance,mass,opened_at\n",
+                 lines.first,
+                 "I48: the question alias leads, and a claim-less question still exports"
     assert_match /a primary on X,4,5,20/, lines[1]
   end
 

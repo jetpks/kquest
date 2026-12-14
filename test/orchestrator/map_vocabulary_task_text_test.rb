@@ -52,8 +52,13 @@ class MapVocabularyTaskTextTest < Minitest::Test
                        "question is QUEUE, not map"
     assert_includes t, "THE SYSTEM (every work phase carries this preamble", "the opening is byte-identical"
     assert_includes t, "Repetition is not corroboration", "the untouched clauses stay"
-    assert_includes t, "In breadth mode the queue is the map's posed-but-untouched questions, worked " \
-                       "lightly; in library mode it is the map's never-worked entries."
+    # I47: the map/queue paragraph is BAND-parameterised, not mode-parameterised
+    # (BRIEF §6 L5/L6) — the breadth band works the map's posed-but-untouched
+    # questions lightly, and the map proper is the churn band's territory.
+    assert_includes t, "In the breadth band the queue is the map's posed-but-untouched questions, " \
+                       "worked lightly; the map proper — the never-worked, unfiled entries — is the " \
+                       "churn band's territory"
+    refute_includes t, "library mode"
   end
 
   def test_the_settle_row_says_close_what_is_filed_file_what_you_find

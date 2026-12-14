@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require "securerandom"
 
 require_relative "inference_busy"
 
@@ -89,7 +88,7 @@ module Kquest
           phase_id: parent_session.fetch(:phase_id), mode: "autonomous",
           driver: parent_session.fetch(:driver), model: parent_session.fetch(:model)
         )
-        run = Run.new(run_id: SecureRandom.uuid, session_id: session_id,
+        run = Run.new(run_id: Kquest::Identity.uuid_v7, session_id: session_id,
                       profile: profile, band: band, status: "running",
                       started_at: Time.now, ended_at: nil)
         @registry[run.run_id] = run

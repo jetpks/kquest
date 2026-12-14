@@ -109,17 +109,24 @@ class CorroborationArgsTest < Minitest::Test
     assert_empty derivations(from), "the refused edge writes nothing"
   end
 
-  def test_lines_required_refusal_on_a_first_parent_byte_matched_writes_nothing
+  # AMENDED by I60 (D2, §3.2): a first parent with kind accumulation|
+  # synthesis LANDS and names the count — the batch shape's wasted
+  # round-trip is gone.
+  def test_a_first_parent_with_kind_accumulation_or_synthesis_lands_and_names_the_count
     from = claim(1)
     claim(2)
     claim(3)
-    %w[accumulation synthesis].each do |kind|
-      assert_refusal("edge_add", "lines-required", slots: {from: "K1", kind: kind},
-                     planted: ["kind:\"restatement\""]) do
-        execute_tool(@edge_add, from: "K1", to: kind == "accumulation" ? "K2" : "K3", kind: kind)
-      end
-    end
-    assert_empty derivations(from), "a first parent is a restatement — accumulation and synthesis write nothing"
+    answer1 = execute_tool(@edge_add, from: "K1", to: "K2", kind: "accumulation")
+    assert_equal "K1 derives_from K2 (position 1, kind accumulation — 1 of ≥ 2 parents wired; add the rest)",
+                 answer1, "the FIRST parent names the count"
+    # the batch shape: the second edge declares the kind (the landed law — a
+    # re-declaration rewrites every row's kind)
+    answer2 = execute_tool(@edge_add, from: "K1", to: "K3", kind: "synthesis")
+    assert_equal "K1 derives_from K3 (position 2, kind synthesis)", answer2,
+                 "position 2+ keeps the landed reply (the count suffix is the first parent's)"
+    kinds = derivations(from).map { |r| [r[:position], r[:kind]] }
+    assert_equal [[1, "synthesis"], [2, "synthesis"]], kinds,
+                 "the kind rides every row (the re-declaration rewrote it)"
   end
 
   def test_restatement_one_parent_refusal_on_a_second_parent_without_kind_writes_nothing
@@ -249,27 +256,39 @@ class CorroborationArgsTest < Minitest::Test
     assert_undeclared(source)
   end
 
-  def test_independence_of_an_unknown_source_raises_the_never_raw_unknown_source_error
+  # AMENDED by I60 (R3): independence_of is validated under
+  # INDEPENDENCE-OF-INVALID ALONE — never UNKNOWN-SOURCE again (the defect
+  # was independence_of, not the src lookup; §3.5).
+  def test_independence_of_an_unstaged_source_is_refused_in_band_never_unknown_source
     source = cited_source
     produced = assert_raises(Kquest::Engine::Error) do
       cite(cited_range, independence: "derives-from", independence_of: "C9")
     end
-    assert_equal "UNKNOWN-SOURCE", produced.error_class, "the same error class the src lookup raises"
-    assert_equal Kquest::Tools::Texts.refusal("source_read", "unknown-source", src: "C9"),
-                 produced.message, "the same never-raw line, naming the reference"
+    assert_equal Kquest::Tools::Texts.error_class("evidence_add", "independence-of-invalid"),
+                 produced.error_class, "the renamed class, never the src lookup's UNKNOWN-SOURCE"
+    assert_includes produced.message, "`C9` is not a source staged in this quest",
+                    "the defect is located: the reference, not the src lookup"
     assert_no_evidence_written
     assert_undeclared(source)
   end
 
-  def test_independence_of_self_refusal_byte_matched_writes_nothing
+  # AMENDED by I60 (R3): the renamed class with its %{defect} slot — the
+  # cited source named BY ITS C-id (the model's actual reading of the name).
+  def test_independence_of_the_cited_source_refuses_independence_of_invalid_byte_matched_writes_nothing
     source = cited_source
     other_source
-    assert_refusal("evidence_add", "independence-of-self", slots: {src: "C1"},
+    assert_refusal("evidence_add", "independence-of-invalid",
+                   slots: {src: "C1",
+                           defect: "`C1` names the cited source itself — independence_of is the OTHER source"},
                    planted: ["independence:\"independent\""]) do
       cite(cited_range, independence: "derives-from", independence_of: "C1")
     end
-    # the same source by urn resolves to the same self-reference
-    assert_refusal("evidence_add", "independence-of-self", slots: {src: "C1"}) do
+    # the same source by urn resolves to the same self-reference — the
+    # defect names the reference AS PASSED (T-LOCATE: the call's own data)
+    assert_refusal("evidence_add", "independence-of-invalid",
+                   slots: {src: "C1",
+                           defect: "`#{source[:urn]}` names the cited source itself — " \
+                                   "independence_of is the OTHER source"}) do
       cite(cited_range, independence: "same-sphere", independence_of: source[:urn])
     end
     assert_no_evidence_written

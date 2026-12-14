@@ -9,12 +9,12 @@ require_relative "../../lib/kquest/orchestrator/phase_contract"
 require_relative "../../lib/kquest/engine/session_supervisor"
 
 # The phase runner (I06 consumed exactly; I08 §2.1): it EVALUATES the landed
-# `phase_transitions` (ordinal order = priority, first match, wildcards) and
-# `stop_rules` tables as LIVE config re-read at EVERY boundary; advisory
-# crossings signal and never route, hard crossings fire the transition row;
-# every stop firing emits all four loud parts; the boundary sweep reads ONLY
-# the I05 parity fields. All keyless (the transition table is mutated and
-# restored inside the tests — it is config data, the seeds re-heal).
+# routing law (`Kquest::Routing` — RULES in ordinal order = priority, first
+# match, wildcards) and the stop rules as LIVE config re-read at EVERY
+# boundary; advisory crossings signal and never route, hard crossings fire
+# the rule; every stop firing emits all four loud parts; the boundary sweep
+# reads ONLY the I05 parity fields. All keyless (the law is code, the
+# retired tables' seeds re-heal nothing).
 class PhaseRunnerTest < Minitest::Test
   # phase_runner — the boundary reads a phase row the runner wrote from another connection
   non_transactional! "the boundary reads a phase row the runner wrote from another connection"
@@ -36,7 +36,6 @@ class PhaseRunnerTest < Minitest::Test
   def teardown
     Sync { OrchestratorFixtures.cleanup_redis(@redis, @prefix) } if @redis
     @redis&.close
-    restore_transitions
     OrchestratorFixtures.cleanup(conn, user_id: @user_id)
   end
 
@@ -62,20 +61,41 @@ class PhaseRunnerTest < Minitest::Test
                               config: @runner.send(:read_config, quest_row), event: event)
   end
 
-  # Restore the landed transition rows from the repo's own TSV (the seeds'
-  # law source) — the mutated-table test deletes them.
-  def restore_transitions
-    return if conn[:phase_transitions].count >= 27
+  # I57: an owed question whose claim reads zeros-clean at a DECOMPOSE
+  # boundary — anchored and typed-terminal (the walker's §S3.1 constraint);
+  # it makes settle (and corroborate ⊇ settle) owed.
+  def file_owed_need(phase_id:, chapter_id:)
+    seq = conn[:claims].where(quest_id: @quest_id).max(:quest_seq).to_i + 1
+    cid = conn[:claims].insert(user_id: @user_id, quest_id: @quest_id, quest_seq: seq,
+                               text: "an owed need's claim ##{seq}",
+                               urn: "kb:claim:" + Kquest::Pipeline::Base58.encode(SecureRandom.bytes(12))[0, 10])
+    snapshot = "an owed need's anchored source".ljust(64, ".")
+    source = OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
+                                              snapshot: snapshot)
+    evidence_id = conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
+                                         source_id: source[:id], reading: "a reading",
+                                         byte_start: 0, byte_end: 8, snapshot_byte_count: snapshot.bytesize)
+    conn[:evidence_edges].insert(user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id,
+                                 relation: "supports", claim_id: cid, position: 1)
+    conn[:claims].where(id: cid).update(terminal_type: "primary-empirical",
+                                        terminal_basis: "fixture")
+    conn[:frontier_entries].insert(user_id: @user_id, quest_id: @quest_id, claim_id: cid,
+                                   need: "an owed question ##{cid[-8..]}", uncertainty: 3,
+                                   relevance: 3, state: "open", spawned_by_phase_id: phase_id,
+                                   chapter_id: chapter_id, chapter_set_by: "operator",
+                                   chapter_reason: "filed by the fixture")
+    cid
+  end
 
-    conn[:phase_transitions].delete
-    lines = File.readlines(File.expand_path("../../config/db/seeds/transitions.tsv", __dir__),
-                           chomp: true).drop(1)
-    lines.each_with_index do |line, i|
-      from, event, guard, to, exit_kind, evidence = line.split("\t", -1)
-      conn[:phase_transitions].insert(ordinal: i + 1, from_phase: from, event: event,
-                                      guard: guard, to_phase: to, phase_kind_exit: exit_kind,
-                                      evidence: evidence)
-    end
+  # find-or-create the chapter a filed need stands beside (a filed need is
+  # also the chapter's coverage signal — the build stays done)
+  def chapter_id_for_filing
+    existing = conn[:chapters].where(quest_id: @quest_id, position: 1).first
+    return existing[:id] if existing
+
+    conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: 1,
+                           title: "the filed chapter", state: "active", source: "test")
+    conn[:chapters].where(quest_id: @quest_id, position: 1).first[:id]
   end
 
   def event_types
@@ -85,37 +105,71 @@ class PhaseRunnerTest < Minitest::Test
     end
   end
 
-  # ── the transition table is LIVE CONFIG (P-PRIO / the mutated-table law) ──
+  # ── the routing law is CODE (P-PRIO: ordinal order = priority) ──
 
-  def test_transition_priority_follows_mutated_table_row
+  # The mutated-table law's surviving half: RULES are stored in ORDINAL order
+  # and the landed ordinals replay exactly (57–60 retired, their numbers
+  # KEEP their places) — ordinal order is the priority law, first match wins.
+  def test_rules_ordinal_order_is_the_priority_law
+    ordinals = Kquest::Routing::RULES.map(&:ordinal)
+    assert_equal ordinals, ordinals.sort, "RULES are stored in ordinal order"
+    assert_equal (1..56).to_a + (61..108).to_a, ordinals,
+                 "the landed ordinals replay (108 rows minus the four shadowed 57–60)"
+    refute_includes ordinals, 57
+    refute_includes ordinals, 58
+    refute_includes ordinals, 59
+    refute_includes ordinals, 60
+    assert_equal 104, Kquest::Routing::RULES.size
+    # the decompose family's frozen exit order replays from the frozen record:
+    # the loop row FIRST (ordinal 44), then the θ hand-offs and the owed-band
+    # rows (autonomy-handoff), the map promote, the build-loop counters, the
+    # staged wait and the two termini LAST.
+    family = Kquest::Routing::RULES.select { |r| r.from == "decompose" && r.event == "phase_complete" }
+    assert_equal [44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55], family.map(&:ordinal)
+    assert_equal ["section-loop", "autonomy-handoff", "autonomy-handoff", "autonomy-handoff",
+                  "autonomy-handoff", "autonomy-handoff", "map-promote", "counter-exit",
+                  "counter-exit", "staged-wait", "queue-drained-exit", "map-empty-exit"],
+                 family.map(&:exit)
+  end
+
+  # The plant-to-route arm of the same law through the REAL runner: a
+  # draftable, zeros-clean decompose boundary routes by the FIRST match —
+  # the loop row (ordinal 44, `v_sections_to_draft > 0` + zeros) — AHEAD of
+  # the θ hand-offs, the owed-band rows and the termini that share the
+  # boundary's world.
+  def test_decompose_boundary_first_match_follows_rule_ordinal_order
     phase_id = complete_phase("decompose")
-    snapshot = conn[:phase_transitions].order(:ordinal).to_a
-    begin
-      # MUTATE the table: the decompose tail now routes to verification on a
-      # bare `none` guard at the TOP priority — the runner must follow the
-      # MUTATED table, never any encoded expectation.
-      conn[:phase_transitions].delete
-      conn[:phase_transitions].insert(
-        ordinal: 1, from_phase: "decompose", event: "phase_complete", guard: "none",
-        to_phase: "verification", phase_kind_exit: "verification-terminal", evidence: "test-mutated"
-      )
+    chapter_id = chapter_id_for_filing
+    q_id = file_owed_need(phase_id: phase_id, chapter_id: chapter_id)
+    # close the filed question (file_owed_need returns the CLAIM id): a closed
+    # question under the ACTIVE chapter is a DRAFTABLE section (I66 §G6 R0) —
+    # and declare the chapter built so the termini's own arms are ALSO
+    # satisfied (44 must outrank them)
+    conn[:frontier_entries].where(claim_id: q_id)
+                           .update(state: "closed", closed_at: Time.now, closure_type: "fetch")
+    conn[:chapter_builds].insert(user_id: @user_id, quest_id: @quest_id, chapter_id: chapter_id,
+                                 phase_id: phase_id, note: "worked it")
 
-      verdict = boundary(phase_id)
+    read = @runner.send(:boundary_read, quest: quest_row,
+                                         phase: conn[:phases].where(id: phase_id).first,
+                                         config: @runner.send(:read_config, quest_row),
+                                         event: "phase_complete", session_id: nil)
+    matched = Kquest::Routing::Decider.table_only(read.fetch(:state)).rule
+    assert_equal 44, matched.ordinal, "the FIRST match is the loop row"
+    assert_equal "section-loop", matched.exit
+    assert_equal "synthesis", matched.to
 
-      assert_equal :entered, verdict
-      next_phase = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:created_at)).first
-      assert_equal "verification", next_phase[:kind],
-                   "the runner followed the MUTATED table row (first match in ordinal order)"
-    ensure
-      conn[:phase_transitions].delete
-      snapshot.each do |row|
-        conn[:phase_transitions].insert(
-          ordinal: row[:ordinal], from_phase: row[:from_phase], event: row[:event],
-          guard: row[:guard], to_phase: row[:to_phase],
-          phase_kind_exit: row[:phase_kind_exit], evidence: row[:evidence]
-        )
-      end
-    end
+    verdict = boundary(phase_id)
+    assert_equal :entered, verdict
+    next_phase = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:created_at)).first
+    assert_equal "synthesis", next_phase[:kind],
+                 "the runner followed the FIRST match in ordinal order"
+    review = (next_phase[:result].is_a?(String) ? JSON.parse(next_phase[:result]) : next_phase[:result])
+             .fetch("section_review")
+    assert_equal "1.1", review["section"], "the loop's draft section rides the mint"
+    assert_equal phase_id, review["entered_from_phase_id"], "the interrupted boundary is on the carrier"
+    assert_includes @stderr.string, "SECTION_LOOP: decompose boundary yields to section 1.1",
+                    "the loop entry is loud (I66 §S2)"
   end
 
   # ── the per-phase-boundary gates (the I06 §3 vocabulary, by name) ─────
@@ -173,18 +227,38 @@ class PhaseRunnerTest < Minitest::Test
     assert_equal 2, conn[:phases].where(quest_id: @quest_id, kind: "decompose").count,
                  "r1 complete + the minted r2 pending"
 
-    # Mine the staged source: the counter reads 0 and the same boundary hands off.
+    # Mine the staged source: the counter reads 0 — with nothing owed and the
+    # build done, I57's decompose terminus is the scope-complete drained route
+    # (the same terminus the base reached one empty band round later, one
+    # boundary sooner).
     conn[:evidence].insert(user_id: @user_id, quest_id: @quest_id,
                            source_id: source[:id], reading: "a reading",
                            byte_start: 0, byte_end: 8,
                            snapshot_byte_count: "unmined fixture text".bytesize)
     phase_id = complete_phase("decompose")
+    dry = @runner.preview_boundary(quest_id: @quest_id, event: "phase_complete")
+    assert_equal "synthesis", dry.fetch(:transition).fetch(:to_phase),
+                 "mined AND built, nothing owed → the decompose terminus"
+    assert_equal "queue-drained-exit",
+                 Kquest::Routing::RULES.find { |r| r.ordinal == dry.fetch(:transition).fetch(:ordinal) }.exit,
+                 "the decompose queue-drained terminus row"
     verdict = boundary(phase_id)
+    assert_equal :entered, verdict
+    assert_equal "synthesis", conn[:phases].where(quest_id: @quest_id)
+                               .order(Sequel.desc(:created_at)).first[:kind]
 
+    # with an owed question the mined-and-built boundary hands off (I57: the
+    # hand-off carries `v_settle_queue > 0`)
+    file_owed_need(phase_id: phase_id, chapter_id: chapter_id_for_filing)
+    conn[:phases].where(quest_id: @quest_id, kind: "synthesis").delete
+    dry = @runner.preview_boundary(quest_id: @quest_id, event: "phase_complete")
+    assert_equal "settle", dry.fetch(:transition).fetch(:to_phase),
+                 "mined AND built AND owed → the hand-off"
+    verdict = boundary(phase_id)
     assert_equal :entered, verdict
     next_phase = conn[:phases].where(quest_id: @quest_id).order(Sequel.desc(:created_at)).first
     assert_equal "settle", next_phase[:kind],
-                 "v_decompose_remaining = 0 — the report hand-off fires; the counter-exit never re-entered decompose"
+                 "the owed band is entered; the counter-exit never re-entered decompose"
   end
 
   def test_descent_boundary_exits_through_mass_decay_primary
@@ -382,7 +456,7 @@ class PhaseRunnerTest < Minitest::Test
     fresh_values = lambda do
       Kquest::Orchestrator::GuardValues.new(
         conn: conn, quest: quest_row, phase: phase,
-        config: {engine: {}, tools: {}, process: {}, stop_rules: conn[:stop_rules].to_a},
+        config: {engine: {}, tools: {}, process: {}, stop_rules: Kquest::Routing::StopRules.rows},
         session_id: session_id, watcher: nil
       )
     end
@@ -465,7 +539,8 @@ class PhaseRunnerTest < Minitest::Test
               round_no: 1, state: "pending"
             )).first
     conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id, phase_id: phase.fetch(:id),
-                           mode: "interactive", driver: "operator", model: "test-provider")
+                           mode: "interactive", driver: "operator", model: "test-provider",
+                           purpose: "briefing")
   end
 
   def stub_executor(fake)
@@ -526,7 +601,12 @@ class PhaseRunnerTest < Minitest::Test
     _ = phase_id
   end
 
-  def test_never_started_rule_is_r1_only_and_agenda_gated
+  # The rule, re-cut by I51 (`briefing-pen`, Spec §S1.5/D4): the gate is the
+  # DERIVED state (`Queries::BriefingState#awaiting?`), and the release is
+  # Finalize — `agenda_staged` stops being the hand-off (it keeps its job in the
+  # transition table). The PHASE-SHAPE half of the rule is unchanged: only the
+  # unstarted decompose round-1 row is the briefing's phase.
+  def test_awaiting_briefing_rule_is_r1_only_and_finalize_gated
     r1_id = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "decompose",
                                  round_no: 1, state: "pending", started_at: nil)
     quest = quest_row
@@ -534,22 +614,36 @@ class PhaseRunnerTest < Minitest::Test
     # never-started decompose ROUND 2 is not the briefing's phase: runs on
     r2_id = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "decompose",
                                  round_no: 2, state: "pending", started_at: nil)
-    refute @runner.send(:never_started_briefing?, conn[:phases].where(id: r2_id).first, quest),
+    refute @runner.send(:awaiting_briefing?, conn[:phases].where(id: r2_id).first, quest),
            "round_no == 1 is the rule's own condition"
 
     # never-STARTED is the rule's other condition: a started pending r1 runs
     conn[:phases].where(id: r1_id).update(started_at: Time.now)
-    refute @runner.send(:never_started_briefing?, conn[:phases].where(id: r1_id).first, quest)
+    refute @runner.send(:awaiting_briefing?, conn[:phases].where(id: r1_id).first, quest)
 
-    # agenda staged flips the rule off (the autonomy hand-off)
+    # A STAGED AGENDA NO LONGER RELEASES THE BUILD: the quest still awaits.
     conn[:phases].where(id: r1_id).update(started_at: nil)
     OrchestratorFixtures.mint_source(conn, user_id: @user_id, quest_id: @quest_id,
                                      snapshot: "agenda bytes", role: "agenda")
-    refute @runner.send(:never_started_briefing?, conn[:phases].where(id: r1_id).first, quest)
+    assert @runner.send(:awaiting_briefing?, conn[:phases].where(id: r1_id).first, quest),
+           "agenda_staged stops being the hand-off — Finalize is (D4)"
 
-    # the rule ON: pending, started_at nil, no agenda
-    conn[:quest_sources].delete
-    assert @runner.send(:never_started_briefing?, conn[:phases].where(id: r1_id).first, quest)
+    # FINALIZE releases it: one accepted briefing session, no quests write.
+    session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
+                                        phase_id: r1_id, mode: "interactive", driver: "operator",
+                                        model: "test-provider", purpose: "briefing",
+                                        started_at: Sequel.lit("now()"))
+    # ONE transaction, like the door's: `now()` is the transaction's start, so
+    # the two stamps cannot invert (`ck_sessions_finalized`) — this file is
+    # non-transactional, where `now()` advances per statement.
+    conn.transaction do
+      conn[:sessions].where(id: session_id).update(ended_at: Sequel.lit("now()"))
+      conn[:sessions].where(id: session_id).update(finalized_at: Sequel.lit("now()"))
+    end
+    refute @runner.send(:awaiting_briefing?, conn[:phases].where(id: r1_id).first, quest),
+           "the terminus releases the pen — the build may start"
+    assert_equal quest.fetch(:state), conn[:quests].where(id: @quest_id).get(:state),
+                 "and no quests state was written to say so"
   end
 
   def test_sr02_web_call_counting_includes_agenda_stage_rows
@@ -596,7 +690,7 @@ class PhaseRunnerTest < Minitest::Test
     end
     values = Kquest::Orchestrator::GuardValues.new(
       conn: conn, quest: quest_row, phase: conn[:phases].where(id: phase_id).first,
-      config: {engine: {}, tools: {}, process: {}, stop_rules: conn[:stop_rules].to_a},
+      config: {engine: {}, tools: {}, process: {}, stop_rules: Kquest::Routing::StopRules.rows},
       session_id: nil, watcher: nil
     )
     assert_equal 1, values.value("phase_attempts"),

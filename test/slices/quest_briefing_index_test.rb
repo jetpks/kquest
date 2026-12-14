@@ -54,7 +54,7 @@ class QuestBriefingIndexTest < Minitest::Test
   def open_briefing_session
     Kquest::Ui::OperatorWrite.open_session!(
       conn, user: {id: @tenancy[:user_id], username: "op"},
-      quest: conn[:quests].where(id: @tenancy[:quest_id]).first
+      quest: conn[:quests].where(id: @tenancy[:quest_id]).first, purpose: "briefing"
     )
   end
 
@@ -84,8 +84,14 @@ class QuestBriefingIndexTest < Minitest::Test
                                      quest_id: @tenancy[:quest_id],
                                      snapshot: "agenda doc text", role: "agenda",
                                      title: "the agenda doc")
+    # I50 `proposal-unit`: the prop is the CHAPTERS' `intent || title` in
+    # position order — and the old carrier is PLANTED here with a different
+    # array to prove it is not read.
+    conn[:chapters].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                           position: 1, title: "what is the scope?", intent: "what is the scope?",
+                           state: "proposed", source: "propose")
     conn[:phases].where(id: phase_id).update(
-      result: Sequel.lit("?::jsonb", JSON.generate("topic_questions" => ["what is the scope?"]))
+      result: Sequel.lit("?::jsonb", JSON.generate("topic_questions" => ["a dead carrier's array"]))
     )
     _, _, body = briefing_get
     props = parse_json(body)["props"]
@@ -94,7 +100,8 @@ class QuestBriefingIndexTest < Minitest::Test
     assert_equal "the agenda doc", props["agenda"]["rows"].first["title"]
     assert_equal phase_id, props["binding_phase_id"]
     assert_equal "decompose(1/1)", props["binding_phase"]
-    assert_equal ["what is the scope?"], props["topic_questions"]
+    assert_equal ["what is the scope?"], props["topic_questions"],
+                 "the rows, including a PROPOSED one — never the planted carrier"
     assert_equal session_id, props["session"]["id"]
   end
 
@@ -239,14 +246,14 @@ class QuestBriefingIndexTest < Minitest::Test
   # The 2026-11-27 continuity law (the shakedown's "the whole conversation
   # disappeared"): a pause banks the operator session — reading does NOT
   # blank. The transcript renders EVERY operator session's blob, and the
-  # topic questions resolve session-independently from the newest phase
-  # result that carries them.
+  # topic questions resolve session-independently from the CHAPTERS (I50: the
+  # `phases.result` carrier is gone).
   def test_a_banked_sessions_conversation_and_questions_survive_the_pause
     session_id = open_briefing_session.fetch(:id)
     phase_id = conn[:sessions].where(id: session_id).first.fetch(:phase_id)
-    conn[:phases].where(id: phase_id).update(
-      result: Sequel.lit("?::jsonb", JSON.generate("topic_questions" => ["what is the scope?"]))
-    )
+    conn[:chapters].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                           position: 1, title: "what is the scope?", intent: "what is the scope?",
+                           state: "active", source: "propose")
     location = Kquest::BlobUploader.location_for(:transcript, session_id: session_id)
     sink = Kquest::Engine::TranscriptLedger::MemorySink.new
     [{type: "operator", body: "the first exchange"},
@@ -271,6 +278,47 @@ class QuestBriefingIndexTest < Minitest::Test
     assert_equal ["operator", "final"], lines.map { |l| l["kind"] },
                   "the banked conversation still renders"
     assert_equal ["what is the scope?"], props["topic_questions"],
-                  "recorded questions are durable — never session-gated"
+                  "the questions are ROWS — durable, and never session-gated"
   end
+  # ── I51 `briefing-pen`: the two ADDITIVE props (Spec §S5.2, D9) ────────
+
+  # The page becomes the pen's surface WITHOUT moving a landed prop: `skeleton`
+  # is the ONE outline payload (the same object the Report tab and the frontier
+  # panel mount), `terminus` is the briefing's derived state, and `session`
+  # gains `purpose` so the page can say which contract is live. `topic_questions`
+  # stays byte-identical — the page in THIS tree still reads it (surface retires
+  # its use), which is what makes the staging law hold.
+  def test_the_pen_props_are_additive_and_the_landed_ones_do_not_move
+    open_briefing_session
+    conn[:chapters].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                           position: 1, title: "the accepted chapter",
+                           intent: "what it asks", state: "active", source: "propose")
+    conn[:chapters].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
+                           position: 2, title: "the staged chapter",
+                           intent: "the staged question", state: "proposed", source: "propose")
+
+    _, _, body = briefing_get
+    props = parse_json(body)["props"]
+
+    skeleton = props["skeleton"]
+    assert_equal %w[quest_id cap sections more totals map label staged].sort,
+                 skeleton.keys.sort, "the ONE payload, with I51's one added key"
+    assert_equal @tenancy[:quest_id], skeleton["quest_id"]
+    assert_equal 1, skeleton["sections"].size, "only the accepted chapter is a section"
+    assert_equal 1, skeleton["staged"].size, "the staged row rides beside the document"
+    assert_equal "the staged chapter", skeleton["staged"].first["title"]
+
+    terminus = props["terminus"]
+    assert_equal false, terminus["finalized"]
+    assert_equal true, terminus["awaiting"]
+    assert_equal 1, terminus["staged"], "the count comes from the SAME read"
+    assert_equal 1, terminus["accepted"]
+    assert_equal true, terminus["can_finalize"], "one accepted chapter → Finalize is open"
+    assert_equal "briefing", props["session"]["purpose"],
+                 "the page can say WHICH contract is live"
+
+    assert_equal ["what it asks", "the staged question"], props["topic_questions"],
+                 "the landed prop is BYTE-IDENTICAL (intent || title, both rows, as I50 served it)"
+  end
+
 end

@@ -4,6 +4,7 @@ require_relative "../test_helper"
 require "fast/completions"
 require_relative "../support/pipeline_fixtures"
 require_relative "../support/mock_completions_server"
+require_relative "../support/identity_fixtures"
 
 # The SessionSupervisor — quest-scoped session lifecycle (I04 §5). FM-02's
 # supervisor leg / FM-16 / FM-19 / FM-21 / E-1W / E-PAUSE / E-CEIL land here.
@@ -12,7 +13,7 @@ class SessionSupervisorTest < Minitest::Test
   # session_supervisor — FM16 racing launches on separate connections (the loser's FK cannot see the winner's quest)
   non_transactional! "FM16 racing launches on separate connections (the loser's FK cannot see the winner's quest)"
 
-  HARNESS_FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/harness.md", __dir__)
+  HARNESS_FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/harness.md", __dir__)
 
   def self.frozen_refusal(section)
     text = File.read(HARNESS_FIXTURE)
@@ -39,7 +40,8 @@ class SessionSupervisorTest < Minitest::Test
 
   def launch(mode: "autonomous", driver: "orchestrator", model: "engine-test-model")
     @supervisor.launch(user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id,
-                       mode: mode, driver: driver, model: model)
+                       mode: mode, driver: driver, model: model,
+                       purpose: driver == "operator" ? "operator_write" : "phase")
   end
 
   # FM-16 / E-1W — a second launch against a held quest is refused LOUDLY,
@@ -68,7 +70,8 @@ class SessionSupervisorTest < Minitest::Test
           sup2 = Kquest::Engine::SessionSupervisor.new(conn: conn2)
           results << {winner: sup2.launch(user_id: @user_id, quest_id: @quest_id,
                                           phase_id: @phase_id, mode: "autonomous",
-                                          driver: "orchestrator", model: "engine-test-model")}
+                                          driver: "orchestrator", model: "engine-test-model",
+                                          purpose: "phase")}
         rescue Kquest::Engine::Error => e
           results << {refused: e.message[0, 60]}
         end
@@ -210,7 +213,7 @@ class SessionSupervisorTest < Minitest::Test
     Kquest::Engine::SessionSupervisor.registry_clear
 
     # a separate quest holds the operator launch (one writer PER QUEST)
-    quest2 = conn[:quests].insert(user_id: @user_id, topic: "second quest",
+    quest2 = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "second quest",
                                   web_call_budget: 1, token_budget: 1, spend_budget_usd: 1.0)
     phase2 = conn[:phases].insert(user_id: @user_id, quest_id: quest2, kind: "decompose")
     @quest_id = quest2
@@ -219,7 +222,8 @@ class SessionSupervisorTest < Minitest::Test
 
     error = assert_raises(Kquest::Engine::Error) do
       @supervisor.launch(user_id: @user_id, quest_id: quest2, phase_id: phase2,
-                         mode: "autonomous", driver: "banana", model: "m")
+                         mode: "autonomous", driver: "banana", model: "m",
+                         purpose: "phase")
     end
     assert_match(/not a launch mode/, error.message)
   end

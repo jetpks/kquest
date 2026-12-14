@@ -33,8 +33,13 @@ module Kquest
     # briefing branch owns the catch — the run_phase_attempt precedent).
     class BriefingExecutor
       # The briefing's registered surface (Spec Part 1.6 — four tools; the
-      # registration IS the restriction, I05 §8).
-      BRIEFING_SURFACE = %w[web_search web_fetch agenda_stage topic_questions].freeze
+      # registration IS the restriction, I05 §8). I50 `proposal-unit`: one
+      # out, one in, the same count — `topic_questions` (the batch array that
+      # made a chapter count whatever the run emitted) is deleted, and
+      # `propose` (one row at a time, staged for the operator to dispose of)
+      # takes its place. `dispose` and `edit` are added to NO agent surface:
+      # the agent proposes, the operator disposes (§S3.5).
+      BRIEFING_SURFACE = %w[web_search web_fetch agenda_stage propose].freeze
 
       # I06-RS A2: the surface is INJECTABLE, defaulting to the frozen
       # four-tool briefing registration (parameterize-in-place — ZERO
@@ -255,7 +260,7 @@ module Kquest
           tools: Kquest::Tools.config(@conn),
           process: process || {},
           model_config: model_config || {},
-          stop_rules: @conn[:stop_rules].order(:rule_id).to_a
+          stop_rules: Kquest::Routing::StopRules.rows # I68
         }
       end
     end

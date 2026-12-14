@@ -70,6 +70,9 @@ class DedupIdempotencyTest < Minitest::Test
     # the report rows FK onto quests/sessions — ToolRig's own teardown
     # deletes them before the sweep's quests/users deletes)
     conn[:report_citations].where(user_id: @user_id).delete
+    # I61 `section-drafts` (R7): this rig BINDS (its own non-transactional
+    # teardown), so its drafts must go before the report_versions delete.
+    conn[:section_drafts].where(user_id: @user_id).delete
     conn[:report_versions].where(user_id: @user_id).delete
     conn[:evidence_edges].where(user_id: @user_id).delete
     conn[:evidence].where(user_id: @user_id).delete
@@ -324,42 +327,45 @@ class DedupIdempotencyTest < Minitest::Test
 
   # ── (v) the racing report_bind re-bind ─────────────────────────────────
 
-  # Two fibers bind the SAME draft version through the real harness under
-  # one barrier: the deterministic binder produces the same ordinals from
-  # the same body + corpus, so the racing citation inserts degrade to
-  # idempotent-legal (the loser's DO NOTHING drops nothing real) and the
-  # end state is deterministic — the citation rows land exactly once and
-  # exactly one standing version. THREE deterministic interleavings exist,
-  # all timing-immune, all gated (the third is the supervisor-ruled
-  # amendment of 2026-11-30 — the I09 rig ruled only two):
-  #   · BOTH SUCCEED — the loser's body read predates the winner's bound-body
-  #     blob store: the loser's citation inserts ride the converted arbiter
-  #     (no-op on conflict), the standing flip updates the same row, and both
-  #     answers are the same bytes (the byte-identity here).
-  #   · THE LOSER REFUSES IN-BAND — the loser's body read POSTDATES the
-  #     winner's store (the test :store is in-process Memory, so the bound
-  #     body's footnote block — which embeds the sources' kb: urns — is
-  #     visible mid-race): the loser's hash scan fires BEFORE any binding
-  #     write (the scan's own law) and renders the frozen hash-transcription
-  #     refusal byte-identical, creating nothing. In-band, zero raw classes.
-  #   · THE LOSER RAISES OUT-OF-BAND — the loser's body read predates the
-  #     winner's store (the hash scan misses, world-1 shape) BUT the winner's
-  #     bind stamps the draft's `bound_at` BEFORE the loser's draft lookup
-  #     (`report_bind` filters `bound_at: nil` on the session's own drafts):
-  #     the loser finds no draft version to bind and raises
-  #     `ArgumentError: report_bind: no draft version to bind`, which
-  #     ToolHarness#invoke deliberately RE-RAISES (a dispatch-boundary defect
-  #     is terminal) — the rig captures it as a rig_error OUTSIDE the
-  #     harness's own outcome shape. RULED WORLD, not an escape: the message
-  #     is byte-pinned, the raise precedes every loser write (the loser
-  #     created nothing), and the end state satisfies the SAME law as the
-  #     other two worlds.
-  # All three worlds satisfy the same end-state law; the first store REQUIRES
-  # a successful bind, so at least one fiber succeeds in every interleaving.
+  # Two fibers bind the SAME PLACED deliverable through the real harness
+  # under one barrier (the judge probe B's shape — two `report_bind` in one
+  # tool batch): the binder is deterministic (same body + corpus = same
+  # ordinals), so exactly ONE bind can ever win, and the repaired racing law
+  # makes the loser's reading land IN BAND in every interleaving:
+  #   · the loser fully AFTER the winner — its (2) pre-lock read finds every
+  #     deliverable bound → the frozen NOTHING-TO-BIND;
+  #   · the loser interleaved PAST its pre-lock checks — its re-check INSIDE
+  #     `with_quest_allocation_lock` (the xact-scope advisory lock releases
+  #     only at the winner's commit) reads the winner's SETTLED state, with
+  #     NOTHING-TO-BIND checked BEFORE VERSION-STANDING (the ruling's
+  #     precedence) → the frozen NOTHING-TO-BIND again;
+  #   · a residual unique violation (both racers past the re-check — the
+  #     mint's quest_seq or the flip's one-standing index) maps ONLY to the
+  #     frozen VERSION-STANDING text — never a raw class reaches the reply
+  #     or the audit's `error_class`.
+  # The end-state law is unchanged and deterministic: one version, one
+  # standing pointer, the citation rows land exactly once, the section stays
+  # bound to the winner, and every refusal row carries its census class.
+  # (The I61 base-delta re-aim raced two UNPLACED stagings — nothing could
+  # bind, so the race proved nothing; this restores the race over REAL
+  # binds, the §G5 row's letter.)
   def test_racing_report_bind_rebind_is_idempotent_legal_never_raw
     conn[:phases].where(id: @session.fetch(:phase_id)).update(kind: "synthesis")
+    chapter = conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: 1,
+                                     title: "the dedup scope")
+    question = conn[:frontier_entries].insert(
+      user_id: @user_id, quest_id: @quest_id, need: "the dedup question",
+      uncertainty: 3, relevance: 3, state: "open",
+      spawned_by_phase_id: @session.fetch(:phase_id), chapter_id: chapter,
+      chapter_set_by: "model"
+    )
     body = "cites the first staged source[^1] and the second[^2]."
-    execute_tool(build_tool("report_draft"), section: "findings/one", body: body)
+    placed = execute_tool(build_tool("report_draft"), section: "1.1", deliverable: body)
+    assert_instance_of String, placed, "the placed draft stands (the race needs a REAL bind)"
+    # I65 §S2.5 §G6 re-aim: the bind's set is the ACCEPTED set only — the
+    # raced deliverable plants an ACCEPT first (a direct accepted_at plant,
+    # R6's write)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     mint_source(snapshot: "a", title: "First", added_at: Time.now - 60)
     mint_source(snapshot: "b", title: "Second", added_at: Time.now - 30)
 
@@ -378,72 +384,45 @@ class DedupIdempotencyTest < Minitest::Test
       barrier.wait
     end
 
-    # every captured outcome inspected — no escape, zero raw classes, and
-    # every outcome is one of the THREE deterministic worlds
-    successes = []
-    refusals = []
-    escapes = []
-    outcomes.each_with_index do |outcome, i|
-      case outcome
-      when String
-        assert_includes outcome, "citations=2",
-                        "the deterministic binder's set: #{outcome.inspect}"
-        successes << outcome
-      when Hash
-        if outcome.key?(:rig_error)
-          # The RULED THIRD WORLD (supervisor ruling 2026-11-30): the loser's
-          # draft lookup lost the bound_at race and the harness's
-          # ArgumentError arm re-raised. Ruled, never tolerated: the message
-          # is the exact raise (byte-pinned — anything else is a rig
-          # FINDING), and the raise carried no audit row (it left the
-          # harness's transaction before audit!) and wrote nothing.
-          assert_equal "ArgumentError: report_bind: no draft version to bind",
-                       outcome.fetch(:rig_error),
-                       "fiber #{i} escaped the harness with an UNRULED error: #{outcome.inspect}"
-          escapes << outcome
-        else
-          assert_equal [:error], outcome.keys,
-                       "fiber #{i} escaped the harness: #{outcome.inspect}"
-          assert_equal Kquest::Tools::Texts.refusal("report_bind", "hash-transcription"),
-                       outcome.fetch(:error),
-                       "the loser's in-band refusal is the frozen line, byte-identical"
-          refusals << outcome
-        end
-      else
-        flunk "fiber #{i} never completed: #{outcome.inspect}"
-      end
-    end
-    refute_empty successes, "the first store requires a successful bind — at least one lands"
-    assert_equal 2, successes.size + refusals.size + escapes.size, "every call completed"
-    assert_equal 1, successes.uniq.size, "the successes render identical bytes"
-    assert_operator escapes.size, :<=, 1,
-                   "at most one fiber can lose the bound_at race (the winner stamps it once)"
+    successes, refusals = outcomes.partition { |outcome| outcome.is_a?(String) }
+    assert_equal 1, successes.size,
+                 "exactly one bind wins: #{outcomes.inspect}"
+    assert_includes successes.first, "version 1 bound", "the winner bound the placed draft"
+    assert_equal 1, refusals.size, "exactly one call loses the race"
+    assert_equal [:error], refusals.first.keys,
+                 "the loser completed IN BAND (no rig_error, no raw escape)"
+    # I65 §S2.5 §G6 re-aim: the ACCEPTED row reads `accepted` even after the
+    # winner's marking (the reader's precedence), so the loser's fresh read
+    # finds the accepted set NON-empty — its in-band reading is the CURRENT
+    # standing's frozen VERSION-STANDING (nothing-to-bind stays what fires
+    # when nothing accepted stands at all)
+    assert_equal Kquest::Tools::Texts.refusal("report_bind", "version-standing",
+                                              version: "version 1"),
+                 refusals.first.fetch(:error),
+                 "the racing loser reads VERSION-STANDING — the current standing's frozen line, byte-identical"
 
-    # the citation rows are the deterministic set exactly once (ALL THREE
-    # worlds): citations exactly once, exactly one standing version, and the
-    # loser created nothing — one draft version total, two citation rows.
-    version = conn[:report_versions].where(quest_id: @quest_id).first
-    citations = conn[:report_citations].where(report_version_id: version.fetch(:id)).to_a
-    assert_equal [1, 2], citations.map { |c| c[:ordinal] }.sort, "each ordinal exactly once"
-    assert_equal 2, citations.size, "the loser created no citation row of its own"
+    # the end-state law: deterministic across every interleaving
     assert_equal 1, conn[:report_versions].where(quest_id: @quest_id).count,
-                 "the loser created no version row of its own"
+                 "exactly one version — the loser minted nothing"
     assert_equal 1, conn[:report_versions].where(quest_id: @quest_id, standing: true).count,
                  "exactly one standing version"
+    version = conn[:report_versions].where(quest_id: @quest_id).first
+    citations = conn[:report_citations].where(report_version_id: version.fetch(:id)).to_a
+    assert_equal [1, 2], citations.map { |c| c[:ordinal] }.sort, "citations exactly once"
+    assert_equal version.fetch(:id),
+                 conn[:section_drafts].where(quest_id: @quest_id,
+                                             section_question_id: question)
+                                       .first[:bound_version_id],
+               "the section stays bound to the winner"
 
-    # the audit census: one row per COMPLETED call, unique seq (the ledger's
-    # savepoint-retry owns the audit seq race — gaps legal), the ok count
-    # matching the success count in whichever world ran. The ruled third
-    # world's loser lands NO row: its ArgumentError re-raise left the
-    # harness's transaction before audit! (the dispatch-boundary arm).
     rows = audit_rows
-    assert_equal successes.size + refusals.size, rows.size,
-                 "exactly the in-harness calls audited (the ruled escape lands none)"
+    assert_equal 2, rows.size, "exactly the in-harness calls audited"
     assert_equal rows.size, rows.map { |r| r[:seq] }.uniq.size, "unique seq values (gaps legal)"
-    assert_equal successes.size, rows.count { |r| r[:ok] },
-                 "exactly the successful binds audited ok: #{rows.inspect}"
+    assert_equal 1, rows.count { |r| r[:ok] }, "the winner audited ok=true"
+    assert_equal "VERSION-STANDING",
+                 rows.reject { |r| r[:ok] }.first[:error_class],
+                 "the loser's audit row carries the census class, never a raw exception class (I65 §G6: version-standing)"
     refute_raw_outcomes(*outcomes)
-
     assert_audit_clean(rows)
   end
 
@@ -455,21 +434,43 @@ class DedupIdempotencyTest < Minitest::Test
   # OUT of the harness (the dispatch-boundary arm re-raises). The end state
   # is unchanged: citations exactly once, one standing version, the loser
   # created nothing, zero raw classes anywhere.
-  def test_report_bind_after_a_completed_bind_raises_the_ruled_third_world_loudly
+  # The completed bind's re-bind (I61 `section-drafts` R5 — the logged
+  # supersession of the 2026-11-30 ruled third world): with every placed
+  # deliverable bound, a further report_bind finds no unbound deliverable and
+  # reads the frozen NOTHING-TO-BIND refusal IN BAND — never a raise, never a
+  # raw class. The end state is unchanged: citations exactly once, one
+  # standing version, the loser created nothing.
+  def test_report_bind_after_a_completed_bind_reads_nothing_to_bind_in_band
     conn[:phases].where(id: @session.fetch(:phase_id)).update(kind: "synthesis")
+    # A REAL section places the deliverable (the rig's tenancy mints the
+    # outline rows the address needs).
+    chapter = conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: 1,
+                                     title: "the dedup scope")
+    question = conn[:frontier_entries].insert(
+      user_id: @user_id, quest_id: @quest_id, need: "the dedup question",
+      uncertainty: 3, relevance: 3, state: "open",
+      spawned_by_phase_id: @session.fetch(:phase_id), chapter_id: chapter,
+      chapter_set_by: "model"
+    )
     body = "cites the first staged source[^1] and the second[^2]."
-    execute_tool(build_tool("report_draft"), section: "findings/one", body: body)
+    execute_tool(build_tool("report_draft"), section: "1.1", deliverable: body)
+    # I65 §S2.5 §G6 re-aim: the accepted set is what binds — the deliverable
+    # plants an ACCEPT first; the accepted row reads `accepted` after the bind
+    # (the reader's precedence), so the re-bind's in-band reading is the
+    # CURRENT standing's frozen VERSION-STANDING (the supersession is the
+    # STALE arm's — I65 R6b)
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
     mint_source(snapshot: "a", title: "First", added_at: Time.now - 60)
     mint_source(snapshot: "b", title: "Second", added_at: Time.now - 30)
 
     answer = Sync { @harness.invoke(build_tool("report_bind"), audit_name: "report_bind") }
     assert_includes answer, "citations=2", "the winner bound"
 
-    error = assert_raises(ArgumentError) do
-      Sync { @harness.invoke(build_tool("report_bind"), audit_name: "report_bind") }
-    end
-    assert_equal "report_bind: no draft version to bind", error.message,
-                 "the ruled third world's raise, byte-pinned (the harness re-raises it)"
+    outcome = Sync { @harness.invoke(build_tool("report_bind"), audit_name: "report_bind") }
+    assert_equal Kquest::Tools::Texts.refusal("report_bind", "version-standing",
+                                              version: "version 1"),
+                 outcome.fetch(:error),
+                 "the re-bind reads VERSION-STANDING, byte-matched, IN BAND (R6's current arm)"
 
     # the SAME end-state law the racing amendment asserts
     version = conn[:report_versions].where(quest_id: @quest_id).first
@@ -479,12 +480,169 @@ class DedupIdempotencyTest < Minitest::Test
                  "the loser created nothing"
     assert_equal 1, conn[:report_versions].where(quest_id: @quest_id, standing: true).count,
                  "exactly one standing version"
+    assert_equal version.fetch(:id),
+                 conn[:section_drafts].where(quest_id: @quest_id,
+                                             section_question_id: question)
+                                       .first[:bound_version_id],
+               "the section stays bound to the winner"
 
     rows = audit_rows
-    assert_equal 1, rows.size, "the loser's raise lands no audit row (it left before audit!)"
+    assert_equal 2, rows.size, "the loser's refusal IS audited (in-band, ok=false)"
     assert_equal 1, rows.count { |r| r[:ok] }
+    assert_equal "VERSION-STANDING", rows.max_by { |r| r[:seq] }[:error_class]
     refute_raw_outcomes
     assert_audit_clean(rows)
+  end
+
+  # ── (v) the REVISE racing a BIND — finding M, the second HOLD's cause ──
+
+  # The judge probe M's race, DETERMINISTICALLY (24/24 at the unrepaired
+  # tip: `row rev=3 bound=true | state=bound | artifact=older`). The binder
+  # composes its deliverables from its FIRST reader read (before the
+  # allocation lock), so a `report_draft` revise that COMMITS between that
+  # compose and the binder's marking UPDATE must never be marked bound with
+  # the artifact carrying the OLDER text — D4's own law: the marking UPDATE
+  # carries the COMPOSED revision per row (`WHERE id = ? AND revision =
+  # <composed>`), the newer revision stays UNBOUND (`bound_version_id` NULL,
+  # the reader says `drafted`), the reply COUNTS what it marked and NAMES
+  # what it left unbound (a visible signal in a SUCCESS reply — never a
+  # refusal, never a new class), and a later bind carries the newer
+  # revision.
+  # The arbiter fiber holds the raced row's tuple lock (its OWN pooled
+  # connection — the test (ii) sibling's shape) until both racing fibers are
+  # up, so the interleaving is deterministic: the revise arrives at its
+  # UPDATE first, the bind's marking UPDATE queues behind it (PostgreSQL
+  # grants waiters in arrival order), the revise commits, and the marking
+  # re-evaluates the row under READ COMMITTED — 1.1 matches 0 rows, 1.2
+  # (untouched) matches 1. The sleep sequences ONLY the arbiter's release
+  # past both fibers' arrivals; every assertion reads the settled end state.
+  def test_a_revise_racing_a_bind_leaves_the_newer_revision_unbound_and_a_later_bind_carries_it
+    conn[:phases].where(id: @session.fetch(:phase_id)).update(kind: "synthesis")
+    chapter = conn[:chapters].insert(user_id: @user_id, quest_id: @quest_id, position: 1,
+                                     title: "the dedup scope")
+    head = conn[:frontier_entries].insert(
+      user_id: @user_id, quest_id: @quest_id, need: "the dedup question",
+      uncertainty: 3, relevance: 3, state: "open",
+      spawned_by_phase_id: @session.fetch(:phase_id), chapter_id: chapter,
+      chapter_set_by: "model"
+    )
+    raced = conn[:frontier_entries].insert(
+      user_id: @user_id, quest_id: @quest_id, need: "the raced question",
+      uncertainty: 3, relevance: 3, state: "open",
+      spawned_by_phase_id: @session.fetch(:phase_id),
+      parent_id: head, expansion_kind: "refinement",
+      expansion_set_by: "model", expansion_reason: "the chain's child"
+    )
+    settled = conn[:frontier_entries].insert(
+      user_id: @user_id, quest_id: @quest_id, need: "the settled question",
+      uncertainty: 3, relevance: 3, state: "open",
+      spawned_by_phase_id: @session.fetch(:phase_id), chapter_id: chapter,
+      chapter_set_by: "model"
+    )
+    composed = "the composed prose[^1]"
+    execute_tool(build_tool("report_draft"), section: "1.1", deliverable: composed)
+    execute_tool(build_tool("report_draft"), section: "1.2", deliverable: "the settled prose[^1]")
+    # I65 §S2.5 §G6 re-aim: BOTH rows plant an ACCEPT — the bind's compose
+    # reads the accepted set; the raced write below is the LOOP's own
+    # re-open+revise (a direct report_draft revise on an ACCEPTED row is
+    # refused — SECTION-ACCEPTED), performed by the arbiter INSIDE its
+    # tuple-lock transaction, R6's shape
+    conn[:section_drafts].where(quest_id: @quest_id).update(accepted_at: Time.now)
+    mint_source(snapshot: "a", title: "First", added_at: Time.now - 60)
+
+    outcomes = Array.new(2)
+    starts = Async::Queue.new
+    Sync do
+      # THE ARBITER: 1.1's row tuple lock held until the racing bind is
+      # running — I65 §G6 re-aim: the raced write is the LOOP's own
+      # re-open+revise (a direct report_draft revise on an ACCEPTED row is
+      # refused), performed INSIDE this tuple-lock transaction (still holding
+      # the tuple): the bind's marking queues at the row, the write commits
+      # first, and the marking re-evaluates the NEWER revision (arrival order,
+      # READ COMMITTED — the landed determinism, one widening later).
+      arbiter = Async do
+        conn.transaction do
+          conn[:section_drafts].where(quest_id: @quest_id, section_question_id: raced)
+                               .for_update.select(:id).all
+          starts.dequeue
+          sleep 0.5 # sequences the fixture's OWN release (never contention)
+          conn[:section_drafts].where(quest_id: @quest_id, section_question_id: raced)
+                               .update(accepted_at: nil, bound_version_id: nil,
+                                       revision: 2, deliverable: "the revised v2[^1]")
+        end
+        :released
+      end
+      barrier = Async::Barrier.new
+      barrier.async do
+        starts << true
+        outcomes[0] = begin
+          @harness.invoke(build_tool("report_bind"), audit_name: "report_bind")
+        rescue StandardError => e
+          {rig_error: "#{e.class}: #{e.message}"}
+        end
+      end
+      barrier.wait
+      arbiter.wait
+    end
+
+    bind_out = outcomes.compact.first
+    assert_instance_of String, bind_out,
+                       "the bind SUCCEEDED in band (a signal, never a block): #{bind_out.inspect}"
+    assert_equal "report_bind: version 1 bound — citations=1 ordinals dense footnote " \
+                 "block rendered standing=true — sections=1 bound of 3 in the outline; " \
+                 "unplaced drafts not bound: 0; 1 newer revision left unbound — " \
+                 "1.1 (rev 2): bind again to carry it", bind_out,
+                 "the count line states what it MARKED and names what it LEFT UNBOUND"
+
+    # the newer revision's row: UNBOUND at its newer revision (D4's law)
+    row = conn[:section_drafts].where(quest_id: @quest_id, section_question_id: raced).first
+    assert_equal 2, row[:revision], "the revise stands at its newer revision"
+    assert_nil row[:bound_version_id], "the newer revision stays UNBOUND"
+    # the untouched section IS bound to the minted version
+    version = conn[:report_versions].where(quest_id: @quest_id, standing: true).first
+    assert_equal version.fetch(:id),
+                 conn[:section_drafts].where(quest_id: @quest_id,
+                                             section_question_id: settled).first[:bound_version_id],
+                 "the rows whose revision still matches are marked"
+
+    # the bound artifact is EXACTLY what was composed — 1.1's older text,
+    # never the revise's newer text (never `bound=true` beside `artifact=older`)
+    artifact = Kquest::Pipeline::ReadReport.call(conn: conn, report_version_id: version.fetch(:id))
+    assert_includes artifact, composed
+    refute_includes artifact, "the revised v2[^1]"
+
+    # the reader lists the raced section `drafted` at the newer revision
+    reader = Kquest::Queries::SectionDrafts.new(conn: conn).call(quest_id: @quest_id,
+                                                                 user_id: @user_id)
+    assert_equal "drafted", reader[:sections].find { |c| c[:address] == "1.1" }[:state],
+                 "the left-unbound section reads drafted in the ONE reader"
+
+    # a LATER bind carries the newer revision (the standing pointer released
+    # first — D41's console flip door); the loop's re-accept freezes the
+    # revised row first (I65 §G6: a drafted section binds never — the revise
+    # is served by its verification round before the re-bind)
+    conn.transaction do
+      conn[:report_versions].where(quest_id: @quest_id, standing: true).update(standing: false)
+    end
+    conn[:section_drafts].where(quest_id: @quest_id, section_question_id: raced)
+                         .update(accepted_at: Time.now)
+    again = Sync { @harness.invoke(build_tool("report_bind"), audit_name: "report_bind") }
+    assert_instance_of String, again, "the later bind succeeded: #{again.inspect}"
+    assert_equal "report_bind: version 2 bound — citations=1 ordinals dense footnote " \
+                 "block rendered standing=true — sections=2 bound of 3 in the outline; " \
+                 "unplaced drafts not bound: 0", again
+    v2 = conn[:report_versions].where(quest_id: @quest_id, version_seq: 2).first
+    artifact2 = Kquest::Pipeline::ReadReport.call(conn: conn, report_version_id: v2.fetch(:id))
+    assert_includes artifact2, "the revised v2[^1]", "the later bind carries the NEWER text"
+    assert_includes artifact2, "the settled prose[^1]", "the accepted set re-composes complete (§S2.5)"
+    refute_includes artifact2, composed
+    assert_equal v2.fetch(:id),
+                 conn[:section_drafts].where(quest_id: @quest_id,
+                                             section_question_id: raced).first[:bound_version_id],
+                 "the newer revision is bound by the later bind"
+
+    refute_raw_outcomes(*outcomes, again)
+    assert_audit_clean(audit_rows)
   end
 
   private

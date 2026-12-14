@@ -29,7 +29,9 @@ conn = Kquest::App["db.gateway"].connection
 quest = conn[:quests].where(id: quest_id).first or abort "no such quest"
 user_row = conn[:users].where(id: quest[:user_id]).first or abort "no owner"
 user = {id: user_row[:id], username: user_row[:username]}
-session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest)
+# `operator_write`: a one-off steering write that then runs one completion per
+# adjacency (I51 `briefing-pen` — the door names the contract).
+session = Kquest::Ui::OperatorWrite.open_session!(conn, user: user, quest: quest, purpose: "operator_write")
 provider = conn[:llm_providers].first or abort "no llm_providers row"
 
 # The completion function: one chat step, text blocks joined, thinking dropped.
@@ -59,7 +61,7 @@ end
 
 proposer = Kquest::Queries::ChapterAdjacencyProposer.new(conn: conn, complete: complete)
 chapters = proposer.chapters(quest_id: quest[:id])
-abort "no active chapters — seed the skeleton first (script/seed_chapters_from_topic_questions.rb)" if chapters.empty?
+abort "no active chapters — propose the skeleton at the briefing first (the `propose` tool: the agent stages, the operator disposes)" if chapters.empty?
 
 puts "#{quest_id[0, 8]}  #{chapters.size} chapter(s), #{proposer.open_needs(quest_id: quest[:id]).size} open question(s)"
 proposer.on_chunk = ->(i, n, size) { puts "chunk #{i}/#{n} (#{size} needs)…" } if $stdout.tty?

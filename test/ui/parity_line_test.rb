@@ -7,7 +7,7 @@ require_relative "../support/orchestrator_fixtures"
 # formatter `Kquest::Tools::QuestStatus.line` — byte-equality against the
 # frozen canonical fixture is by construction, never by copy.
 class ParityLineTest < Minitest::Test
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/quest_status.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/quest_status.md", __dir__)
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
 

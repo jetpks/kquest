@@ -73,11 +73,27 @@ class QuestWorkerExitOrderTest < Minitest::Test
   end
 
   class ScriptedRunner
-    def initialize(verdicts)
+    MAX_TURNS = 2_000
+
+    def initialize(verdicts, events)
       @verdicts = verdicts
+      @events = events
     end
 
     def run_next(_quest_id)
+      # B1 — a base finding, fixed here by ruling R1 (test-only): the
+      # heartbeat is a CHILD task (quest_worker.rb) and only spins when the
+      # worker's task yields the reactor; the scripted verdicts never block,
+      # so under CPU load the first beat never landed and `beats >= 1` held
+      # only when a query happened to block. Yield the reactor until the
+      # beat is LOGGED — resume on the next reactor turn — and fail LOUDLY
+      # past the bound (never a timing guess).
+      turns = 0
+      until @events.include?(:heartbeat)
+        raise Minitest::Assertion, "the heartbeat never spun (#{turns} reactor turns — the order check's precondition is dead)" if (turns += 1) > MAX_TURNS
+
+        Fiber.scheduler.yield
+      end
       v = @verdicts.shift
       raise Minitest::Assertion, "the scripted verdicts ran dry (a LOOP ran away)" if v.nil?
 
@@ -102,7 +118,7 @@ class QuestWorkerExitOrderTest < Minitest::Test
                                     round_no: 3, state: "complete", started_at: Time.now,
                                     ended_at: Time.now)
     OrchestratorFixtures.open_operator_session(conn, user_id: @user_id, quest_id: quest_id,
-                                               phase_id: phase_id)
+                                               phase_id: phase_id, purpose: "repair")
   end
 
   def real_registry(quest_id)
@@ -132,7 +148,7 @@ class QuestWorkerExitOrderTest < Minitest::Test
     open_session(quest_id)
 
     Sync do
-      assert_equal :not_active, worker(quest_id, ScriptedRunner.new(%i[repair_ran not_active])).run
+      assert_equal :not_active, worker(quest_id, ScriptedRunner.new(%i[repair_ran not_active], @events)).run
       assert_operator beats, :>=, 1, "the heartbeat spun during the run (the no-op sleeper)"
       after = @events.drop_while { |e| e != :unregister }
       refute_includes after, :heartbeat, "a heartbeat landed AFTER the unregister began — the D6b resurrection"
@@ -151,7 +167,7 @@ class QuestWorkerExitOrderTest < Minitest::Test
       open_session(quest_id) if verdict == :not_active
 
       Sync do
-        runner = ScriptedRunner.new(%i[repair_ran] + [verdict])
+        runner = ScriptedRunner.new(%i[repair_ran] + [verdict], @events)
         assert_equal verdict, worker(quest_id, runner).run
         after = @events.drop_while { |e| e != :unregister }
         refute_includes after, :heartbeat, "#{verdict}: a heartbeat landed after the unregister began"

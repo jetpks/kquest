@@ -10,11 +10,13 @@ module Kquest
     # `v_explore_queue` (PhaseRunner::GuardValues) and the `explore` prompt's
     # EXPLORE QUEUE listing both read it here — never re-derived.
     #
-    #   owed = an OPEN need FILED BESIDE A CHAPTER (`chapter_id IS NOT NULL`
-    #   — the reader's hinge judgment, the SettleQueue needs bound: the
-    #   question was judged to hang on a chapter's answer) that no session
-    #   ever WORKED — SurveyQueue's ONE "untouched" predicate (ruling (f)),
-    #   never a second definition.
+    #   owed = an OPEN need whose BRANCH IS FILED (`v_question.root_chapter_id
+    #   IS NOT NULL` — the reader's hinge judgment, the SettleQueue needs
+    #   bound: the question was judged to hang on a chapter's answer, and a
+    #   DESCENT inherits its root's chapter, derived by the walk, never
+    #   copied — I48 `question-tree`) that no session ever WORKED —
+    #   SurveyQueue's ONE "untouched" predicate (ruling (f)), never a second
+    #   definition.
     #
     #   A filed-beside-chapter need a session already touched is the MAP,
     #   not owed (the next work on it is settle's); an unfiled need is the
@@ -30,7 +32,7 @@ module Kquest
       end
 
       def entries(quest_id:)
-        @survey_queue.entries(quest_id:).exclude(Sequel[:frontier_entries][:chapter_id] => nil)
+        @survey_queue.entries(quest_id:).exclude(Sequel[:v_question][:root_chapter_id] => nil)
       end
 
       # The guard's number.

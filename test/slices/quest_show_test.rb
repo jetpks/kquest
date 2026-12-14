@@ -2,6 +2,7 @@
 
 require_relative "../actions/action_test_helper"
 require_relative "../support/orchestrator_fixtures"
+require_relative "../support/identity_fixtures"
 require "json"
 
 # GET /quests/:quest_id — the quest view (I16 Part 1): the parity block
@@ -122,7 +123,7 @@ class QuestShowTest < Minitest::Test
                                          github_uid: SecureRandom.uuid,
                                          username: "u#{SecureRandom.hex(6)}",
                                          name: "Other", created_at: Time.now)
-    other_quest = conn[:quests].insert(user_id: @other_user_id, topic: "not yours",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @other_user_id, topic: "not yours",
                                        web_call_budget: 1, token_budget: 1, spend_budget_usd: 1)
     status, headers, body = inertia_get("/quests/#{other_quest}")
     assert_equal 404, status

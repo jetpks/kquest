@@ -21,6 +21,12 @@ module Kquest
     # the worker the raise is caught by the existing boot/periodic
     # rescue-and-Console.logger.error pattern (loud in the log, the worker
     # stays up; the fetch path is where the raise reaches a human directly).
+    #
+    # SET-BASED TRIAGE: each duty's "which sources need work" is ONE
+    # statement over the memberships (correlated EXISTS / NOT EXISTS over
+    # chunks and embed_jobs); the duty's per-source work is proportional to
+    # the survivors, never to the corpus. The pass is a fixed handful of
+    # statements whether the corpus holds 10 sources or 10,000.
     class Backfill
       # The re-push staleness window: far above normal dequeue latency. A
       # `pending` row older than this was never dequeued (its enqueue push
@@ -36,7 +42,7 @@ module Kquest
 
       attr_reader :conn
 
-      # → {minted: [job_id…], repushed: [job_id…]}
+      # → {minted: [job_id…], embedded: [job_id…], repushed: [job_id…]}
       def sweep
         strategy_id = Enqueue.default_strategy_id(conn)
         {minted: mint_unchunked_sources(strategy_id),
@@ -55,15 +61,15 @@ module Kquest
       # a later pass picks the source up once a session exists — a
       # skipped-inert source is not a silent skip of work, it is a
       # not-yet-reachable target).
+      #
+      # The (a)/(b)/(c) triage is ONE query (`members_needing_chunk_jobs`):
+      # the duty's per-source work is proportional to the SURVIVORS (steady
+      # state: none), never to the corpus. The 2026-12-07 dev log had the
+      # per-source shape at 1,787 memberships × 3 statements every 60 s —
+      # 88% of every statement the app issued; this is the fix of that law.
       def mint_unchunked_sources(strategy_id)
         minted = []
-        each_source_earliest_membership do |source_id, user_id, quest_id|
-          next unless conn[:chunks].where(source_id: source_id, strategy_id: strategy_id).empty?
-          next if conn[:embed_jobs]
-                  .where(kind: "chunk", source_id: source_id, strategy_id: strategy_id)
-                  .where(Sequel[:state] =~ %w[pending running])
-                  .first
-
+        members_needing_chunk_jobs(strategy_id).each do |source_id, user_id, quest_id|
           phase_id = latest_sessioned_phase(quest_id)
           next unless phase_id
 
@@ -105,16 +111,10 @@ module Kquest
           return []
         end
 
+        # Same triage law as the mint duty: ONE query over the memberships
+        # (`members_needing_embed_jobs`), per-source work for survivors only.
         embedded = []
-        each_source_earliest_membership do |source_id, user_id, quest_id|
-          next if conn[:chunks].where(source_id: source_id, strategy_id: strategy_id).empty?
-
-          next if conn[:embed_jobs]
-            .where(kind: "embed", target_kind: "chunk", source_id: source_id,
-                   strategy_id: strategy_id, model_id: model_id)
-            .where(Sequel[:state] =~ %w[pending running complete])
-            .first
-
+        members_needing_embed_jobs(strategy_id, model_id).each do |source_id, user_id, quest_id|
           phase_id = latest_sessioned_phase(quest_id)
           next unless phase_id
 
@@ -138,25 +138,60 @@ module Kquest
 
       # Every (user, source) pair with a quest membership, resolved to its
       # EARLIEST membership: ordered by (source, added_at, quest_id), the
-      # first occurrence per source IS the earliest.
-      def each_source_earliest_membership
-        seen = {}
+      # first occurrence per source IS the earliest — DISTINCT ON (source_id)
+      # says exactly that in the database. The (user, source) pair key of
+      # the old Ruby-side dedupe collapses to the source: a source belongs to
+      # ONE user (fk_quest_sources_source over sources(id, user_id)).
+      def earliest_memberships
+        qs = Sequel[:quest_sources]
+        s = Sequel[:sources]
         conn[:quest_sources]
-          .join(:sources,
-                Sequel[:sources][:id] => Sequel[:quest_sources][:source_id],
-                Sequel[:sources][:user_id] => Sequel[:quest_sources][:user_id])
-          .order(Sequel[:quest_sources][:source_id],
-                 Sequel[:quest_sources][:added_at], Sequel[:quest_sources][:quest_id])
-          .select(Sequel[:quest_sources][:source_id], Sequel[:sources][:user_id],
-                  Sequel[:quest_sources][:quest_id])
-          .each do |row|
-            key = [row.fetch(:user_id), row.fetch(:source_id)]
-            next if seen[key]
+          .join(:sources, s[:id] => qs[:source_id], s[:user_id] => qs[:user_id])
+          .order(qs[:source_id], qs[:added_at], qs[:quest_id])
+          .select(qs[:source_id], s[:user_id], qs[:quest_id])
+          .distinct(qs[:source_id])
+      end
 
-            seen[key] = true
-            yield row.fetch(:source_id), row.fetch(:user_id), row.fetch(:quest_id)
-          end
-        nil
+      # The mint duty's triage in ONE statement: the earliest memberships
+      # (aliased `m`) with NO chunk row under the strategy and NO
+      # pending/running chunk job for (source, strategy). Both exclusions are
+      # correlated NOT EXISTS — the chunks probe rides
+      # uq_chunks_source_strategy_ordinal index-only; the statement returns
+      # the SURVIVORS only (steady state: zero rows), so the duty's loop is
+      # sized by the work, not by the corpus. Yielded in source_id order.
+      def members_needing_chunk_jobs(strategy_id)
+        m = Sequel[:m]
+        c = Sequel[:chunks]
+        j = Sequel[:embed_jobs]
+        conn.from(earliest_memberships.as(:m))
+          .where(~conn[:chunks].where { (c[:source_id] =~ m[:source_id]) & (c[:strategy_id] =~ strategy_id) }.exists)
+          .where(~conn[:embed_jobs].where do
+            (j[:kind] =~ "chunk") & (j[:source_id] =~ m[:source_id]) &
+              (j[:strategy_id] =~ strategy_id) & (j[:state] =~ %w[pending running])
+          end.exists)
+          .select(m[:source_id], m[:user_id], m[:quest_id])
+          .order(m[:source_id])
+          .map { |row| [row.fetch(:source_id), row.fetch(:user_id), row.fetch(:quest_id)] }
+      end
+
+      # The embed-heal duty's triage in ONE statement: the earliest
+      # memberships WITH a chunk row under the strategy and NO
+      # pending/running/complete embed job for (model, strategy, source).
+      # Same shape as the mint duty's; survivors only, source_id order.
+      def members_needing_embed_jobs(strategy_id, model_id)
+        m = Sequel[:m]
+        c = Sequel[:chunks]
+        j = Sequel[:embed_jobs]
+        conn.from(earliest_memberships.as(:m))
+          .where(conn[:chunks].where { (c[:source_id] =~ m[:source_id]) & (c[:strategy_id] =~ strategy_id) }.exists)
+          .where(~conn[:embed_jobs].where do
+            (j[:kind] =~ "embed") & (j[:target_kind] =~ "chunk") & (j[:source_id] =~ m[:source_id]) &
+              (j[:strategy_id] =~ strategy_id) & (j[:model_id] =~ model_id) &
+              (j[:state] =~ %w[pending running complete])
+          end.exists)
+          .select(m[:source_id], m[:user_id], m[:quest_id])
+          .order(m[:source_id])
+          .map { |row| [row.fetch(:source_id), row.fetch(:user_id), row.fetch(:quest_id)] }
       end
 
       # The quest's LATEST sessioned phase (the quest's latest session by

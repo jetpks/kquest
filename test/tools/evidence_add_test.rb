@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 
 # evidence_add — evidence byte-range citation + the fused claims (the
 # fixture IS the acceptance test; every refusal class a named byte-match
@@ -12,7 +13,7 @@ class EvidenceAddTest < Minitest::Test
 
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/evidence_add.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/evidence_add.md", __dir__)
 
   def setup
     mint
@@ -196,7 +197,7 @@ class EvidenceAddTest < Minitest::Test
     # a SECOND quest of the SAME user (the receipt FKs pin the user to both
     # the quest and the source — the guard's scoping is the quest, not the
     # user): its receipts never cover this quest's citations
-    other_quest = conn[:quests].insert(user_id: @user_id, topic: "another fixture quest",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "another fixture quest",
                                        web_call_budget: 1, token_budget: 1, spend_budget_usd: 1.0)
     other_phase = conn[:phases].insert(user_id: @user_id, quest_id: other_quest, kind: "decompose")
     other_session = PipelineFixtures.mint_session(conn, user_id: @user_id, quest_id: other_quest,
@@ -335,4 +336,38 @@ class EvidenceAddTest < Minitest::Test
     assert_raises(KeyError) { Kquest::Tools::Texts.refusal("evidence_add", "unknown-field") }
     assert_raises(KeyError) { Kquest::Tools::Texts.refusal("evidence_add", "span-beyond-snapshot") }
   end
+
+  # ── I61 `section-drafts` (AC5): the container cannot mint claims ───────
+
+  # Every recognised container spelling refuses with the ONE frozen text,
+  # BEFORE the source lookup and before any write — no claim, no evidence,
+  # no edge (R9/D13: one predicate in the one place src is parsed).
+  def test_a_container_reference_refuses_container_not_evidence_before_any_write
+    {
+      "working:1.1" => "working:1.1",
+      "Container: 2.1" => "Container: 2.1",
+      "section_drafts/2.1/working" => "section_drafts/2.1/working",
+      "WORKING" => "WORKING"
+    }.each do |src, ref|
+      assert_refusal("evidence_add", "container-not-evidence", slots: {ref: ref}) do
+        execute_tool(build_tool("evidence_add"), src: src,
+                     byte_start: 0, byte_end: 12, reading: "a reading",
+                     supports_new: [{"text" => @claims_text}])
+      end
+    end
+    assert_empty conn[:evidence].where(quest_id: @quest_id), "no evidence behind the refusals"
+    assert_empty conn[:claims].where(quest_id: @quest_id), "no claim (the container cannot mint)"
+    assert_empty conn[:evidence_edges].where(quest_id: @quest_id), "no edge"
+  end
+
+  # The reads keep their landed class: the container is diagnosed as an
+  # unknown SOURCE there, never as a container (R9 — one door refuses, the
+  # reads keep UNKNOWN-SOURCE).
+  def test_source_read_keeps_unknown_source_for_a_container_reference
+    assert_refusal("source_read", "unknown-source", slots: {src: "working:1.1"}) do
+      execute_tool(build_tool("source_read"), src: "working:1.1", offset: 0, limit: 10)
+    end
+  end
 end
+
+Minitest.after_run { puts "CONTAINER_NOT_EVIDENCE_OK" }

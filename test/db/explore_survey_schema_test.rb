@@ -5,20 +5,19 @@ require_relative "../support/orchestrator_fixtures"
 
 # The I21 `explore-survey` schema proofs (quest restructure stage 2, ENTRY 4
 # — I01 DR-26): the LIVE database carries the two budget-terminated kinds
-# (`explore`, `survey` — ten kinds, `mining` still refused) and their three
-# `phase_transitions` legs (the new rows' legs and labels admitted, unknown
-# legs/labels refused), and the three-valued filed note: `frontier_entries`
+# (`explore`, `survey`) and the three-valued filed note: `frontier_entries`
 # admits the two VERDICT closures (`undetermined`, `not-checkable`) beside
 # the three mechanism closures, carries `closure_note`, and its biconditional
 # CHECK requires a non-blank note for exactly the two verdict closures (a
-# blank note is no note; a mechanism closure carries none). The migration's
-# honest down is proven against the migration FILE's own SQL, executed
-# inside a rolled-back transaction — never a copy. The corroborate_schema_test
-# chassis: OrchestratorFixtures tenancy, direct inserts, NO ToolRig. All
-# keyless (the inserted transition rows are config data — deleted in
-# teardown, the seeds re-heal).
+# blank note is no note; a mechanism closure carries none). The three
+# the transition legs and their labels are RETIRED as schema by I68
+# `router-cutover` — the legs are `Kquest::Routing::RULES`, the vocabularies
+# `Kquest::Routing::Vocabulary` — code, proven in this file's legs test. The
+# migration's honest down is proven against the migration FILE's own SQL,
+# executed inside a rolled-back transaction — never a copy. The
+# corroborate_schema_test chassis: OrchestratorFixtures tenancy, direct
+# inserts, NO ToolRig.
 class ExploreSurveySchemaTest < Minitest::Test
-  TRANSITION_EVIDENCE = "I21 explore_survey_schema_test-minted config data"
   MIGRATION = "20261203100000_add_explore_survey_kinds_and_file_note_closures.rb"
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
@@ -30,27 +29,11 @@ class ExploreSurveySchemaTest < Minitest::Test
   end
 
   def teardown
-    conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).delete
     OrchestratorFixtures.cleanup(conn, user_id: @user_id)
   end
 
-  def insert_transition(from:, event:, guard:, to:, exit_kind:)
-    @ordinal ||= 9201
-    conn[:phase_transitions].insert(
-      ordinal: (@ordinal += 1),
-      from_phase: from, event: event, guard: guard, to_phase: to,
-      phase_kind_exit: exit_kind, evidence: TRANSITION_EVIDENCE
-    )
-  end
-
   # I01 DR-34 and I30 (I01 DR-32) run FIRST in every down case that completes
-  # — the real rollback order (newest first): DR-34's down removes its own four
-  # seeded rows and restores the 24-label exit list, then I30's down removes
-  # its seven seeded rows and restores the I21-era CHECKs, so the I21 down's
-  # narrowed CHECKs can be re-added on a SEEDED database exactly as this test
-  # always has.
-  MIGRATION_DR34 = "20261206090000_add_survey_build_and_explore_build_exits.rb"
-  MIGRATION_I30 = "20261205140000_add_remediate_phase_kind.rb"
+  # — the real rollback order (newest first) — see the down tests below.
 
   def migration_sql(block, migration = MIGRATION)
     text = File.read(File.join(__dir__, "..", "..", "config", "db", "migrate", migration))
@@ -91,42 +74,77 @@ class ExploreSurveySchemaTest < Minitest::Test
 
   def test_the_two_kinds_are_admitted_and_the_catalog_has_eleven_kinds
     %w[explore survey].each { |k| refute_nil phase(k) }
-    assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { phase("mining") } }
-    kinds = constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten
-    assert_equal %w[decompose frontier-build descent synthesis verification descent-drain settle corroborate
-                    explore survey remediate], kinds, "I30 (I01 DR-32) added remediate last"
+    # I68 `router-cutover`: the CHECK is dropped — the kind vocabulary is CODE
+    # (`Kquest::Routing::Vocabulary::PHASE_KINDS`): the two kinds are admitted,
+    # `mining` still is not, eleven kinds in the landed order.
+    assert_includes(Kquest::Routing::Vocabulary::PHASE_KINDS, "explore")
+    assert_includes(Kquest::Routing::Vocabulary::PHASE_KINDS, "survey")
+    refute_includes(Kquest::Routing::Vocabulary::PHASE_KINDS, "mining")
+    assert_equal(
+      %w[decompose frontier-build descent synthesis verification descent-drain settle corroborate
+         explore survey remediate], Kquest::Routing::Vocabulary::PHASE_KINDS,
+      "I30 (I01 DR-32) added remediate last"
+    )
   end
 
-  def test_the_transition_checks_admit_the_new_legs_and_refuse_unknown_ones
-    insert_transition(from: "explore", event: "budget_exhausted", guard: "none", to: "quest-done",
-                      exit_kind: "budget-done")
-    insert_transition(from: "survey", event: "phase_complete", guard: "v_survey_queue > 0", to: "survey",
-                      exit_kind: "survey-repeat")
-    insert_transition(from: "explore", event: "phase_complete", guard: "v_explore_queue > 0", to: "explore",
-                      exit_kind: "explore-repeat")
-    insert_transition(from: "briefing-init", event: "phase_complete", guard: "none", to: "explore",
-                      exit_kind: "autonomy-handoff")
-    insert_transition(from: "decompose", event: "phase_complete", guard: "none", to: "survey",
-                      exit_kind: "autonomy-handoff")
-    assert_raises(Sequel::CheckConstraintViolation) do
-      conn.transaction do
-        insert_transition(from: "explore", event: "phase_complete", guard: "none", to: "gather",
-                          exit_kind: "explore-repeat")
-      end
+  # The retired transition CHECK's I21 legs survive as RULES (I68: the routing
+  # law is code) — the briefing-init→explore hand-off and the explore/survey
+  # repeat legs, each a landed rule's from/event/to/exit inside the
+  # vocabularies; and the labels the retired exit CHECK admitted but no landed
+  # rule carries any more stay in `EXIT_LABELS` (its superset law).
+  def test_the_i21_legs_survive_as_rules_inside_the_vocabulary
+    legs = [
+      [23, "briefing-init", "phase_complete", "explore", "autonomy-handoff"],
+      [25, "explore", "phase_complete", "explore", "explore-repeat"],
+      [35, "survey", "phase_complete", "survey", "survey-repeat"]
+    ]
+    legs.each do |ordinal, from, event, to, exit|
+      rule = Kquest::Routing::RULES.find { |r| r.ordinal == ordinal }
+      assert_equal([from, event, to, exit], [rule.from, rule.event, rule.to, rule.exit],
+                   "I21's leg #{from} → #{to} survives as rule #{ordinal}")
+      assert_includes(Kquest::Routing::Vocabulary::FROM_PHASES, rule.from)
+      assert_includes(Kquest::Routing::Vocabulary::TARGETS, rule.to)
+      assert_includes(Kquest::Routing::Vocabulary::EXIT_LABELS, rule.exit)
     end
-    assert_raises(Sequel::CheckConstraintViolation) do
-      conn.transaction do
-        insert_transition(from: "explore", event: "phase_complete", guard: "none", to: "explore",
-                          exit_kind: "budget-finished")
-      end
+    %w[budget-done explore-build survey-build].each do |label|
+      assert_includes(Kquest::Routing::Vocabulary::EXIT_LABELS, label,
+                      "#{label} stays in the vocabulary (its superset law)")
     end
-    assert_raises(Sequel::CheckConstraintViolation) do
-      conn.transaction do
-        insert_transition(from: "forage", event: "phase_complete", guard: "none", to: "explore",
-                          exit_kind: "autonomy-handoff")
-      end
+  end
+
+  # The I21 kinds ride the WORK-phase wildcards (the sweep's budget and
+  # phase-cap routes cover them), the two retired mint rows' replacements
+  # route to synthesis (the drained explore/survey bands owe the report),
+  # the retired mint labels name NO live rule (the vocabulary keeps them as
+  # a superset — nothing routes through them), and the two map-building
+  # kinds' cap checkpoint pauses stand (I01 DR-34).
+  def test_the_i21_kinds_ride_the_wildcards_and_the_retired_mint_labels_name_no_rule
+    %w[explore survey].each do |kind|
+      assert_includes(Kquest::Routing::WILDCARDS.fetch("any-phase"), kind,
+                      "#{kind} rides the any-phase wildcard")
+      assert_includes(Kquest::Routing::WILDCARDS.fetch("any-work-phase"), kind,
+                      "#{kind} is a work phase — the sweep's work-phase routes cover it")
+      assert_includes(Kquest::Routing::Vocabulary::FROM_PHASES, kind,
+                      "#{kind} is a from-phase (the retired CHECK's list)")
     end
-    assert_equal 5, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count
+    [31, 41].each do |ordinal|
+      rule = Kquest::Routing::RULES.find { |r| r.ordinal == ordinal }
+      assert_equal("queue-drained-exit", rule.exit,
+                   "rule #{ordinal}: the drained band's terminus (the mint row is retired)")
+      assert_equal("synthesis", rule.to, "rule #{ordinal}: the report is owed")
+    end
+    assert_empty(
+      Kquest::Routing::RULES.select { |r| %w[budget-done explore-build survey-build].include?(r.exit) },
+      "the three retired mint labels name no live rule — the superset keeps them, nothing routes"
+    )
+    [33, 43].each do |ordinal|
+      rule = Kquest::Routing::RULES.find { |r| r.ordinal == ordinal }
+      assert_equal("paused", rule.to, "rule #{ordinal}: the map-building cap pauses")
+      assert_equal("pause-and-present", rule.exit, "rule #{ordinal}: pause and present")
+    end
+    assert_equal(%w[explore survey],
+                 [33, 43].map { |o| Kquest::Routing::RULES.find { |r| r.ordinal == o }.from },
+                 "the cap checkpoint rows cover the two map-building kinds (I01 DR-34)")
   end
 
   # ── the filed note: the two verdict closures carry it, the mechanism
@@ -160,16 +178,25 @@ class ExploreSurveySchemaTest < Minitest::Test
                  "every refused close left the entry untouched"
   end
 
-  def test_a_mechanism_closure_with_a_note_is_refused_and_without_one_admitted
+  # FLIPPED by I60 `first-try-tools` (ruling (a) — a mechanism closure MAY
+  # carry an optional note; a BLANK note stays unrepresentable, and a
+  # verdict still requires its non-blank one).
+  def test_a_mechanism_closure_with_a_note_is_admitted_and_a_blank_one_refused
     spawned = phase("decompose")
     claim_id = claim
     %w[fetch internal refusal].each do |type|
       entry = open_need(spawned_by: spawned, claim_id: claim_id)
+      conn.transaction { close(entry_id: entry, type: type, note: "a note a mechanism closure may now carry") }
+      assert_equal "a note a mechanism closure may now carry",
+                   conn[:frontier_entries].where(id: entry).first[:closure_note],
+                   "the note is stored on the mechanism closure (ruling a)"
+      entry = open_need(spawned_by: spawned, claim_id: claim_id)
       assert_raises(Sequel::CheckConstraintViolation) do
-        conn.transaction { close(entry_id: entry, type: type, note: "a note a mechanism closure may not carry") }
+        conn.transaction { close(entry_id: entry, type: type, note: "   ") }
       end
       close(entry_id: entry, type: type)
-      assert_nil conn[:frontier_entries].where(id: entry).first[:closure_note]
+      assert_nil conn[:frontier_entries].where(id: entry).first[:closure_note],
+                 "a blank note stores none (the blank-but-non-null shape stays unrepresentable)"
     end
     entry = open_need(spawned_by: spawned, claim_id: claim_id)
     assert_raises(Sequel::CheckConstraintViolation) { conn.transaction { close(entry_id: entry, type: "probably") } }
@@ -210,9 +237,9 @@ class ExploreSurveySchemaTest < Minitest::Test
     assert_includes dump, "closure_note ~ '\\S'::text"
     assert_includes dump, "closure_note text,"
     assert_includes dump, "'undetermined'::text, 'not-checkable'::text"
-    assert_includes dump, "'corroborate'::text, 'explore'::text, 'survey'::text, 'remediate'::text]))",
-                    "I30 (I01 DR-32) appended the eleventh kind after survey"
-    assert_includes dump, "'explore-repeat'::text, 'survey-repeat'::text, 'budget-done'::text"
+    # the retired `ck_phases_kind`/exit-CHECK fragments are NOT asserted —
+    # the kind/leg vocabulary is `Kquest::Routing::Vocabulary` now (the legs
+    # test above), never the dump's bytes
   end
 
   def test_the_down_refuses_to_delete_an_explore_or_survey_phase
@@ -240,60 +267,5 @@ class ExploreSurveySchemaTest < Minitest::Test
 
     assert_equal "not-checkable", conn[:frontier_entries].where(id: entry).first[:closure_type],
                  "rolled back — the note was never pruned"
-  end
-
-  def test_the_down_removes_exactly_the_eight_seeded_rows_and_keeps_the_rest
-    seeded = conn[:phase_transitions].where(Sequel.like(:evidence, "%design-law (I01/DR-26)%")).count
-    assert_equal 8, seeded, "the eight I21 seed rows carry the DR-26 citation"
-
-    conn.transaction do
-      conn.run(migration_sql(:down, MIGRATION_DR34)) # DR-34 first — 62 → 58
-      conn.run(migration_sql(:down, MIGRATION_I30)) # then I30 — 58 → 51
-      conn.run(migration_sql(:down))
-      remaining = conn[:phase_transitions].to_a
-      # 62 − 4 (I01 DR-34's down, run first) − 7 (I30's down) − 8 = 43: the 39
-      # base rows + the I01 DR-29 report-mode repeat row + the two I01 DR-31
-      # coverage repeat rows + ENTRY 4b's build budget-pause row, which are
-      # not this migration's and survive its down.
-      assert_equal 43, remaining.size, "the eight seeded I21 rows removed; every other row remains"
-      assert remaining.none? { |r| r[:from_phase] == "explore" || r[:to_phase] == "survey" }
-      raise Sequel::Rollback
-    end
-    assert_equal 62, conn[:phase_transitions].count,
-                 "rolled back — the table is whole (51 + I30's seven + I01 DR-34's four)"
-  end
-
-  def test_the_down_refuses_to_delete_an_operator_authored_row_on_the_new_legs
-    insert_transition(from: "explore", event: "phase_complete", guard: "none", to: "explore",
-                      exit_kind: "explore-repeat")
-
-    conn.transaction do
-      err = assert_raises(Sequel::DatabaseError) { conn.run(migration_sql(:down)) }
-      assert_match(/not the seeded I21 rows/, err.message)
-      raise Sequel::Rollback
-    end
-    assert_equal 1, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count
-  end
-
-  def test_the_down_restores_the_i20_era_law_when_nothing_would_be_pruned
-    conn.transaction do
-      conn.run(migration_sql(:down, MIGRATION_DR34)) # DR-34 first — the rollback order
-      conn.run(migration_sql(:down, MIGRATION_I30)) # then I30
-      conn.run(migration_sql(:down))
-      kinds = constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten
-      assert_equal 8, kinds.size
-      refute_includes kinds, "explore"
-      assert_equal %w[fetch internal refusal],
-                   constraint_def("ck_frontier_closure_type", "frontier_entries").scan(/'([a-z-]+)'::text/).flatten
-      refute_includes constraint_def("ck_phase_transitions_phase_kind_exit", "phase_transitions"), "budget-done"
-      columns = conn.fetch("SELECT count(*) AS n FROM information_schema.columns WHERE table_name = 'frontier_entries' AND column_name = 'closure_note'").first.fetch(:n)
-      assert_equal 0, columns
-      # the up, re-run inside the same rolled-back transaction, re-derives the I21 law
-      conn.run(migration_sql(:up))
-      assert_equal 10, constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten.size
-      raise Sequel::Rollback
-    end
-    # the live database carries I30's eleventh kind (I01 DR-32)
-    assert_equal 11, constraint_def("ck_phases_kind", "phases").scan(/'([a-z0-9-]+)'::text/).flatten.size
   end
 end

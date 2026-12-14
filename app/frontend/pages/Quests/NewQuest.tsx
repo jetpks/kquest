@@ -12,7 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { csrfToken } from '@/lib/csrf'
 import AppLayout from '@/layouts/AppLayout'
-import QuestModeSelect from '@/components/QuestModeSelect'
+import QuestThetaSelect from '@/components/QuestThetaSelect'
 
 // THE NEW QUEST PAGE (U17/U18, 2026-12-06 — the operator's ruling): the
 // create form leaves the Fleet page and becomes its own surface, reached
@@ -25,6 +25,12 @@ import QuestModeSelect from '@/components/QuestModeSelect'
 //   (2) the topic/prompt is a TEXTAREA, never a single-line input;
 //   (3) the budget caps carry FILLED DEFAULTS (1024 web calls, 1e9 tokens,
 //       $5) — not placeholder text the operator has to retype.
+//
+// I47 `theta-replaces-mode`: the form's mode select is gone. It carries the
+// quest's θ (the shape of attention) and its `stop` (the terminus axis) as two
+// dials (QuestThetaSelect), and the budgets card no longer teaches the retired
+// budget completion — a crossing routes to synthesis or pauses at a checkpoint
+// (BRIEF §6 L14).
 
 export const DEFAULT_WEB_CALL_BUDGET = 1024
 export const DEFAULT_TOKEN_BUDGET = 1_000_000_000
@@ -79,7 +85,7 @@ export default function NewQuest() {
                   placeholder="What are you after, and what would count as an answer? A few sentences is enough — the briefing is where it gets sharpened."
                 />
               </div>
-              <QuestModeSelect />
+              <QuestThetaSelect />
             </CardContent>
           </Card>
 
@@ -87,9 +93,9 @@ export default function NewQuest() {
             <CardHeader>
               <CardTitle className="text-sm">budgets</CardTitle>
               <CardDescription className="text-xs">
-                whole-quest lifetime caps — when one is hit the quest pauses for
-                the operator (report and depth — a checkpoint) or completes done
-                (budget) in breadth and library (the declared terminus); the
+                whole-quest lifetime caps — a crossing never completes the
+                quest: a work phase routes to synthesis, and the build and the
+                finisher pause for you at a checkpoint, where the
                 console&rsquo;s resume door can only raise them, never lower
               </CardDescription>
             </CardHeader>

@@ -9,6 +9,7 @@ require_relative "../support/orchestrator_fixtures"
 require_relative "../../lib/kquest/orchestrator/phase_runner"
 require_relative "../../lib/kquest/orchestrator/phase_contract"
 require_relative "../../lib/kquest/engine/session_supervisor"
+require_relative "../support/identity_fixtures"
 
 # The citation-coverage boundary guard — the `citation_coverage` term of the
 # synthesis finisher's ONLY phase_complete row (transitions row 41,
@@ -89,10 +90,12 @@ class CitationCoverageGuardTest < Minitest::Test
   # Each citation is `{source_id:}` (a staged reference) or
   # `{imported: true, source_id:, import_quest_id:}` (an explicit import).
   def version(seq:, standing:, bound: true, citations: [])
+    vid = IdentityFixtures.handle(:report)
     id = conn[:report_versions].insert(
+      id: vid,
       user_id: @user_id, quest_id: @quest_id, version_seq: seq, synthesis_phase_id: @phase_id,
       synthesis_phase_kind: "synthesis", created_session_id: session_id, model: "test-provider",
-      body_blob_key: "reports/#{SecureRandom.uuid}/v#{seq}.md",
+      body_blob_key: IdentityFixtures.body_key(conn, quest_id: @quest_id, report_handle: vid, version_seq: seq),
       body_sha256: Digest::SHA256.hexdigest("body v#{seq}"),
       quest_fingerprint: Digest::SHA256.hexdigest(@quest_id.to_s), standing: standing,
       bound_at: bound ? Time.now : nil, binding_pass: bound ? "i02-9/i14" : nil, created_at: Time.now

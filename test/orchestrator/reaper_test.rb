@@ -33,7 +33,8 @@ class ReaperTest < Minitest::Test
 
   def open_session(driver: "orchestrator")
     conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id, phase_id: @phase_id,
-                           mode: "autonomous", driver: driver, model: "test-model")
+                           mode: "autonomous", driver: driver, model: "test-model",
+                           purpose: driver == "operator" ? "operator_write" : "phase")
   end
 
   def test_open_session_claimed_by_a_live_worker_is_not_reaped
@@ -60,7 +61,8 @@ class ReaperTest < Minitest::Test
 
     new_session = supervisor.launch(user_id: @user_id, quest_id: @quest_id,
                                     phase_id: @phase_id, mode: "autonomous",
-                                    driver: "orchestrator", model: "test-model")
+                                    driver: "orchestrator", model: "test-model",
+                                    purpose: "phase")
     refute_nil new_session, "the reaped holder no longer blocks the gate (L7 cold-boot path)"
     refute_equal session_id, new_session
   end

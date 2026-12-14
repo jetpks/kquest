@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 
 # I25 `build-provenance` (I01 DR-30 — ruling B′): the migration
 # 20261205010000_add_build_provenance's two objects under test —
@@ -32,7 +33,7 @@ class BuildProvenanceSchemaTest < Minitest::Test
   end
 
   def second_quest
-    @second_quest ||= conn[:quests].insert(user_id: @user_id, topic: "another quest",
+    @second_quest ||= conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "another quest",
                                             web_call_budget: 16, token_budget: 1_000_000,
                                             spend_budget_usd: 1.0)
   end

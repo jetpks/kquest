@@ -26,7 +26,8 @@ class RepairContractTest < Minitest::Test
                                      started_at: Time.now, ended_at: Time.now)
     @session_id = conn[:sessions].insert(user_id: @user_id, quest_id: @quest_id,
                                          phase_id: @phase_id, mode: "interactive",
-                                         driver: "operator", model: "operator")
+                                         driver: "operator", model: "operator",
+                                         purpose: "repair")
   end
 
   def teardown
@@ -43,7 +44,7 @@ class RepairContractTest < Minitest::Test
      tools: Kquest::Tools.config(conn),
      process: process,
      model_config: {},
-     stop_rules: conn[:stop_rules].order(:rule_id).to_a}
+     stop_rules: Kquest::Routing::StopRules.rows}
   end
 
   def ledger

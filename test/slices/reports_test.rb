@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../test_helper"
+require_relative "../support/identity_fixtures"
 
 # The reports slice: report_versions + report_citations over the migrated
 # kquest_test, including the version chain's composite FK chain
@@ -37,6 +38,7 @@ class SlicesReportsTest < Minitest::Test
       username: "reports-test", created_at: Time.now, updated_at: Time.now
     )
     conn[:quests].insert(
+      handle: IdentityFixtures.handle(:quest),
       id: quest_id, user_id: user_id, topic: "reports slice round-trip",
       web_call_budget: 1, token_budget: 1, spend_budget_usd: 0
     )
@@ -47,11 +49,11 @@ class SlicesReportsTest < Minitest::Test
       id: session_id, user_id: user_id, quest_id: quest_id, phase_id: phase_id,
       mode: "autonomous", driver: "orchestrator", model: "test-model"
     )
-    version_id = SecureRandom.uuid
+    version_id = IdentityFixtures.handle(:report)
     conn[:report_versions].insert(
       id: version_id, user_id: user_id, quest_id: quest_id, version_seq: 1,
       synthesis_phase_id: phase_id, created_session_id: session_id,
-      model: "test-model", body_blob_key: "reports/#{quest_id}/v1.md",
+      model: "test-model", body_blob_key: IdentityFixtures.body_key(conn, quest_id: quest_id, report_handle: version_id, version_seq: 1),
       body_sha256: "a" * 64, quest_fingerprint: "b" * 64
     )
     found = slice["repos.report_versions_repo"].by_pk(version_id)

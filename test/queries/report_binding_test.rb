@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../support/tool_rig"
+require_relative "../support/identity_fixtures"
 
 # report_binding — I02 §9/B1, transcribed.
 class ReportBindingQueryTest < Minitest::Test
@@ -18,11 +19,11 @@ class ReportBindingQueryTest < Minitest::Test
   end
 
   def mint_version
-    id = SecureRandom.uuid
+    id = IdentityFixtures.handle(:report)
     conn[:report_versions].insert(
       id: id, user_id: @user_id, quest_id: @quest_id, version_seq: 1,
       synthesis_phase_id: @session[:phase_id], created_session_id: @session[:id],
-      model: "test-model", body_blob_key: "reports/#{id}/v1.md",
+      model: "test-model", body_blob_key: IdentityFixtures.body_key(conn, quest_id: @quest_id, report_handle: id, version_seq: 1),
       body_sha256: "0" * 64, quest_fingerprint: "0" * 64
     )
     conn[:report_versions].where(id: id).first

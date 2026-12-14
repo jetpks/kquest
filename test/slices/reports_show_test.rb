@@ -2,12 +2,22 @@
 
 require_relative "../actions/action_test_helper"
 require_relative "../support/orchestrator_fixtures"
+require_relative "../support/identity_fixtures"
+require_relative "../../lib/kquest/queries/report_frame"
+require_relative "../../lib/kquest/queries/honesty_frame"
 require "json"
 
 # GET /quests/:quest_id/report — the report view (I16 Part 7): the version
 # chain (capped), the citation map, the binding manifest through the LANDED
 # ReportBinding machinery, the STALENESS banner (pinned ≠ live), and the arc
 # stop markers in synthesis provenance.
+#
+# I65-R16 re-aim: the STANDING version's honesty frame arrives through a
+# SERVER prop — `frame:` reads the frame region from the standing version's
+# own artifact (Kquest::Queries::ReportFrame), nil when no version stands;
+# a standing-but-unbound row reads the reader's named draft absence (the
+# landed helper's rows are exactly that shape, so the landed tests compose
+# unchanged).
 class ReportsShowTest < Minitest::Test
   include ActionTestHelper
 
@@ -46,21 +56,41 @@ class ReportsShowTest < Minitest::Test
                               provenance: "test data (the seeds re-heal at the next prepare)")
   end
 
-  def mint_version(version_seq: 1, standing: false, pinned_fp: "a" * 64)
+  def mint_version(version_seq: 1, standing: false, pinned_fp: "a" * 64, bound: false, body: nil)
     phase_id = conn[:phases].insert(user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
                                     kind: "synthesis",
                                     round_no: version_seq)
     session_id = PipelineFixtures.mint_session(conn, user_id: @tenancy[:user_id],
                                                quest_id: @tenancy[:quest_id], phase_id: phase_id)
-    vid = conn[:report_versions].insert(
+    vid = IdentityFixtures.handle(:report)
+    conn[:report_versions].insert(
+      id: vid,
       user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id], version_seq: version_seq,
       synthesis_phase_id: phase_id, created_session_id: session_id, model: "test-model",
-      body_blob_key: "reports/#{SecureRandom.uuid}/v#{version_seq}.md",
-      body_sha256: "c" * 64, quest_fingerprint: pinned_fp, standing: standing
+      body_blob_key: IdentityFixtures.body_key(conn, quest_id: @tenancy[:quest_id], report_handle: vid, version_seq: version_seq),
+      body_sha256: "c" * 64, quest_fingerprint: pinned_fp, standing: standing,
+      bound_at: bound ? Time.now : nil, binding_pass: bound ? "empty" : nil
     )
-    Kquest::BlobUploader.store(StringIO.new("# the body v#{version_seq}\n[^1]"),
-                               kind: :report, report_version_id: vid)
+    Kquest::BlobUploader.store(StringIO.new(body || "# the body v#{version_seq}\n[^1]"), kind: :report,
+                               quest_handle: IdentityFixtures.quest_handle(conn, @tenancy[:quest_id]),
+                               report_handle: vid, version_seq: version_seq)
     vid
+  end
+
+  # I65-R16: the frame-carrying artifact fixture — markers taken from the
+  # frame module's OWN constants (never re-typed, so a marker rename cannot
+  # pass silently), laid out the way the binder composes a bound body: frame,
+  # then the writer's prose.
+  def frame_body
+    <<~BODY
+      #{Kquest::Queries::HonestyFrame::BEGIN_MARKER}
+      ## What this report is
+      A warranted claim graph about the quest, machine-written at the bind.
+      #{Kquest::Queries::HonestyFrame::END_MARKER}
+
+      ## the-question
+      the prose the version was bound with.
+    BODY
   end
 
   def test_owner_renders_the_report_page_object_with_the_version_chain
@@ -147,5 +177,47 @@ class ReportsShowTest < Minitest::Test
     assert_equal 404, status
   ensure
     OrchestratorFixtures.cleanup(conn, user_id: other[:user_id]) if other
+  end
+
+  # ── I65-R16: the frame arrives through a SERVER prop ──────────────────
+
+  def test_the_frame_prop_carries_the_standing_versions_frame_region
+    mint_version(version_seq: 1, standing: true, bound: true, body: frame_body)
+    _, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/report")
+    frame = parse_json(body)["props"]["frame"]
+    refute_nil frame, "a standing version's frame rides the props"
+    assert_equal true, frame["present"]
+    assert_equal 1, frame["version_seq"]
+    assert_nil frame["reason"]
+    assert_nil frame["sentence"]
+    assert frame["markdown"].start_with?("## What this report is"),
+           "the region's first heading — the server slices, the page renders"
+    refute_includes frame["markdown"], Kquest::Queries::HonestyFrame::BEGIN_MARKER
+    refute_includes frame["markdown"], Kquest::Queries::HonestyFrame::END_MARKER,
+                    "the markers never travel to the page"
+    # the prop's shape is what the page's four states will read — exactly these
+    # five keys, nothing more
+    assert_equal %w[markdown present reason sentence version_seq], frame.keys.sort
+  end
+
+  def test_the_frame_prop_is_nil_when_no_version_stands
+    # No version row at all: the reader is never invoked without a version in
+    # hand — `nil`, mirroring `bound_outline:`'s arm (an absence sentence names
+    # a version that EXISTS; an empty quest has none to name).
+    _, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/report")
+    assert_nil parse_json(body)["props"]["frame"]
+  end
+
+  def test_a_standing_draft_reads_the_named_absence_not_a_frame
+    # The landed helper's own row shape (bound_at nil, standing true): the prop
+    # is declared and ABSENT — the reader's frozen sentence, never a fabricated
+    # frame and never a missing key.
+    mint_version(version_seq: 1, standing: true)
+    _, _, body = inertia_get("/quests/#{@tenancy[:quest_id]}/report")
+    frame = parse_json(body)["props"]["frame"]
+    assert_equal false, frame["present"]
+    assert_equal "draft", frame["reason"]
+    assert_equal format(Kquest::Queries::ReportFrame::DRAFT, 1), frame["sentence"]
+    assert_nil frame["markdown"]
   end
 end

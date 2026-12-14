@@ -101,7 +101,7 @@ class TerminalGuardTest < Minitest::Test
     desk = Kquest::Engine::ProviderDesk.new(conn: conn, provider_row: row, session: session)
     ledger = Kquest::Engine::TranscriptLedger.new(conn: conn, session: session)
     config = {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
-              process: {}, model_config: {}, stop_rules: conn[:stop_rules].order(:rule_id).to_a}
+              process: {}, model_config: {}, stop_rules: Kquest::Routing::StopRules.rows}
     supervisor = Kquest::Engine::SessionSupervisor.new(conn: conn)
     supervisor.live_sessions.add(session.fetch(:id))
     budgeter = Kquest::Engine::ContextBudgeter.new(conn: conn, session: session, desk: desk,
@@ -139,7 +139,7 @@ class TerminalGuardTest < Minitest::Test
                 phase_id: @phase_id, model: "guard-test-model"},
       config: {engine: Kquest::Engine.config(conn), tools: Kquest::Tools.config(conn),
                process: process_config, model_config: {},
-               stop_rules: conn[:stop_rules].order(:rule_id).to_a}
+               stop_rules: Kquest::Routing::StopRules.rows}
     )
   end
 

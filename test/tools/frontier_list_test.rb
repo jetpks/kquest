@@ -15,7 +15,7 @@ class FrontierListTest < Minitest::Test
   include ToolRig
 
   CAP = {"ui.listing_cap.frontier" => 50}.freeze
-  TAKES_K = "K-cursors (K1, K2, … — the claim alias on each line)".freeze
+  TAKES_Q = Kquest::Tools::Base::CURSOR_TAKES.fetch("Q")
 
   def setup
     mint
@@ -34,10 +34,13 @@ class FrontierListTest < Minitest::Test
                            title: title, state: state, source: "test")
   end
 
-  def entry(seq:, need:, u:, r:, chapter_position: nil, state: "open")
+  # `at:` pins opened_at: the alias is the rank over (opened_at, id), and the
+  # suite's transactional default stamps every row with the transaction's
+  # start — without a pin the aliases would tie and sort by uuid.
+  def entry(seq:, need:, u:, r:, chapter_position: nil, state: "open", at: 0)
     claim_id = claim(seq)
     row = {user_id: @user_id, quest_id: @quest_id, claim_id: claim_id, need: need,
-           uncertainty: u, relevance: r, state: state,
+           uncertainty: u, relevance: r, state: state, opened_at: Time.now + at,
            spawned_by_phase_id: @session.fetch(:phase_id)}
     if chapter_position
       row.merge!(chapter_id: conn[:chapters].where(quest_id: @quest_id, position: chapter_position)
@@ -48,12 +51,13 @@ class FrontierListTest < Minitest::Test
     conn[:frontier_entries].insert(row)
   end
 
-  # Three open questions: mass 9 (unfiled), 20 (filed beside ch.2), 25 (unfiled).
+  # Three open questions, planted in alias order (Q1 = K1, Q2 = K2, Q3 = K3):
+  # mass 9 (unfiled), 20 (filed beside ch.2), 25 (unfiled).
   def plant_frontier
     chapter(position: 2, title: "the hinge chapter")
-    entry(seq: 1, need: "a light unfiled question", u: 3, r: 3)
-    entry(seq: 2, need: "a heavy filed question", u: 4, r: 5, chapter_position: 2)
-    entry(seq: 3, need: "the heaviest unfiled question", u: 5, r: 5)
+    entry(seq: 1, need: "a light unfiled question", u: 3, r: 3, at: -300)
+    entry(seq: 2, need: "a heavy filed question", u: 4, r: 5, chapter_position: 2, at: -200)
+    entry(seq: 3, need: "the heaviest unfiled question", u: 5, r: 5, at: -100)
   end
 
   def list(**args) = execute_tool(@tool, **args)
@@ -65,11 +69,11 @@ class FrontierListTest < Minitest::Test
 
     lines = list.lines.map(&:chomp)
     assert_equal 3, lines.size
-    assert_equal "K3 the heaviest unfiled question (u5 r5 mass25) [unfiled]", lines[0]
-    assert_equal "K2 a heavy filed question (u4 r5 mass20) [beside ch.2 \"the hinge chapter\"]",
-                 lines[1]
-    assert_equal "K1 a light unfiled question (u3 r3 mass9) [unfiled]", lines[2],
-                 "the v_frontier_open order — mass desc, never shuffled"
+    assert_equal "Q3 (K3) the heaviest unfiled question (u5 r5 mass25) [unfiled · map root]", lines[0]
+    assert_equal "Q2 (K2) a heavy filed question (u4 r5 mass20) " \
+                 "[beside ch.2 \"the hinge chapter\" · root]", lines[1]
+    assert_equal "Q1 (K1) a light unfiled question (u3 r3 mass9) [unfiled · map root]", lines[2],
+                 "mass desc, never shuffled — and every line opens with the question alias"
   end
 
   def test_closed_entries_are_not_listed
@@ -85,15 +89,16 @@ class FrontierListTest < Minitest::Test
   def test_filed_true_lists_only_the_questions_filed_beside_a_chapter
     plant_frontier
 
-    assert_equal ["K2 a heavy filed question (u4 r5 mass20) [beside ch.2 \"the hinge chapter\"]"],
+    assert_equal ["Q2 (K2) a heavy filed question (u4 r5 mass20) " \
+                  "[beside ch.2 \"the hinge chapter\" · root]"],
                  list(filed: true).lines.map(&:chomp)
   end
 
   def test_filed_false_lists_only_the_unfiled_map
     plant_frontier
 
-    assert_equal ["K3 the heaviest unfiled question (u5 r5 mass25) [unfiled]",
-                  "K1 a light unfiled question (u3 r3 mass9) [unfiled]"],
+    assert_equal ["Q3 (K3) the heaviest unfiled question (u5 r5 mass25) [unfiled · map root]",
+                  "Q1 (K1) a light unfiled question (u3 r3 mass9) [unfiled · map root]"],
                  list(filed: false).lines.map(&:chomp)
   end
 
@@ -135,28 +140,34 @@ class FrontierListTest < Minitest::Test
 
     lines = execute_tool(tool).lines.map(&:chomp)
     assert_equal 3, lines.size
-    assert_equal "(capped at 2 rows — resume with after:\"K2\"; ordering is principled, never " \
+    assert_equal "(capped at 2 rows — resume with after:\"Q2\"; ordering is principled, never " \
                  "shuffled) (+1 more)", lines[2],
-                 "the list tool's cap note (the K-alias cursor) plus the honest (+N more)"
+                 "the list tool's cap note (the question alias, the line's first token) " \
+                 "plus the honest (+N more)"
   end
 
   def test_the_cursor_resumes_after_the_named_row
     plant_frontier
 
-    assert_equal ["K2 a heavy filed question (u4 r5 mass20) [beside ch.2 \"the hinge chapter\"]",
-                  "K1 a light unfiled question (u3 r3 mass9) [unfiled]"],
-                 list(after: "K3").lines.map(&:chomp)
+    assert_equal ["Q2 (K2) a heavy filed question (u4 r5 mass20) " \
+                  "[beside ch.2 \"the hinge chapter\" · root]",
+                  "Q1 (K1) a light unfiled question (u3 r3 mass9) [unfiled · map root]"],
+                 list(after: "Q3").lines.map(&:chomp)
+
+    # a K cursor still resolves the open question whose subject claim is that K
+    assert_equal list(after: "Q3").lines, list(after: "K3").lines,
+                 "the pre-I48 K cursor keeps working"
 
     # the cursor addresses the FILTERED listing
-    assert_equal ["K1 a light unfiled question (u3 r3 mass9) [unfiled]"],
-                 list(after: "K3", filed: false).lines.map(&:chomp)
+    assert_equal ["Q1 (K1) a light unfiled question (u3 r3 mass9) [unfiled · map root]"],
+                 list(after: "Q3", filed: false).lines.map(&:chomp)
   end
 
   def test_a_cursor_past_the_last_row_says_the_listing_ended
     plant_frontier
 
-    assert_equal "frontier_list: end of listing — after:\"K1\" is the last row this listing issued",
-                 list(after: "K1")
+    assert_equal "frontier_list: end of listing — after:\"Q1\" is the last row this listing issued",
+                 list(after: "Q1")
   end
 
   def test_a_cursor_that_addresses_no_listed_row_refuses_through_the_one_cursor_law
@@ -164,24 +175,26 @@ class FrontierListTest < Minitest::Test
     entry(seq: 7, need: "a closed question", u: 5, r: 5, state: "closed")
 
     # a closed entry's alias, an unknown alias, and another listing's letter
-    %w[K7 K42 E1].each do |cursor|
+    %w[Q7 K42 E1].each do |cursor|
       assert_refusal("list", "invalid-cursor",
-                     slots: {cursor: cursor, takes: TAKES_K}, planted: [cursor]) do
+                     slots: {cursor: cursor, takes: TAKES_Q}, planted: [cursor]) do
         list(after: cursor)
       end
     end
 
     # an alias the filter excludes did not come from this listing
-    assert_refusal("list", "invalid-cursor", slots: {cursor: "K2", takes: TAKES_K},
-                   planted: ["K2"]) do
-      list(after: "K2", filed: false)
+    assert_refusal("list", "invalid-cursor", slots: {cursor: "Q2", takes: TAKES_Q},
+                   planted: ["Q2"]) do
+      list(after: "Q2", filed: false)
     end
   end
 
   def test_the_cursor_refusal_has_no_second_copy
-    assert_equal ["filed-invalid"], Kquest::Tools::Texts.refusal_classes("frontier_list"),
-                 "the tool owns ONE class; the cursor line is list's frozen line, borrowed"
-    assert_equal 1, Kquest::Tools::Texts.refusal_classes("frontier_list").size
+    assert_equal %w[filed-invalid question-mode unknown-question],
+                 Kquest::Tools::Texts.refusal_classes("frontier_list"),
+                 "the tool owns its own classes; the CURSOR line is list's frozen one, borrowed " \
+                 "(it is not a frontier_list section at all)"
+    refute_includes Kquest::Tools::Texts.refusal_classes("frontier_list"), "invalid-cursor"
   end
 
   # ── the registration ──────────────────────────────────────────────────
@@ -192,7 +205,7 @@ class FrontierListTest < Minitest::Test
     assert_instance_of Kquest::Tools::FrontierList, @tool
     assert_equal false, @tool.mutates?, "a listing writes nothing"
     assert @tool.description.start_with?("{}"), "the description opens with the canonical call"
-    assert_equal %w[after filed], @tool.parameters.fetch("properties").keys.sort,
+    assert_equal %w[after filed question], @tool.parameters.fetch("properties").keys.sort,
                  "named for what they accept (DR-14's law)"
     assert_equal "FILED-INVALID", Kquest::Tools::Texts.error_class("frontier_list", "filed-invalid")
   end

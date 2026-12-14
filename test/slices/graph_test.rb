@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative "../test_helper"
+require_relative "../support/identity_fixtures"
 
 # The graph slice: the twelve pinned relation keys (nine base tables + the
 # I01/I02 law views) over the migrated kquest_test.
@@ -38,6 +39,7 @@ class SlicesGraphTest < Minitest::Test
     )
     quest_id = SecureRandom.uuid
     conn[:quests].insert(
+      handle: IdentityFixtures.handle(:quest),
       id: quest_id, user_id: user_id, topic: "graph slice round-trip",
       web_call_budget: 1, token_budget: 1, spend_budget_usd: 0
     )

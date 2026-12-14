@@ -9,7 +9,7 @@ require_relative "../support/mock_embeddings_server"
 class ClaimAddTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/claim_add.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/claim_add.md", __dir__)
 
   def setup
     mint
@@ -56,9 +56,12 @@ class ClaimAddTest < Minitest::Test
     assert_equal 1, conn[:claims].where(quest_id: @quest_id).count, "a refusal creates nothing"
   end
 
+  # I60 D9: the refusal names the ACTUAL defect (an unknown type BY NAME)
   def test_terminal_shape_refusal
     tool = build_tool("claim_add")
-    assert_refusal("claim_add", "terminal-shape", slots: {}) do
+    assert_refusal("claim_add", "terminal-shape",
+                   slots: {defect: "type `vibes` is not a terminal type — one of " \
+                                   "definitional-mathematical | primary-empirical | residual-uncertainty"}) do
       execute_tool(tool, text: @claims_text, terminal: {"type" => "vibes", "basis" => "x"})
     end
   end

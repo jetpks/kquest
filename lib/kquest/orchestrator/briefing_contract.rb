@@ -51,8 +51,26 @@ module Kquest
       # The LoopDriver's contract half (a): the assembled context. The
       # messages half is the durable conversation (the driver applies it once
       # through the caller-built chat — phase_runner.rb#build_chat's recipe).
+      #
+      # NO CONTRACT MAY SHIP INSTRUCTIONS WITHOUT A SUBJECT (I51 `briefing-pen`,
+      # Spec §S2.2; BRIEF §6 L10 — the prompt is the codebook). This is the ONE
+      # assembly point both conversations inherit, so the assertion lives here:
+      # a subclass that overrides `#instructions` and drops `boundary_state`
+      # (which is what `RepairContract` did until this iteration, and what made a
+      # paused quest's operator session research a subject it invented) fails
+      # LOUD at assembly, on the first turn, never silently. The shape is the
+      # `phase_contract.rb` `PREAMBLE_KEY` law's: loud, named, at assembly.
       def assemble_context(turn)
-        {instructions: instructions, messages: conversation}
+        ctx = {instructions: instructions, messages: conversation}
+        assembled = ctx[:instructions].to_s
+        unless assembled.lines.any? { |l| l.start_with?("TOPIC: ") }
+          raise Kquest::Engine::Error,
+                "the contract #{self.class} assembled instructions with no `TOPIC: ` line — " \
+                "every session contract must name the subject it serves (the 2026-11-28 " \
+                "shakedown, BRIEF §6 L10); a subclass that overrides #instructions must " \
+                "re-include boundary_state"
+        end
+        ctx
       end
 
       # Terminal on the no-tool stop WITH content — the PhaseContract's exact
@@ -132,10 +150,27 @@ module Kquest
         listing = agenda.map { |r| "#{r.fetch(:urn)} \"#{r.fetch(:title)}\"" }.join("; ")
         parts << (listing.empty? ? "AGENDA STAGED: none yet" : "AGENDA STAGED: #{listing}")
         questions = topic_questions
-        parts << (questions.empty? ? "TOPIC QUESTIONS: none recorded yet"
+        parts << (questions.empty? ? "TOPIC QUESTIONS: none proposed yet"
                                     : "TOPIC QUESTIONS: #{questions.join(' | ')}")
         parts << "TOPIC: #{@quest.fetch(:topic)}"
+        parts << stance_line
         parts.join("\n")
+      end
+
+      # §S7: THE θ PREFERENCE, RENDERED FROM ITS ONE OWNER. The briefing is
+      # where the stance is chosen (`propose` records whatever stance it is
+      # given; the operator may override at accept), so the preference for the
+      # θ in force is named here — read out of `Queries::Theta::BAND`, never
+      # restated. Nothing refuses on it. The SECOND line is the rival
+      # teaching, rendered from ITS one owner (`Theta::RIVAL_STATEMENT`, I59
+      # §S1.2) — the teaching rides the owner's cell, never this contract's
+      # own words; `boundary_state` joins the parts, so both lines ride the
+      # conversation's durable context.
+      def stance_line
+        values = Kquest::Queries::Theta.new(conn: @conn).values(quest_id: quest_id)
+        "STANCE: theta=#{values.fetch(:theta)} prefers #{values.fetch(:band).fetch(:stance)} " \
+          "— a preference, never a gate: rival is legal at every θ\n" \
+          "RIVAL: #{Kquest::Queries::Theta::RIVAL_STATEMENT}"
       end
 
       # The staged agenda list (readable direction and citable corpus — the
@@ -173,17 +208,16 @@ module Kquest
                  Sequel[:sources][:role] => "agenda").count
       end
 
-      # The current topic questions (the I03 DR-14 carrier): read from the
-      # binding phase's durable `phases.result` jsonb — read as TEXT and
-      # JSON-parsed (the jsonb→ruby typing varies by extension load order —
-      # the text form is the honest constant).
+      # REPOINTED AND INCLUDING `proposed` (§S2 row 21; G5): the topic
+      # questions are the chapters' own text — `intent || title`, in
+      # `position` order — and a STAGED row is listed here on purpose: the
+      # briefing is where staged rows live, and the conversation must see what
+      # the agent has proposed so the operator can dispose of it. The
+      # `phases.result` carrier is no longer read (it is no longer written).
       def topic_questions
-        text = @conn[:phases].where(id: @phase.fetch(:id)).get(Sequel.lit("result::text"))
-        return [] unless text
-
-        Array(JSON.parse(text).fetch("topic_questions", []))
-      rescue JSON::ParserError
-        []
+        @conn[:chapters].where(quest_id: quest_id).order(:position)
+             .select_map([:intent, :title])
+             .map { |intent, title| intent || title }
       end
 
       # ── the durable conversation (L7) ───────────────────────────────────

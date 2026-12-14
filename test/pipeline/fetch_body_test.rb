@@ -2,6 +2,7 @@
 
 require_relative "../test_helper"
 require_relative "../support/pipeline_fixtures"
+require_relative "../support/identity_fixtures"
 
 # The fixture-injected fetch body: content-addressed registration, dedup,
 # and the minted-complete ledger row.
@@ -69,7 +70,7 @@ class FetchBodyTest < Minitest::Test
   def test_fetch_once_dedup_by_content_address_and_changed_page_refetches
     tenancy = PipelineFixtures.mint_tenancy(conn)
     @user_id = tenancy[:user_id]
-    other_quest = conn[:quests].insert(user_id: @user_id, topic: "Second fixture quest",
+    other_quest = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "Second fixture quest",
       web_call_budget: 8, token_budget: 100_000, spend_budget_usd: 1.0)
 
     first = fetch_s1(quest_id: tenancy[:quest_id])
@@ -224,7 +225,7 @@ class FetchBodyTest < Minitest::Test
     tenancy = PipelineFixtures.mint_tenancy(conn)
     @user_id = tenancy[:user_id]
     @phase_id = tenancy[:phase_id]
-    quest_id = conn[:quests].insert(user_id: @user_id, topic: "fetch-body-deadlock-test",
+    quest_id = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "fetch-body-deadlock-test",
                                     web_call_budget: 8, token_budget: 1000,
                                     spend_budget_usd: 1.0)
     result = Kquest::Pipeline::FetchBody.call(
@@ -259,7 +260,7 @@ class FetchBodyTest < Minitest::Test
     tenancy = PipelineFixtures.mint_tenancy(conn)
     @user_id = tenancy[:user_id]
     @phase_id = tenancy[:phase_id]
-    quest_id = conn[:quests].insert(user_id: @user_id, topic: "fetch-body-race-test",
+    quest_id = conn[:quests].insert(handle: IdentityFixtures.handle(:quest), user_id: @user_id, topic: "fetch-body-race-test",
                                     web_call_budget: 8, token_budget: 1000,
                                     spend_budget_usd: 1.0)
     canonical = Kquest::Pipeline::CanonicalUrl.call(S1_CANONICAL)

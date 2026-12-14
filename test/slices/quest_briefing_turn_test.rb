@@ -23,7 +23,7 @@ class QuestBriefingTurnTest < Minitest::Test
     sign_in_as_owner
     @session_id = Kquest::Ui::OperatorWrite.open_session!(
       conn, user: {id: @tenancy[:user_id], username: "op"},
-      quest: conn[:quests].where(id: @tenancy[:quest_id]).first
+      quest: conn[:quests].where(id: @tenancy[:quest_id]).first, purpose: "briefing"
     ).fetch(:id)
   end
 

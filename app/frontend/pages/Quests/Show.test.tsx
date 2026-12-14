@@ -26,7 +26,7 @@ import Show from './Show'
 const base = {
   quest: {
     id: 'q1', topic: 'the frozen topic', state: 'active', provenance_kind: 'fresh',
-    mode: 'report',
+    theta: 'balanced', theta_set_by: 'operator', stop: 'scope-complete',
     process_config: { a: 1 }, model_config: { planner: 'x' },
   },
   parity_line:

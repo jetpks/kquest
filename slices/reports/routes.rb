@@ -12,6 +12,9 @@ module Reports
   class Routes < Hanami::Routes
     get "/quests/:quest_id/report",                           to: "report_show"
     get "/quests/:quest_id/report/versions/:version_seq/body", to: "report_body"
+    # I55 `frozen-artifact` §S10: the promise's download door — the baseline
+    # artifact (`v000-baseline-…`), one table over from the body door above.
+    get "/quests/:quest_id/report/baseline",                  to: "report_baseline_body"
 
     post "/quests/:quest_id/report/draft",                                        to: "report_draft"
     post "/quests/:quest_id/report/bind",                                         to: "report_bind"

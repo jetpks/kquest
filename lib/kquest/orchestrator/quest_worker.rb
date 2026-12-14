@@ -57,13 +57,15 @@ module Kquest
         quest = @conn[:quests].where(id: @quest_id).first
         return :not_active unless quest
 
-        # The boot guard (I06-RS A5): boot is lawful when the quest is
-        # `active` OR (paused/stopped AND an open operator session exists —
-        # the RepairSession's repair-hold worker). Everything else still
-        # refuses :not_active — the never-started-briefing churn law and the
-        # no-worker-for-plain-paused law stay.
+        # The boot guard (I06-RS A5, purpose-aware since I51 `briefing-pen`):
+        # boot is lawful when the quest is `active` OR (paused/stopped AND an
+        # open CONVERSATION exists — a `briefing` or `repair` session, note
+        # §2.10). Everything else still refuses :not_active — the
+        # never-started-briefing churn law and the no-worker-for-plain-paused
+        # law stay, and an inert `operator_write` session summons nothing (it
+        # has no turn to serve).
         state = quest.fetch(:state)
-        unless state == "active" || repair_holdable?(quest)
+        unless state == "active" || operator_session_holdable?(quest)
           return :not_active
         end
 
@@ -111,27 +113,33 @@ module Kquest
 
       private
 
-      # The runner keeps working while phases advance; every lifecycle
-      # terminal (and the awaiting-briefing idle state) exits the worker. The
-      # §8 verdicts LOOP: an open operator session is a live steering surface
-      # — hold while nothing is enqueued (:briefing_hold), keep serving turns
-      # (:briefing_ran). I06-RS A5: the REPAIR verdicts loop the same way —
+      # The keeps-working law. The runner keeps working while phases advance;
+      # every lifecycle terminal (and the awaiting-briefing idle state) exits the
+      # worker. The §8 verdicts LOOP: an open operator session is a live steering
+      # surface — hold while nothing is enqueued (:briefing_hold), keep serving
+      # turns (:briefing_ran). I06-RS A5: the REPAIR verdicts loop the same way —
       # the repair-hold worker serves an open RepairSession on a
-      # paused/stopped quest. Every other verdict's law is unchanged.
+      # paused/stopped quest. I51 `briefing-pen` adds exactly one verdict,
+      # `:operator_hold` (S1.5): the open session holds the gate but has NO
+      # conversation to serve (the graph/one-off doors write `operator_write`) —
+      # exiting would only have the launcher re-spawn the worker into the same
+      # hold. Every other verdict's law is unchanged.
       def continue?(verdict)
-        %i[ran entered briefing_hold briefing_ran repair_hold repair_ran].include?(verdict)
+        %i[ran entered briefing_hold briefing_ran repair_hold repair_ran operator_hold].include?(verdict)
       end
 
-      # The repair-hold boot shape (I06-RS A5): a paused/stopped quest with
-      # an open operator session — the operator holds the gate; the worker
-      # serves the repair turns. The session ending unresumed exits the
-      # worker through the loop itself: the next run_next returns
-      # :not_active (paused/stopped, no open session) → finish → unregister
-      # — no orphan processes.
-      def repair_holdable?(quest)
-        %w[paused stopped].include?(quest.fetch(:state)) &&
-          @conn[:sessions].where(quest_id: quest.fetch(:id), driver: "operator",
-                                 ended_at: nil).count.positive?
+      # The repair-hold boot shape (I06-RS A5), now CONVERSATION-shaped (I51
+      # §S1.6): a paused/stopped quest with an open `briefing` OR `repair`
+      # session — the operator holds the gate and the worker serves the turns. A
+      # briefing on a paused quest is served like a repair one (note §2.10); an
+      # `operator_write` session has nothing to serve and earns no worker. The
+      # session ending unresumed exits the worker through the loop itself: the
+      # next run_next returns :not_active (paused/stopped, no open session) →
+      # finish → unregister — no orphan processes.
+      def operator_session_holdable?(quest)
+        return false unless %w[paused stopped].include?(quest.fetch(:state))
+
+        Kquest::Queries::BriefingState.new(conn: @conn).open_conversation?(quest_id: quest.fetch(:id))
       end
 
       def live_session_ids

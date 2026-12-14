@@ -11,8 +11,8 @@ require_relative "../../lib/kquest/engine/session_supervisor"
 require_relative "../../slices/quest/actions/console_override_params"
 
 # The ENDGAME DRAIN rig (I06 §4.3, R-064, I12): the first-class `descent-drain`
-# phase kind wired through the REAL machinery — the boundary drives the live
-# seeded `phase_transitions` via `evaluate_boundary` (snapshot → zeros → stop
+# phase kind wired through the REAL machinery — the boundary drives the CODE
+# routing law via `evaluate_boundary` (snapshot → zeros → stop
 # rules → table), every `descent-drain` row is MINTED by the transition
 # machinery (enter_phase!) and completed IN PLACE (mirroring mark_phase!) to
 # reach its own boundary — the rig never inserts a drain row itself. The

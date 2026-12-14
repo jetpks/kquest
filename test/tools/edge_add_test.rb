@@ -6,7 +6,7 @@ require_relative "../support/tool_rig"
 class EdgeAddTest < Minitest::Test
   include ToolRig
 
-  FIXTURE = File.expand_path("../../design/I05-tool-surface/artifacts/fixtures/edge_add.md", __dir__)
+  FIXTURE = File.expand_path("../../lib/kquest/tools/fixtures/edge_add.md", __dir__)
 
   def setup
     mint

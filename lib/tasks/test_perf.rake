@@ -6,7 +6,11 @@
 # `rake test:serial TEST=` shape); `PERF_OUT=<path prefix>` names the two
 # output files (`<prefix>.classes`, `<prefix>.tests`; default `tmp/perf`).
 # Prints the wall/CPU split so the next wait is found by measurement.
-desc "Run the serial suite under the timing reporter (PERF_OUT=<prefix> → <prefix>.classes/.tests; TEST=<file,…> narrows) — a measurement, not the gate"
+# I69 `routing-tests` (D6): the run now also ENFORCES the per-class budget
+# line `script/perf_budget.txt` — every class's seconds <= N, else
+# `PERF_BUDGET_RED …` and a non-zero exit (the wall itself stays a
+# measurement line; the budget is the regression guard).
+desc "Run the serial suite under the timing reporter (PERF_OUT=<prefix> → <prefix>.classes/.tests; TEST=<file,…> narrows) and enforce the script/perf_budget.txt per-class budget"
 task "test:perf" do
   require "rbconfig"
   require "fileutils"
@@ -28,5 +32,11 @@ task "test:perf" do
   puts format("PERF wall %.1fs · cpu %.1fs (user %.1f + sys %.1f) · %.0f%% of wall · %s · %s",
               wall, cpu, after.cutime - before.cutime, after.cstime - before.cstime,
               wall.positive? ? 100.0 * cpu / wall : 0.0, out + ".classes", out + ".tests")
+  # D6: the budget line joins the suite. The parent loads the plugin for the
+  # enforcement (the child loaded it only as a reporter) and reads the SAME
+  # `.classes` file the run just wrote — the guard cannot drift from the
+  # measurement. A RED exits non-zero from HERE, after the wall line printed.
+  require plugin
+  PerfBudget.enforce(out + ".classes")
   exit(ok ? 0 : 1)
 end

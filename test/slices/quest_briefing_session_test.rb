@@ -69,7 +69,7 @@ class QuestBriefingSessionTest < Minitest::Test
       Kquest::Engine::SessionSupervisor.new(conn: conn).launch(
         user_id: @tenancy[:user_id], quest_id: @tenancy[:quest_id],
         phase_id: holder[:phase_id], mode: "autonomous", driver: "orchestrator",
-        model: "test-model"
+        model: "test-model", purpose: "phase"
       )
     end
     assert_equal "WriteGuard", error.error_class

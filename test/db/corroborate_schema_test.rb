@@ -12,16 +12,15 @@ require_relative "../support/pipeline_fixtures"
 # same user), the derivation-kind enum (`restatement` | `accumulation` |
 # `synthesis` plus its provenance column), the two non-support edge
 # relations (`undercuts`, `explains-away`) beside `supports` and
-# `contradicts`, the phase kind `corroborate` (eight kinds, `mining` still
-# refused) and the three `phase_transitions` CHECKs (the five I20 rows'
-# legs admitted, unknown legs/labels refused). The migration's legacy
-# backfill and its honest down are proven against the migration FILE's own
-# SQL, executed inside a rolled-back transaction — never a copy. The
-# chapters_schema_test chassis: OrchestratorFixtures tenancy, direct
-# inserts, NO ToolRig. All keyless (the inserted transition rows are config
-# data — deleted in teardown, the seeds re-heal).
+# `contradicts`, the phase kind `corroborate`. The three retired-table
+# CHECKs and their five admitted legs are RETIRED by I68 `router-cutover`:
+# the legs are `Kquest::Routing::RULES` and the vocabularies
+# `Kquest::Routing::Vocabulary` — code, proven in this file's legs test. The
+# migration's legacy backfill and its honest down are proven against the
+# migration FILE's own SQL, executed inside a rolled-back transaction —
+# never a copy. The chapters_schema_test chassis: OrchestratorFixtures
+# tenancy, direct inserts, NO ToolRig.
 class CorroborateSchemaTest < Minitest::Test
-  TRANSITION_EVIDENCE = "I20 corroborate_schema_test-minted config data"
   MIGRATION = "20261203090000_add_corroborate_kind_independence_and_derivation_kind.rb"
 
   def conn = @conn ||= Kquest::App["db.gateway"].connection
@@ -33,7 +32,6 @@ class CorroborateSchemaTest < Minitest::Test
   end
 
   def teardown
-    conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).delete
     OrchestratorFixtures.cleanup(conn, user_id: @user_id)
     OrchestratorFixtures.cleanup(conn, user_id: @other[:user_id]) if @other
   end
@@ -76,15 +74,6 @@ class CorroborateSchemaTest < Minitest::Test
     conn[:evidence_edges].insert(
       user_id: @user_id, quest_id: @quest_id, evidence_id: evidence_id, relation: relation,
       claim_id: claim_id, position: position
-    )
-  end
-
-  def insert_transition(from:, event:, guard:, to:, exit_kind:)
-    @ordinal ||= 9101
-    conn[:phase_transitions].insert(
-      ordinal: (@ordinal += 1),
-      from_phase: from, event: event, guard: guard, to_phase: to,
-      phase_kind_exit: exit_kind, evidence: TRANSITION_EVIDENCE
     )
   end
 
@@ -243,49 +232,37 @@ class CorroborateSchemaTest < Minitest::Test
     id = conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "corroborate",
                               round_no: 1, state: "pending")
     assert_equal "corroborate", conn[:phases].where(id: id).first[:kind]
-    assert_raises(Sequel::CheckConstraintViolation) do
-      conn.transaction do
-        conn[:phases].insert(user_id: @user_id, quest_id: @quest_id, kind: "mining",
-                             round_no: 2, state: "pending")
-      end
-    end
+    # I68 `router-cutover`: the CHECK is dropped — the kind vocabulary is CODE
+    # (`Kquest::Routing::Vocabulary::PHASE_KINDS`), held by this file's law:
+    # `corroborate` is admitted, `mining` still is not, eleven kinds landed order.
+    assert_includes(Kquest::Routing::Vocabulary::PHASE_KINDS, "corroborate")
+    refute_includes(Kquest::Routing::Vocabulary::PHASE_KINDS, "mining")
+    assert_equal(
+      %w[decompose frontier-build descent synthesis verification descent-drain settle corroborate
+         explore survey remediate], Kquest::Routing::Vocabulary::PHASE_KINDS,
+      "the eleven kinds in the landed order"
+    )
   end
 
-  def test_the_transition_checks_admit_the_five_rows_and_refuse_unknown_legs
-    insert_transition(from: "briefing-init", event: "phase_complete",
-                      guard: "agenda_staged AND quest_mode = depth", to: "corroborate",
-                      exit_kind: "autonomy-handoff")
-    insert_transition(from: "corroborate", event: "phase_complete",
-                      guard: "v_corroborate_queue > 0", to: "corroborate",
-                      exit_kind: "corroborate-repeat")
-    insert_transition(from: "corroborate", event: "phase_complete",
-                      guard: "v_corroborate_queue = 0", to: "synthesis",
-                      exit_kind: "queue-drained-exit")
-    insert_transition(from: "decompose", event: "phase_complete",
-                      guard: "quest_mode = report", to: "settle", exit_kind: "autonomy-handoff")
-    insert_transition(from: "decompose", event: "phase_complete",
-                      guard: "quest_mode = depth", to: "corroborate", exit_kind: "autonomy-handoff")
-    assert_equal 5, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count
-
-    assert_raises(Sequel::CheckConstraintViolation) do
-      conn.transaction do
-        insert_transition(from: "corroborating", event: "phase_complete", guard: "none",
-                          to: "corroborate", exit_kind: "corroborate-repeat")
-      end
+  # The retired transition CHECK's five admitted legs survive as RULES (I68:
+  # the routing law is code) — each leg's from/event/to/exit is a landed
+  # rule's, and each rule's vocabularies are the code lists.
+  def test_the_five_i20_legs_survive_as_rules_inside_the_vocabulary
+    legs = [
+      [13, "briefing-init", "phase_complete", "corroborate", "autonomy-handoff"],
+      [15, "corroborate", "phase_complete", "corroborate", "corroborate-repeat"],
+      [21, "corroborate", "phase_complete", "synthesis", "queue-drained-exit"],
+      [45, "decompose", "phase_complete", "settle", "autonomy-handoff"],
+      [46, "decompose", "phase_complete", "corroborate", "autonomy-handoff"]
+    ]
+    legs.each do |ordinal, from, event, to, exit|
+      rule = Kquest::Routing::RULES.find { |r| r.ordinal == ordinal }
+      assert_equal([from, event, to, exit], [rule.from, rule.event, rule.to, rule.exit],
+                   "I20's leg #{from} → #{to} survives as rule #{ordinal}")
+      assert_includes(Kquest::Routing::Vocabulary::FROM_PHASES, rule.from)
+      assert_includes(Kquest::Routing::Vocabulary::TARGETS, rule.to)
+      assert_includes(Kquest::Routing::Vocabulary::EXIT_LABELS, rule.exit)
     end
-    assert_raises(Sequel::CheckConstraintViolation) do
-      conn.transaction do
-        insert_transition(from: "corroborate", event: "phase_complete", guard: "none",
-                          to: "accumulate", exit_kind: "corroborate-repeat")
-      end
-    end
-    assert_raises(Sequel::CheckConstraintViolation) do
-      conn.transaction do
-        insert_transition(from: "corroborate", event: "phase_complete", guard: "v_corroborate_queue = 0",
-                          to: "synthesis", exit_kind: "corroborate-repeat-x")
-      end
-    end
-    assert_equal 5, conn[:phase_transitions].where(evidence: TRANSITION_EVIDENCE).count
   end
 
   # ── the migration is recorded, its down is honest ─────────────────────
@@ -298,7 +275,9 @@ class CorroborateSchemaTest < Minitest::Test
     assert_includes dump, "CONSTRAINT ck_sources_independence_of"
     assert_includes dump, "CONSTRAINT ck_claim_derivations_kind CHECK"
     assert_includes dump, "'undercuts'::text, 'explains-away'::text"
-    assert_includes dump, "'settle'::text, 'corroborate'::text"
+    # the retired `ck_phases_kind`/exit-CHECK fragments are NOT asserted —
+    # the kind/leg vocabulary is `Kquest::Routing::Vocabulary` now (the legs
+    # test above), never the dump's bytes
   end
 
   def test_the_down_refuses_to_prune_a_declaration

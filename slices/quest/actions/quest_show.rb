@@ -61,10 +61,14 @@ module Quest
           web_call_budget: quest.fetch(:web_call_budget),
           token_budget: quest.fetch(:token_budget),
           spend_budget_usd: quest.fetch(:spend_budget_usd).to_s("F"),
-          # the quest's mode — the question it asks (quest restructure stage
-          # 2, I21 `explore-survey`; I01 DR-26) — a server prop, rendered on
-          # the header line beside the state
-          mode: quest.fetch(:mode),
+          # the quest's θ and `stop` (I47 `theta-replaces-mode`; BRIEF §6 L5/L6)
+          # — server props, rendered on the header line beside the state: the
+          # shape of attention WITH its provenance (who set it and why), and
+          # the terminus axis. Never a client guess.
+          theta: quest.fetch(:theta),
+          theta_set_by: quest.fetch(:theta_set_by),
+          theta_reason: quest.fetch(:theta_reason),
+          stop: quest.fetch(:stop),
           process_config: quest.fetch(:process_config),
           model_config: quest.fetch(:model_config)
         }

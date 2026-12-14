@@ -4,7 +4,12 @@
 # .env.<env>.local — real local secrets like an actual GitHub OAuth app)
 .env*.local
 /storage/
+# bare forms (no trailing slash) also ignore the PROVISIONING SYMLINKS a lane
+# worktree may carry: a trailing-slash pattern matches directories only, and
+# I50's integrate tracked two 120000 entries that way (repaired here).
+node_modules
 node_modules/
+/public/vite*
 /public/vite*/
 # Vite's dev/build cache (tmp/cache/vite/last-build-development.json re-dates
 # on every dev boot and build — the I17/I18 integrate trip)
